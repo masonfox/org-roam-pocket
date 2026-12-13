@@ -16,3 +16,7 @@ This repository is public. **Never commit real note content**, including from th
 - Point the app at a real notes repo only through runtime configuration (a mounted volume or env var), never by vendoring it.
 
 `.gitignore` blocks the common file names, but the rule applies to content in any form, including code comments, test strings and issue text.
+
+## Architecture
+
+The MVP plan lives in the OpenSpec change [`openspec/changes/org-roam-pocket-mvp/`](openspec/changes/org-roam-pocket-mvp/): [`proposal.md`](openspec/changes/org-roam-pocket-mvp/proposal.md) (why and scope), [`design.md`](openspec/changes/org-roam-pocket-mvp/design.md) (architecture decisions), [`tasks.md`](openspec/changes/org-roam-pocket-mvp/tasks.md) (build batches) and [`specs/`](openspec/changes/org-roam-pocket-mvp/specs/) (one spec per capability).
