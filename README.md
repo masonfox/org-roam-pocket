@@ -1,0 +1,18 @@
+# org-roam-pocket
+
+A self-hosted web app (PWA) for reading and editing [org-roam](https://www.orgroam.com/) notes from a phone, alongside Emacs.
+
+It reads the same git repository of `.org` files that Emacs uses, understands org-roam IDs, links and backlinks, and writes files exactly as Emacs would. It runs in Docker.
+
+Status: early design and research. Nothing to run yet.
+
+## No real notes in this repo
+
+This repository is public. **Never commit real note content**, including from the maintainer's own notes:
+
+- No `.org` files, titles, names, IDs, or excerpts copied from a real notes repo.
+- No `org-roam.db`, `.orgids`, or other index files from a real notes repo.
+- Test fixtures, sample data, screenshots and design mockups use invented content only, under `fixtures/`.
+- Point the app at a real notes repo only through runtime configuration (a mounted volume or env var), never by vendoring it.
+
+`.gitignore` blocks the common file names, but the rule applies to content in any form, including code comments, test strings and issue text.
