@@ -19,7 +19,8 @@
     "contrast": "node scripts/run-python.mjs apps/web/src/styles/check-contrast.py apps/web/src/styles/tokens.css",
     "hygiene": "tsx scripts/hygiene.ts",
     "golden": "tsx packages/org/test/write-golden.ts",
-    "conformance": "tsx conformance/src/run.ts --details"
+    "conformance": "tsx conformance/src/run.ts --details",
+    "conformance:local": "bash conformance/run-local.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

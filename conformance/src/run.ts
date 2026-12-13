@@ -164,5 +164,14 @@ export function main(argv = process.argv.slice(2)): number {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(main());
+  const details = process.argv.includes('--details');
+  try {
+    process.exit(main());
+  } catch (err) {
+    // Counts-only runs may point at private notes: error messages can quote
+    // paths, so print only the error's code or name unless --details is set.
+    const e = err as NodeJS.ErrnoException;
+    console.error(`conformance: error ${details ? String(e.stack ?? e) : (e.code ?? e.name)}`);
+    process.exit(2);
+  }
 }
