@@ -1,0 +1,7 @@
+# leading comment is allowed before the file drawer
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000002
+:END:
+#+TITLE: Parent [[https://t.example.com][with link]]
+#+FILETAGS: :p1:p2:
+Back [[id:aaaaaaaa-0000-4000-8000-000000000001]]

@@ -1,0 +1,62 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000001
+:ROAM_ALIASES: "Multi Word Alias" single
+:ROAM_REFS: https://refs.example.com/should-not-be-a-link
+:EXTRA: [[id:aaaaaaaa-0000-4000-8000-000000000002][link in property]]
+:END:
+#+title: First half
+#+title: second half
+#+filetags: :alpha:crypt:
+#+parent: [[id:aaaaaaaa-0000-4000-8000-000000000002][Parent]]
+#+transclude: [[id:aaaaaaaa-0000-4000-8000-000000000003]]
+
+Plain https://example.com/path. and <https://example.com/angle> and mailto:someone@example.com
+Search option [[id:aaaaaaaa-0000-4000-8000-000000000002::*Some heading][x]] and [[file:sub/notitle.org::12][file]] [[./sub/notitle.org]]
+Fuzzy [[*Top heading]] custom [[#custom-id]] unknown [[foo:bar]] abbrev [[github:org-roam/org-roam]]
+Verbatim =[[id:aaaaaaaa-0000-4000-8000-000000000009]]= and code ~https://code.example.com~ skipped.
+# comment [[id:aaaaaaaa-0000-4000-8000-000000000009]]
+: fixed width [[id:aaaaaaaa-0000-4000-8000-000000000009]]
+#+begin_src elisp
+[[id:aaaaaaaa-0000-4000-8000-000000000009]]
+#+end_src
+#+begin_example
+https://example.invalid/in-example
+#+end_example
+#+begin_quote
+Quoted [[id:aaaaaaaa-0000-4000-8000-000000000003][q]]
+#+end_quote
+| table | [[id:aaaaaaaa-0000-4000-8000-000000000003]] |
+
+* TODO [#A] Top heading with [[id:aaaaaaaa-0000-4000-8000-000000000002][link]] :beta:
+SCHEDULED: <2026-12-14 Mon>
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000010
+:ROAM_ALIASES: TopAlias
+:END:
+:LOGBOOK:
+- note [[id:aaaaaaaa-0000-4000-8000-000000000003]]
+:END:
+** Child without id :gamma:
+Link from child [[id:aaaaaaaa-0000-4000-8000-000000000003]]
+*** DONE Grandchild node :delta:
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000011
+:END:
+Grandchild link [[https://deep.example.com][deep]]
+** Excluded heading
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000012
+:ROAM_EXCLUDE: t
+:END:
+Link under excluded [[id:aaaaaaaa-0000-4000-8000-000000000002]]
+* 
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000013
+:END:
+Empty-title heading link [[id:aaaaaaaa-0000-4000-8000-000000000002]]
+* COMMENT Commented heading
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000014
+:END:
+[fn:1] footnote [[id:aaaaaaaa-0000-4000-8000-000000000003]]
+- list [[roam:Some Roam Title]]

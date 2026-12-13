@@ -1,0 +1,10 @@
+#+title: Title before drawer
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000005
+:END:
+Drawer not at top [[id:aaaaaaaa-0000-4000-8000-000000000001]]
+* Heading node in drawerless file
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000016
+:END:
+[[id:aaaaaaaa-0000-4000-8000-000000000002]]
