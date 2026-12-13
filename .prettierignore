@@ -1,0 +1,9 @@
+node_modules/
+coverage/
+dist/
+package-lock.json
+# Spec artifacts and fixtures are authored by hand and must stay byte-exact.
+openspec/
+fixtures/
+# Design tokens are moved verbatim from the spec (task 1.2).
+apps/web/src/styles/

@@ -4,7 +4,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 1. Batch 1: repo scaffold, CI, ported indexer, conformance suite
 
-- [ ] 1.1 Scaffold npm workspaces (`apps/api`, `apps/web`, `packages/org`), TypeScript strict config, ESLint and formatter config, `.editorconfig`, `.env.example`. Verify: `npm ci && npm run lint && npm run typecheck` pass locally.
+- [x] 1.1 Scaffold npm workspaces (`apps/api`, `apps/web`, `packages/org`), TypeScript strict config, ESLint and formatter config, `.editorconfig`, `.env.example`. Verify: `npm ci && npm run lint && npm run typecheck` pass locally.
 - [ ] 1.2 Move `tokens/` into `apps/web/src/styles/` unchanged and wire `npm run contrast` to run `check-contrast.py` on it. Verify: `npm run contrast` exits 0 and prints every pair.
 - [ ] 1.3 Add `.github/workflows/ci.yml` with jobs named `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` (the last as a stub that builds a placeholder image until batch 2). Verify: first PR shows all seven checks green; paste the run URL in the PR.
 - [ ] 1.4 Add the `hygiene` script: fail on `.org` outside `fixtures/`, `*.db`, `.orgids`, UUID-shaped strings outside `fixtures/`, private key headers. Verify: unit tests with a passing tree and one failing tree per rule.

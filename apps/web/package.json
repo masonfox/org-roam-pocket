@@ -1,0 +1,13 @@
+{
+  "name": "@org-roam-pocket/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PWA (Vite, React, Tailwind v4, CodeMirror 6). Built from batch 3.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@org-roam-pocket/org": "0.0.0"
+  }
+}
