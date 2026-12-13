@@ -1,0 +1,115 @@
+/* org-roam-pocket design tokens ("Margin" system). Source of truth for colors.
+ * Values marked [PDF] are transcribed from the approved design; values marked
+ * [PROPOSED] were not printed in the design and are chosen to pass WCAG AA
+ * (checked by scripts/check-contrast.py). Themes swap on [data-theme]. */
+
+:root,
+[data-theme="light"] {
+  --surface: #F8F7F4;   /* [PDF] */
+  --raised: #FFFFFF;    /* [PDF] */
+  --sunken: #ECEAE5;    /* [PDF] */
+  --ink: #1C1B19;       /* [PDF] */
+  --muted: #6B6862;     /* [PDF] */
+  --border: #E3E0DA;    /* [PDF] decorative, exempt from text contrast */
+  --accent: #2B59C3;    /* [PDF] */
+  --on-accent: #FFFFFF; /* [PDF] */
+
+  --status-saved: #6B6862;    /* [PROPOSED] */
+  --status-saving: #2B59C3;   /* [PROPOSED] = accent */
+  --status-queued: #8A5A00;   /* [PROPOSED] */
+  --status-conflict: #A8441A; /* [PROPOSED] */
+  --status-error: #B3261E;    /* [PROPOSED] */
+
+  --org-todo: #B3401A;   /* [PROPOSED] */
+  --org-done: #6B6862;   /* [PROPOSED] */
+  --org-tag: #6B6862;    /* [PROPOSED] */
+  --org-link: #2B59C3;   /* [PROPOSED] = accent */
+  --org-date: #5C6B1F;   /* [PROPOSED] */
+  --org-meta: #6B6862;   /* [PROPOSED] properties, #+keywords */
+}
+
+[data-theme="sepia"] {
+  --surface: #F3EAD7;   /* [PDF] */
+  --raised: #FBF6EA;    /* [PDF] */
+  --sunken: #E8DCC2;    /* [PDF] */
+  --ink: #2F2617;       /* [PDF] */
+  --muted: #6A5B42;     /* [PDF] */
+  --border: #DCCDAD;    /* [PDF] */
+  --accent: #2D57A8;    /* [PDF] */
+  --on-accent: #FFFFFF; /* [PDF] */
+
+  --status-saved: #6A5B42;
+  --status-saving: #2D57A8;
+  --status-queued: #7F5200;
+  --status-conflict: #9A3E14;
+  --status-error: #A8231A;
+
+  --org-todo: #A33B14;
+  --org-done: #6A5B42;
+  --org-tag: #6A5B42;
+  --org-link: #2D57A8;
+  --org-date: #566016;
+  --org-meta: #6A5B42;
+}
+
+[data-theme="dark"] {
+  --surface: #161616;   /* [PDF] */
+  --raised: #1F1F1E;    /* [PDF] */
+  --sunken: #262524;    /* [PDF] */
+  --ink: #E9E7E2;       /* [PDF] */
+  --muted: #A09C94;     /* [PDF] */
+  --border: #2E2D2B;    /* [PDF] */
+  --accent: #8DA9F0;    /* [PDF] */
+  --on-accent: #111111; /* [PDF] */
+
+  --status-saved: #A09C94;
+  --status-saving: #8DA9F0;
+  --status-queued: #E8C15A;
+  --status-conflict: #F0884A;
+  --status-error: #F07878;
+
+  --org-todo: #F08A6C;
+  --org-done: #A09C94;
+  --org-tag: #A09C94;
+  --org-link: #8DA9F0;
+  --org-date: #B5C46A;
+  --org-meta: #A09C94;
+}
+
+/* Type, space, radius, elevation, touch (theme independent) [PDF] */
+:root {
+  --font-reading: "Literata", Georgia, serif;
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, monospace;
+
+  --text-display: 600 26px/1.2 var(--font-reading);
+  --text-title-sm: 600 20px/1.3 var(--font-reading);
+  --text-body: 400 17px/1.6 var(--font-reading);
+  --text-ui: 500 15px/1.4 var(--font-ui);
+  --text-label: 500 11px/1.4 var(--font-ui);   /* caps, letter-spacing .1em */
+  --text-code: 400 15.5px/26px var(--font-code);
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 48px;
+
+  --radius-sm: 4px;    /* chips */
+  --radius-md: 10px;   /* fields */
+  --radius-lg: 16px;   /* cards, sheets (12-16) */
+  --radius-pill: 999px;
+
+  --elev-1: 0 -8px 30px color-mix(in srgb, var(--ink) 25%, transparent); /* sheet */
+  --touch-min: 44px;
+  --tabbar-height: 56px; /* plus safe-area-inset-bottom */
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-display: 600 40px/1.15 var(--font-reading);
+    --text-title-sm: 600 22px/1.3 var(--font-reading);
+    --text-body: 400 18px/1.65 var(--font-reading);
+    --text-ui: 500 14px/1.4 var(--font-ui);
+    --text-code: 400 14px/22px var(--font-code);
+  }
+}

@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000004
+:ROAM_EXCLUDE: t
+:END:
+#+title: Excluded file
+Dropped [[id:aaaaaaaa-0000-4000-8000-000000000001]]
+* Node inside excluded file
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000015
+:END:
+Kept [[id:aaaaaaaa-0000-4000-8000-000000000001]]

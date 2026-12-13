@@ -1,0 +1,102 @@
+# Spec Delta
+
+## Purpose
+
+Defines the raw org text editing surface, its keyboard accessory bar, the protected ID, the save flow, the offline edit state and the desktop and iPad layout.
+
+## ADDED Requirements
+
+### Requirement: Raw org text
+The system SHALL edit the note as raw org text in a monospace surface with highlighting for headings, TODO keywords, tags, links, drawers, timestamps and `#+` keywords, and SHALL NOT reformat text the user did not change.
+
+#### Scenario: Untouched text is byte-identical
+- **WHEN** the user changes one line and saves
+- **THEN** the resulting file differs from the original only on that line, including line endings and trailing newline
+
+#### Scenario: Tags in edit mode
+- **WHEN** a heading has tags
+- **THEN** edit mode shows the raw `:tag1:tag2:` text, not chips
+
+### Requirement: ID is locked
+The system SHALL show the file-level `:ID:` property as read-only and SHALL reject any edit that would change or delete it.
+
+#### Scenario: Attempt to edit the ID
+- **WHEN** the user tries to type inside the ID value
+- **THEN** the text does not change and the line is labeled "ID locked"
+
+#### Scenario: Select all and delete
+- **WHEN** the user selects the whole document and deletes
+- **THEN** the drawer and ID line remain
+
+### Requirement: Keyboard accessory bar
+The system SHALL show, above the on-screen keyboard, a bar with 44px targets for: insert link, heading level down (H−), heading level up (H+), new sibling heading (`*`), list item (`-`), TODO toggle, and tag (`:#:`).
+
+#### Scenario: Heading level up
+- **WHEN** the cursor is on `** Topic` and the user taps H+
+- **THEN** the line becomes `* Topic` and the cursor stays in place
+
+#### Scenario: New sibling heading
+- **WHEN** the cursor is on a level-2 heading and the user taps `*`
+- **THEN** a new level-2 heading line is inserted below the current heading's body and the cursor is placed after the stars
+
+#### Scenario: TODO toggle cycles
+- **WHEN** the user taps TODO on `* Task`, then again, then again
+- **THEN** the line becomes `* TODO Task`, then `* DONE Task`, then `* Task`
+
+#### Scenario: Tag helper
+- **WHEN** the user taps `:#:` on a heading
+- **THEN** a tag prompt opens with existing tags suggested and the choice is written in org tag syntax at the end of the heading
+
+### Requirement: Bar follows the keyboard
+The system SHALL keep the accessory bar attached above the iOS keyboard and the cursor line visible when the keyboard opens.
+
+#### Scenario: Keyboard opens at the bottom of a long note
+- **WHEN** the cursor is on the last line and the keyboard opens
+- **THEN** the line is visible above the accessory bar
+
+### Requirement: Link insertion triggers
+The system SHALL open the link picker from the accessory bar's insert-link control and when the user types `[[`.
+
+#### Scenario: Typing double brackets
+- **WHEN** the user types `[[`
+- **THEN** the link picker opens and the typed text after `[[` is its initial query
+
+### Requirement: Save flow
+The system SHALL keep a local draft on every change, and SHALL commit and push on Done, on leaving the note, and after 5 seconds without typing, showing Saving then Saved.
+
+#### Scenario: Idle save
+- **WHEN** the user stops typing for 5 seconds
+- **THEN** one commit with a `#pocket:` message is made and the status shows Saving then Saved
+
+#### Scenario: App backgrounded mid-edit
+- **WHEN** the app is closed with unsaved changes
+- **THEN** the draft is restored on next open and offered for saving
+
+### Requirement: Editing requires a connection
+The system SHALL, when the device is offline, disable the Edit control for existing notes and show "Editing needs a connection" with an action "Add to today's journal instead".
+
+#### Scenario: Tap Edit offline
+- **WHEN** the device is offline and the user taps Edit on a note
+- **THEN** Edit stays disabled, the message "Editing needs a connection" is shown, and the action opens the journal add flow from `offline-queue`
+
+#### Scenario: Connection drops mid-edit
+- **WHEN** the connection is lost while editing
+- **THEN** the draft is kept locally, the status shows Not synced, and the text is saved when the connection returns
+
+### Requirement: Desktop and iPad editing layout
+The system SHALL, at widths of 1024px and above, show the editor in the main column with the note outline and backlinks beside it, an inline toolbar with the same actions as the accessory bar, and keyboard shortcuts for insert link, heading level and TODO.
+
+#### Scenario: Insert link by shortcut
+- **WHEN** the user presses the insert-link shortcut on a hardware keyboard
+- **THEN** the link picker opens as a popover anchored to the cursor
+
+#### Scenario: iPad with the on-screen keyboard
+- **WHEN** an iPad shows the on-screen keyboard
+- **THEN** the accessory bar is used instead of the inline toolbar
+
+### Requirement: Stale base
+The system SHALL record the revision a draft was started from and, if the note changed upstream meanwhile, hand the save to the conflict flow in `sync-and-conflict` instead of overwriting.
+
+#### Scenario: Note changed in Emacs while editing
+- **WHEN** the same note was committed upstream after the user opened it
+- **THEN** non-overlapping changes merge silently and overlapping changes open the conflict view
