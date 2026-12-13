@@ -1,0 +1,15 @@
+# Real notes and indexes must never be committed (see README: "No real notes in this repo")
+*.db
+*.db-journal
+.orgids
+org-roam.db*
+/notes/
+/data/
+*.org
+!fixtures/**/*.org
+
+# Local env
+.env
+.env.*
+!.env.example
+node_modules/
