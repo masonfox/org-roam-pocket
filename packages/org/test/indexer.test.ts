@@ -202,6 +202,24 @@ describe('aliases', () => {
     ).toEqual(['one', 'two']);
   });
 
+  it('groups only double-quoted words, reading them as Emacs Lisp strings', () => {
+    const aliases = (v: string) =>
+      nodes(org(':PROPERTIES:', ':ID: f1', `:ROAM_ALIASES: ${v}`, ':END:'))[0]?.aliases;
+    expect(aliases("'Single quoted' plain")).toEqual(["'Single", "quoted'", 'plain']);
+    expect(aliases('before"Mid Quote"after tail')).toEqual([
+      'before',
+      'Mid Quote',
+      'after',
+      'tail',
+    ]);
+    expect(aliases('"Esc \\"q\\" \\\\ x" "tab\\there" "\\x41\\101"')).toEqual([
+      'Esc "q" \\ x',
+      'tab\there',
+      'AA',
+    ]);
+    expect(aliases('"" empty')).toEqual(['', 'empty']);
+  });
+
   it('falls back to whitespace splitting on an unbalanced quote', () => {
     expect(
       nodes(org(':PROPERTIES:', ':ID: f1', ':ROAM_ALIASES: "open alias', ':END:'))[0]?.aliases,

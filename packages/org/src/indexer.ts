@@ -18,7 +18,9 @@
  *   kept). tags = file tags + ancestors' tags + own, minus tags excluded from
  *   inheritance (`crypt`). A heading node with an empty title is not a node,
  *   and links under it are dropped.
- * - aliases: `:ROAM_ALIASES:` split with `split-string-and-unquote` semantics.
+ * - aliases: `:ROAM_ALIASES:` split with Emacs `split-string-and-unquote`
+ *   semantics (only double quotes group words). This is the one deliberate
+ *   deviation from the spike's Python indexer, which used `shlex`; see aliases.ts.
  * - links: everything `org-link-any-re` finds, kept only where org-element
  *   would return a link object, or inside a keyword / node property (except
  *   `#+transclude` and `:ROAM_REFS:`). Skipped: src / example / export /
@@ -50,7 +52,7 @@ import {
   pyStripChars,
   reEscape,
 } from './pycompat';
-import { splitStringAndUnquote } from './shlex';
+import { splitStringAndUnquote } from './aliases';
 
 /**
  * Doom Emacs defaults (modules/lang/org/config.el): they decide what counts as

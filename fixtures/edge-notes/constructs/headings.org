@@ -1,0 +1,42 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000030
+:END:
+#+title: Heading edge cases
+#+filetags: :alpha:
+#+filetags: :beta:
+
+* Secret parent :crypt:private:
+** Child of crypt heading
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000031
+:END:
+* KILL [#C] Cancelled plan :@home:
+DEADLINE: <2026-12-20 Sun>
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000032
+:ROAM_ALIASES: 'Single quoted' plain
+:END:
+* [#B] Priority without keyword
+CLOSED: [2026-12-12 Sat 09:00]
+:properties:
+:id:       aaaaaaaa-0000-4000-8000-000000000033
+:roam_aliases: before"Mid Quote"after "Esc \"q\" \\ x" tail
+:end:
+* Parent with [[https://olp.example.com][a link]] in title
+** WAIT Deep child :w:
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000034
+:LINK_PROP: [[id:aaaaaaaa-0000-4000-8000-000000000020]]
+:ROAM_REFS: [[https://refs.example.com]]
+:END:
+Two links [[id:aaaaaaaa-0000-4000-8000-000000000020]] and [[id:aaaaaaaa-0000-4000-8000-000000000020]] on one line.
+* Excluded parent
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000035
+:ROAM_EXCLUDE: t
+:END:
+** Child of excluded heading
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000036
+:END:
+Link from child of excluded [[id:aaaaaaaa-0000-4000-8000-000000000020]]

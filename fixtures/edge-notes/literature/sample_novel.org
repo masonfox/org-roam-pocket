@@ -1,0 +1,16 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000024
+:END:
+#+title: Sample Novel
+#+created: [2026-12-13 Sun 10:00]
+#+filetags: :literature:
+#+source:
+
+* Quotes :quotes:
+** Chapter one
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000025
+:END:
+#+begin_quote
+A quoted line with [[id:aaaaaaaa-0000-4000-8000-000000000020][Sample Person]].
+#+end_quote

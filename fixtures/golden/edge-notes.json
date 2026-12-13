@@ -1,6 +1,31 @@
 {
  "links": [
   {
+   "dest": "//books.example.com/sample-novel",
+   "source": "2026-12-13",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "2026-12-13",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000022",
+   "source": "2026-12-13",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000024",
+   "source": "2026-12-13",
+   "type": "id"
+  },
+  {
+   "dest": "person@example.com",
+   "source": "2026-12-13",
+   "type": "mailto"
+  },
+  {
    "dest": "*Top heading",
    "source": "aaaaaaaa-0000-4000-8000-000000000001",
    "type": "fuzzy"
@@ -129,9 +154,131 @@
    "dest": "aaaaaaaa-0000-4000-8000-000000000002",
    "source": "aaaaaaaa-0000-4000-8000-000000000016",
    "type": "id"
+  },
+  {
+   "dest": "//person.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000021",
+   "type": "https"
+  },
+  {
+   "dest": "people-extra.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000021",
+   "type": "file"
+  },
+  {
+   "dest": "person@example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000021",
+   "type": "mailto"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000022",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000023",
+   "source": "aaaaaaaa-0000-4000-8000-000000000022",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000023",
+   "source": "aaaaaaaa-0000-4000-8000-000000000022",
+   "type": "id"
+  },
+  {
+   "dest": "//duckduckgo.com/?q=org roam",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "//en.wikipedia.org/wiki/Zettelkasten",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "//plain.example.com/path_(with)_parens",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "http"
+  },
+  {
+   "dest": "//trailing.example.com/end",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "//youtube.com/watch?v=abc123",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000022",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000022",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000024",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000025",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000023",
+   "source": "aaaaaaaa-0000-4000-8000-000000000026",
+   "type": "id"
+  },
+  {
+   "dest": "//olp.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000030",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000034",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000034",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000034",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000036",
+   "type": "id"
   }
  ],
  "nodes": [
+  {
+   "aliases": [],
+   "file": "journal/2026-12-13.org",
+   "id": "2026-12-13",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "journal",
+    "daily"
+   ],
+   "title": "December, 13 2026 (Sun)"
+  },
   {
    "aliases": [
     "Multi Word Alias",
@@ -227,6 +374,182 @@
    "olp": null,
    "tags": [],
    "title": "Heading node in drawerless file"
+  },
+  {
+   "aliases": [
+    "Sam Person",
+    "Sam"
+   ],
+   "file": "people/sample_person.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000020",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "person"
+   ],
+   "title": "Sample Person"
+  },
+  {
+   "aliases": [
+    "Sample Contact",
+    "card"
+   ],
+   "file": "people/sample_person.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000021",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "person"
+   ],
+   "title": "Contact"
+  },
+  {
+   "aliases": [],
+   "file": "maps/sample_topic.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000022",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "moc",
+    "top"
+   ],
+   "title": "Sample Topic (MOC)"
+  },
+  {
+   "aliases": [],
+   "file": "permanent/sample_idea.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000023",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "Sample Idea"
+  },
+  {
+   "aliases": [],
+   "file": "literature/sample_novel.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000024",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "literature"
+   ],
+   "title": "Sample Novel"
+  },
+  {
+   "aliases": [],
+   "file": "literature/sample_novel.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000025",
+   "level": 2,
+   "olp": [
+    "Quotes"
+   ],
+   "tags": [
+    "literature",
+    "quotes"
+   ],
+   "title": "Chapter one"
+  },
+  {
+   "aliases": [],
+   "file": "permanent/tagged_map.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000026",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "moc"
+   ],
+   "title": "Sample Map Kept Under Permanent"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000030",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Heading edge cases"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000031",
+   "level": 2,
+   "olp": [
+    "Secret parent"
+   ],
+   "tags": [
+    "alpha",
+    "beta",
+    "private"
+   ],
+   "title": "Child of crypt heading"
+  },
+  {
+   "aliases": [
+    "'Single",
+    "quoted'",
+    "plain"
+   ],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000032",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta",
+    "@home"
+   ],
+   "title": "Cancelled plan"
+  },
+  {
+   "aliases": [
+    "before",
+    "Mid Quote",
+    "after",
+    "Esc \"q\" \\ x",
+    "tail"
+   ],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000033",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Priority without keyword"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000034",
+   "level": 2,
+   "olp": [
+    "Parent with a link in title"
+   ],
+   "tags": [
+    "alpha",
+    "beta",
+    "w"
+   ],
+   "title": "Deep child"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000036",
+   "level": 2,
+   "olp": [
+    "Excluded parent"
+   ],
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Child of excluded heading"
   }
  ]
 }

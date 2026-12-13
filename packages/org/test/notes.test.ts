@@ -107,3 +107,28 @@ describe('backlinks', () => {
     expect(snippetAround('** Head [[id:p1][P]]', 8, 20)).toBe('Head P');
   });
 });
+
+describe('fixtures/edge-notes', () => {
+  it('gives the person a journal backlink with a snippet, and classifies every template type', async () => {
+    const { readCorpus } = await import('./corpus');
+    const { fileURLToPath } = await import('node:url');
+    const idx = indexCorpus(
+      readCorpus(fileURLToPath(new URL('../../../fixtures/edge-notes', import.meta.url))),
+    );
+    const person = idx.nodes.find((n) => n.title === 'Sample Person');
+    const rows = computeBacklinks(idx).get(person?.id ?? '') ?? [];
+    expect(rows.find((r) => r.sourceType === 'journal')).toEqual({
+      sourceId: '2026-12-13',
+      sourceTitle: 'December, 13 2026 (Sun)',
+      sourceType: 'journal',
+      snippet: 'Lunch with Sample Person about Sample Topic (MOC).',
+    });
+    const types = nodeTypes(idx);
+    const typeOf = (title: string) => types.get(idx.nodes.find((n) => n.title === title)?.id ?? '');
+    expect(typeOf('Sample Person')).toBe('person');
+    expect(typeOf('Sample Topic (MOC)')).toBe('moc');
+    expect(typeOf('Sample Novel')).toBe('literature');
+    expect(typeOf('Sample Idea')).toBe('note');
+    expect(typeOf('Sample Map Kept Under Permanent')).toBe('moc'); // tag beats directory
+  });
+});

@@ -1,0 +1,16 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000020
+:ROAM_ALIASES: "Sam Person" Sam
+:END:
+#+title: Sample Person
+#+created: [2026-12-13 Sun]
+#+filetags: :person:
+
+* Contact
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000021
+:ROAM_ALIASES+: "Sample Contact"
+:ROAM_ALIASES+: card
+:EMAIL_LINK: [[mailto:person@example.com]]
+:END:
+Website <https://person.example.com> and file:people-extra.txt

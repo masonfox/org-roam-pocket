@@ -1,0 +1,22 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000023
+:END:
+#+title: Sample Idea
+#+created: [2026-12-13 Sun 10:00]
+#+parent: [[id:aaaaaaaa-0000-4000-8000-000000000022][Sample Topic (MOC)]]
+
+An idea that links back to [[id:aaaaaaaa-0000-4000-8000-000000000022][the map]] and cites [[id:aaaaaaaa-0000-4000-8000-000000000024][Sample Novel]].
+Search [[duckduckgo:org roam]] or [[wikipedia:Zettelkasten]] or [[youtube:abc123]].
+Plain http://plain.example.com/path_(with)_parens and https://trailing.example.com/end, done.
+#+begin_comment
+[[id:aaaaaaaa-0000-4000-8000-000000000009]]
+#+end_comment
+#+BEGIN_EXPORT html
+<a href="https://export.example.com">x</a> [[id:aaaaaaaa-0000-4000-8000-000000000009]]
+#+END_EXPORT
+#+BEGIN_SRC python
+print("[[id:aaaaaaaa-0000-4000-8000-000000000009]]")
+#+END_SRC
+#+begin_verse
+Verse keeps [[id:aaaaaaaa-0000-4000-8000-000000000020][links]]
+#+end_verse

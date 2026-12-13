@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID:       2026-12-13
+:END:
+#+title: December, 13 2026 (Sun)
+#+filetags: :journal:daily:
+
+* Sample topic
+Lunch with [[id:aaaaaaaa-0000-4000-8000-000000000020][Sample Person]] about [[id:aaaaaaaa-0000-4000-8000-000000000022][Sample Topic (MOC)]].
+** Follow-up
+- [ ] Email [[mailto:person@example.com][Sample Person]] the notes
+* Reading
+Started [[id:aaaaaaaa-0000-4000-8000-000000000024][Sample Novel]], see https://books.example.com/sample-novel.

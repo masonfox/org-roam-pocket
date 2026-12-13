@@ -1,0 +1,24 @@
+# Fixtures
+
+Invented content only (see the repository README). IDs are synthetic
+(`aaaaaaaa-0000-4000-8000-0000000000NN`, and a date ID for the journal day).
+
+- `edge-notes/`: the conformance corpus. The TypeScript indexer and the Emacs
+  org-roam oracle must agree on it exactly (`npm run conformance`).
+  - `aliases.org`, `parent.org`, `sub/`, `.hidden/`, `readme.txt`: the spike's
+    edge cases (titles, drawers, exclusions, link types and skipped contexts).
+  - `journal/`, `people/`, `maps/`, `literature/`, `permanent/`: one file per
+    template shape, for type classification, backlinks and journal snippets
+    (`permanent/tagged_map.org`: a tag beats the directory).
+  - `constructs/headings.org`: heading keywords, priorities, planning lines,
+    lowercase drawers, `crypt` on a heading, multiple `#+filetags`, alias
+    quoting and `ROAM_ALIASES+`, links in heading drawers, duplicate links, a
+    child of an excluded heading.
+  - `.dotfile.org`: a hidden file, not indexed.
+- `golden/edge-notes.json`: the indexer's output for `edge-notes/`
+  (`npm run golden` regenerates it after an oracle-checked change).
+
+Constructs with no fixture are untested and must get one before they are
+relied on: inline source blocks, LaTeX fragments, macros, inlinetasks, CRLF
+files, multi-line bracket links, function-valued link abbreviations,
+`.gitignore`d notes, unusual whitespace in aliases.
