@@ -59,10 +59,27 @@ jobs:
   conformance:
     name: conformance
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: echo "Conformance suite lands with task 1.6."
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Emacs + org-roam oracle (pins in conformance/sidecar/pins.txt), layers cached in GHA.
+      - name: Build the oracle image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: conformance/sidecar
+          push: false
+          load: true
+          tags: org-roam-pocket-oracle:ci
+          cache-from: type=gha,scope=conformance-oracle
+          cache-to: type=gha,scope=conformance-oracle,mode=max
+      - name: Compare the TypeScript indexer with the oracle over fixtures/edge-notes
+        run: npx tsx conformance/src/run.ts --details --no-build --image org-roam-pocket-oracle:ci
 
   contrast:
     name: contrast

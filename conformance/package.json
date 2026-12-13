@@ -1,0 +1,13 @@
+{
+  "name": "@org-roam-pocket/conformance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Conformance suite: the TypeScript indexer versus an Emacs org-roam oracle (CI and local only).",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@org-roam-pocket/org": "0.0.0"
+  }
+}

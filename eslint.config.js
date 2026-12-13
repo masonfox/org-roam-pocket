@@ -16,5 +16,9 @@ export default defineConfig(
     files: ['apps/web/**'],
     languageOptions: { globals: { ...globals.browser } },
   },
+  {
+    files: ['**/*.test.ts'],
+    rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+  },
   prettier,
 );
