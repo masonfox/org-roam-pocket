@@ -1,0 +1,232 @@
+{
+ "links": [
+  {
+   "dest": "*Top heading",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "fuzzy"
+  },
+  {
+   "dest": "./sub/notitle.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "file"
+  },
+  {
+   "dest": "//example.com/angle",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "https"
+  },
+  {
+   "dest": "//example.com/path",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "https"
+  },
+  {
+   "dest": "//github.com/org-roam/org-roam",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "custom-id",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "custom-id"
+  },
+  {
+   "dest": "foo:bar",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "fuzzy"
+  },
+  {
+   "dest": "someone@example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "mailto"
+  },
+  {
+   "dest": "sub/notitle.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "file"
+  },
+  {
+   "dest": "//t.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000002",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000001",
+   "source": "aaaaaaaa-0000-4000-8000-000000000002",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000001",
+   "source": "aaaaaaaa-0000-4000-8000-000000000003",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "//deep.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000011",
+   "type": "https"
+  },
+  {
+   "dest": "Some Roam Title",
+   "source": "aaaaaaaa-0000-4000-8000-000000000014",
+   "type": "roam"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000014",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000001",
+   "source": "aaaaaaaa-0000-4000-8000-000000000015",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000016",
+   "type": "id"
+  }
+ ],
+ "nodes": [
+  {
+   "aliases": [
+    "Multi Word Alias",
+    "single"
+   ],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000001",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "crypt"
+   ],
+   "title": "First half second half"
+  },
+  {
+   "aliases": [],
+   "file": "parent.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000002",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "p1",
+    "p2"
+   ],
+   "title": "Parent with link"
+  },
+  {
+   "aliases": [],
+   "file": "sub/notitle.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000003",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": ""
+  },
+  {
+   "aliases": [
+    "TopAlias"
+   ],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000010",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Top heading with link"
+  },
+  {
+   "aliases": [],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000011",
+   "level": 3,
+   "olp": [
+    "Top heading with link",
+    "Child without id"
+   ],
+   "tags": [
+    "alpha",
+    "beta",
+    "gamma",
+    "delta"
+   ],
+   "title": "Grandchild node"
+  },
+  {
+   "aliases": [],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000014",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha"
+   ],
+   "title": "COMMENT Commented heading"
+  },
+  {
+   "aliases": [],
+   "file": "sub/excluded.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000015",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Node inside excluded file"
+  },
+  {
+   "aliases": [],
+   "file": "sub/title-first.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000016",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Heading node in drawerless file"
+  }
+ ]
+}

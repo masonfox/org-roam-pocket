@@ -1,0 +1,330 @@
+// One test group per rule in the note-index spec. IDs are short synthetic
+// strings (the indexer does not require UUIDs), so no UUID-shaped strings live
+// outside fixtures/.
+import { describe, expect, it } from 'vitest';
+import { indexCorpus, indexFile, parseHeading, toRoamIndex, type RoamNode } from '../src/index';
+
+const org = (...lines: string[]) => lines.join('\n') + '\n';
+const nodes = (text: string, file = 'n.org') => indexFile(text, file).nodes;
+const links = (text: string, file = 'n.org') =>
+  indexFile(text, file).links.map(({ source, dest, type }) => ({ source, dest, type }));
+const byId = (ns: RoamNode[], id: string) => ns.find((n) => n.id === id);
+
+describe('file nodes and heading nodes', () => {
+  it('creates a file node from a top drawer with an ID and a title', () => {
+    expect(nodes(org(':PROPERTIES:', ':ID:       f1', ':END:', '#+title: Sample Note'))).toEqual([
+      { id: 'f1', title: 'Sample Note', aliases: [], file: 'n.org', level: 0, olp: null, tags: [] },
+    ]);
+  });
+
+  it('allows blank and comment lines before the file drawer', () => {
+    expect(nodes(org('', '# a comment', ':PROPERTIES:', ':ID: f1', ':END:'))).toHaveLength(1);
+  });
+
+  it('creates no file node when the drawer follows a #+title line', () => {
+    expect(nodes(org('#+title: Late drawer', ':PROPERTIES:', ':ID: f1', ':END:'))).toEqual([]);
+  });
+
+  it('creates no node for an empty :ID:', () => {
+    expect(nodes(org(':PROPERTIES:', ':ID:', ':END:', '#+title: x'))).toEqual([]);
+  });
+
+  it('creates heading nodes, with planning lines allowed before the drawer', () => {
+    const ns = nodes(
+      org(
+        '* First',
+        ':PROPERTIES:',
+        ':ID: h1',
+        ':END:',
+        '** TODO Second',
+        'SCHEDULED: <2026-12-14 Mon>',
+        ':PROPERTIES:',
+        ':ID: h2',
+        ':END:',
+      ),
+    );
+    expect(ns.map((n) => [n.id, n.level, n.title, n.olp])).toEqual([
+      ['h1', 1, 'First', null],
+      ['h2', 2, 'Second', ['First']],
+    ]);
+  });
+
+  it('drops a heading with an ID but an empty title, and the links under it', () => {
+    const text = org(
+      ':PROPERTIES:',
+      ':ID: f1',
+      ':END:',
+      '* ',
+      ':PROPERTIES:',
+      ':ID: h1',
+      ':END:',
+      'see [[id:x1]]',
+    );
+    expect(nodes(text).map((n) => n.id)).toEqual(['f1']);
+    expect(links(text)).toEqual([]);
+  });
+
+  it('treats an unterminated drawer as no drawer', () => {
+    expect(nodes(org(':PROPERTIES:', ':ID: f1'))).toEqual([]);
+  });
+});
+
+describe('titles follow org-roam rules', () => {
+  it('joins multiple #+title lines with a space', () => {
+    expect(
+      nodes(
+        org(':PROPERTIES:', ':ID: f1', ':END:', '#+title: First half', '#+TITLE: second half'),
+      )[0]?.title,
+    ).toBe('First half second half');
+  });
+
+  it('gives a file without #+title an empty title', () => {
+    expect(nodes(org(':PROPERTIES:', ':ID: f1', ':END:', 'body'))[0]?.title).toBe('');
+  });
+
+  it('shows links in titles by their description', () => {
+    expect(
+      nodes(
+        org(
+          ':PROPERTIES:',
+          ':ID: f1',
+          ':END:',
+          '#+title: A [[https://example.com][link]] and [[id:x]]',
+        ),
+      )[0]?.title,
+    ).toBe('A link and id:x');
+  });
+
+  it('drops TODO keyword, priority and tags from heading titles', () => {
+    expect(parseHeading('TODO [#A] Draft the plan :work:')).toEqual({
+      title: 'Draft the plan',
+      tags: ['work'],
+    });
+    expect(parseHeading('DONE Finished')).toEqual({ title: 'Finished', tags: [] });
+    expect(parseHeading('[X] Checked')).toEqual({ title: 'Checked', tags: [] });
+    expect(parseHeading('[#B] Priority only')).toEqual({ title: 'Priority only', tags: [] });
+    expect(parseHeading('TODO')).toEqual({ title: '', tags: [] });
+  });
+
+  it('keeps COMMENT in heading titles', () => {
+    expect(parseHeading('COMMENT Commented heading')).toEqual({
+      title: 'COMMENT Commented heading',
+      tags: [],
+    });
+  });
+
+  it('only strips Doom TODO keywords', () => {
+    expect(parseHeading('LATER Not a keyword').title).toBe('LATER Not a keyword');
+  });
+});
+
+describe('exclusion rules', () => {
+  it('excludes a file node carrying ROAM_EXCLUDE (heading nodes inside are still indexed, as org-roam does)', () => {
+    const text = org(
+      ':PROPERTIES:',
+      ':ID: f1',
+      ':ROAM_EXCLUDE: t',
+      ':END:',
+      'dropped [[id:x1]]',
+      '* Inner',
+      ':PROPERTIES:',
+      ':ID: h1',
+      ':END:',
+      'kept [[id:x2]]',
+    );
+    expect(nodes(text).map((n) => n.id)).toEqual(['h1']);
+    expect(links(text)).toEqual([{ source: 'h1', dest: 'x2', type: 'id' }]);
+  });
+
+  it('excludes a heading carrying ROAM_EXCLUDE; its links fall back to the enclosing node', () => {
+    const text = org(
+      ':PROPERTIES:',
+      ':ID: f1',
+      ':END:',
+      '* Skip',
+      ':PROPERTIES:',
+      ':ID: h1',
+      ':ROAM_EXCLUDE: t',
+      ':END:',
+      '[[id:x1]]',
+    );
+    expect(nodes(text).map((n) => n.id)).toEqual(['f1']);
+    expect(links(text)).toEqual([{ source: 'f1', dest: 'x1', type: 'id' }]);
+  });
+});
+
+describe('tags and inheritance', () => {
+  const text = org(
+    ':PROPERTIES:',
+    ':ID: f1',
+    ':END:',
+    '#+filetags: :person:crypt:',
+    '* Parent :p:crypt:',
+    '** Child :c:',
+    ':PROPERTIES:',
+    ':ID: h1',
+    ':END:',
+  );
+
+  it('gives file nodes only their file tags', () => {
+    expect(byId(nodes(text), 'f1')?.tags).toEqual(['person', 'crypt']);
+  });
+
+  it('lets heading nodes inherit file and ancestor tags except crypt', () => {
+    expect(byId(nodes(text), 'h1')?.tags).toEqual(['person', 'p', 'c']);
+  });
+
+  it('keeps a heading node’s own crypt tag', () => {
+    expect(nodes(org('* Own :crypt:', ':PROPERTIES:', ':ID: h1', ':END:'))[0]?.tags).toEqual([
+      'crypt',
+    ]);
+  });
+
+  it('accumulates several #+filetags lines', () => {
+    expect(
+      nodes(org(':PROPERTIES:', ':ID: f1', ':END:', '#+filetags: :a:', '#+filetags: :b:'))[0]?.tags,
+    ).toEqual(['a', 'b']);
+  });
+});
+
+describe('aliases', () => {
+  it('reads quoted multi-word aliases', () => {
+    expect(
+      nodes(org(':PROPERTIES:', ':ID: f1', ':ROAM_ALIASES: "Sample Alias" short', ':END:'))[0]
+        ?.aliases,
+    ).toEqual(['Sample Alias', 'short']);
+  });
+
+  it('appends values from a ROAM_ALIASES+ property', () => {
+    expect(
+      nodes(org(':PROPERTIES:', ':ID: f1', ':ROAM_ALIASES: one', ':ROAM_ALIASES+: two', ':END:'))[0]
+        ?.aliases,
+    ).toEqual(['one', 'two']);
+  });
+
+  it('falls back to whitespace splitting on an unbalanced quote', () => {
+    expect(
+      nodes(org(':PROPERTIES:', ':ID: f1', ':ROAM_ALIASES: "open alias', ':END:'))[0]?.aliases,
+    ).toEqual(['"open', 'alias']);
+  });
+});
+
+describe('link extraction', () => {
+  const head = [':PROPERTIES:', ':ID: f1', ':END:'];
+  const one = (line: string) => links(org(...head, line));
+
+  it('extracts id, https, roam, file, mailto, fuzzy and custom-id links', () => {
+    expect(
+      one(
+        '[[id:x1][d]] [[https://example.com][e]] [[roam:Some Title]] [[file:a.org]] mailto:a@example.com [[*Heading]] [[#cid]]',
+      ),
+    ).toEqual([
+      { source: 'f1', dest: 'x1', type: 'id' },
+      { source: 'f1', dest: '//example.com', type: 'https' },
+      { source: 'f1', dest: 'Some Title', type: 'roam' },
+      { source: 'f1', dest: 'a.org', type: 'file' },
+      { source: 'f1', dest: 'a@example.com', type: 'mailto' },
+      { source: 'f1', dest: '*Heading', type: 'fuzzy' },
+      { source: 'f1', dest: 'cid', type: 'custom-id' },
+    ]);
+  });
+
+  it('records a link to an unknown scheme as fuzzy', () => {
+    expect(one('[[foo:bar]]')).toEqual([{ source: 'f1', dest: 'foo:bar', type: 'fuzzy' }]);
+  });
+
+  it('handles plain and angle URLs, dropping trailing punctuation', () => {
+    expect(one('see https://example.com/path. and <https://example.com/angle>')).toEqual([
+      { source: 'f1', dest: '//example.com/path', type: 'https' },
+      { source: 'f1', dest: '//example.com/angle', type: 'https' },
+    ]);
+  });
+
+  it('expands link abbreviations before typing them', () => {
+    expect(one('[[github:org-roam/org-roam]] [[wikipedia:Page]]')).toEqual([
+      { source: 'f1', dest: '//github.com/org-roam/org-roam', type: 'https' },
+      { source: 'f1', dest: '//en.wikipedia.org/wiki/Page', type: 'https' },
+    ]);
+  });
+
+  it('types relative paths as file and strips ::search options', () => {
+    expect(one('[[./sub/a.org]] [[file:b.org::12]] [[id:x1::*Heading]]')).toEqual([
+      { source: 'f1', dest: './sub/a.org', type: 'file' },
+      { source: 'f1', dest: 'b.org', type: 'file' },
+      { source: 'f1', dest: 'x1', type: 'id' },
+    ]);
+  });
+
+  it('extracts links from property drawers and #+parent, but not ROAM_REFS or #+transclude', () => {
+    const text = org(
+      ':PROPERTIES:',
+      ':ID: f1',
+      ':ROAM_REFS: https://refs.example.com',
+      ':EXTRA: [[id:x1]]',
+      ':END:',
+      '#+parent: [[id:x2][P]]',
+      '#+transclude: [[id:x3]]',
+    );
+    expect(links(text).map((l) => l.dest)).toEqual(['x1', 'x2']);
+  });
+
+  it('skips links in verbatim, code, comments and fixed-width lines', () => {
+    expect(one('=[[id:x1]]= and ~https://code.example.com~')).toEqual([]);
+    expect(one('# comment [[id:x1]]')).toEqual([]);
+    expect(one(': fixed width [[id:x1]]')).toEqual([]);
+  });
+
+  it('skips links in source, example, export and comment blocks', () => {
+    for (const kind of ['src elisp', 'example', 'export html', 'comment']) {
+      const name = kind.split(' ')[0] as string;
+      expect(links(org(...head, `#+begin_${kind}`, '[[id:x1]]', `#+end_${name}`))).toEqual([]);
+    }
+    expect(
+      links(org(...head, '#+BEGIN_SRC', '[[id:x1]]', '#+END_SRC', '[[id:x2]]')).map((l) => l.dest),
+    ).toEqual(['x2']);
+  });
+
+  it('records links inside a quote block with the enclosing node as source', () => {
+    expect(links(org(...head, '#+begin_quote', 'Quoted [[id:x1][q]]', '#+end_quote'))).toEqual([
+      { source: 'f1', dest: 'x1', type: 'id' },
+    ]);
+  });
+
+  it('attributes links to the nearest enclosing node', () => {
+    const text = org(
+      ...head,
+      '* Node',
+      ':PROPERTIES:',
+      ':ID: h1',
+      ':END:',
+      '** Plain child',
+      '[[id:x1]]',
+      '* Plain top',
+      '[[id:x2]]',
+    );
+    expect(links(text)).toEqual([
+      { source: 'h1', dest: 'x1', type: 'id' },
+      { source: 'f1', dest: 'x2', type: 'id' },
+    ]);
+  });
+
+  it('drops links in a file without a node', () => {
+    expect(links(org('#+title: No node', '[[id:x1]]'))).toEqual([]);
+  });
+
+  it('treats CRLF and lone CR as line ends', () => {
+    expect(nodes(':PROPERTIES:\r\n:ID: f1\r\n:END:\r#+title: T\r\n')[0]?.title).toBe('T');
+  });
+});
+
+describe('corpus', () => {
+  it('sorts nodes by id and links by source, dest, type', () => {
+    const idx = indexCorpus([
+      { path: 'b.org', text: org(':PROPERTIES:', ':ID: b', ':END:', '[[id:z]] [[id:a]]') },
+      { path: 'a.org', text: org(':PROPERTIES:', ':ID: a', ':END:', '[[id:b]]') },
+    ]);
+    const roam = toRoamIndex(idx);
+    expect(roam.nodes.map((n) => n.id)).toEqual(['a', 'b']);
+    expect(roam.links.map((l) => `${l.source}>${l.dest}`)).toEqual(['a>b', 'b>a', 'b>z']);
+  });
+});
