@@ -15,7 +15,8 @@
     "format": "prettier --write .",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "contrast": "node scripts/run-python.mjs apps/web/src/styles/check-contrast.py apps/web/src/styles/tokens.css"
+    "contrast": "node scripts/run-python.mjs apps/web/src/styles/check-contrast.py apps/web/src/styles/tokens.css",
+    "hygiene": "tsx scripts/hygiene.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
