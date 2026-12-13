@@ -44,11 +44,11 @@ The system SHALL derive titles as org-roam does: multiple `#+title` lines are jo
 - **THEN** the node title is `Draft the plan`
 
 ### Requirement: Exclusion rules
-The system SHALL skip hidden directories, honor `ROAM_EXCLUDE` on a file or heading, and ignore non-`.org` files.
+The system SHALL skip hidden directories, honor `ROAM_EXCLUDE` on a file or heading drawer for that node only (as org-roam does), and ignore non-`.org` files.
 
 #### Scenario: Excluded file
 - **WHEN** a file carries `:ROAM_EXCLUDE: t` in its file drawer
-- **THEN** neither the file node nor any heading node inside it is indexed
+- **THEN** the file node is not indexed, but heading nodes inside it (own `:ID:`, no `:ROAM_EXCLUDE:` of their own) ARE indexed, matching org-roam
 
 #### Scenario: Hidden directory
 - **WHEN** an `.org` file lives under a directory whose name starts with a dot
