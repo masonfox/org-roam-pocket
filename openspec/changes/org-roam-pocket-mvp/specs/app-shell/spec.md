@@ -1,0 +1,78 @@
+# Spec Delta
+
+## Purpose
+
+Defines the navigation shell on phone and desktop, the More tab, shared empty and error states, and installability, with room for later areas such as tasks and agenda without a redesign.
+
+## ADDED Requirements
+
+### Requirement: Phone navigation
+The system SHALL show a bottom tab bar of Today, Find, New and More on phones, 56px tall plus the safe-area inset, with an "Add to today" floating action on Today.
+
+#### Scenario: Notch and home indicator
+- **WHEN** the app runs full-screen on a notched iPhone
+- **THEN** no control is hidden under the notch or home indicator
+
+### Requirement: Wide navigation
+The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding Today, Find, New note, a Recent list and the sync status, and SHALL leave room for additional sidebar entries.
+
+#### Scenario: Add an area later
+- **WHEN** a new top-level area is added in a later change
+- **THEN** it appears as one more tab or sidebar entry without altering existing screens
+
+### Requirement: Read and Edit are one surface
+The system SHALL present Read and Edit as a toggle on one note screen rather than separate screens, keeping scroll position when toggling.
+
+#### Scenario: Toggle keeps place
+- **WHEN** the user scrolls halfway down a note and toggles to Edit
+- **THEN** the editor shows the same region of text
+
+### Requirement: More tab
+The system SHALL provide a More tab with the theme setting (System, Light, Sepia, Dark), sync status and details, and app information.
+
+#### Scenario: Sync details
+- **WHEN** the user opens sync details
+- **THEN** it shows the current status, last successful sync time, short revision of the local and remote head, queued count, last error text if any, and a "Sync now" action
+
+#### Scenario: Theme from More
+- **WHEN** the user changes the theme in More
+- **THEN** the change applies immediately
+
+### Requirement: Error state on a screen
+The system SHALL show an error as an in-screen state with a plain sentence and a next action, not only a toast, for a failed note load, a failed push (Not synced) and an unreachable server.
+
+#### Scenario: Server unreachable
+- **WHEN** the API cannot be reached and the note is not cached
+- **THEN** the screen shows "Can't reach the server" with Retry and a link to cached notes
+
+#### Scenario: Not synced detail
+- **WHEN** the status chip shows Not synced and is tapped
+- **THEN** the detail screen explains the cause, lists unpushed files and offers Retry now
+
+### Requirement: Empty states
+The system SHALL use one empty-state component with a plain sentence of why and the next useful action, for Today, Find, MOC lists and Linked-from.
+
+#### Scenario: Empty MOC
+- **WHEN** a MOC has no entries
+- **THEN** the empty state says the map has no notes yet and offers "Add a note to this map"
+
+### Requirement: Installable PWA
+The system SHALL ship a web app manifest, icons, a service worker and a standalone display mode so it installs to the iOS home screen and desktop.
+
+#### Scenario: Add to Home Screen
+- **WHEN** the user adds the app to the iOS home screen
+- **THEN** it opens full-screen with its own icon and no browser chrome
+
+### Requirement: Accessibility baseline
+The system SHALL support dynamic type scaling to 200%, visible keyboard focus, labeled controls, and announce save state changes to screen readers.
+
+#### Scenario: Status announced
+- **WHEN** the status changes from Saving to Saved
+- **THEN** assistive technology announces it politely once
+
+### Requirement: Layout at three sizes
+The system SHALL render usable layouts at 390px (phone), 820px (iPad portrait) and 1280px (desktop) for every screen in the MVP.
+
+#### Scenario: iPad portrait
+- **WHEN** a note is opened at 820px
+- **THEN** the content is a single centered column with a readable line length and the tab bar remains

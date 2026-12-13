@@ -1,0 +1,81 @@
+# Spec Delta
+
+## Purpose
+
+Defines Today: opening or creating a day's journal entry with the correct date ID and title, adding topics quickly, and moving between days. Reaching an add-a-line state in one or two taps is the app's top-ranked principle.
+
+## ADDED Requirements
+
+### Requirement: Journal file shape
+The system SHALL store a day's journal at `journal/<YYYY-MM-DD>.org` with a file-level drawer whose ID is the date (`:ID:       2026-12-13`), `#+title: <title>`, `#+filetags: :journal:daily:`, a blank line, then the entry's topics as `* ` headings.
+
+#### Scenario: New journal file text
+- **WHEN** the first topic `Sample topic` is added on 2026-12-13
+- **THEN** the file `journal/2026-12-13.org` contains the drawer with `:ID:       2026-12-13`, `#+title: December, 13 2026 (Sun)`, `#+filetags: :journal:daily:`, a blank line and `* Sample topic`
+
+### Requirement: Journal title format
+The system SHALL format the journal title as the English month name, a comma, a two-digit day, the four-digit year and the abbreviated weekday in parentheses, e.g. `December, 13 2026 (Sun)`, and SHALL NOT remove the comma.
+
+#### Scenario: Single-digit day
+- **WHEN** the date is 2026-12-05
+- **THEN** the title is `December, 05 2026 (Sat)`
+
+### Requirement: Today screen
+The system SHALL open on Today, showing the day's title, a day stepper (previous day, Today, next day), the entry's topics with their tags and text, and an "Add to today" action reachable in one tap.
+
+#### Scenario: Existing entry
+- **WHEN** today's file exists with several topics
+- **THEN** each topic heading is shown with its tag chips and body, in file order
+
+#### Scenario: Time to first keystroke
+- **WHEN** the app opens and the user taps "Add to today"
+- **THEN** the new-topic field has focus with the keyboard open, within two taps from launch
+
+### Requirement: Empty day
+The system SHALL show, for a day with no file, "Nothing written today yet", a note that the first line creates `journal/<date>.org` with the day's ID and title, and the actions "Start a topic" and "Open yesterday".
+
+#### Scenario: No entry yet
+- **WHEN** today's file does not exist
+- **THEN** the empty state is shown and no file is created until the user adds text
+
+### Requirement: Add a topic
+The system SHALL add a topic as a new top-level `* <heading>` at the end of the file with optional body text beneath, creating the file when it does not exist.
+
+#### Scenario: Append at the end
+- **WHEN** the user adds the topic `Another topic` to an entry that has two topics
+- **THEN** `* Another topic` is the last heading in the file and earlier text is unchanged
+
+### Requirement: Add under an existing topic
+The system SHALL let the user add text under an existing topic, appended at the end of that topic's body before the next heading.
+
+#### Scenario: Append to a topic
+- **WHEN** the user adds a line under the first of two topics
+- **THEN** the line appears after that topic's last body line and before the second heading
+
+### Requirement: Date picker and day stepping
+The system SHALL let the user step to the previous or next day and pick any date, showing the empty state for dates without a file.
+
+#### Scenario: Pick a past date
+- **WHEN** the user picks 2026-11-21 which has a file
+- **THEN** that day's entry opens in Read mode with its title
+
+### Requirement: Date source
+The system SHALL decide "today" from the device's local date at the moment of the action, and SHALL use the date a queued entry was captured on, not the date it syncs.
+
+#### Scenario: Written offline before midnight, synced after
+- **WHEN** text is queued at 23:50 and synced at 00:10 the next day
+- **THEN** it is added to the earlier day's file
+
+### Requirement: Journal link target
+The system SHALL treat the date as the node ID so links to a day are written as `[[id:<YYYY-MM-DD>][<journal title>]]`.
+
+#### Scenario: Link to yesterday
+- **WHEN** the picker inserts yesterday's entry
+- **THEN** the link ID is yesterday's date in `YYYY-MM-DD` form
+
+### Requirement: Existing duplicate IDs
+The system SHALL, when a journal file's ID does not equal its date, leave it unchanged and show it normally, since the Emacs hook repairs it on its next save.
+
+#### Scenario: UUID-ID journal file
+- **WHEN** a journal file has a UUID ID instead of its date
+- **THEN** the app displays it without rewriting the ID

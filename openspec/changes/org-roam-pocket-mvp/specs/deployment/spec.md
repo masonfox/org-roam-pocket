@@ -1,0 +1,89 @@
+# Spec Delta
+
+## Purpose
+
+Defines the deployment shape: one Docker image, one data volume holding the notes clone, a plain env file and a secret key file, health reporting, and network exposure behind Cloudflare Access with no in-app login.
+
+## ADDED Requirements
+
+### Requirement: Single container image
+The system SHALL ship as one Docker image that runs the Node API and serves the built PWA, with git and an SSH client installed, running as a non-root user.
+
+#### Scenario: Start the container
+- **WHEN** the image runs with the documented env file, data volume and secret file
+- **THEN** the app serves the PWA and API on one port and logs a ready message
+
+### Requirement: Image contains no notes
+The system SHALL NOT bake any notes, index files or keys into the image, and the build context SHALL exclude them.
+
+#### Scenario: Image scan
+- **WHEN** the image filesystem is listed
+- **THEN** it contains no `.org` files outside test fixtures and no `*.db` index files
+
+### Requirement: Data volume
+The system SHALL keep all mutable state in one mounted volume at `/data`: the notes clone at `/data/notes`, derived caches at `/data/cache`, and pending conflict copies at `/data/conflicts`.
+
+#### Scenario: First start
+- **WHEN** `/data/notes` does not exist
+- **THEN** the app clones the configured remote into it before serving notes
+
+#### Scenario: Replace the container
+- **WHEN** the container is recreated with the same volume
+- **THEN** unpushed commits and conflict copies are preserved
+
+### Requirement: Configuration names
+The system SHALL read non-secret configuration from an env file named `.env` (keys `NOTES_REMOTE`, `NOTES_BRANCH`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `ROOT_NOTE_PATH`, `PORT`, `TZ`) and the deploy key from a secret file at `/run/secrets/notes_deploy_key` named by `NOTES_DEPLOY_KEY_FILE`.
+
+#### Scenario: Missing required key
+- **WHEN** `NOTES_REMOTE` is not set
+- **THEN** the app exits at start with a message naming the missing variable
+
+#### Scenario: Example file
+- **WHEN** the repository is cloned
+- **THEN** `.env.example` lists every key with placeholder values and no real remote or key
+
+### Requirement: Secret handling
+The system SHALL pin GitHub's SSH host key, never print the secret file or its content, and keep the secret outside the image, the data volume and the repository.
+
+#### Scenario: Log inspection
+- **WHEN** the logs of a full session are searched for key material
+- **THEN** none is present
+
+### Requirement: Health endpoint
+The system SHALL expose `/healthz` returning ok when the API is up and the notes clone is readable, and including the last pull time and unpushed commit count.
+
+#### Scenario: Healthy
+- **WHEN** the notes clone is present
+- **THEN** `/healthz` returns HTTP 200 with those fields
+
+#### Scenario: Clone missing
+- **WHEN** the clone cannot be read
+- **THEN** `/healthz` returns HTTP 503
+
+### Requirement: No in-app authentication
+The system SHALL NOT implement login, sessions or tokens, and SHALL document that it must be reachable only through the Cloudflare tunnel behind a Cloudflare Access policy limited to the owner, with no published host port.
+
+#### Scenario: Compose file
+- **WHEN** the reference compose file is read
+- **THEN** it publishes no host port and attaches the service to the tunnel's network
+
+### Requirement: Read-only fallback
+The system SHALL start in read-only mode when the key is missing or unusable, serving notes from the clone and showing why writes are disabled.
+
+#### Scenario: Key missing
+- **WHEN** the secret file is absent
+- **THEN** reading works, editing and creation are disabled, and More shows "Writes disabled: no deploy key"
+
+### Requirement: Image build and publication
+The system SHALL build the image in CI on every pull request and publish it on pushes to `main` to a public registry, tagged with the commit SHA and `latest`.
+
+#### Scenario: PR build
+- **WHEN** a pull request changes the Dockerfile
+- **THEN** CI builds the image and fails the check if the build fails
+
+### Requirement: Time zone
+The system SHALL use the `TZ` value only for server-side timestamps, and the device's local time for journal dates and `#+created` of device-initiated actions.
+
+#### Scenario: Phone in a different zone than the server
+- **WHEN** the phone's local date differs from the server's
+- **THEN** the journal day follows the phone's date

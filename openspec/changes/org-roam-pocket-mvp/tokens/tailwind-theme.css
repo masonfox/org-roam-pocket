@@ -1,0 +1,38 @@
+/* Tailwind v4 theme block. Maps utilities to the CSS custom properties in
+ * tokens.css so themes swap on [data-theme] with no rebuild.
+ * Utilities: bg-surface text-ink border-border text-accent text-status-queued ... */
+@import "tailwindcss";
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+
+  --color-status-saved: var(--status-saved);
+  --color-status-saving: var(--status-saving);
+  --color-status-queued: var(--status-queued);
+  --color-status-conflict: var(--status-conflict);
+  --color-status-error: var(--status-error);
+
+  --color-org-todo: var(--org-todo);
+  --color-org-done: var(--org-done);
+  --color-org-tag: var(--org-tag);
+  --color-org-link: var(--org-link);
+  --color-org-date: var(--org-date);
+  --color-org-meta: var(--org-meta);
+
+  --font-reading: var(--font-reading);
+  --font-ui: var(--font-ui);
+  --font-code: var(--font-code);
+
+  --radius-sm: 4px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --shadow-sheet: var(--elev-1);
+  --spacing: 4px;
+}
