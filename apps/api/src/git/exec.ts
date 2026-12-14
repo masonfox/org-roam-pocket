@@ -1,0 +1,122 @@
+/**
+ * The only place the app starts a `git` process. Every call goes through
+ * {@link runGit}, which runs the system git with a fixed, isolated
+ * environment: no user or system config (so hooks, signing, autocrlf and
+ * aliases on the host cannot change behavior), no prompts, literal pathspecs.
+ */
+import { spawn } from 'node:child_process';
+
+export interface GitResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface GitEnvOptions {
+  /** Value for GIT_SSH_COMMAND (deploy key, pinned host keys); omitted when undefined. */
+  sshCommand?: string | undefined;
+  /** Extra variables (author and committer identity). */
+  extra?: Record<string, string>;
+}
+
+/** Config forced on every invocation (`git -c ...`), ahead of the subcommand. */
+const FIXED_CONFIG = [
+  'core.autocrlf=false',
+  'core.eol=lf',
+  'core.safecrlf=false',
+  'core.quotePath=false',
+  'commit.gpgSign=false',
+  'tag.gpgSign=false',
+  'rebase.autoStash=false',
+  'pull.rebase=true',
+  'advice.detachedHead=false',
+  'init.defaultBranch=main',
+];
+
+export function gitEnv(opts: GitEnvOptions = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  // Keep the host environment (PATH, HOME, SYSTEMROOT on Windows) minus any GIT_*
+  // and SSH_* variables, which could redirect the repository or the credentials.
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!/^(GIT_|SSH_)/i.test(k)) env[k] = v;
+  }
+  Object.assign(env, {
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_LITERAL_PATHSPECS: '1',
+    GIT_OPTIONAL_LOCKS: '0',
+    LC_ALL: 'C',
+    LANGUAGE: 'C',
+  });
+  if (opts.sshCommand !== undefined) env.GIT_SSH_COMMAND = opts.sshCommand;
+  if (opts.extra) Object.assign(env, opts.extra);
+  return env;
+}
+
+export interface RunOptions extends GitEnvOptions {
+  cwd: string;
+  /** Text written to git's stdin. */
+  input?: string;
+}
+
+/** Full argument vector passed to the git binary for `args`. */
+export function gitArgv(args: readonly string[]): string[] {
+  return [...FIXED_CONFIG.flatMap((c) => ['-c', c]), ...args];
+}
+
+/** Runs `git <args>` and resolves with its exit code and output; never rejects on a non-zero exit. */
+export function runGit(args: readonly string[], opts: RunOptions): Promise<GitResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', gitArgv(args), {
+      cwd: opts.cwd,
+      env: gitEnv(opts),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on('data', (b: Buffer) => out.push(b));
+    child.stderr.on('data', (b: Buffer) => err.push(b));
+    child.on('error', reject);
+    child.on('close', (code) =>
+      resolve({
+        code: code ?? -1,
+        stdout: Buffer.concat(out).toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8'),
+      }),
+    );
+    child.stdin.end(opts.input ?? '');
+  });
+}
+
+/** Single-quotes a value for the POSIX shell that git uses to run GIT_SSH_COMMAND. */
+export function shellQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * GIT_SSH_COMMAND for the deploy key: only that key, host keys checked
+ * strictly against the pinned known_hosts file, never interactive.
+ */
+export function sshCommand(keyFile: string, knownHostsFile: string): string {
+  return [
+    'ssh',
+    '-i',
+    shellQuote(keyFile),
+    '-o',
+    'IdentitiesOnly=yes',
+    '-o',
+    'IdentityAgent=none',
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    `UserKnownHostsFile=${shellQuote(knownHostsFile)}`,
+    '-o',
+    'GlobalKnownHostsFile=/dev/null',
+    '-o',
+    'UpdateHostKeys=no',
+  ].join(' ');
+}

@@ -1,0 +1,520 @@
+/**
+ * Git layer (task 2.2; design D4; `sync-and-conflict` spec).
+ *
+ * The app owns one clone of the notes repo. Every operation runs through one
+ * {@link SerialQueue}, so two requests never run git at the same time. A save:
+ *
+ *   1. fetch; 2. bring the local branch on top of `origin/<branch>` (fast-forward,
+ *   or rebase commits not yet pushed); 3. write the file and commit it as the app
+ *   identity with a `#pocket:` message; 4. push as a fast-forward. When the push
+ *   is rejected because the remote moved, repeat fetch, rebase and push up to
+ *   `pushRetries` more times, then report Not synced.
+ *
+ * Pushes are never forced and published history is never rewritten. A rebase
+ * that cannot complete is aborted, the conflicting texts are handed to the
+ * {@link ConflictSink}, and nothing is pushed.
+ */
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { runGit, type GitResult } from './exec';
+import { commitMessage, type CommitTrailers } from './message';
+import { SerialQueue } from './queue';
+
+export type FailureCause =
+  'rejected' | 'authentication' | 'network' | 'repository unavailable' | 'unknown';
+
+/** One plain sentence per cause, safe to show and log (never raw git output). */
+export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
+  rejected: 'The repository rejected the push.',
+  authentication: 'The repository refused the deploy key.',
+  network: 'The repository could not be reached over the network.',
+  'repository unavailable': 'The repository is unavailable.',
+  unknown: 'Git failed for an unknown reason.',
+};
+
+/** Classifies git's stderr from a fetch, push or clone. */
+export function classifyFailure(stderr: string): FailureCause {
+  if (/\[(?:remote )?rejected\]|non-fast-forward|fetch first|stale info/i.test(stderr))
+    return 'rejected';
+  if (
+    /Permission denied|Authentication failed|publickey|Host key verification failed|could not read Username|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(
+      stderr,
+    )
+  )
+    return 'authentication';
+  if (
+    /Could not resolve host|Connection (?:timed out|refused|reset|closed)|Network is unreachable|Operation timed out|early EOF|unable to access|No route to host/i.test(
+      stderr,
+    )
+  )
+    return 'network';
+  if (
+    /Repository not found|does not appear to be a git repository|not a git repository|No such file or directory|could not read from remote repository/i.test(
+      stderr,
+    )
+  )
+    return 'repository unavailable';
+  return 'unknown';
+}
+
+/** What the other side of a conflict looked like, for the conflict view. */
+export interface ConflictInput {
+  /** File path relative to the notes root. */
+  path: string;
+  /** Common ancestor text, or null when the file did not exist there. */
+  base: string | null;
+  /** The app user's text. */
+  mine: string;
+  /** The remote's current text, or null when the remote deleted the file. */
+  theirs: string | null;
+  baseRev: string | null;
+  theirsRev: string;
+  /** Subject and committer time of the last remote commit touching the file. */
+  theirsSubject: string;
+  theirsTime: string;
+  device?: string | undefined;
+}
+
+/** Where conflicting versions go (task 2.4 stores them on disk). */
+export interface ConflictSink {
+  capture(input: ConflictInput): Promise<string>;
+}
+
+/** Keeps conflicts in memory only (tests and the read-only app). */
+export class MemoryConflictSink implements ConflictSink {
+  readonly items: (ConflictInput & { id: string })[] = [];
+  async capture(input: ConflictInput): Promise<string> {
+    const id = `c${this.items.length + 1}`;
+    this.items.push({ ...input, id });
+    return id;
+  }
+}
+
+export interface SyncError {
+  cause: FailureCause;
+  message: string;
+  at: Date;
+}
+
+export type SaveResult =
+  | { status: 'saved'; rev: string; changed: boolean }
+  | { status: 'not-synced'; rev: string; cause: FailureCause; message: string }
+  | { status: 'conflict'; conflictId: string; path: string };
+
+export type SyncResult =
+  | { status: 'synced'; rev: string; changed: boolean }
+  | { status: 'not-synced'; rev: string | null; cause: FailureCause; message: string }
+  | { status: 'conflict'; conflictIds: string[]; rev: string };
+
+export interface SaveOptions extends CommitTrailers {
+  /** Revision the client edited from; enables the three-way merge (task 2.4). */
+  baseRev?: string | undefined;
+}
+
+export interface NotesRepoOptions {
+  /** Working directory of the clone (e.g. /data/notes). */
+  dir: string;
+  remote: string;
+  branch: string;
+  author: { name: string; email: string };
+  /** GIT_SSH_COMMAND for the deploy key; omitted for read-only or local remotes. */
+  sshCommand?: string | undefined;
+  conflicts?: ConflictSink;
+  /** Extra fetch, rebase and push rounds after a rejected push (spec: 3). */
+  pushRetries?: number;
+  now?: () => Date;
+  /** Test hooks. */
+  hooks?: { beforePush?: (attempt: number) => Promise<void> };
+}
+
+export class GitError extends Error {
+  constructor(
+    readonly command: string,
+    readonly result: GitResult,
+  ) {
+    super(`git ${command} failed with exit code ${result.code}`);
+    this.name = 'GitError';
+  }
+  get failure(): FailureCause {
+    return classifyFailure(this.result.stderr);
+  }
+}
+
+export class PathError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PathError';
+  }
+}
+
+/** Accepts only a plain relative `.org` path inside the clone (no `..`, no `.git`). */
+export function assertNotePath(path: string): void {
+  const parts = path.split('/');
+  if (
+    path === '' ||
+    path.includes('\\') ||
+    path.includes('\0') ||
+    path.startsWith('/') ||
+    /^[A-Za-z]:/.test(path) ||
+    !path.endsWith('.org') ||
+    parts.some((p) => p === '' || p === '.' || p === '..' || p.toLowerCase() === '.git')
+  ) {
+    throw new PathError('not a note path inside the repository');
+  }
+}
+
+export class NotesRepo {
+  readonly dir: string;
+  readonly branch: string;
+  private readonly remote: string;
+  private readonly author: { name: string; email: string };
+  private readonly sshCommand: string | undefined;
+  private readonly conflicts: ConflictSink;
+  private readonly pushRetries: number;
+  private readonly now: () => Date;
+  private readonly hooks: NonNullable<NotesRepoOptions['hooks']>;
+  private readonly queue = new SerialQueue();
+
+  lastPullAt: Date | null = null;
+  lastPushAt: Date | null = null;
+  lastError: SyncError | null = null;
+
+  constructor(o: NotesRepoOptions) {
+    this.dir = o.dir;
+    this.remote = o.remote;
+    this.branch = o.branch;
+    this.author = o.author;
+    this.sshCommand = o.sshCommand;
+    this.conflicts = o.conflicts ?? new MemoryConflictSink();
+    this.pushRetries = o.pushRetries ?? 3;
+    this.now = o.now ?? (() => new Date());
+    this.hooks = o.hooks ?? {};
+  }
+
+  private get remoteRef(): string {
+    return `origin/${this.branch}`;
+  }
+
+  private identityEnv(): Record<string, string> {
+    return {
+      GIT_AUTHOR_NAME: this.author.name,
+      GIT_AUTHOR_EMAIL: this.author.email,
+      GIT_COMMITTER_NAME: this.author.name,
+      GIT_COMMITTER_EMAIL: this.author.email,
+    };
+  }
+
+  /** Runs git in the clone. Every command the repo issues passes through here. */
+  protected git(args: readonly string[], input?: string, cwd = this.dir): Promise<GitResult> {
+    return runGit(args, {
+      cwd,
+      sshCommand: this.sshCommand,
+      extra: this.identityEnv(),
+      ...(input === undefined ? {} : { input }),
+    });
+  }
+
+  private async gitOk(args: readonly string[], input?: string): Promise<string> {
+    const r = await this.git(args, input);
+    if (r.code !== 0) throw new GitError(args[0] ?? '', r);
+    return r.stdout;
+  }
+
+  private fail(cause: FailureCause): SyncError {
+    this.lastError = { cause, message: CAUSE_MESSAGES[cause], at: this.now() };
+    return this.lastError;
+  }
+
+  /** True when the clone exists (has a `.git` directory). */
+  get cloned(): boolean {
+    return existsSync(join(this.dir, '.git'));
+  }
+
+  /**
+   * Clones the remote into `dir` when it is not a clone yet (first start), and
+   * aborts a rebase left over from a crash. Safe to call on every start.
+   */
+  ensureClone(): Promise<void> {
+    return this.queue.run(async () => {
+      if (this.cloned) {
+        if (
+          existsSync(join(this.dir, '.git', 'rebase-merge')) ||
+          existsSync(join(this.dir, '.git', 'rebase-apply'))
+        ) {
+          await this.git(['rebase', '--abort']);
+        }
+        return;
+      }
+      await mkdir(dirname(this.dir), { recursive: true });
+      const r = await this.git(
+        [
+          'clone',
+          '--no-tags',
+          '--single-branch',
+          '--branch',
+          this.branch,
+          '--',
+          this.remote,
+          this.dir,
+        ],
+        undefined,
+        dirname(this.dir),
+      );
+      if (r.code !== 0) {
+        this.fail(classifyFailure(r.stderr));
+        throw new GitError('clone', r);
+      }
+      this.lastPullAt = this.now();
+    });
+  }
+
+  /** Current local HEAD commit. */
+  async head(): Promise<string> {
+    return (await this.gitOk(['rev-parse', '--verify', 'HEAD'])).trim();
+  }
+
+  /** Commits on the local branch not yet on the remote branch. */
+  async unpushedCount(): Promise<number> {
+    const r = await this.git(['rev-list', '--count', `${this.remoteRef}..HEAD`]);
+    return r.code === 0 ? Number(r.stdout.trim()) : 0;
+  }
+
+  /** Text of `path` at `rev`, or null when it does not exist there. */
+  async readAt(rev: string, path: string): Promise<string | null> {
+    const r = await this.git(['cat-file', 'blob', `${rev}:${path}`]);
+    return r.code === 0 ? r.stdout : null;
+  }
+
+  /** Fetch, then bring the local branch on top of the remote and push anything unpushed. */
+  sync(): Promise<SyncResult> {
+    return this.queue.run(() => this.syncLocked());
+  }
+
+  /**
+   * Saves `text` to `path` (relative to the notes root) as one commit and pushes
+   * it as a fast-forward. Queued behind any running git operation.
+   */
+  save(path: string, text: string, opts: SaveOptions = {}): Promise<SaveResult> {
+    assertNotePath(path);
+    return this.queue.run(() => this.saveLocked(path, text, opts));
+  }
+
+  private async fetch(): Promise<SyncError | null> {
+    const r = await this.git(['fetch', '--no-tags', 'origin']);
+    if (r.code !== 0) return this.fail(classifyFailure(r.stderr));
+    return null;
+  }
+
+  private async lastCommitTouching(rev: string, path: string) {
+    const out = await this.gitOk(['log', '-1', '--format=%H%x00%s%x00%cI', rev, '--', path]);
+    const [sha = '', subject = '', time = ''] = out.trim().split('\0');
+    return { sha, subject, time };
+  }
+
+  /**
+   * Puts the local branch on top of `origin/<branch>`: a fast-forward when there
+   * is nothing local, otherwise a rebase of the local commits. When the rebase
+   * stops on a conflict it is aborted; each file both sides changed goes to the
+   * conflict sink, files only the app changed are committed again on top of the
+   * remote, and the local branch ends on the remote commit, so nothing that
+   * conflicts is pushed.
+   */
+  private async rebaseOntoRemote(): Promise<{ conflictIds: string[] }> {
+    const ahead = Number(
+      (await this.gitOk(['rev-list', '--count', `${this.remoteRef}..HEAD`])).trim(),
+    );
+    if (ahead === 0) {
+      await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
+      return { conflictIds: [] };
+    }
+    const rebase = await this.git(['rebase', '--quiet', this.remoteRef]);
+    if (rebase.code === 0) return { conflictIds: [] };
+
+    const base = (await this.gitOk(['merge-base', 'HEAD', this.remoteRef])).trim();
+    // While a rebase is stopped HEAD is detached: compare against the local branch.
+    await this.gitOk(['rebase', '--abort']);
+    const mineRev = (await this.gitOk(['rev-parse', '--verify', 'HEAD'])).trim();
+    const theirsRev = (await this.gitOk(['rev-parse', '--verify', this.remoteRef])).trim();
+    const changed = async (rev: string) =>
+      new Set(
+        (await this.gitOk(['diff', '--name-only', '--no-renames', '-z', base, rev]))
+          .split('\0')
+          .filter(Boolean),
+      );
+    const mineFiles = await changed(mineRev);
+    const theirFiles = await changed(theirsRev);
+
+    const conflictIds: string[] = [];
+    const localOnly: { path: string; text: string | null }[] = [];
+    for (const path of [...mineFiles].sort()) {
+      const mine = await this.readAt(mineRev, path);
+      if (!theirFiles.has(path)) {
+        localOnly.push({ path, text: mine });
+        continue;
+      }
+      const theirs = await this.readAt(theirsRev, path);
+      if (mine === theirs) continue; // both made the same change
+      const last = await this.lastCommitTouching(theirsRev, path);
+      conflictIds.push(
+        await this.conflicts.capture({
+          path,
+          base: await this.readAt(base, path),
+          mine: mine ?? '',
+          theirs,
+          baseRev: base,
+          theirsRev,
+          theirsSubject: last.subject,
+          theirsTime: last.time,
+        }),
+      );
+    }
+
+    // Move the local branch back to the common ancestor (kept: nothing in the
+    // work tree is lost, the captured texts are on disk) and fast-forward it.
+    await this.gitOk(['reset', '--keep', base]);
+    await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
+    const writable = localOnly.filter((f) => f.text !== null) as { path: string; text: string }[];
+    if (writable.length > 0) {
+      for (const f of writable) await this.writeWorktree(f.path, f.text);
+      await this.commit(
+        writable.map((f) => f.path),
+        {},
+      );
+    }
+    return { conflictIds };
+  }
+
+  private async writeWorktree(path: string, text: string): Promise<void> {
+    const abs = join(this.dir, ...path.split('/'));
+    await mkdir(dirname(abs), { recursive: true });
+    await writeFile(abs, text, 'utf8');
+  }
+
+  private async commit(paths: readonly string[], trailers: CommitTrailers): Promise<void> {
+    await this.gitOk(['add', '--', ...paths]);
+    await this.gitOk(
+      ['commit', '--quiet', '--no-verify', '--file=-'],
+      commitMessage(paths, this.now(), trailers),
+    );
+  }
+
+  private async push(): Promise<GitResult> {
+    const ref = `refs/heads/${this.branch}`;
+    return this.git(['push', '--porcelain', 'origin', `${ref}:${ref}`]);
+  }
+
+  /**
+   * Pushes HEAD as a fast-forward; on a non-fast-forward rejection fetches,
+   * rebases and tries again, at most `pushRetries` more times.
+   */
+  private async pushWithRetries(): Promise<
+    | { status: 'pushed' }
+    | { status: 'not-synced'; error: SyncError }
+    | { status: 'conflict'; conflictIds: string[] }
+  > {
+    for (let attempt = 0; ; attempt++) {
+      await this.hooks.beforePush?.(attempt);
+      const r = await this.push();
+      if (r.code === 0) {
+        this.lastPushAt = this.now();
+        this.lastError = null;
+        return { status: 'pushed' };
+      }
+      const output = `${r.stdout}\n${r.stderr}`;
+      const cause = classifyFailure(output);
+      const retryable = cause === 'rejected' && !/\[remote rejected\]/.test(output);
+      if (!retryable || attempt >= this.pushRetries) {
+        return { status: 'not-synced', error: this.fail(cause) };
+      }
+      const fetchError = await this.fetch();
+      if (fetchError) return { status: 'not-synced', error: fetchError };
+      const { conflictIds } = await this.rebaseOntoRemote();
+      if (conflictIds.length > 0) return { status: 'conflict', conflictIds };
+      this.lastPullAt = this.now();
+    }
+  }
+
+  private async syncLocked(): Promise<SyncResult> {
+    if (!this.cloned) {
+      return {
+        status: 'not-synced',
+        rev: null,
+        ...{ cause: 'repository unavailable', message: CAUSE_MESSAGES['repository unavailable'] },
+      };
+    }
+    const before = await this.head();
+    const fetchError = await this.fetch();
+    if (fetchError) {
+      return {
+        status: 'not-synced',
+        rev: before,
+        cause: fetchError.cause,
+        message: fetchError.message,
+      };
+    }
+    const { conflictIds } = await this.rebaseOntoRemote();
+    this.lastPullAt = this.now();
+    if (conflictIds.length > 0) return { status: 'conflict', conflictIds, rev: await this.head() };
+    if ((await this.unpushedCount()) > 0) {
+      const pushed = await this.pushWithRetries();
+      if (pushed.status === 'not-synced') {
+        return {
+          status: 'not-synced',
+          rev: await this.head(),
+          cause: pushed.error.cause,
+          message: pushed.error.message,
+        };
+      }
+      if (pushed.status === 'conflict') {
+        return { status: 'conflict', conflictIds: pushed.conflictIds, rev: await this.head() };
+      }
+    }
+    this.lastError = null;
+    const rev = await this.head();
+    return { status: 'synced', rev, changed: rev !== before };
+  }
+
+  private async saveLocked(path: string, text: string, opts: SaveOptions): Promise<SaveResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    // Offline is not fatal: the commit stays local and is pushed later.
+    const fetchError = await this.fetch();
+    if (!fetchError) {
+      await this.rebaseOntoRemote();
+      this.lastPullAt = this.now();
+    }
+
+    const resolved = { text };
+    const current = await this.readAt('HEAD', path);
+    if (current !== resolved.text) {
+      await this.writeWorktree(path, resolved.text);
+      await this.commit([path], opts);
+    }
+    const changed = current !== resolved.text;
+
+    if (fetchError) {
+      return {
+        status: 'not-synced',
+        rev: await this.head(),
+        cause: fetchError.cause,
+        message: fetchError.message,
+      };
+    }
+    if (!changed && (await this.unpushedCount()) === 0) {
+      return { status: 'saved', rev: await this.head(), changed: false };
+    }
+    const pushed = await this.pushWithRetries();
+    if (pushed.status === 'conflict') {
+      return { status: 'conflict', conflictId: pushed.conflictIds[0] ?? '', path };
+    }
+    if (pushed.status === 'not-synced') {
+      return {
+        status: 'not-synced',
+        rev: await this.head(),
+        cause: pushed.error.cause,
+        message: pushed.error.message,
+      };
+    }
+    return { status: 'saved', rev: await this.head(), changed };
+  }
+}
