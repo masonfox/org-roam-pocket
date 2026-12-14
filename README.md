@@ -11,7 +11,7 @@ Status: in development. The org-roam indexer (`packages/org`), the API (`apps/ap
 - `npm run dev -w @org-roam-pocket/web`: Vite dev server; `/` is the app, `/stories.html` the component story page.
 - `npm run dev:fixtures`: the real API over the invented notes in `fixtures/read-view/` (writes disabled) plus the Vite dev server; see [docs/run-read-view.md](docs/run-read-view.md).
 - `npm run build -w @org-roam-pocket/web`: production build into `apps/web/dist/`.
-- `npm run screenshots`: builds the app and regenerates [`docs/screenshots/batch3/`](docs/screenshots/batch3/) with Playwright (run `npx playwright install chromium` once). It also checks the no-flash first paint and 44px touch targets.
+- `npm run screenshots`: builds the app and regenerates [`docs/screenshots/batch3/`](docs/screenshots/batch3/), [`batch4/`](docs/screenshots/batch4/) and [`batch5/`](docs/screenshots/batch5/) with Playwright (run `npx playwright install chromium` once; harness details in [docs/run-read-view.md](docs/run-read-view.md)). It also checks the no-flash first paint and 44px touch targets.
 - Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css); `npm run lint` rejects color literals anywhere else (`local/no-color-literals`).
 
 ## No real notes in this repo
