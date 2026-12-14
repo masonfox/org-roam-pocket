@@ -263,18 +263,6 @@ interface OpenBlock {
   end: number;
 }
 
-/** First index in ascending `xs` greater than `x`. */
-function firstAfter(xs: readonly number[], x: number): number | undefined {
-  let lo = 0;
-  let hi = xs.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if ((xs[mid] as number) <= x) lo = mid + 1;
-    else hi = mid;
-  }
-  return xs[lo];
-}
-
 /** Index one file's text. `file` is its path relative to the notes root. */
 export function indexFile(text: string, file: string): FileIndex {
   // Universal newlines, as the spike read files in Python text mode: CRLF and a
@@ -313,6 +301,17 @@ export function indexFile(text: string, file: string): FileIndex {
   // first closer lies inside the current section and immediate parent element
   // (org-element); otherwise the opener is a paragraph line.
   const closers = new Map<string, number[]>();
+  // Forward-only cursor into each name's closers: openers are visited in line
+  // order, so each closer is skipped at most once (linear overall).
+  const cursors = new Map<string, number>();
+  const nextCloser = (name: string, after: number): number | undefined => {
+    const at = closers.get(name);
+    if (!at) return undefined;
+    let c = cursors.get(name) ?? 0;
+    while (c < at.length && (at[c] as number) <= after) c++;
+    cursors.set(name, c);
+    return at[c];
+  };
   const nextHeading = new Array<number>(lines.length + 1).fill(lines.length);
   for (let k = lines.length - 1; k >= 0; k--) {
     const line = lines[k] as string;
@@ -406,7 +405,7 @@ export function indexFile(text: string, file: string): FileIndex {
           : null;
     if (name !== null) {
       const limit = inner ? inner.end : (nextHeading[i] as number);
-      const end = firstAfter(closers.get(name) ?? [], i);
+      const end = nextCloser(name, i);
       if (end !== undefined && end < limit) {
         blocks.push({ name, end });
         lineKind[i] = 'raw';
