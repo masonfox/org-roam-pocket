@@ -108,7 +108,12 @@ export function compare(truth: IndexData, cand: IndexData): Report {
   const files = multisetDiff(truth.files, cand.files, (f) => f);
   const tn = new Map(truth.nodes.map((n) => [n.id, n]));
   const cn = new Map(cand.nodes.map((n) => [n.id, n]));
-  const nodes = multisetDiff([...tn.keys()], [...cn.keys()], (id) => id);
+  // Multiset over the original rows: a duplicated id counts as extra (or missing).
+  const nodes = multisetDiff(
+    truth.nodes.map((n) => n.id),
+    cand.nodes.map((n) => n.id),
+    (id) => id,
+  );
 
   const fields: FieldDiff[] = [];
   for (const id of [...tn.keys()].sort(compareCodePoints)) {

@@ -53,6 +53,17 @@ describe('compare', () => {
     expect(r.links.extra).toHaveLength(1);
   });
 
+  it('counts a duplicated node row as extra (and a duplicated truth row as missing)', () => {
+    const cand = base();
+    cand.nodes.push({ ...cand.nodes[1]! });
+    const r = compare(base(), cand);
+    expect(r.nodes.extra).toEqual(['n2']);
+    expect(r.mismatches).toBe(1);
+    const back = compare(cand, base());
+    expect(back.nodes.missing).toEqual(['n2']);
+    expect(back.mismatches).toBe(1);
+  });
+
   it('reports missing and extra nodes, files and differing fields', () => {
     const cand = base();
     cand.files = ['a.org', 'c.org'];
