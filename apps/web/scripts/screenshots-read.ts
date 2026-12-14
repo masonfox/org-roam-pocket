@@ -195,12 +195,13 @@ async function checkLayout(
     const ok =
       got.read &&
       got.backlinksVisible &&
+      got.bodyVisible &&
       (wide
         ? got.outlineVisible &&
           got.outlineLeft >= got.bodyRight &&
           got.backlinksLeft >= got.bodyRight &&
           got.outlineTop < got.viewportHeight
-        : !got.outlineVisible && got.bodyVisible && got.backlinksTop >= got.bodyBottom);
+        : !got.outlineVisible && got.backlinksTop >= got.bodyBottom);
     if (!ok) throw new Error(`read-view layout check failed at ${width}px: ${JSON.stringify(got)}`);
     console.log(
       `layout ok at ${width}px: Read mode, ${wide ? 'outline and backlinks in the column right of the body' : 'outline hidden, backlinks below the body'}`,
