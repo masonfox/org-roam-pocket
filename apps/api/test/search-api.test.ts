@@ -356,6 +356,26 @@ describe('GET /api/search', () => {
     expect(relative(r!.appDir, fts!.path!).startsWith('..')).toBe(true);
   });
 
+  it('is 503 for a cache the current index was not built with', async () => {
+    await start();
+    // A later start whose clone or build failed: the cache from before is still on disk.
+    const unbuilt = new ServedIndex(repo.dir, fts!);
+    const stale = buildApp({ repo, index: unbuilt, writes: WRITES_ON });
+    try {
+      for (const q of ['roadmap', 'x']) {
+        const res = await stale.inject({ method: 'GET', url: `/api/search?q=${q}` });
+        expect(res.statusCode).toBe(503);
+      }
+    } finally {
+      await stale.close();
+    }
+    // A store that describes another commit than the served index is not searched either.
+    expect((await search('roadmap')).status).toBe(200);
+    fts!.sync('f'.repeat(40), [], []);
+    expect((await search('roadmap')).status).toBe(503);
+    expect((await search('x')).status).toBe(503);
+  });
+
   it('is 503 without FTS5 and /healthz stays 200', async () => {
     await start();
     fts!.close(); // stands in for a Node build without FTS5

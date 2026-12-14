@@ -69,19 +69,33 @@ export function registerSearch(app: FastifyInstance, index: ServedIndex): void {
     { schema: { querystring: QUERY_SCHEMA } },
     async (req, reply) => {
       const fts = index.fts;
-      if (!fts?.available) {
+      // Only a store synced by this index's last rebuild answers: a cache left by
+      // an earlier start (clone or build failed since) is never searched.
+      const synced = index.ftsResult === 'rebuilt' || index.ftsResult === 'reused';
+      if (!fts?.available || !synced) {
         return reply.code(503).send({ error: 'search unavailable' });
       }
       const { q, offset, limit } = req.query;
       const sq = sanitizeQuery(q);
-      const rev = fts.rev;
-      const base = { rev, query: sq.words.join(' '), offset };
-      if (sq.match === null) {
-        const res: SearchResponse = { ...base, total: 0, groups: [], tooShort: true };
-        return res;
-      }
+      const query = sq.words.join(' ');
+      let rev;
       let page;
       try {
+        rev = fts.rev;
+        if (rev !== index.rev) {
+          return reply.code(503).send({ error: 'search unavailable' });
+        }
+        if (sq.match === null) {
+          const res: SearchResponse = {
+            rev,
+            query,
+            offset,
+            total: 0,
+            groups: [],
+            tooShort: true,
+          };
+          return res;
+        }
         page = fts.search(sq.match, offset, limit);
       } catch (err) {
         // Never log the query (note text the user typed) or SQLite's message.
@@ -98,7 +112,13 @@ export function registerSearch(app: FastifyInstance, index: ServedIndex): void {
           hits: g.hits,
         };
       });
-      const res: SearchResponse = { ...base, total: page.total, groups };
+      const res: SearchResponse = {
+        rev,
+        query,
+        offset,
+        total: page.total,
+        groups,
+      };
       return res;
     },
   );
