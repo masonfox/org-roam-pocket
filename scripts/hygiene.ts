@@ -12,10 +12,11 @@
  * ID or key that slipped in is not copied into public CI logs. Paths in findings
  * have UUID-shaped substrings redacted and control characters escaped.
  *
- * In CI (`GITHUB_ACTIONS` or `CI` set) the path rules `org-outside-fixtures`
- * and `index-file` print a placeholder and the file extension instead of the
- * path, since a stray note's file name can carry a private title. Locally the
- * full (redacted) path is printed so the file can be found.
+ * In CI (`GITHUB_ACTIONS` or `CI` set) every finding for a file that matches
+ * the path rules `org-outside-fixtures` or `index-file` prints a placeholder and
+ * the file extension instead of the path (rule and line are kept), since a
+ * stray note's file name can carry a private title. Locally the full (redacted)
+ * path is printed so the file can be found.
  *
  * CLI: `npm run hygiene` checks the git tree (tracked plus untracked, non-ignored files).
  */
@@ -121,7 +122,7 @@ export function redactPath(path: string): string {
   );
 }
 
-/** Rules whose finding is the file name itself: withheld in CI output. */
+/** Path rules that make a file's name private: withheld in CI for every finding of that file. */
 const PATH_WITHHELD_RULES: ReadonlySet<Rule> = new Set(['org-outside-fixtures', 'index-file']);
 
 /** True in CI (`GITHUB_ACTIONS` or `CI` set), where output is public. */
@@ -137,10 +138,15 @@ function fileExtension(path: string): string {
   return dot < 0 ? '' : name.slice(dot);
 }
 
-/** One finding as a log line; `ci` withholds paths for the path rules. */
+/** True when `path` itself matches a path rule whose file name is withheld in CI. */
+function isWithheldPath(path: string): boolean {
+  return checkPath(path).some((f) => PATH_WITHHELD_RULES.has(f.rule));
+}
+
+/** One finding as a log line; `ci` withholds the path of any file matching a withheld path rule. */
 export function formatFinding(f: Finding, ci: boolean = isCi()): string {
   const where =
-    ci && PATH_WITHHELD_RULES.has(f.rule)
+    ci && isWithheldPath(f.path)
       ? `<path withheld> (${redactPath(fileExtension(f.path))})`
       : redactPath(f.path);
   return `hygiene: ${f.rule}: ${where}${f.line === undefined ? '' : `:${f.line}`}: ${f.message}`;

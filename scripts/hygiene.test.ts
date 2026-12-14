@@ -97,6 +97,23 @@ describe('hygiene', () => {
     expect(local[3]).toContain('sub/.orgids');
   });
 
+  it('withholds the file name in CI for every finding of a withheld file', () => {
+    const tree = [
+      { path: 'notes/Synthetic Private Title.org', content: `title\n:ID: ${UUID}\n` },
+      { path: 'cache/Synthetic Store.db', content: `${UUID}\n` },
+      { path: 'docs/synthetic.txt', content: `${UUID}\n` },
+    ];
+    const ci = checkTree(tree).map((f) => formatFinding(f, true));
+    expect(ci).toEqual([
+      'hygiene: org-outside-fixtures: <path withheld> (.org): .org file outside fixtures/',
+      'hygiene: uuid-outside-fixtures: <path withheld> (.org):2: UUID-shaped string outside fixtures/',
+      'hygiene: index-file: <path withheld> (.db): index or database file',
+      'hygiene: uuid-outside-fixtures: <path withheld> (.db):1: UUID-shaped string outside fixtures/',
+      'hygiene: uuid-outside-fixtures: docs/synthetic.txt:1: UUID-shaped string outside fixtures/',
+    ]);
+    expect(ci.join('\n')).not.toMatch(/Synthetic|notes\/|cache\//);
+  });
+
   it('detects CI from GITHUB_ACTIONS or CI', () => {
     expect(isCi({ GITHUB_ACTIONS: 'true' })).toBe(true);
     expect(isCi({ CI: '1' })).toBe(true);
