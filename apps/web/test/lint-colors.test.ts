@@ -227,6 +227,7 @@ describe('findColorLiterals', () => {
     ['[&>span]:[box-shadow:0_0_0_#abc]', ['#abc']],
     ['group-hover/card:shadow-[0_0_0_#fff]', ['#fff']],
     ['supports-[color:_#abc]:block', ['#abc']],
+    ['supports-[(color:_#abc)_and_(display:_grid)]:block', ['#abc']],
     ['[background:#fff_url(/img/logo_#abc.svg)]', ['#fff']],
     ['[background:url(/foo\\(.svg)_#abc]', ['#abc']],
     ['bg-[linear-gradient(#aabbcc_0%,_#112233_100%)]', ['#aabbcc', '#112233']],

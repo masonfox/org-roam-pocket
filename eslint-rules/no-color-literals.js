@@ -155,7 +155,8 @@ function blankIdSelectors(text, out, open, close) {
  * last segment is: its bracket is decoded when it is an arbitrary variant
  * (`[&>p]`, `[@media...]`, `[:hover]`) or follows a variant name ending in
  * `-` (`has-[...]`, `supports-[color:_#abc]:block`); in a selector variant
- * (neither a declaration nor an at-rule) ID selectors are blanked out first,
+ * (neither a declaration, an at-rule nor a `supports-` feature query) ID
+ * selectors are blanked out first,
  * so `[&>#abc_section]:block` reports nothing. Other bracketed text
  * (`items [#abc_section]`) is left alone.
  */
@@ -195,11 +196,13 @@ function arbitraryValuesSpaced(text) {
       );
       if (!arbitraryVariant && !namedVariant) continue;
       // A selector variant (`[&>#abc_section]`, `has-[#abc]`) names IDs, not
-      // colors; a declaration (`supports-[color:_#abc]`) or an at-rule
-      // (`[@supports(...)]`) may carry a color.
+      // colors; a declaration (`supports-[color:_#abc]`), an at-rule
+      // (`[@supports(...)]`) or any supports feature query
+      // (`supports-[(color:_#abc)_and_(display:_grid)]`) may carry a color.
       const declaration = /^\[-*[A-Za-z0-9][A-Za-z0-9-]*:/.test(text.slice(open));
       const atRule = text[open + 1] === '@';
-      if (!declaration && !atRule) blankIdSelectors(text, out, open, close);
+      const featureQuery = text.slice(variantStart, open).endsWith('supports-');
+      if (!declaration && !atRule && !featureQuery) blankIdSelectors(text, out, open, close);
       decodeArbitraryValue(text, out, open, close);
     }
     const own = brackets.find(([open]) => open >= segmentStart);
