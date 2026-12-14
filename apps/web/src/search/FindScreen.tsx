@@ -145,7 +145,12 @@ export function FindScreen({
     body = (
       <p className="type-ui m-0 mt-6 text-muted">Type at least two letters to search note text.</p>
     );
-  } else if (text.state === 'loading' || text.state === 'idle') {
+  } else if (
+    text.state === 'loading' ||
+    text.state === 'idle' ||
+    // An earlier query found nothing: say nothing about this one until it is answered.
+    (text.state === 'ready' && text.total === 0 && text.query !== q)
+  ) {
     body = (
       <p role="status" className="type-ui m-0 mt-6 text-muted">
         Searching…

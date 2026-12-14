@@ -514,6 +514,22 @@ describe('no results (AC19)', () => {
     expect(screen.getByText(CREATE_LATER)).toBeTruthy();
     expect(searchCalls()).toHaveLength(1);
   });
+  it('an earlier empty answer shows Searching, not no matches, for the next query', async () => {
+    const search = vi
+      .fn<NotesApi['search']>()
+      .mockImplementationOnce((q, offset, signal) => fx.api.search(q, offset, signal))
+      .mockImplementation(() => new Promise(() => undefined));
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'qqzx');
+    expect(await screen.findByText('No notes mention “qqzx”')).toBeTruthy();
+    await user.type(field(), 'y');
+    expect(screen.queryByText(/^No notes mention/u)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Searching…');
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/^No notes mention/u)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Searching…');
+  });
 });
 
 describe('offline (AC20)', () => {
