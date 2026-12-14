@@ -12,6 +12,11 @@
  * ID or key that slipped in is not copied into public CI logs. Paths in findings
  * have UUID-shaped substrings redacted and control characters escaped.
  *
+ * In CI (`GITHUB_ACTIONS` or `CI` set) the path rules `org-outside-fixtures`
+ * and `index-file` print a placeholder and the file extension instead of the
+ * path, since a stray note's file name can carry a private title. Locally the
+ * full (redacted) path is printed so the file can be found.
+ *
  * CLI: `npm run hygiene` checks the git tree (tracked plus untracked, non-ignored files).
  */
 import { execFileSync } from 'node:child_process';
@@ -116,8 +121,29 @@ export function redactPath(path: string): string {
   );
 }
 
-export function formatFinding(f: Finding): string {
-  return `hygiene: ${f.rule}: ${redactPath(f.path)}${f.line === undefined ? '' : `:${f.line}`}: ${f.message}`;
+/** Rules whose finding is the file name itself: withheld in CI output. */
+const PATH_WITHHELD_RULES: ReadonlySet<Rule> = new Set(['org-outside-fixtures', 'index-file']);
+
+/** True in CI (`GITHUB_ACTIONS` or `CI` set), where output is public. */
+export function isCi(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.GITHUB_ACTIONS || env.CI);
+}
+
+/** The extension a path rule matched (`.org`, `.db`, `.db-journal`, `.orgids`). */
+function fileExtension(path: string): string {
+  const name = basename(path).toLowerCase();
+  if (name.endsWith('.db-journal')) return '.db-journal';
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.slice(dot);
+}
+
+/** One finding as a log line; `ci` withholds paths for the path rules. */
+export function formatFinding(f: Finding, ci: boolean = isCi()): string {
+  const where =
+    ci && PATH_WITHHELD_RULES.has(f.rule)
+      ? `<path withheld> (${redactPath(fileExtension(f.path))})`
+      : redactPath(f.path);
+  return `hygiene: ${f.rule}: ${where}${f.line === undefined ? '' : `:${f.line}`}: ${f.message}`;
 }
 
 /** Tracked plus untracked (non-ignored) files of the git tree at `cwd`. */
@@ -155,7 +181,8 @@ function* readEntries(cwd: string, paths: string[]): Generator<TreeEntry> {
 export function main(cwd = process.cwd()): number {
   const paths = listGitFiles(cwd);
   const findings = checkTree(readEntries(cwd, paths));
-  for (const f of findings) console.error(formatFinding(f));
+  const ci = isCi();
+  for (const f of findings) console.error(formatFinding(f, ci));
   console.log(`hygiene: ${paths.length} files checked, ${findings.length} finding(s)`);
   return findings.length ? 1 : 0;
 }

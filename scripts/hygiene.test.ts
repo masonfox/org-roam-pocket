@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkTree, formatFinding, type TreeEntry } from './hygiene';
+import { checkTree, formatFinding, isCi, type TreeEntry } from './hygiene';
 
 // Built at runtime so this file itself stays clean under the rules it tests.
 const UUID = ['abcdef01', '2345', '4789', '8abc', 'def012345678'].join('-');
@@ -52,7 +52,7 @@ describe('hygiene', () => {
         line: 3,
       }),
     ]);
-    const message = findings.map(formatFinding).join('\n');
+    const message = findings.map((f) => formatFinding(f, true)).join('\n');
     expect(message).toContain('apps/api/src/x.ts:3');
     expect(message).not.toContain(UUID.slice(0, 8)); // never echo the matched text
   });
@@ -62,17 +62,45 @@ describe('hygiene', () => {
     expect(rules([{ path: `a/${UUID}/b.md`, content: 'x\n' }])).toEqual(['uuid-outside-fixtures']);
     expect(rules([{ path: `fixtures/x/${UUID}.txt`, content: '' }])).toEqual([]);
     const text = checkTree([{ path: `notes/${UUID}.org`, content: '' }])
-      .map(formatFinding)
+      .map((f) => formatFinding(f, false))
       .join('\n');
     expect(text).toContain('notes/<uuid>.org');
     expect(text).not.toContain(UUID.slice(0, 8));
   });
 
   it('escapes control characters in reported paths', () => {
-    const text = formatFinding(checkTree([{ path: 'a\nb\u001b.org', content: '' }])[0]!);
+    const text = formatFinding(checkTree([{ path: 'a\nb\u001b.org', content: '' }])[0]!, false);
     expect(text).toContain('a\\u000ab\\u001b.org');
     expect(text).not.toContain('\n');
     expect(text).not.toContain('\u001b');
+  });
+
+  it('withholds file names for path rules in CI, keeping rule and extension', () => {
+    const tree = [
+      { path: 'notes/Synthetic Private Title.org', content: '' },
+      { path: 'cache/Synthetic Store.DB', content: '' },
+      { path: 'cache/synthetic.db-journal', content: '' },
+      { path: 'sub/.orgids', content: '' },
+    ];
+    const ci = checkTree(tree).map((f) => formatFinding(f, true));
+    expect(ci).toEqual([
+      'hygiene: org-outside-fixtures: <path withheld> (.org): .org file outside fixtures/',
+      'hygiene: index-file: <path withheld> (.db): index or database file',
+      'hygiene: index-file: <path withheld> (.db-journal): index or database file',
+      'hygiene: index-file: <path withheld> (.orgids): index or database file',
+    ]);
+    expect(ci.join('\n')).not.toMatch(/Synthetic|synthetic|notes\/|cache\/|sub\//);
+    const local = checkTree(tree).map((f) => formatFinding(f, false));
+    expect(local[0]).toBe(
+      'hygiene: org-outside-fixtures: notes/Synthetic Private Title.org: .org file outside fixtures/',
+    );
+    expect(local[3]).toContain('sub/.orgids');
+  });
+
+  it('detects CI from GITHUB_ACTIONS or CI', () => {
+    expect(isCi({ GITHUB_ACTIONS: 'true' })).toBe(true);
+    expect(isCi({ CI: '1' })).toBe(true);
+    expect(isCi({})).toBe(false);
   });
 
   it('does not treat longer hex runs as UUIDs', () => {
