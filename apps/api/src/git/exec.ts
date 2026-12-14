@@ -95,31 +95,56 @@ export function runGit(args: readonly string[], opts: RunOptions): Promise<GitRe
       // stdin only when there is input: git may exit before reading an unused pipe.
       stdio: [opts.input === undefined && !opts.keepStdinOpen ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
+      // POSIX: own process group, so a timeout also kills the transport helper
+      // (git-remote-http, ssh) that git started.
+      detached: process.platform !== 'win32',
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout?.on('data', (b: Buffer) => out.push(b));
     child.stderr?.on('data', (b: Buffer) => err.push(b));
-    let timedOut = false;
+    let settled = false;
     const timer =
       opts.timeoutMs === undefined
         ? undefined
         : setTimeout(() => {
-            timedOut = true;
-            // Windows has no signals: kill() terminates the process.
-            if (process.platform === 'win32') child.kill();
-            else child.kill('SIGKILL');
+            if (settled) return;
+            settled = true;
+            if (process.platform === 'win32') {
+              // Windows has no signals or process groups: kill() terminates git.
+              child.kill();
+            } else {
+              try {
+                if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+              } catch {
+                child.kill('SIGKILL');
+              }
+            }
+            // Resolve now: a helper that outlives git can hold the stderr pipe
+            // open, and 'close' would then never fire.
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+            child.stdin?.destroy();
+            resolve({
+              code: -1,
+              stdout: Buffer.concat(out).toString('utf8'),
+              stderr: GIT_TIMED_OUT,
+            });
           }, opts.timeoutMs);
     child.on('error', (e) => {
       clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       reject(e);
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       resolve({
-        code: timedOut ? -1 : (code ?? -1),
+        code: code ?? -1,
         stdout: Buffer.concat(out).toString('utf8'),
-        stderr: timedOut ? GIT_TIMED_OUT : Buffer.concat(err).toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8'),
       });
     });
     if (child.stdin && opts.keepStdinOpen) {

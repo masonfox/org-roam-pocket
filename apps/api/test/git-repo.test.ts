@@ -6,6 +6,7 @@
  * restart.
  */
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { createServer, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatCommitTime, commitMessage, commitTag } from '../src/git/message';
@@ -56,6 +57,26 @@ async function clonedApp(extra: Partial<NotesRepoOptions> = {}) {
   const app = appRepo(extra);
   await app.ensureClone();
   return app;
+}
+
+/** A TCP listener that accepts connections and never answers (a stalled remote). */
+async function hangingServer(): Promise<{ url: string; close: () => Promise<void> }> {
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on('error', () => undefined);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    url: `http://127.0.0.1:${port}/x.git`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => resolve());
+      }),
+  };
 }
 
 const appText = (path: string) => readFileSync(join(r.appDir, ...path.split('/')), 'utf8');
@@ -120,6 +141,19 @@ describe('note paths and failure causes', () => {
     expect(classifyFailure(res.stderr)).toBe('network');
     expect(Date.now() - started).toBeLessThan(10_000);
   });
+  it('times out a fetch from a remote that never answers', async () => {
+    // git's HTTP helper outlives a killed git and holds its stderr open.
+    const server = await hangingServer();
+    try {
+      const started = Date.now();
+      const res = await runGit(['fetch', server.url], { cwd: r.bare, timeoutMs: 1500 });
+      expect(res).toMatchObject({ code: -1, stderr: GIT_TIMED_OUT });
+      expect(classifyFailure(res.stderr)).toBe('network');
+      expect(Date.now() - started).toBeLessThan(8_000);
+    } finally {
+      await server.close();
+    }
+  }, 15_000);
 
   it('retries a non-fast-forward push and a remote ref-update race, not other rejections', () => {
     expect(
