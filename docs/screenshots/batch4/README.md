@@ -8,6 +8,9 @@ built app served by `vite preview`, with `/api` proxied to the real API (`buildA
 (the saved setting in localStorage). Reduced motion is on. Headless Chromium reports zero
 safe-area insets. All content is invented sample text from `fixtures/read-view/`.
 
+To open the same notes in a browser yourself (`npm run dev:fixtures`), see
+[`docs/run-read-view.md`](../../run-read-view.md).
+
 | File                                    | Task         | Width  | Theme | Shows                                                                                                                                                                      |
 | --------------------------------------- | ------------ | ------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `4-person-390-light.png`                | 4.2          | 390px  | light | Person note: "Person · in Sample Garden (MOC)", aka and created line, tag chip, checklist, Linked from with journal snippets                                               |
