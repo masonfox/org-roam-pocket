@@ -55,18 +55,33 @@ interface SheetProps {
 const CANDIDATES = 'a[href], button, input, select, textarea, [tabindex]';
 
 /** A radio input with a group name; Tab reaches one radio per group. */
-function groupedRadio(el: HTMLElement): el is HTMLInputElement {
+function groupedRadio(el: Element): el is HTMLInputElement {
   return el instanceof HTMLInputElement && el.type === 'radio' && el.name !== '';
+}
+
+/** Radio groups are scoped by form owner and name, as in the browser. */
+function groupOf(el: HTMLInputElement, root: HTMLElement): [HTMLElement, string] {
+  return [el.form ?? root, el.name];
+}
+
+/** True when `a` and `b` are the same element or radios of the same group. */
+function sameStop(a: Element | null, b: Element, root: HTMLElement): boolean {
+  if (a === b) return true;
+  if (!a || !groupedRadio(a) || !groupedRadio(b)) return false;
+  const [fa, na] = groupOf(a, root);
+  const [fb, nb] = groupOf(b, root);
+  return fa === fb && na === nb;
 }
 
 /**
  * The controls in `node` that Tab can actually reach, in the browser's tab
  * order: enabled, not inert, in the tab order, and rendered (has boxes, not
- * visibility: hidden); one radio per named group (the checked one, else the
- * first); positive tabIndex values first, ascending, then tabIndex 0, each in
- * DOM order.
+ * visibility: hidden); one radio per group (form owner + name): the checked
+ * one, else the first going forward or the last going backward (Shift+Tab
+ * enters an unchecked group at its last radio); positive tabIndex values
+ * first, ascending, then tabIndex 0, each in DOM order.
  */
-function tabbables(node: HTMLElement): HTMLElement[] {
+function tabbables(node: HTMLElement, direction: 'forward' | 'backward'): HTMLElement[] {
   const reachable = [...node.querySelectorAll<HTMLElement>(CANDIDATES)].filter(
     (el) =>
       !el.matches(':disabled') &&
@@ -75,13 +90,24 @@ function tabbables(node: HTMLElement): HTMLElement[] {
       el.getClientRects().length > 0 &&
       getComputedStyle(el).visibility !== 'hidden',
   );
-  const groupStop = new Map<string, HTMLInputElement>();
+  const stops = new Map<HTMLElement, Map<string, HTMLInputElement>>();
   for (const el of reachable) {
     if (!groupedRadio(el)) continue;
-    const stop = groupStop.get(el.name);
-    if (!stop || (el.checked && !stop.checked)) groupStop.set(el.name, el);
+    const [scope, name] = groupOf(el, node);
+    const byName = stops.get(scope) ?? new Map<string, HTMLInputElement>();
+    stops.set(scope, byName);
+    const stop = byName.get(name);
+    const replace =
+      !stop ||
+      (el.checked && !stop.checked) ||
+      (direction === 'backward' && !stop.checked && !el.checked);
+    if (replace) byName.set(name, el);
   }
-  const items = reachable.filter((el) => !groupedRadio(el) || groupStop.get(el.name) === el);
+  const items = reachable.filter((el) => {
+    if (!groupedRadio(el)) return true;
+    const [scope, name] = groupOf(el, node);
+    return stops.get(scope)?.get(name) === el;
+  });
   // Array sort is stable, so equal tabIndex values keep DOM order.
   const positive = items.filter((el) => el.tabIndex > 0).sort((a, b) => a.tabIndex - b.tabIndex);
   return [...positive, ...items.filter((el) => el.tabIndex === 0)];
@@ -114,7 +140,7 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
         el.setAttribute('inert', '');
         return [el, before] as const;
       });
-    const first = node ? tabbables(node)[0] : undefined;
+    const first = node ? tabbables(node, 'forward')[0] : undefined;
     (first ?? node)?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -123,14 +149,17 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
         return;
       }
       if (e.key !== 'Tab' || !node) return;
-      const items = tabbables(node);
+      // Forward wraps from the forward tail to the forward head; backward from
+      // the backward head to the backward tail (they differ for unchecked radio
+      // groups). Any radio of the tail's or head's group counts as that stop.
+      const items = tabbables(node, e.shiftKey ? 'backward' : 'forward');
       const head = items[0];
       const tail = items.at(-1);
       if (!head || !tail) return;
-      if (e.shiftKey && document.activeElement === head) {
+      if (e.shiftKey && sameStop(document.activeElement, head, node)) {
         e.preventDefault();
         tail.focus();
-      } else if (!e.shiftKey && document.activeElement === tail) {
+      } else if (!e.shiftKey && sameStop(document.activeElement, tail, node)) {
         e.preventDefault();
         head.focus();
       }

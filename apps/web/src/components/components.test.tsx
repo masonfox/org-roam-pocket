@@ -377,6 +377,59 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(checked);
   });
 
+  it('scopes radio groups by form: same-named checked radios in two forms are two stops', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        extra={
+          <>
+            <form aria-label="Form A">
+              <input type="radio" name="pick" aria-label="Pick A" defaultChecked />
+            </form>
+            <form aria-label="Form B">
+              <input type="radio" name="pick" aria-label="Pick B" defaultChecked />
+            </form>
+          </>
+        }
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog');
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    const a = within(dialog).getByRole('radio', { name: 'Pick A' });
+    const b = within(dialog).getByRole('radio', { name: 'Pick B' });
+    a.focus();
+    await user.tab();
+    expect(document.activeElement).not.toBe(close);
+    b.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+  });
+
+  it('Shift+Tab wraps into an unchecked trailing group at its last radio', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        extra={
+          <>
+            <input type="radio" name="moc" aria-label="First MOC" />
+            <input type="radio" name="moc" aria-label="Last MOC" />
+          </>
+        }
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog');
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(within(dialog).getByRole('radio', { name: 'Last MOC' }));
+    // Forward, the group is entered at its first radio and Tab from it wraps.
+    within(dialog).getByRole('radio', { name: 'First MOC' }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+  });
+
   it('makes the background inert while open, and only while open', async () => {
     const user = userEvent.setup();
     const { container } = render(<Harness />);
