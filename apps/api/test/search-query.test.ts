@@ -5,7 +5,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { MAX_WORDS, sanitizeQuery } from '../src/search/query';
+import { sanitizeQuery } from '../src/search/query';
 
 interface Case {
   name: string;
@@ -75,9 +75,10 @@ describe('sanitizeQuery', () => {
     expect(s.tooShort).toBe(c.match === null);
   });
 
-  it('1,000 characters are cut to 200 and 16 words', () => {
-    const s = sanitizeQuery('ab '.repeat(334).slice(0, 1000));
-    expect(s.words).toHaveLength(MAX_WORDS);
+  it('17 words are cut to the first 16, and 1,000 characters to 200', () => {
+    const seventeen = Array.from({ length: 17 }, (_, i) => `w${i + 1}`);
+    const s = sanitizeQuery(seventeen.join(' '));
+    expect(s.words).toEqual(seventeen.slice(0, 16));
     const long = sanitizeQuery('x'.repeat(1000));
     expect(long.words).toEqual(['x'.repeat(200)]);
   });
