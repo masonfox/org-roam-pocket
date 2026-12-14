@@ -22,7 +22,12 @@ TEXT_FG = [
     ("org-todo", 4.5), ("org-done", 4.5), ("org-tag", 4.5), ("org-link", 4.5),
     ("org-date", 4.5), ("org-meta", 3.0),  # org-meta: syntax chrome, large-text/UI threshold
 ]
-PAIRS = [("on-accent", "accent", 4.5)]
+PAIRS = [
+    ("on-accent", "accent", 4.5),
+    # Toasts are dark in every theme: their own text and action tokens over their surface.
+    ("toast-ink", "toast-surface", 7.0),
+    ("toast-accent", "toast-surface", 4.5),
+]
 
 
 def lum(hex_):
@@ -41,7 +46,7 @@ def parse(css):
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     themes = {}
     for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
-        names = re.findall(r'\[data-theme="(\w+)"\]', sel)
+        names = re.findall(r'''\[data-theme=["'](\w+)["']\]''', sel)
         if not names and ":root" in sel:
             names = ["light"] if "--surface" in body else []
         for n in names:
@@ -66,6 +71,8 @@ def main(path):
                 fails += not ok
                 print(f"{'ok  ' if ok else 'FAIL'} {t:5} --{fg} on --{bg}: {r:5.2f} (min {minimum})")
         for fg, bg, minimum in PAIRS:
+            if fg not in tok or bg not in tok:
+                print(f"FAIL {t}: --{fg} or --{bg} missing"); fails += 1; continue
             r = ratio(tok[fg], tok[bg]); ok = r >= minimum; fails += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {t:5} --{fg} on --{bg}: {r:5.2f} (min {minimum})")
     print(f"{fails} failure(s)")

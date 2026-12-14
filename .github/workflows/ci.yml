@@ -2,6 +2,7 @@ name: ci
 
 # Required status checks on main (ci-pipeline spec): lint, typecheck, unit,
 # conformance, contrast, hygiene, docker-build. Job ids are the check names.
+# web-shell is an extra, non-required job (batch 3).
 on:
   push:
     branches: [main]
@@ -142,3 +143,20 @@ jobs:
         env:
           SMOKE_SSH: '1'
         run: bash scripts/docker-smoke.sh org-roam-pocket:ci
+
+  # Not a required check. Builds the PWA and runs the screenshot harness against
+  # the built app: it fails when the first paint lacks the saved theme (no-flash
+  # check) or when any visible control is under 44x44 px. Captures stay on the runner.
+  web-shell:
+    name: web-shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run screenshots

@@ -1,0 +1,50 @@
+import type { IconName } from '../components/icons';
+
+/**
+ * Top-level areas, in order. The tab bar (phones) and the sidebar (>= 1024px)
+ * both render NAV_ITEMS, derived from this tuple and ROUTE_META, so a later area
+ * (tasks, agenda) is one more route plus its metadata and needs no change to
+ * existing screens (app-shell spec, "Add an area later").
+ */
+export const ROUTES = ['today', 'find', 'new', 'more'] as const;
+export type Route = (typeof ROUTES)[number];
+
+interface RouteMeta {
+  /** Tab bar label. */
+  label: string;
+  /** Sidebar wording when it differs from the tab label. */
+  sidebarLabel?: string;
+  /** Screen title in the header, when it differs from `sidebarLabel ?? label`. */
+  title?: string;
+  icon: IconName;
+}
+
+/** Every route's metadata, keyed by route: a missing route fails to typecheck. */
+const ROUTE_META: Record<Route, RouteMeta> = {
+  today: { label: 'Today', icon: 'today' },
+  find: { label: 'Find', icon: 'find' },
+  new: { label: 'New', sidebarLabel: 'New note', icon: 'new' },
+  more: { label: 'More', icon: 'more' },
+};
+
+export interface NavItem extends RouteMeta {
+  route: Route;
+}
+
+/** The nav entries, one per route, in ROUTES order. */
+export const NAV_ITEMS: readonly NavItem[] = ROUTES.map((route) => ({
+  route,
+  ...ROUTE_META[route],
+}));
+
+export const SCREEN_TITLES = Object.fromEntries(
+  ROUTES.map((route) => {
+    const meta = ROUTE_META[route];
+    return [route, meta.title ?? meta.sidebarLabel ?? meta.label];
+  }),
+) as Record<Route, string>;
+
+export function parseRoute(hash: string): Route {
+  const name = hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+  return (ROUTES as readonly string[]).includes(name ?? '') ? (name as Route) : 'today';
+}

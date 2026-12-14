@@ -1,0 +1,5 @@
+/* Lint fixture (never built): ID selectors and token references are not colors. */
+#main {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 25%, transparent);
+}

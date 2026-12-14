@@ -26,10 +26,10 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 3. Batch 3: PWA shell, tokens and theming
 
-- [ ] 3.1 Vite React app, Tailwind v4 theme block, theme switcher with System, Light, Sepia, Dark and no-flash first paint. Verify: component test and a screenshot at 390px in all three themes.
-- [ ] 3.2 Navigation shell: tab bar, sidebar at 1024px and above, safe-area handling, status indicator component. Verify: screenshots at 390, 820 and 1280px.
-- [ ] 3.3 Core components from the design: list row, chip, search field, backlink row, sheet, toast, empty state, buttons. Verify: component tests and a story page screenshot per theme.
-- [ ] 3.4 Lint rule banning hex literals outside the token file. Verify: lint fails on a sample violation.
+- [x] 3.1 Vite React app, Tailwind v4 theme block, theme switcher with System, Light, Sepia, Dark and no-flash first paint. Verify: component test and a screenshot at 390px in all three themes.
+- [x] 3.2 Navigation shell: tab bar, sidebar at 1024px and above, safe-area handling, status indicator component. Verify: screenshots at 390, 820 and 1280px.
+- [x] 3.3 Core components from the design: list row, chip, search field, backlink row, sheet, toast, empty state, buttons. Verify: component tests and a story page screenshot per theme.
+- [x] 3.4 Lint rule banning hex literals outside the token file. Verify: lint fails on a sample violation.
 - [ ] 3.5 Device review of proposed status and org syntax colors by Mason (human step; agents verify the contrast check only). Verify: Mason's reply recorded on the PR.
 
 ## 4. Batch 4: read view

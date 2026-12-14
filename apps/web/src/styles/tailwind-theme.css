@@ -4,6 +4,9 @@
 @import "tailwindcss";
 
 @theme inline {
+  /* No default palette: only the token colors below exist as utilities. */
+  --color-*: initial;
+
   --color-surface: var(--surface);
   --color-raised: var(--raised);
   --color-sunken: var(--sunken);
@@ -25,6 +28,10 @@
   --color-org-link: var(--org-link);
   --color-org-date: var(--org-date);
   --color-org-meta: var(--org-meta);
+
+  --color-toast-surface: var(--toast-surface);
+  --color-toast-ink: var(--toast-ink);
+  --color-toast-accent: var(--toast-accent);
 
   --font-reading: var(--font-reading);
   --font-ui: var(--font-ui);

@@ -16,3 +16,5 @@ node_modules/
 
 # Build output
 dist/
+# Screenshot staging and backup directories (removed by the script; never commit)
+docs/screenshots/.batch3-*/

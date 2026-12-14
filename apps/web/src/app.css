@@ -1,0 +1,102 @@
+/* App stylesheet. Colors come only from styles/tokens.css (via the Tailwind
+ * theme block); the local/no-color-literals lint rule enforces that. */
+@import '@fontsource/literata/latin-400.css';
+@import '@fontsource/literata/latin-600.css';
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import './styles/tokens.css';
+@import './styles/tailwind-theme.css';
+
+/* Type tokens as utilities: `type-body`, `type-ui`, ... (theming spec, "Type scale"). */
+@utility type-display {
+  font: var(--text-display);
+}
+@utility type-title-sm {
+  font: var(--text-title-sm);
+}
+@utility type-body {
+  font: var(--text-body);
+}
+@utility type-ui {
+  font: var(--text-ui);
+}
+@utility type-label {
+  font: var(--text-label);
+  letter-spacing: 0.1em;
+}
+@utility type-code {
+  font: var(--text-code);
+}
+
+/* Safe-area helpers (app-shell spec, "Notch and home indicator"). */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@utility pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+@utility pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+@layer base {
+  [data-theme='light'],
+  [data-theme='sepia'] {
+    color-scheme: light;
+  }
+  [data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  html {
+    background: var(--surface);
+    color: var(--ink);
+    font: var(--text-ui);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--surface);
+  }
+
+  /* Focus ring for keyboard focus only (theming spec, "Focus ring by keyboard only"). */
+  :focus {
+    outline: none;
+  }
+  :focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+}
+
+/* Reduced motion: remove non-essential transitions and animations everywhere. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Motion used with `motion-safe:` only, so reduced motion shows no slide. */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from 'react';
+import { isActionable, statusLabel, type SyncStatus, type SyncStatusKind } from './status';
+
+const TEXT: Record<SyncStatusKind, string> = {
+  saved: 'text-status-saved',
+  saving: 'text-status-saving',
+  queued: 'text-status-queued',
+  conflict: 'text-status-conflict',
+  'not-synced': 'text-status-error',
+};
+
+const DOT: Record<SyncStatusKind, string> = {
+  saved: 'bg-status-saved',
+  saving: 'bg-status-saving motion-safe:animate-pulse',
+  queued: 'bg-status-queued',
+  conflict: 'bg-status-conflict',
+  'not-synced': 'bg-status-error',
+};
+
+interface StatusIndicatorProps {
+  status: SyncStatus;
+  /** Opens the conflict view or the Not synced detail; only used for those two states. */
+  onOpen?: (status: SyncStatus) => void;
+  className?: string;
+}
+
+/**
+ * The sync status chip. Saved is a 6px dot and nothing more (its label is for
+ * screen readers only); the other states show the dot and their label. Conflict
+ * and Not synced are buttons when `onOpen` is given, with a 44px hit area.
+ * This component is not a live region: `StatusAnnouncer` announces changes once.
+ */
+export function StatusIndicator({ status, onOpen, className = '' }: StatusIndicatorProps) {
+  const label = statusLabel(status);
+  const quiet = status.kind === 'saved';
+  const content = (
+    <>
+      <span
+        aria-hidden="true"
+        className={`inline-block size-1.5 shrink-0 rounded-full ${DOT[status.kind]}`}
+      />
+      <span className={quiet ? 'sr-only' : 'type-ui whitespace-nowrap'}>{label}</span>
+    </>
+  );
+  const base = `inline-flex min-h-11 items-center gap-2 ${TEXT[status.kind]} ${className}`;
+
+  if (onOpen && isActionable(status)) {
+    return (
+      <button
+        type="button"
+        data-status={status.kind}
+        className={`${base} min-w-11 cursor-pointer justify-center rounded-full border-0 bg-transparent px-2`}
+        onClick={() => onOpen(status)}
+        aria-label={`Sync status: ${label}. Show details`}
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <span data-status={status.kind} className={`${base} px-2`} {...(quiet ? {} : { title: label })}>
+      <span className="sr-only">Sync status: </span>
+      {content}
+    </span>
+  );
+}
+
+/**
+ * Announces status changes to assistive technology politely, once per change
+ * (app-shell spec, "Status announced"). Render exactly one per screen. The
+ * first status is not announced; only changes are.
+ */
+export function StatusAnnouncer({ status }: { status: SyncStatus }) {
+  const label = statusLabel(status);
+  const [message, setMessage] = useState('');
+  const previous = useRef(label);
+  useEffect(() => {
+    if (previous.current === label) return;
+    previous.current = label;
+    setMessage(label);
+  }, [label]);
+  return (
+    <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+      {message}
+    </div>
+  );
+}

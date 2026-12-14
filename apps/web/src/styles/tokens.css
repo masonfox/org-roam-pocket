@@ -26,6 +26,11 @@
   --org-link: #2B59C3;   /* [PROPOSED] = accent */
   --org-date: #5C6B1F;   /* [PROPOSED] */
   --org-meta: #6B6862;   /* [PROPOSED] properties, #+keywords */
+
+  /* Toasts are dark in every theme (theming spec, "Toasts"). */
+  --toast-surface: #1F1F1E; /* [PROPOSED] */
+  --toast-ink: #F4F2ED;     /* [PROPOSED] */
+  --toast-accent: #8DA9F0;  /* [PROPOSED] action text, e.g. Undo */
 }
 
 [data-theme="sepia"] {
@@ -50,6 +55,10 @@
   --org-link: #2D57A8;
   --org-date: #566016;
   --org-meta: #6A5B42;
+
+  --toast-surface: #1F1F1E;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #8DA9F0;
 }
 
 [data-theme="dark"] {
@@ -74,6 +83,11 @@
   --org-link: #8DA9F0;
   --org-date: #B5C46A;
   --org-meta: #A09C94;
+
+  /* Lifted off the dark surface so the toast still reads as a layer. */
+  --toast-surface: #383734;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #A9BEF5;
 }
 
 /* Type, space, radius, elevation, touch (theme independent) [PDF] */
