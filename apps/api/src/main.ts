@@ -41,6 +41,7 @@ async function main(): Promise<void> {
       ? sshCommand(config.writes.keyFile, config.knownHostsFile)
       : undefined,
     conflicts: new FileConflictStore(config.conflictsDir),
+    canPush: config.writes.enabled,
   });
   const index = new ServedIndex(config.notesDir);
 

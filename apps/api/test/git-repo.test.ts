@@ -288,6 +288,38 @@ describe('git layer against a local bare remote (fixtures/edge-notes)', () => {
     expect(await restarted.unpushedCount()).toBe(0);
   });
 
+  it('read-only (canPush false): a clone one commit ahead keeps its commit and pushes nothing', async () => {
+    const writer = await clonedApp();
+    const before = await remoteHead(r);
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    expect((await writer.save(IDEA, appended(IDEA, 'Pending.'))).status).toBe('not-synced');
+    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+    const local = await writer.head();
+    const emacsCommit = await r.emacs.commit(TOPIC, `${r.emacs.read(TOPIC)}- remote entry\n`);
+
+    // Startup-style: ensureClone then sync, with writes disabled.
+    const ro = appRepo({ canPush: false });
+    await ro.ensureClone();
+    const res = await ro.sync();
+    expect(res).toMatchObject({
+      status: 'not-synced',
+      rev: local,
+      cause: 'read-only',
+      message: 'Writes are disabled; local commits are kept.',
+    });
+    expect(await remoteHead(r)).toBe(emacsCommit);
+    expect((await commitInfo(r, emacsCommit)).parents).toEqual([before]);
+    expect(await ro.head()).toBe(local);
+    expect(await git(r.appDir, ['rev-list', '--count', `${local}..HEAD`])).toBe('0');
+    await expect(ro.save(IDEA, 'x\n')).rejects.toThrow(/writes are disabled/);
+  });
+
+  it('read-only (canPush false): with nothing unpushed, sync still fast-forwards', async () => {
+    const ro = await clonedApp({ canPush: false });
+    const emacsCommit = await r.emacs.commit(TOPIC, `${r.emacs.read(TOPIC)}- remote entry\n`);
+    expect(await ro.sync()).toMatchObject({ status: 'synced', rev: emacsCommit, changed: true });
+  });
+
   it('sync fast-forwards to remote commits and reports the change', async () => {
     const app = await clonedApp();
     const emacsCommit = await r.emacs.commit('permanent/new_note.org', '#+title: New\n');

@@ -23,7 +23,7 @@ import { commitMessage, type CommitTrailers } from './message';
 import { SerialQueue } from './queue';
 
 export type FailureCause =
-  'rejected' | 'authentication' | 'network' | 'repository unavailable' | 'unknown';
+  'rejected' | 'authentication' | 'network' | 'repository unavailable' | 'read-only' | 'unknown';
 
 /** One plain sentence per cause, safe to show and log (never raw git output). */
 export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
@@ -31,6 +31,7 @@ export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
   authentication: 'The repository refused the deploy key.',
   network: 'The repository could not be reached over the network.',
   'repository unavailable': 'The repository is unavailable.',
+  'read-only': 'Writes are disabled; local commits are kept.',
   unknown: 'Git failed for an unknown reason.',
 };
 
@@ -134,6 +135,11 @@ export interface NotesRepoOptions {
   /** GIT_SSH_COMMAND for the deploy key; omitted for read-only or local remotes. */
   sshCommand?: string | undefined;
   conflicts?: ConflictSink;
+  /**
+   * False in read-only mode (writes disabled): local commits are never
+   * rebased or pushed, and save() refuses. Default true.
+   */
+  canPush?: boolean;
   /** Extra fetch, rebase and push rounds after a rejected push (spec: 3). */
   pushRetries?: number;
   now?: () => Date;
@@ -192,6 +198,7 @@ export class NotesRepo {
   private readonly author: { name: string; email: string };
   private readonly sshCommand: string | undefined;
   private readonly conflicts: ConflictSink;
+  readonly canPush: boolean;
   private readonly pushRetries: number;
   private readonly now: () => Date;
   private readonly hooks: NonNullable<NotesRepoOptions['hooks']>;
@@ -208,6 +215,7 @@ export class NotesRepo {
     this.author = o.author;
     this.sshCommand = o.sshCommand;
     this.conflicts = o.conflicts ?? new MemoryConflictSink();
+    this.canPush = o.canPush ?? true;
     this.pushRetries = o.pushRetries ?? 3;
     this.now = o.now ?? (() => new Date());
     this.hooks = o.hooks ?? {};
@@ -317,6 +325,7 @@ export class NotesRepo {
    * it as a fast-forward. Queued behind any running git operation.
    */
   save(path: string, text: string, opts: SaveOptions = {}): Promise<SaveResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
     assertNotePath(path);
     return this.queue.run(() => this.saveLocked(path, text, opts));
   }
@@ -441,6 +450,8 @@ export class NotesRepo {
     error: SyncError | null;
     conflicts: { id: string; path: string }[];
   }> {
+    // Defense in depth: read-only mode never pushes, whoever the caller is.
+    if (!this.canPush) throw new Error('push refused: writes are disabled');
     const conflicts: { id: string; path: string }[] = [];
     for (let attempt = 0; ; attempt++) {
       await this.hooks.beforePush?.(attempt);
@@ -478,6 +489,11 @@ export class NotesRepo {
         cause: fetchError.cause,
         message: fetchError.message,
       };
+    }
+    if (!this.canPush && (await this.unpushedCount()) > 0) {
+      // Read-only: neither rebase nor push local commits; keep them as they are.
+      const error = this.fail('read-only');
+      return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }
     const conflicts = (await this.rebaseOntoRemote()).conflicts;
     this.lastPullAt = this.now();

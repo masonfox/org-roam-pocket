@@ -41,6 +41,7 @@ async function start(writes: WriteAccess = WRITES_ON, dir?: string) {
     remote: r.bare,
     branch: BRANCH,
     author: APP_AUTHOR,
+    canPush: writes.enabled,
   });
   const index = new ServedIndex(repo.dir);
   if (dir === undefined) {
@@ -270,6 +271,20 @@ describe('API with a fixture remote', () => {
       message: 'Writes disabled: no deploy key',
     });
     expect(await remoteHead(r)).toBe(before);
+  });
+
+  it('POST /api/sync in read-only mode keeps a local commit and leaves the remote alone', async () => {
+    await start(WRITES_OFF);
+    // A commit left unpushed from an earlier run with writes enabled.
+    writeFileSync(join(r.appDir, 'permanent', 'sample_idea.org'), 'pending local edit\n');
+    await git(r.appDir, ['commit', '--quiet', '-am', '#pocket: pending'], APP_AUTHOR);
+    const local = await git(r.appDir, ['rev-parse', 'HEAD']);
+    const before = await remoteHead(r);
+    const res = await app.inject({ method: 'POST', url: '/api/sync' });
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ status: 'not-synced', cause: 'read-only', rev: local });
+    expect(await remoteHead(r)).toBe(before);
+    expect(await git(r.appDir, ['rev-parse', 'HEAD'])).toBe(local);
   });
 
   it('save validates its body', async () => {
