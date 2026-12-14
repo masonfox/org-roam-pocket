@@ -152,6 +152,24 @@ export function FindScreen({
   );
   const textOn = mode === 'text' && online && q !== '';
   const { result: text, showMore, retry } = useFullText(api, q, textOn);
+  // A Show more whose page came back empty (a rebuild removed every match)
+  // unmounts the results and the trigger with them: if focus went with it,
+  // put it back in the field. Kept here because the results list unmounts.
+  const paging = useRef<string | null>(null);
+  const moreFor = () => {
+    paging.current = q;
+    showMore();
+  };
+  useEffect(() => {
+    const p = paging.current;
+    if (p === null) return;
+    if (p === q && text.state === 'ready' && text.more === 'loading') return;
+    paging.current = null;
+    if (p !== q || text.state !== 'ready' || text.total !== 0) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    fieldBox.current?.querySelector('input')?.focus();
+  }, [text, q]);
 
   // Counts follow the current query: title matches, or in full text the loaded groups.
   let counts: Record<SearchFilter, number> | null = titles?.counts ?? null;
@@ -223,7 +241,7 @@ export function FindScreen({
         query={q}
         stale={text.query !== q}
         more={text.more}
-        onMore={showMore}
+        onMore={moreFor}
         onOpen={onOpen}
       />
     );

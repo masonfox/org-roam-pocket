@@ -617,6 +617,39 @@ describe('full text (AC18)', () => {
     expect(search.mock.calls.at(-1)?.[1]).toBe(50);
   });
 
+  it('keyboard Show more that meets a rebuild with no matches keeps focus in Find', async () => {
+    const r1: SearchGroup[] = Array.from({ length: 60 }, (_, n) => ({
+      id: `g${n}`,
+      title: `Tulip ${n}`,
+      type: 'note',
+      file: `notes/g${n}.org`,
+      hits: [
+        { nodeId: `g${n}`, heading: null, headingIx: -1, snippet: [{ text: 'tulip', mark: true }] },
+      ],
+    }));
+    let rev = 'r1';
+    const search = vi.fn<NotesApi['search']>((q, offset) => {
+      const all = rev === 'r1' ? r1 : [];
+      return Promise.resolve({
+        rev,
+        query: q,
+        total: all.length,
+        offset,
+        groups: all.slice(offset, offset + 50),
+      });
+    });
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'tulip');
+    await screen.findByRole('heading', { name: '60 notes' });
+    // The rebuild removed every match: page one of r2 replaces the results with none.
+    rev = 'r2';
+    screen.getByRole('button', { name: 'Show more' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status().textContent).toBe('No notes mention “tulip”'));
+    expect(document.activeElement).toBe(field());
+  });
+
   it('keyboard Show more keeps focus while loading, then moves to the new results', async () => {
     // Notes 0–49 and 55–59 are notes; 50–54 are people.
     const all: SearchGroup[] = Array.from({ length: 60 }, (_, i) => ({
