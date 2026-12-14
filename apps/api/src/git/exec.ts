@@ -3,8 +3,11 @@
  * {@link runGit}, which runs the system git with a fixed, isolated
  * environment: no user or system config (so hooks, signing, autocrlf and
  * aliases on the host cannot change behavior), no prompts, literal pathspecs.
+ * Before anything starts, the full argument vector passes the forbidden-flag
+ * guard (./guard.ts): a force push or a reset onto the remote branch rejects.
  */
 import { spawn } from 'node:child_process';
+import { assertSafeGitArgs } from './guard';
 
 export interface GitResult {
   code: number;
@@ -31,6 +34,8 @@ const FIXED_CONFIG = [
   'pull.rebase=true',
   'advice.detachedHead=false',
   'init.defaultBranch=main',
+  // A mirror remote would push every ref with force; never honor it.
+  'remote.origin.mirror=false',
 ];
 
 export function gitEnv(opts: GitEnvOptions = {}): NodeJS.ProcessEnv {
@@ -65,10 +70,16 @@ export function gitArgv(args: readonly string[]): string[] {
   return [...FIXED_CONFIG.flatMap((c) => ['-c', c]), ...args];
 }
 
-/** Runs `git <args>` and resolves with its exit code and output; never rejects on a non-zero exit. */
+/**
+ * Runs `git <args>` and resolves with its exit code and output; never rejects on
+ * a non-zero exit. Rejects with ForbiddenGitCommandError, without starting git,
+ * when the guard refuses the arguments.
+ */
 export function runGit(args: readonly string[], opts: RunOptions): Promise<GitResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', gitArgv(args), {
+    const argv = gitArgv(args);
+    assertSafeGitArgs(argv);
+    const child = spawn('git', argv, {
       cwd: opts.cwd,
       env: gitEnv(opts),
       stdio: ['pipe', 'pipe', 'pipe'],
