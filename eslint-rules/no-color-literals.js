@@ -66,17 +66,19 @@ function lastSegmentIsArbitrary(text, segmentStart, open) {
 }
 
 /**
- * Index of the `)` that closes the `(` at `open` (balanced, quote-aware, with
- * backslash escapes inside quotes); -1 when there is none.
+ * Index of the `)` that closes the `(` at `open` (balanced, quote-aware; a
+ * backslash escapes the next character, in or out of quotes, as in
+ * `url(/a\\(.svg)`); -1 when there is none.
  */
 function closingParen(text, open, limit) {
   let depth = 0;
   let quote = null;
   for (let i = open; i < limit; i++) {
     const ch = text[i];
-    if (quote) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) quote = null;
+    if (ch === '\\') {
+      i += 1;
+    } else if (quote) {
+      if (ch === quote) quote = null;
     } else if (ch === "'" || ch === '"') {
       quote = ch;
     } else if (ch === '(') {
@@ -93,7 +95,9 @@ function closingParen(text, open, limit) {
  * Decodes one arbitrary value, the bracket `open`..`close`, into `out`:
  * underscores outside quotes become spaces, and the contents of `url(...)`,
  * quoted or not, are a path, not CSS: they are blanked out, so they are
- * neither decoded nor scanned for colors.
+ * neither decoded nor scanned for colors. `url(` is recognised after a
+ * separator in the decoded text (the value's start, `:`, a space or decoded
+ * underscore, a comma or `(`), as in `#fff_url(/a_#abc.svg)`.
  */
 function decodeArbitraryValue(text, out, open, close) {
   let quote = null;
@@ -104,7 +108,7 @@ function decodeArbitraryValue(text, out, open, close) {
       else if (ch === quote) quote = null;
     } else if (ch === "'" || ch === '"') {
       quote = ch;
-    } else if (/^url\(/i.test(text.slice(k, k + 4)) && !/[\w-]/.test(text[k - 1] ?? '')) {
+    } else if (/^url\(/i.test(text.slice(k, k + 4)) && /[\s,(:[]/.test(out[k - 1] ?? ' ')) {
       const end = closingParen(text, k + 3, close);
       if (end < 0) break;
       for (let m = k + 4; m < end; m++) out[m] = ' ';
