@@ -96,6 +96,8 @@ describe('local/no-color-literals', () => {
       'export const b = tag`\\x23abc #abc`;',
       'export const c = tag`#ddd`;',
       'declare function tag(s: TemplateStringsArray): string;',
+      // String.raw sees only the raw text, where there is no colour.
+      'export const d = String.raw`\\x23fff`;',
     ].join('\n');
     const [result] = await eslint.lintText(code, { filePath: 'apps/web/src/tagged.ts' });
     expect(colorErrors(result!).map((e) => [e.line, e.message.match(/'([^']+)'/)?.[1]])).toEqual([

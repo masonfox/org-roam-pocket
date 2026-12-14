@@ -225,7 +225,17 @@ export const noColorLiterals = {
           template?.parent?.type === 'TaggedTemplateExpression' &&
           template.parent.quasi === template
         ) {
-          scanTagged(node);
+          // String.raw reads only the raw text; other tags may read either.
+          const tag = template.parent.tag;
+          const stringRaw =
+            tag?.type === 'MemberExpression' &&
+            !tag.computed &&
+            tag.object?.type === 'Identifier' &&
+            tag.object.name === 'String' &&
+            tag.property?.type === 'Identifier' &&
+            tag.property.name === 'raw';
+          if (stringRaw) scanSource(node);
+          else scanTagged(node);
           return;
         }
         scanString(node, node.value?.raw, node.value?.cooked);
