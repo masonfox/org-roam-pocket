@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "dev:fixtures": "tsx scripts/dev-fixtures.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
-    "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts"
+    "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",

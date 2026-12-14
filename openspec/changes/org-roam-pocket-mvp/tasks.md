@@ -41,9 +41,9 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 5. Batch 5: search
 
-- [ ] 5.1 Client title and alias fuzzy search with ranking and type filters from the index snapshot. Verify: unit tests for ranking examples in `search`.
-- [ ] 5.2 Server FTS5 full-text with snippets and grouped results; query sanitation. Verify: API tests including punctuation queries.
-- [ ] 5.3 Find screen: recents, chips with counts, Titles/Full text, no-result state with the two actions, full-text results and Show more. Verify: component tests and screenshots.
+- [x] 5.1 Client title and alias fuzzy search with ranking and type filters from the index snapshot. Verify: unit tests for ranking examples in `search`.
+- [x] 5.2 Server FTS5 full-text with snippets and grouped results; query sanitation. Verify: API tests including punctuation queries.
+- [x] 5.3 Find screen: recents, chips with counts, Titles/Full text, no-result state with the two actions, full-text results and Show more. Verify: component tests and screenshots.
 
 ## 6. Batch 6: editor and save flow
 
