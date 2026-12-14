@@ -330,6 +330,53 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(last);
   });
 
+  it('follows the browser tab order: positive tabIndex first', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        extra={
+          <button type="button" tabIndex={1}>
+            Priority
+          </button>
+        }
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog');
+    const priority = within(dialog).getByRole('button', { name: 'Priority' });
+    const first = within(dialog).getByRole('button', { name: 'First choice' });
+    // Order: Priority (tabIndex 1), Close, First choice.
+    expect(document.activeElement).toBe(priority);
+    first.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(priority);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('treats a radio group as one stop: its checked radio', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        extra={
+          <>
+            <input type="radio" name="moc" aria-label="Checked MOC" defaultChecked />
+            <input type="radio" name="moc" aria-label="Other MOC" />
+          </>
+        }
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog');
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    const checked = within(dialog).getByRole('radio', { name: 'Checked MOC' });
+    checked.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(checked);
+  });
+
   it('makes the background inert while open, and only while open', async () => {
     const user = userEvent.setup();
     const { container } = render(<Harness />);

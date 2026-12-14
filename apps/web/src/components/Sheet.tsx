@@ -54,12 +54,20 @@ interface SheetProps {
 
 const CANDIDATES = 'a[href], button, input, select, textarea, [tabindex]';
 
+/** A radio input with a group name; Tab reaches one radio per group. */
+function groupedRadio(el: HTMLElement): el is HTMLInputElement {
+  return el instanceof HTMLInputElement && el.type === 'radio' && el.name !== '';
+}
+
 /**
- * The controls in `node` that Tab can actually reach: enabled, not inert, in
- * the tab order, and rendered (has boxes, not visibility: hidden).
+ * The controls in `node` that Tab can actually reach, in the browser's tab
+ * order: enabled, not inert, in the tab order, and rendered (has boxes, not
+ * visibility: hidden); one radio per named group (the checked one, else the
+ * first); positive tabIndex values first, ascending, then tabIndex 0, each in
+ * DOM order.
  */
 function tabbables(node: HTMLElement): HTMLElement[] {
-  return [...node.querySelectorAll<HTMLElement>(CANDIDATES)].filter(
+  const reachable = [...node.querySelectorAll<HTMLElement>(CANDIDATES)].filter(
     (el) =>
       !el.matches(':disabled') &&
       el.closest('[inert]') === null &&
@@ -67,6 +75,16 @@ function tabbables(node: HTMLElement): HTMLElement[] {
       el.getClientRects().length > 0 &&
       getComputedStyle(el).visibility !== 'hidden',
   );
+  const groupStop = new Map<string, HTMLInputElement>();
+  for (const el of reachable) {
+    if (!groupedRadio(el)) continue;
+    const stop = groupStop.get(el.name);
+    if (!stop || (el.checked && !stop.checked)) groupStop.set(el.name, el);
+  }
+  const items = reachable.filter((el) => !groupedRadio(el) || groupStop.get(el.name) === el);
+  // Array sort is stable, so equal tabIndex values keep DOM order.
+  const positive = items.filter((el) => el.tabIndex > 0).sort((a, b) => a.tabIndex - b.tabIndex);
+  return [...positive, ...items.filter((el) => el.tabIndex === 0)];
 }
 
 /**
