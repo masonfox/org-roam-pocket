@@ -5,7 +5,7 @@
  * fixture remote with an in-memory FTS store), except where a test needs a
  * shape the fixtures do not have (60 notes, a failing server).
  */
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -22,6 +22,7 @@ import { ThemeProvider } from '../theme/ThemeProvider';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
 import { titleSearch } from '@org-roam-pocket/org';
 import { CREATE_LATER, FindScreen, NEEDS_CONNECTION } from './FindScreen';
+import { DEBOUNCE_MS } from './useFullText';
 
 // The real title search, wrapped so a test can see when Find runs it.
 vi.mock('@org-roam-pocket/org', async (importOriginal) => {
@@ -273,15 +274,90 @@ describe('full text (AC18)', () => {
       expect(marks.map((m) => m.textContent?.toLowerCase())).toEqual(['roadmap']);
       expect(g.querySelector('[data-type-label]')!.textContent).toBe('Note');
     }
-    // Debounced: one request for the whole word, and only GETs.
-    expect(searchCalls().map((c) => [c.method, c.url])).toEqual([
-      ['GET', '/api/search?q=roadmap&offset=0'],
-    ]);
+    // Only GETs, the last for the whole word (debouncing is timed in its own test).
+    expect(searchCalls().every((c) => c.method === 'GET')).toBe(true);
+    expect(searchCalls().at(-1)?.url).toBe('/api/search?q=roadmap&offset=0');
     // Chips count the loaded groups and filter them.
     expect(chip(/^Notes/u).textContent).toBe('Notes2');
     await user.click(chip(/^People/u));
     expect(groups()).toEqual([]);
     expect(screen.getByText('No people in the results so far.')).toBeTruthy();
+  });
+
+  it('debounces, needs two characters, aborts the stale request and ignores its late answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending: {
+        q: string;
+        signal: AbortSignal;
+        resolve: (titles: string[]) => void;
+      }[] = [];
+      const search = vi.fn<NotesApi['search']>(
+        (q, offset, signal) =>
+          new Promise((resolve) => {
+            pending.push({
+              q,
+              signal: signal!,
+              resolve: (titles) =>
+                resolve({
+                  rev: 'r',
+                  query: q,
+                  total: titles.length,
+                  offset,
+                  groups: titles.map((title, i) => ({
+                    id: `${q}-${i}`,
+                    title,
+                    type: 'note',
+                    file: `notes/${q}-${i}.org`,
+                    hits: [
+                      {
+                        nodeId: `${q}-${i}`,
+                        heading: null,
+                        headingIx: -1,
+                        snippet: [{ text: q, mark: true }],
+                      },
+                    ],
+                  })),
+                }),
+            });
+          }),
+      );
+      renderFind({ ...fx.api, search });
+      fireEvent.click(screen.getByRole('radio', { name: 'Full text' }));
+      const type = (value: string) => fireEvent.change(field(), { target: { value } });
+      const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+      // One character, well past the debounce: too short, nothing requested.
+      type('r');
+      await wait(DEBOUNCE_MS * 2);
+      expect(search).not.toHaveBeenCalled();
+      // Two characters: requested once the debounce elapses, not before.
+      type('ro');
+      await wait(DEBOUNCE_MS - 1);
+      expect(search).not.toHaveBeenCalled();
+      await wait(1);
+      expect(search.mock.calls.map(([q]) => q)).toEqual(['ro']);
+      const stale = pending[0]!;
+      expect(stale.signal.aborted).toBe(false);
+      // Changing the query aborts the request in flight; quick keystrokes make one request.
+      for (const value of ['roa', 'road', 'roadm', 'roadma', 'roadmap']) {
+        type(value);
+        await wait(DEBOUNCE_MS / 4);
+      }
+      expect(stale.signal.aborted).toBe(true);
+      await wait(DEBOUNCE_MS);
+      expect(search.mock.calls.map(([q]) => q)).toEqual(['ro', 'roadmap']);
+      // The current answer arrives first, the aborted one last: the current results stay.
+      await act(async () => pending[1]!.resolve(['Roadmap one', 'Roadmap two']));
+      await act(async () => stale.resolve(['Rocket stove']));
+      expect(screen.getByRole('heading', { name: '2 notes' })).toBeTruthy();
+      expect(groups().map((g) => g.querySelector('.font-reading')!.textContent)).toEqual([
+        'Roadmap one',
+        'Roadmap two',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('Show more', async () => {
