@@ -558,6 +558,8 @@ describe('no results (AC19)', () => {
       CREATE_LATER,
     );
     await user.click(screen.getByRole('button', { name: 'Search full text for “qqzx”' }));
+    // The button is gone with its empty state: focus returns to the field.
+    expect(document.activeElement).toBe(field());
     expect((screen.getByRole('radio', { name: 'Full text' }) as HTMLInputElement).checked).toBe(
       true,
     );
@@ -615,6 +617,7 @@ describe('offline (AC20)', () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(searchCalls()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Search titles' }));
+    expect(document.activeElement).toBe(field());
     expect((screen.getByRole('radio', { name: 'Titles' }) as HTMLInputElement).checked).toBe(true);
   });
 });

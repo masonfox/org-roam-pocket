@@ -6,7 +6,7 @@ import {
   type NoteType,
   type SearchFilter,
 } from '@org-roam-pocket/org';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { IndexNode, IndexSnapshot, NotesApi, SearchGroup } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
@@ -131,6 +131,12 @@ export function FindScreen({
   const [state, setState] = useState<FindState>(initial);
   const { query, mode, filter } = state;
   const update = (patch: Partial<FindState>) => setState((s) => ({ ...s, ...patch }));
+  // The empty-state mode shortcuts remove their own button: keep focus in the field.
+  const fieldBox = useRef<HTMLDivElement>(null);
+  const switchMode = (m: FindMode) => {
+    update({ mode: m });
+    fieldBox.current?.querySelector('input')?.focus();
+  };
   useEffect(() => {
     onStateChange?.(state);
   }, [state, onStateChange]);
@@ -167,7 +173,7 @@ export function FindScreen({
         allCount={titles?.counts.All ?? 0}
         recent={recent}
         onOpen={onOpen}
-        onFullText={() => update({ mode: 'text' })}
+        onFullText={() => switchMode('text')}
       />
     );
   } else if (!online) {
@@ -176,7 +182,7 @@ export function FindScreen({
       <EmptyState
         message={NEEDS_CONNECTION}
         detail="Title search works offline."
-        action={<Button onClick={() => update({ mode: 'titles' })}>Search titles</Button>}
+        action={<Button onClick={() => switchMode('titles')}>Search titles</Button>}
       />
     );
   } else if (text.state === 'too-short') {
@@ -222,12 +228,14 @@ export function FindScreen({
   return (
     <div data-find>
       <search aria-label="Find notes">
-        <SearchField
-          value={query}
-          onChange={(v) => update({ query: v })}
-          label={PLACEHOLDERS[mode]}
-          autoFocus
-        />
+        <div ref={fieldBox}>
+          <SearchField
+            value={query}
+            onChange={(v) => update({ query: v })}
+            label={PLACEHOLDERS[mode]}
+            autoFocus
+          />
+        </div>
         <div className="mt-3">
           <SegmentedControl
             label="Search in"
