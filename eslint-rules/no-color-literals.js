@@ -106,6 +106,34 @@ export const noColorLiterals = {
     }
 
     /**
+     * A tagged template's tag may read the raw text (`String.raw`) or the
+     * cooked value, so both are scanned: the source at exact columns, then any
+     * literal found only in the cooked value, at the node. Each distinct
+     * literal is reported once.
+     */
+    function scanTagged(node) {
+      const cooked = node.value?.cooked;
+      if (typeof cooked !== 'string' || node.value?.raw === cooked) {
+        scanSource(node);
+        return;
+      }
+      const seen = new Set(
+        findColorLiterals(sourceCode.getText(node)).map((m) => m.literal.toLowerCase()),
+      );
+      scanSource(node);
+      for (const { literal } of findColorLiterals(cooked)) {
+        const key = literal.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        context.report({
+          node,
+          messageId: 'literal',
+          data: { literal: literal.endsWith('(') ? `${literal})` : literal },
+        });
+      }
+    }
+
+    /**
      * A fragment-only JSX link is not a color: `href="#add"`, `href={'#add'}`
      * or `href={\`#add\`}` (an untagged template with no expressions). `value`
      * is the (cooked) string; `expr` is the attribute's value node.
@@ -136,6 +164,13 @@ export const noColorLiterals = {
           template.expressions.length === 0 &&
           isFragmentHref(template, node.value?.cooked)
         ) {
+          return;
+        }
+        if (
+          template?.parent?.type === 'TaggedTemplateExpression' &&
+          template.parent.quasi === template
+        ) {
+          scanTagged(node);
           return;
         }
         scanString(node, node.value?.raw, node.value?.cooked);

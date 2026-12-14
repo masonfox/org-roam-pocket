@@ -90,6 +90,21 @@ describe('local/no-color-literals', () => {
     ]);
   });
 
+  it('scans tagged templates by raw text and cooked value, each literal once', async () => {
+    const code = [
+      'export const a = String.raw`#fff\\x7a`;',
+      'export const b = tag`\\x23abc #abc`;',
+      'export const c = tag`#ddd`;',
+      'declare function tag(s: TemplateStringsArray): string;',
+    ].join('\n');
+    const [result] = await eslint.lintText(code, { filePath: 'apps/web/src/tagged.ts' });
+    expect(colorErrors(result!).map((e) => [e.line, e.message.match(/'([^']+)'/)?.[1]])).toEqual([
+      [1, '#fff'],
+      [2, '#abc'],
+      [3, '#ddd'],
+    ]);
+  });
+
   it('exempts fragment-only JSX href values, and nothing else', async () => {
     const code = [
       'export const A = () => (',
