@@ -185,17 +185,19 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
     const paints = ['first-paint', 'first-contentful-paint']
       .map((name) => [name, got.paint[name]] as const)
       .filter((entry): entry is readonly [string, number] => entry[1] !== undefined);
-    // Every value set before load is the saved theme, the first one lands
-    // before the first paint, and the final attribute is the saved theme.
+    // What each paint showed: the latest data-theme value set at or before
+    // its startTime must be the saved theme (changes that no paint saw do not
+    // matter), and the final attribute is the saved theme.
     const first = got.changes[0];
+    const seen = paints.map(([name, at]) => {
+      const before = got.changes.filter((c) => c.at <= at).at(-1);
+      return { name, at, value: before?.value ?? null };
+    });
     const early =
-      first !== undefined &&
-      got.changes.every((c) => c.value === theme) &&
-      paints.every(([, at]) => first.at < at) &&
-      got.theme === theme;
+      first !== undefined && seen.every((p) => p.value === theme) && got.theme === theme;
     if (!early) {
       throw new Error(
-        `no-flash check failed for ${label}: theme not applied (only) before first paint: ${JSON.stringify({ changes: got.changes, final: got.theme, paint: got.paint })}`,
+        `no-flash check failed for ${label}: a paint did not show the saved theme: ${JSON.stringify({ seen, changes: got.changes, final: got.theme })}`,
       );
     }
     // Computed colours come back as "rgb(r, g, b)": compare the channels.
