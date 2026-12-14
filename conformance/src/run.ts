@@ -18,7 +18,9 @@
  * Without --details the output is counts only: no titles, ids, paths or link
  * targets, so it is safe to run over a private notes checkout. The notes
  * directory is mounted read-only; Emacs indexes a copy inside the container.
- * Exit status: 0 when every comparison has 0 mismatches, 1 otherwise, 2 on usage errors.
+ * Exit status: 0 when every comparison has 0 mismatches, 1 otherwise, 2 on usage
+ * errors and oracle or Docker failures. Failure messages are fixed text; raw
+ * Docker output is printed only with --details.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
@@ -35,9 +37,41 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const sidecarDir = join(repoRoot, 'conformance', 'sidecar');
 const ORACLE_NOTES_DIR = '/work/notes/';
 
+/**
+ * A usage or infrastructure failure. `message` is fixed text, safe to print in
+ * counts-only mode; `detail` (raw Docker output) is printed only with --details.
+ * Thrown rather than exiting so `finally` blocks (temporary directories) run;
+ * the CLI boundary maps it to exit status 2.
+ */
+export class ConformanceError extends Error {
+  constructor(
+    message: string,
+    readonly detail?: string,
+  ) {
+    super(message);
+    this.name = 'ConformanceError';
+  }
+}
+
 function fail(msg: string): never {
-  console.error(`conformance: ${msg}`);
-  process.exit(2);
+  throw new ConformanceError(msg);
+}
+
+/**
+ * Docker image reference (distribution reference grammar, without IPv6 hosts):
+ * [domain[:port]/]path[/path...][:tag][@digest]. Rejects option-shaped input.
+ */
+const DOMAIN_COMPONENT = '(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9])';
+const PATH_COMPONENT = '[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*';
+const IMAGE_REF = new RegExp(
+  `^(?:${DOMAIN_COMPONENT}(?:\\.${DOMAIN_COMPONENT})*(?::[0-9]+)?/)?` +
+    `${PATH_COMPONENT}(?:/${PATH_COMPONENT})*` +
+    '(?::[\\w][\\w.-]{0,127})?' +
+    '(?:@[A-Za-z][A-Za-z0-9]*(?:[-_+.][A-Za-z][A-Za-z0-9]*)*:[0-9a-fA-F]{32,})?$',
+);
+
+export function isImageRef(image: string): boolean {
+  return image.length <= 255 && IMAGE_REF.test(image);
 }
 
 function docker(
@@ -49,7 +83,7 @@ function docker(
     stdio: ['ignore', 'pipe', opts.quiet ? 'pipe' : 'inherit'],
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (r.error) fail(`could not run docker: ${r.error.message}`);
+  if (r.error) throw new ConformanceError('could not run docker', r.error.message);
   return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
@@ -78,13 +112,14 @@ export function oracleIndex(notesDir: string, image: string): IndexData {
         'DB=/out/oracle.db',
         '-e',
         'TIMING=/out/timing.json',
+        '--',
         image,
       ],
       { quiet: true },
     );
     if (r.status !== 0) {
-      // Emacs output may quote note content: show only the exit status.
-      fail(`oracle container exited with status ${r.status}`);
+      // Emacs output may quote note content: only the exit status is fixed text.
+      throw new ConformanceError(`oracle container exited with status ${r.status}`, r.stderr);
     }
     const db = loadRoamDb(join(out, 'oracle.db'), ORACLE_NOTES_DIR);
     return { files: db.files, nodes: db.nodes, links: db.links };
@@ -114,6 +149,7 @@ export function main(argv = process.argv.slice(2)): number {
   if (values.db !== undefined && !existsSync(values.db)) fail('--db file not found');
   if (values['no-oracle'] && values.db === undefined) fail('--no-oracle needs --db');
   const image = values.image ?? 'org-roam-pocket-oracle:local';
+  if (!isImageRef(image)) fail('--image is not a valid docker image reference');
   const opts = { details: values.details, examples: Number.parseInt(values.examples, 10) || 20 };
 
   const t0 = performance.now();
@@ -126,12 +162,11 @@ export function main(argv = process.argv.slice(2)): number {
   let oracle: IndexData | null = null;
   if (!values['no-oracle']) {
     if (!values['no-build']) {
-      console.log(`building oracle image ${image} from conformance/sidecar ...`);
+      console.log(
+        `building oracle image${values.details ? ` ${image}` : ''} from conformance/sidecar ...`,
+      );
       const b = docker(['build', '--quiet', '-t', image, sidecarDir], { quiet: true });
-      if (b.status !== 0) {
-        console.error(b.stderr);
-        fail('oracle image build failed');
-      }
+      if (b.status !== 0) throw new ConformanceError('oracle image build failed', b.stderr);
     }
     const t1 = performance.now();
     oracle = oracleIndex(notesDir, image);
@@ -168,10 +203,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     process.exit(main());
   } catch (err) {
-    // Counts-only runs may point at private notes: error messages can quote
-    // paths, so print only the error's code or name unless --details is set.
-    const e = err as NodeJS.ErrnoException;
-    console.error(`conformance: error ${details ? String(e.stack ?? e) : (e.code ?? e.name)}`);
+    if (err instanceof ConformanceError) {
+      console.error(`conformance: ${err.message}`);
+      if (details && err.detail) console.error(err.detail);
+    } else {
+      // Counts-only runs may point at private notes: error messages can quote
+      // paths, so print only the error's code or name unless --details is set.
+      const e = err as NodeJS.ErrnoException;
+      console.error(`conformance: error ${details ? String(e.stack ?? e) : (e.code ?? e.name)}`);
+    }
     process.exit(2);
   }
 }
