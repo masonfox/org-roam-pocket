@@ -225,6 +225,31 @@ describe('titles (AC4 to AC6)', () => {
     expect(screen.getByRole('heading', { name: '1 person · A–Z' })).toBeTruthy();
   });
 
+  it('an empty MOC query lists every map, past the title page size', async () => {
+    const snapshot: IndexSnapshot = {
+      ...index,
+      // 51 maps, in reverse order so the list has to sort them.
+      nodes: Array.from({ length: 51 }, (_, i) => ({
+        id: `m${i}`,
+        title: `Map ${String(50 - i).padStart(3, '0')} (MOC)`,
+        aliases: [],
+        file: `moc/m${i}.org`,
+        level: 0,
+        olp: null,
+        tags: [],
+        type: 'moc' as const,
+      })),
+      links: [],
+    };
+    const { user } = renderFind(fx.api, snapshot);
+    await user.click(chip(/^MOCs/u));
+    expect(screen.getByRole('heading', { name: '51 maps · A–Z' })).toBeTruthy();
+    expect(rowTitles()).toEqual(
+      Array.from({ length: 51 }, (_, i) => `Map ${String(i).padStart(3, '0')} (MOC)`),
+    );
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
   it('typing makes no request', async () => {
     const { user } = renderFind();
     await user.type(field(), 'compost');

@@ -357,7 +357,8 @@ function TitlesBody({
     );
   }
 
-  const visible = results.slice(0, shown.n);
+  // A type with an empty query lists all of it (A–Z); typed queries come in pages.
+  const visible = query ? results.slice(0, shown.n) : results;
   const rows = visible.map(({ node, field, alias }) => {
     const parts: string[] = [];
     if (!query && counts) parts.push(counts(node));
@@ -374,7 +375,7 @@ function TitlesBody({
     );
   });
   const more =
-    results.length > shown.n ? (
+    visible.length < results.length ? (
       <ShowMore onClick={() => setShown({ key, n: shown.n + TITLE_PAGE })} />
     ) : null;
 
