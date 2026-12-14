@@ -52,18 +52,33 @@ interface SheetProps {
   children: ReactNode;
 }
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+const CANDIDATES = 'a[href], button, input, select, textarea, [tabindex]';
+
+/**
+ * The controls in `node` that Tab can actually reach: enabled, not inert, in
+ * the tab order, and rendered (has boxes, not visibility: hidden).
+ */
+function tabbables(node: HTMLElement): HTMLElement[] {
+  return [...node.querySelectorAll<HTMLElement>(CANDIDATES)].filter(
+    (el) =>
+      !el.matches(':disabled') &&
+      el.closest('[inert]') === null &&
+      el.tabIndex >= 0 &&
+      el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility !== 'hidden',
+  );
+}
 
 /**
  * A modal bottom sheet (link picker, missing link, MOC chooser). Slides up
  * unless the OS asks for reduced motion (`motion-safe:` only), closes on
- * Escape, the backdrop or the close button, keeps Tab inside, and returns focus
- * to where it was.
+ * Escape, the backdrop or the close button, keeps Tab inside, makes the rest of
+ * the page inert while open, and returns focus to where it was.
  */
 export function Sheet({ open, onClose, title, children }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -73,7 +88,15 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     const node = dialog.current;
-    const first = node?.querySelector<HTMLElement>(FOCUSABLE);
+    // Everything outside the sheet's layer (a body child) is inert while open.
+    const inerted = [...document.body.children]
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== layer.current)
+      .map((el) => {
+        const before = el.getAttribute('inert');
+        el.setAttribute('inert', '');
+        return [el, before] as const;
+      });
+    const first = node ? tabbables(node)[0] : undefined;
     (first ?? node)?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -82,7 +105,7 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
         return;
       }
       if (e.key !== 'Tab' || !node) return;
-      const items = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const items = tabbables(node);
       const head = items[0];
       const tail = items.at(-1);
       if (!head || !tail) return;
@@ -97,13 +120,17 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
+      for (const [el, before] of inerted) {
+        if (before === null) el.removeAttribute('inert');
+        else el.setAttribute('inert', before);
+      }
       previous?.focus?.();
     };
   }, [open]);
 
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-40">
+    <div ref={layer} className="fixed inset-0 z-40">
       <div
         data-testid="sheet-backdrop"
         className="absolute inset-0 bg-ink/40 motion-safe:animate-[fade-in_200ms_ease-out]"

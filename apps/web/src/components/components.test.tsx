@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useState, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BacklinkRow } from './BacklinkRow';
 import { Button } from './Button';
 import { Chip, TagChip } from './Chip';
@@ -180,7 +180,29 @@ describe('ReadEditToggle', () => {
 });
 
 describe('Sheet', () => {
-  function Harness({ onClose = () => undefined }: { onClose?: () => void }) {
+  // jsdom lays nothing out, so every element has no client rects. Give rendered
+  // elements one box (anything under [hidden] stays unrendered) so the sheet's
+  // "can this take focus" check behaves as in a browser.
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return (this.closest('[hidden]')
+        ? []
+        : [new DOMRect(0, 0, 44, 44)]) as unknown as DOMRectList;
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function Harness({
+    onClose = () => undefined,
+    extra,
+  }: {
+    onClose?: () => void;
+    extra?: ReactNode;
+  }) {
     const [open, setOpen] = useState(false);
     return (
       <>
@@ -196,6 +218,7 @@ describe('Sheet', () => {
           title="Link to MOC"
         >
           <button type="button">First choice</button>
+          {extra}
         </Sheet>
       </>
     );
@@ -260,6 +283,46 @@ describe('Sheet', () => {
       false,
     );
     expect(content.contains(within(dialog).getByRole('button', { name: 'Close' }))).toBe(false);
+  });
+
+  it('does not let Tab escape past controls that cannot take focus', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        extra={
+          <>
+            <button type="button">Last choice</button>
+            <textarea disabled aria-label="Disabled note" />
+            <div hidden>
+              <button type="button">Hidden choice</button>
+            </div>
+          </>
+        }
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog');
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    const last = within(dialog).getByRole('button', { name: 'Last choice' });
+    expect(document.activeElement).toBe(close);
+    last.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  it('makes the background inert while open, and only while open', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness />);
+    expect(container.hasAttribute('inert')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(container.hasAttribute('inert')).toBe(true);
+    const layer = screen.getByRole('dialog').parentElement!;
+    expect(layer.parentElement).toBe(document.body);
+    expect(layer.hasAttribute('inert')).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(container.hasAttribute('inert')).toBe(false);
   });
 
   it('slides only when motion is allowed (motion-safe), so reduced motion shows no slide', async () => {
