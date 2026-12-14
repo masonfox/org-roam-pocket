@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { httpApi, type IndexSnapshot, type NoteResponse, type NotesApi } from './api/client';
 import { Icon } from './components/icons';
 import { buildLookup, noteHref, UNAVAILABLE_LOOKUP } from './read/lookup';
@@ -14,8 +14,11 @@ import type { SyncStatus } from './sync/status';
 
 const DEFAULT_API = httpApi();
 
+/** `attempt`: the request this result settled (an older one while a refetch is pending). */
 type IndexLoad =
-  { state: 'loading' } | { state: 'ready'; index: IndexSnapshot } | { state: 'error' };
+  | { state: 'loading' }
+  | { state: 'ready'; index: IndexSnapshot; attempt: number }
+  | { state: 'error'; attempt: number };
 
 export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
   const [location, navigate] = useHashRoute();
@@ -25,10 +28,9 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
   // Bumped to refetch the index (a note newer than the snapshot, or a failed load).
   const [indexAttempt, setIndexAttempt] = useState(0);
   const [viewed, setViewed] = useState(readViewed);
-  const indexLoadRef = useRef(indexLoad);
-  useEffect(() => {
-    indexLoadRef.current = indexLoad;
-  }, [indexLoad]);
+  // The latest note load (`n` counts loads) and the last load reconciled with the index.
+  const [loaded, setLoaded] = useState<{ rev: string; n: number } | null>(null);
+  const [reconciled, setReconciled] = useState(0);
 
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
@@ -36,31 +38,42 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
     const ctl = new AbortController();
     api.getIndex(ctl.signal).then(
       (index) => {
-        if (!ctl.signal.aborted) setIndexLoad({ state: 'ready', index });
+        if (!ctl.signal.aborted) setIndexLoad({ state: 'ready', index, attempt: indexAttempt });
       },
       () => {
-        if (!ctl.signal.aborted) setIndexLoad({ state: 'error' });
+        if (!ctl.signal.aborted) setIndexLoad({ state: 'error', attempt: indexAttempt });
       },
     );
     return () => ctl.abort();
   }, [api, indexAttempt]);
 
   const index = indexLoad.state === 'ready' ? indexLoad.index : null;
-  // Until an index has loaded, links resolve to nothing but none is labelled missing.
-  const lookup = useMemo(() => (index ? buildLookup(index) : UNAVAILABLE_LOOKUP), [index]);
+  const indexPending = indexLoad.state === 'loading' || indexLoad.attempt !== indexAttempt;
+  const resolver = useMemo(() => (index ? buildLookup(index) : null), [index]);
+  // Until an index has loaded, links resolve to nothing but none is labelled
+  // missing. A snapshot at another revision than the note still resolves
+  // links, but cannot say a target is missing.
+  const current = !loaded || (index !== null && index.rev === loaded.rev);
+  const lookup = useMemo(
+    () => (!resolver ? UNAVAILABLE_LOOKUP : current ? resolver : { ...resolver, available: false }),
+    [resolver, current],
+  );
   const recent = useMemo(() => recentNotes(index, viewed), [index, viewed]);
   const openNote = useCallback((id: string) => {
     window.location.hash = noteHref(id);
   }, []);
   const onLoaded = useCallback((note: NoteResponse) => {
     setViewed((v) => rememberViewed(note.id, v));
-    // At most one index refetch per note load, so a server that keeps
-    // disagreeing cannot cause a loop.
-    const cur = indexLoadRef.current;
-    if (cur.state === 'error' || (cur.state === 'ready' && cur.index.rev !== note.rev)) {
-      setIndexAttempt((n) => n + 1);
-    }
+    setLoaded((l) => ({ rev: note.rev, n: (l?.n ?? 0) + 1 }));
   }, []);
+  // Once both the note and the current index request have settled, in either
+  // order: refetch a failed or older index. At most once per note load, so a
+  // server that keeps disagreeing cannot cause a loop.
+  // (State adjusted during render, so no effect runs a cascading update.)
+  if (loaded && reconciled !== loaded.n && !indexPending) {
+    setReconciled(loaded.n);
+    if (indexLoad.state === 'error' || index?.rev !== loaded.rev) setIndexAttempt((n) => n + 1);
+  }
 
   const { route, noteId } = location;
   if (noteId !== null) {

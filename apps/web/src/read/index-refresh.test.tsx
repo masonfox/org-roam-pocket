@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 /**
  * The note and the index load side by side: links are not labelled missing
- * until an index has been checked, and a failed or older index is refetched
- * once when a note loads.
+ * until an index at the note's revision has been checked, and a failed or
+ * older index is refetched once per note load, whichever settles first.
  */
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -138,5 +138,76 @@ describe('index loading alongside the note', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Source Meadow' })).toBeTruthy();
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect(getIndex).toHaveBeenCalledTimes(1);
+  });
+  it('a note that loads before the index fails refetches the index once, then resolves links', async () => {
+    const first = deferred<IndexSnapshot>();
+    const second = deferred<IndexSnapshot>();
+    const getIndex = vi
+      .fn<NotesApi['getIndex']>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await renderApp({ getIndex, getNote: () => Promise.resolve(noteAt('r2')) });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Source Meadow' })).toBeTruthy();
+    expect(getIndex).toHaveBeenCalledTimes(1);
+    await act(async () => first.reject(new Error('index down')));
+    await waitFor(() => expect(getIndex).toHaveBeenCalledTimes(2));
+    expect(missingButtons()).toHaveLength(0);
+
+    await act(async () => second.resolve(indexAt('r2')));
+    await waitFor(() => expect(missingButtons()).toHaveLength(1));
+    expect(missingButtons()[0]!.textContent).toContain('Far Hedge');
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(getIndex).toHaveBeenCalledTimes(2);
+  });
+
+  it('a note that loads before an older index refetches once and labels nothing missing meanwhile', async () => {
+    const first = deferred<IndexSnapshot>();
+    const second = deferred<IndexSnapshot>();
+    const getIndex = vi
+      .fn<NotesApi['getIndex']>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    await renderApp({ getIndex, getNote: () => Promise.resolve(noteAt('r2')) });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Source Meadow' })).toBeTruthy();
+    await act(async () => first.resolve(indexAt('r1')));
+    await waitFor(() => expect(getIndex).toHaveBeenCalledTimes(2));
+    // The older snapshot resolves what it knows but labels nothing missing.
+    expect(screen.getByRole('link', { name: 'Target Orchard' }).getAttribute('href')).toBe(
+      '#/note/dst',
+    );
+    expect(missingButtons()).toHaveLength(0);
+
+    await act(async () => second.resolve(indexAt('r2')));
+    await waitFor(() => expect(missingButtons()).toHaveLength(1));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(getIndex).toHaveBeenCalledTimes(2);
+  });
+
+  it('labels nothing missing while a stale index refreshes, nor when the refresh returns the same old rev', async () => {
+    const second = deferred<IndexSnapshot>();
+    const getIndex = vi
+      .fn<NotesApi['getIndex']>()
+      .mockReturnValueOnce(Promise.resolve(indexAt('r1')))
+      .mockReturnValueOnce(second.promise);
+    const note = deferred<NoteResponse>();
+    await renderApp({ getIndex, getNote: () => note.promise });
+
+    await waitFor(() => expect(getIndex).toHaveBeenCalledTimes(1));
+    await act(async () => undefined); // let the index snapshot settle first
+    await act(async () => note.resolve(noteAt('r2')));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Source Meadow' })).toBeTruthy();
+    await waitFor(() => expect(getIndex).toHaveBeenCalledTimes(2));
+    expect(missingButtons()).toHaveLength(0);
+    expect(document.querySelectorAll('[data-link="unresolved"]')).toHaveLength(1);
+
+    await act(async () => second.resolve(indexAt('r1')));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(missingButtons()).toHaveLength(0);
+    expect(screen.getByRole('link', { name: 'Target Orchard' }).getAttribute('href')).toBe(
+      '#/note/dst',
+    );
+    expect(getIndex).toHaveBeenCalledTimes(2);
   });
 });
