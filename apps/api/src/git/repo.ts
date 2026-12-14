@@ -521,11 +521,6 @@ export class NotesRepo {
     opts: SaveOptions,
   ): Promise<{ text: string } | { conflictId: string }> {
     if (opts.baseRev === undefined) return { text: mine };
-    if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(opts.baseRev)) {
-      throw new SaveError('baseRev must be a full commit id');
-    }
-    const known = await this.git(['cat-file', '-e', `${opts.baseRev}^{commit}`]);
-    if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
     const base = await this.readAt(opts.baseRev, path);
     if (current === null || current === base) return { text: mine };
     if (mine === base) return { text: current }; // nothing changed on this side
@@ -549,6 +544,14 @@ export class NotesRepo {
 
   private async saveLocked(path: string, text: string, opts: SaveOptions): Promise<SaveResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
+    // Reject a bad baseRev before fetching, so a 400 leaves the clone untouched.
+    if (opts.baseRev !== undefined) {
+      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(opts.baseRev)) {
+        throw new SaveError('baseRev must be a full commit id');
+      }
+      const known = await this.git(['cat-file', '-e', `${opts.baseRev}^{commit}`]);
+      if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
+    }
     // Offline is not fatal: the commit stays local and is pushed later.
     const fetchError = await this.fetch();
     if (!fetchError) {

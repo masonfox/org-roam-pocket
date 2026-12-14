@@ -130,8 +130,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (!node) return reply.code(404).send({ error: 'not found' });
       const { text, baseRev, device, queueId } = req.body;
       try {
-        const res = await repo.save(node.file, text, { baseRev, device, queueId });
-        await refreshIndex(repo, index);
+        const res = await repo
+          .save(node.file, text, { baseRev, device, queueId })
+          .finally(() => refreshIndex(repo, index));
         if (res.status === 'conflict') return reply.code(409).send(res);
         if (res.status === 'not-synced') return reply.code(202).send(res);
         return res;
