@@ -13,7 +13,7 @@
 import { readdirSync } from 'node:fs';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { WriteAccess } from './config';
-import { NotesRepo, PathError, SaveError } from './git/repo';
+import { GitError, NotesRepo, PathError, SaveError } from './git/repo';
 import { ServedIndex } from './notes';
 
 export interface AppDeps {
@@ -147,7 +147,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
 
   app.post('/api/sync', async (_req, reply) => {
-    if (!repo.cloned) return reply.code(503).send({ error: 'notes clone not readable' });
+    if (!repo.cloned) {
+      // Retry a first clone that failed at startup.
+      try {
+        await repo.ensureClone();
+      } catch (err) {
+        if (err instanceof GitError) {
+          return reply.code(502).send({ error: 'could not clone the notes repository' });
+        }
+        throw err;
+      }
+    }
     const res = await repo.sync();
     await refreshIndex(repo, index);
     if (res.status === 'conflict') return reply.code(409).send(res);

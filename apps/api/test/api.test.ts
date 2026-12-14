@@ -244,6 +244,17 @@ describe('API with a fixture remote', () => {
     expect(snap.nodes.find((n) => n.id === 'pulled-note-test-id')?.title).toBe('Pulled Note');
   });
 
+  it('POST /api/sync clones when the first clone has not happened yet', async () => {
+    await start(WRITES_ON, r.appDir);
+    expect((await getIndex()).nodes).toHaveLength(0);
+    const res = await app.inject({ method: 'POST', url: '/api/sync' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'synced' });
+    const snap = await getIndex();
+    expect(snap.nodes.length).toBeGreaterThan(0);
+    expect(snap.rev).toBe(await remoteHead(r));
+  });
+
   it('save is 403 in read-only mode and leaves the remote alone', async () => {
     await start(WRITES_OFF);
     const id = await idOf('Sample Idea');
