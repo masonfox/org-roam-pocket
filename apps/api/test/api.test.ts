@@ -4,6 +4,7 @@
  * through the bare remote: the commit lands with the `#pocket:` prefix and the
  * app identity, and the index is rebuilt after the write and after a pull.
  */
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { indexCorpus } from '@org-roam-pocket/org';
@@ -121,6 +122,14 @@ describe('API with a fixture remote', () => {
     expect(note.backlinks.map((b: { sourceTitle: string }) => b.sourceTitle)).toContain(
       'Sample Topic (MOC)',
     );
+
+    // A work-tree change without a rebuild does not show: the text comes from the indexed commit.
+    writeFileSync(join(r.appDir, 'permanent', 'sample_idea.org'), 'changed in the work tree\n');
+    const again = (
+      await app.inject({ method: 'GET', url: `/api/notes/${encodeURIComponent(id)}` })
+    ).json();
+    expect(again.text).toBe(note.text);
+    expect(again.rev).toBe(note.rev);
   });
 
   it('GET /api/notes/:id is 404 for an unknown id', async () => {
