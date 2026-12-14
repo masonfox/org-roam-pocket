@@ -59,6 +59,18 @@ export function classifyFailure(stderr: string): FailureCause {
   return 'unknown';
 }
 
+/**
+ * True when a failed push is worth a fetch, rebase and retry: a non-fast-forward
+ * rejection, or a `[remote rejected]` caused by a concurrent push updating the
+ * ref (lock or compare-and-swap failure). Other remote rejections (hooks,
+ * protection rules) are final.
+ */
+export function isRetryablePushFailure(output: string): boolean {
+  if (classifyFailure(output) !== 'rejected') return false;
+  if (!/\[remote rejected\]/.test(output)) return true;
+  return /cannot lock ref|failed to update ref|but expected/i.test(output);
+}
+
 /** What the other side of a conflict looked like, for the conflict view. */
 export interface ConflictInput {
   /** File path relative to the notes root. */
@@ -433,8 +445,7 @@ export class NotesRepo {
       }
       const output = `${r.stdout}\n${r.stderr}`;
       const cause = classifyFailure(output);
-      const retryable = cause === 'rejected' && !/\[remote rejected\]/.test(output);
-      if (!retryable || attempt >= this.pushRetries) {
+      if (!isRetryablePushFailure(output) || attempt >= this.pushRetries) {
         return { error: this.fail(cause), conflicts };
       }
       const fetchError = await this.fetch();

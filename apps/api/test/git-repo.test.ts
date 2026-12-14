@@ -9,7 +9,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatCommitTime, commitMessage, commitTag } from '../src/git/message';
-import { assertNotePath, classifyFailure, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
+import {
+  assertNotePath,
+  classifyFailure,
+  isRetryablePushFailure,
+  NotesRepo,
+  type NotesRepoOptions,
+} from '../src/git/repo';
 import { SerialQueue } from '../src/git/queue';
 import {
   APP_AUTHOR,
@@ -99,6 +105,28 @@ describe('note paths and failure causes', () => {
     expect(classifyFailure("fatal: '/x' does not appear to be a git repository")).toBe(
       'repository unavailable',
     );
+  });
+  it('retries a non-fast-forward push and a remote ref-update race, not other rejections', () => {
+    expect(
+      isRetryablePushFailure('!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)'),
+    ).toBe(true);
+    expect(
+      isRetryablePushFailure(
+        '!\trefs/heads/main:refs/heads/main\t[remote rejected] (failed to update ref)',
+      ),
+    ).toBe(true);
+    expect(
+      isRetryablePushFailure(
+        "error: cannot lock ref 'refs/heads/main': is at abc but expected def\n" +
+          '!\trefs/heads/main:refs/heads/main\t[remote rejected] (failed to lock)',
+      ),
+    ).toBe(true);
+    expect(
+      isRetryablePushFailure(
+        '!\trefs/heads/main:refs/heads/main\t[remote rejected] (pre-receive hook declined)',
+      ),
+    ).toBe(false);
+    expect(isRetryablePushFailure('git@github.com: Permission denied (publickey).')).toBe(false);
   });
 });
 
