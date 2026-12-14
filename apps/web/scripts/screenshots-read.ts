@@ -174,14 +174,21 @@ async function checkLayout(
     const got = await page.evaluate(() => {
       const read = document.querySelector<HTMLInputElement>('input[type="radio"][value="read"]');
       const ob = document.querySelector('[data-outline]')?.getBoundingClientRect() ?? null;
-      const body = document.querySelector('[data-note-body]')?.getBoundingClientRect() ?? null;
+      const bodyEl = document.querySelector('[data-note-body]');
+      const body = bodyEl?.getBoundingClientRect() ?? null;
+      const bodyStyle = bodyEl ? getComputedStyle(bodyEl) : null;
       const bl = document.querySelector('[data-backlinks]')?.getBoundingClientRect() ?? null;
       return {
         read: read?.checked ?? false,
         outlineVisible: !!ob && ob.width > 0 && ob.height > 0,
         outlineLeft: ob?.left ?? 0,
         outlineTop: ob?.top ?? 0,
-        bodyVisible: !!body && body.width > 0 && body.height > 0,
+        bodyVisible:
+          !!body &&
+          body.width > 0 &&
+          body.height > 0 &&
+          bodyStyle?.visibility === 'visible' &&
+          bodyStyle.display !== 'none',
         bodyRight: body?.right ?? 0,
         bodyBottom: body?.bottom ?? 0,
         backlinksVisible: !!bl && bl.height > 0,
