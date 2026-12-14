@@ -218,6 +218,53 @@ describe('three-way merge and conflict capture (bare remote)', () => {
     expect(await app.unpushedCount()).toBe(0);
   });
 
+  describe('a save after an offline edit to A that conflicts upstream', () => {
+    const TOPIC = 'maps/sample_topic.org';
+    async function offlineConflictOnIdea() {
+      const app = await clonedApp();
+      const idea = appText(IDEA);
+      await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+      const mine = replaceLine(idea, /^#\+title:/, '#+title: Offline title');
+      expect((await app.save(IDEA, mine)).status).toBe('not-synced');
+      await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+      const emacsCommit = await r.emacs.commit(
+        IDEA,
+        replaceLine(idea, /^#\+title:/, '#+title: Emacs title'),
+      );
+      return { app, mine, emacsCommit };
+    }
+
+    it('saving B is saved and names the capture of A in otherConflictIds', async () => {
+      const { app, mine } = await offlineConflictOnIdea();
+      const res = await app.save(TOPIC, `${appText(TOPIC)}\n- Saved on the phone\n`);
+      expect(res.status).toBe('saved');
+      const ids = await store.list();
+      expect(ids).toHaveLength(1);
+      expect(res).toMatchObject({ otherConflictIds: ids });
+      expect(await store.get(ids[0]!)).toMatchObject({ path: IDEA, mine });
+      expect(await git(r.bare, ['show', `${await remoteHead(r)}:${TOPIC}`])).toContain(
+        '- Saved on the phone',
+      );
+    });
+
+    it('saving A itself is a conflict and commits nothing', async () => {
+      const { app, emacsCommit } = await offlineConflictOnIdea();
+      const res = await app.save(IDEA, replaceLine(appText(IDEA), /^#\+title:/, '#+title: X'));
+      const ids = await store.list();
+      expect(ids).toHaveLength(1);
+      expect(res).toEqual({ status: 'conflict', conflictId: ids[0], path: IDEA });
+      expect(await remoteHead(r)).toBe(emacsCommit);
+      expect(await app.head()).toBe(emacsCommit);
+    });
+
+    it('a save with no pending conflicts carries no otherConflictIds', async () => {
+      const app = await clonedApp();
+      const res = await app.save(IDEA, `${appText(IDEA)}tail\n`);
+      expect(res.status).toBe('saved');
+      expect('otherConflictIds' in res).toBe(false);
+    });
+  });
+
   it('a stale save of a note deleted upstream is a conflict and does not re-create it', async () => {
     const app = await clonedApp();
     const baseRev = await app.head();

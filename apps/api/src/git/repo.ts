@@ -112,9 +112,14 @@ export interface SyncError {
 }
 
 export type SaveResult =
-  | { status: 'saved'; rev: string; changed: boolean }
-  | { status: 'not-synced'; rev: string; cause: FailureCause; message: string }
+  | ({ status: 'saved'; rev: string; changed: boolean } & OtherConflicts)
+  | ({ status: 'not-synced'; rev: string; cause: FailureCause; message: string } & OtherConflicts)
   | { status: 'conflict'; conflictId: string; path: string };
+
+/** Conflicts on other notes, captured by the pull that ran before the save (non-empty only). */
+export interface OtherConflicts {
+  otherConflictIds?: string[];
+}
 
 export type SyncResult =
   | { status: 'synced'; rev: string; changed: boolean }
@@ -612,10 +617,16 @@ export class NotesRepo {
     }
     // Offline is not fatal: the commit stays local and is pushed later.
     const fetchError = await this.fetch();
+    let pulled: { id: string; path: string }[] = [];
     if (!fetchError) {
-      await this.rebaseOntoRemote();
+      pulled = (await this.rebaseOntoRemote()).conflicts;
       this.lastPullAt = this.now();
     }
+    // An unpushed edit to this very note conflicted upstream: report that, commit nothing.
+    const own = pulled.find((c) => c.path === path);
+    if (own) return { status: 'conflict', conflictId: own.id, path };
+    const others: OtherConflicts =
+      pulled.length > 0 ? { otherConflictIds: pulled.map((c) => c.id) } : {};
 
     const current = await this.readAt('HEAD', path);
     const resolved = await this.resolveSaveText(path, text, current, opts);
@@ -633,10 +644,11 @@ export class NotesRepo {
         rev: await this.head(),
         cause: fetchError.cause,
         message: fetchError.message,
+        ...others,
       };
     }
     if (!changed && (await this.unpushedCount()) === 0) {
-      return { status: 'saved', rev: await this.head(), changed: false };
+      return { status: 'saved', rev: await this.head(), changed: false, ...others };
     }
     const pushed = await this.pushWithRetries();
     // The remote changed the same lines between the merge and the push.
@@ -648,8 +660,9 @@ export class NotesRepo {
         rev: await this.head(),
         cause: pushed.error.cause,
         message: pushed.error.message,
+        ...others,
       };
     }
-    return { status: 'saved', rev: await this.head(), changed };
+    return { status: 'saved', rev: await this.head(), changed, ...others };
   }
 }
