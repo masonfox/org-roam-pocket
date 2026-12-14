@@ -19,8 +19,10 @@
  * `text-red-500`-style utilities do not exist either.
  */
 
-// The lookbehind allows `_`, Tailwind's space in arbitrary values: `shadow-[0_0_0_#fff]`.
-const HEX = /(?<![A-Za-z0-9&#$-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g;
+// Both sides allow `_`, Tailwind's space in arbitrary values: `shadow-[0_0_0_#fff]`,
+// `shadow-[#fff_0_0_0]`.
+const HEX =
+  /(?<![A-Za-z0-9&#$-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![A-Za-z0-9-])/g;
 const FUNCTIONS = ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color'];
 const FUNCTION_RE = new RegExp(`(?<![\\w-])(?:${FUNCTIONS.join('|')})\\(`, 'gi');
 
