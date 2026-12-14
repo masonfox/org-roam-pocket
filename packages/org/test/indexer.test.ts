@@ -86,10 +86,13 @@ describe('file nodes and heading nodes', () => {
       ['h2', 'Valid'],
     ]);
     expect(links(cutOff)).toEqual([{ source: 'f1', dest: 'x1', type: 'id' }]);
-    for (const bad of ['', 'prose [[id:x1]]']) {
+    for (const [bad, dests] of [
+      ['', ['x2']],
+      ['prose [[id:x1]]', ['x1', 'x2']],
+    ] as const) {
       const text = org(...head, '* H', ':PROPERTIES:', ':ID: h1', bad, ':END:', 'after [[id:x2]]');
       expect(nodes(text).map((n) => n.id)).toEqual(['f1']);
-      expect(links(text).every((l) => l.source === 'f1')).toBe(true);
+      expect(links(text)).toEqual(dests.map((dest) => ({ source: 'f1', dest, type: 'id' })));
     }
   });
 });
