@@ -23,7 +23,7 @@
  * Docker output is printed only with --details.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -197,7 +197,21 @@ export function main(argv = process.argv.slice(2)): number {
   return total === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** True when this module is the entry point, comparing real paths (symlinks, case). */
+function isEntryPoint(): boolean {
+  const arg = process.argv[1];
+  if (!arg) return false;
+  const real = (p: string) => {
+    try {
+      return realpathSync.native(p);
+    } catch {
+      return resolve(p);
+    }
+  };
+  return real(arg) === real(fileURLToPath(import.meta.url));
+}
+
+if (isEntryPoint()) {
   const details = process.argv.includes('--details');
   try {
     process.exit(main());

@@ -28,8 +28,13 @@ import { describe, expect, it } from 'vitest';
 const sidecarDir = fileURLToPath(new URL('../sidecar/', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
-function runLocal(cwd: string, script: string, args: string[]) {
-  const r = spawnSync('bash', [script, ...args], { cwd, encoding: 'utf8', timeout: 60_000 });
+function runLocal(cwd: string, script: string, args: string[], env?: NodeJS.ProcessEnv) {
+  const r = spawnSync('bash', [script, ...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: 60_000,
+    ...(env ? { env } : {}),
+  });
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
@@ -112,6 +117,29 @@ describe('run-local.sh entry point', () => {
     ]);
     expect(missing.stderr).toContain('--notes-dir is not a directory');
     expect(missing.status).toBe(2);
+  });
+
+  // Regression (macOS report): spawnSync({ cwd }) keeps the parent's PWD, and
+  // bash trusts an inherited $PWD that names the same directory as its cwd, so
+  // a plain `pwd` in the script returned the caller's logical path (through a
+  // symlink, or a differently cased path on a case-insensitive disk). The
+  // runner's entry-point check then compared that path with the real path in
+  // import.meta.url, saw no match, and exited 0 without running: empty stderr.
+  it('runs when the inherited PWD names the repository through a symlink', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orp-run-local-pwd-'));
+    const link = join(dir, 'repo-link');
+    try {
+      symlinkSync(repoRoot, link, 'junction');
+      const r = runLocal(repoRoot, 'conformance/run-local.sh', ['--no-oracle'], {
+        ...process.env,
+        PWD: link,
+      });
+      expect(r.stderr).toContain('--no-oracle needs --db');
+      expect(r.status).toBe(2);
+    } finally {
+      unlinkSync(link);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses --details (counts only)', () => {

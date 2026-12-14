@@ -83,6 +83,16 @@ jobs:
       # The maintainer's counts-only entry point, so a break in it fails CI too.
       - name: Run the local counts-only entry point over fixtures/edge-notes
         run: bash conformance/run-local.sh --notes-dir fixtures/edge-notes --no-build --image org-roam-pocket-oracle:ci
+      # macOS runs run-local.sh with /bin/bash 3.2: run its tests under bash 3.2 too.
+      # The repository is copied without node_modules and installed for Alpine.
+      - name: Run the run-local.sh tests under bash 3.2
+        run: |
+          docker build -q -t orp-bash32:ci conformance/bash32
+          docker run --rm -v "$PWD:/repo:ro" orp-bash32:ci sh -euc '
+            mkdir /w && cd /repo && tar cf - --exclude=node_modules . | tar xf - -C /w
+            cd /w && npm ci --ignore-scripts --no-audit --no-fund --silent
+            bash --version | head -n 1
+            npx vitest run conformance/src/run-local.test.ts'
 
   contrast:
     name: contrast
