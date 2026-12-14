@@ -52,15 +52,26 @@ function closingBracket(text, start) {
 
 /**
  * Whether the `[` at `i` opens a Tailwind arbitrary value in a class-like
- * token: a utility value (`shadow-[...]`), or an arbitrary property
- * (`[prop:value]`, optionally after a variant such as `md:`) at the start of
- * a token (start of text, whitespace, a quote or a backtick before it).
+ * token. The token runs back from `[` to the start of the text, whitespace, a
+ * quote or a backtick. It opens one when
+ *   (a) the token starts there (optionally after variants such as `md:`) and
+ *       the contents start with a CSS property name, optionally `-`-prefixed
+ *       (letters, digits, `-`), and a `:`: `[--tone2:0_#fff]`; or
+ *   (b) it follows a utility name: letters, digits, `-` and `:` (variants)
+ *       ending in `-`, with a letter before that `-`: `shadow-[...]`, not
+ *       a bare `-[...]`.
  */
 function opensArbitraryValue(text, i) {
-  const before = i === 0 ? '' : text[i - 1];
-  if (before === '-') return true;
-  const tokenStart = before === '' || /[\s'"`:]/.test(before);
-  return tokenStart && /^\[[a-zA-Z-]+:/.test(text.slice(i));
+  let start = i;
+  while (start > 0 && !/[\s'"`]/.test(text[start - 1])) start -= 1;
+  const prefix = text.slice(start, i);
+  if (
+    /^(?:[A-Za-z0-9-]+:)*$/.test(prefix) &&
+    /^\[-*[A-Za-z0-9][A-Za-z0-9-]*:/.test(text.slice(i))
+  ) {
+    return true;
+  }
+  return /^[A-Za-z0-9:-]*[A-Za-z][A-Za-z0-9:-]*-$/.test(prefix);
 }
 
 /**

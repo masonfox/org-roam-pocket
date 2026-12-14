@@ -189,6 +189,9 @@ describe('findColorLiterals', () => {
     ["[background:url('/img/[x].svg')_#fff]", ['#fff']],
     ["[background:url('/img/a\\'b.svg')_#fff]", ['#fff']],
     ['md:[box-shadow:0_0_0_#abc]', ['#abc']],
+    ['[--tone2:0_#fff]', ['#fff']],
+    ['[--tone2:#fff_!important]', ['#fff']],
+    ['md:shadow-[0_0_0_#abc]', ['#abc']],
     ['bg-[linear-gradient(#aabbcc_0%,_#112233_100%)]', ['#aabbcc', '#112233']],
     [
       'rgb(0 0 0) RGBA(0,0,0,1) hsl(1 2% 3%) oklch(50% 0.1 200)',
@@ -205,6 +208,7 @@ describe('findColorLiterals', () => {
     'issue #3.4',
     '#abc_section',
     'items [#abc_section]',
+    'items -[#abc_section]',
     "bg-[url('/img/asset_rgb(1).svg')]",
     'bg-[url(/img/asset_rgb(1).svg)]',
     'bg-[url(/foo_#abc.svg)]',
