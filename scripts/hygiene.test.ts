@@ -57,6 +57,24 @@ describe('hygiene', () => {
     expect(message).not.toContain(UUID.slice(0, 8)); // never echo the matched text
   });
 
+  it('fails on a UUID-shaped string in a path outside fixtures/, redacting it', () => {
+    expect(rules([{ path: `docs/${UUID}.txt`, content: '' }])).toEqual(['uuid-outside-fixtures']);
+    expect(rules([{ path: `a/${UUID}/b.md`, content: 'x\n' }])).toEqual(['uuid-outside-fixtures']);
+    expect(rules([{ path: `fixtures/x/${UUID}.txt`, content: '' }])).toEqual([]);
+    const text = checkTree([{ path: `notes/${UUID}.org`, content: '' }])
+      .map(formatFinding)
+      .join('\n');
+    expect(text).toContain('notes/<uuid>.org');
+    expect(text).not.toContain(UUID.slice(0, 8));
+  });
+
+  it('escapes control characters in reported paths', () => {
+    const text = formatFinding(checkTree([{ path: 'a\nb\u001b.org', content: '' }])[0]!);
+    expect(text).toContain('a\\u000ab\\u001b.org');
+    expect(text).not.toContain('\n');
+    expect(text).not.toContain('\u001b');
+  });
+
   it('does not treat longer hex runs as UUIDs', () => {
     expect(rules([{ path: 'a.txt', content: `x${UUID}0\n` }])).toEqual([]);
     expect(rules([{ path: 'a.txt', content: `0${UUID}\n` }])).toEqual([]);

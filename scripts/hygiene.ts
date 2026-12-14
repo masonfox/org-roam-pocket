@@ -4,11 +4,13 @@
  * Fails when the tree contains:
  *   - an `.org` file outside `fixtures/`
  *   - an index file: `*.db`, `*.db-journal` or `.orgids` (anywhere)
- *   - a UUID-shaped string (8-4-4-4-12 hex) in a file outside `fixtures/`
+ *   - a UUID-shaped string (8-4-4-4-12 hex) in the content or repository-relative
+ *     path (directory components included) of a file outside `fixtures/`
  *   - a private key header (PEM armor line `-----BEGIN ... PRIVATE KEY-----`, anywhere)
  *
  * Findings name the rule, file and line only, never the matched text, so a real
- * ID or key that slipped in is not copied into public CI logs.
+ * ID or key that slipped in is not copied into public CI logs. Paths in findings
+ * have UUID-shaped substrings redacted and control characters escaped.
  *
  * CLI: `npm run hygiene` checks the git tree (tracked plus untracked, non-ignored files).
  */
@@ -34,6 +36,7 @@ export interface TreeEntry {
 
 const UUID_RE =
   /(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f])/;
+const UUID_RE_GLOBAL = new RegExp(UUID_RE.source, 'g');
 const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/;
 
 export function isUnderFixtures(path: string): boolean {
@@ -58,6 +61,13 @@ export function checkPath(path: string): Finding[] {
   }
   if (name.endsWith('.db') || name.endsWith('.db-journal') || name === '.orgids') {
     out.push({ rule: 'index-file', path, message: 'index or database file' });
+  }
+  if (!isUnderFixtures(path) && UUID_RE.test(path)) {
+    out.push({
+      rule: 'uuid-outside-fixtures',
+      path,
+      message: 'UUID-shaped string in path outside fixtures/',
+    });
   }
   return out;
 }
@@ -92,8 +102,17 @@ export function checkTree(entries: Iterable<TreeEntry>): Finding[] {
   return out;
 }
 
+/** A path safe for public logs: UUID-shaped substrings redacted, control characters escaped. */
+export function redactPath(path: string): string {
+  return path.replace(UUID_RE_GLOBAL, '<uuid>').replace(
+    // eslint-disable-next-line no-control-regex -- matching control characters is the point
+    /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
 export function formatFinding(f: Finding): string {
-  return `hygiene: ${f.rule}: ${f.path}${f.line === undefined ? '' : `:${f.line}`}: ${f.message}`;
+  return `hygiene: ${f.rule}: ${redactPath(f.path)}${f.line === undefined ? '' : `:${f.line}`}: ${f.message}`;
 }
 
 /** Tracked plus untracked (non-ignored) files of the git tree at `cwd`. */
