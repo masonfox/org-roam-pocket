@@ -1,42 +1,78 @@
-/** The dev/preview /api proxy forwards reads only (scripts/api-proxy.ts). */
+/**
+ * The dev and preview /api proxy forwards reads only (scripts/api-proxy.ts),
+ * checked through the workspace vite.config.ts with ORP_API_URL pointed at a
+ * test backend.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type ViteDevServer } from 'vite';
-import { apiProxy } from '../scripts/api-proxy.ts';
+import { createServer, preview, type PreviewServer, type ViteDevServer } from 'vite';
 
-describe('apiProxy', () => {
-  const seen: string[] = [];
-  let backend: Server;
-  let vite: ViteDevServer;
-  let base: string;
+const CONFIG = fileURLToPath(new URL('../vite.config.ts', import.meta.url));
 
-  beforeAll(async () => {
-    backend = createHttpServer((req, res) => {
-      seen.push(`${req.method} ${req.url}`);
-      res.setHeader('content-type', 'application/json');
-      res.end('{"ok":true}');
-    });
-    await new Promise<void>((r) => backend.listen(0, '127.0.0.1', r));
-    const { port } = backend.address() as AddressInfo;
-    vite = await createServer({
-      configFile: false,
+const seen: string[] = [];
+let backend: Server;
+let outDir: string;
+let previousApi: string | undefined;
+
+beforeAll(async () => {
+  backend = createHttpServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.setHeader('content-type', 'application/json');
+    res.end('{"ok":true}');
+  });
+  await new Promise<void>((r) => backend.listen(0, '127.0.0.1', r));
+  previousApi = process.env.ORP_API_URL;
+  process.env.ORP_API_URL = `http://127.0.0.1:${(backend.address() as AddressInfo).port}`;
+  // A minimal build output for `vite preview` to serve.
+  outDir = mkdtempSync(join(tmpdir(), 'orp-preview-'));
+  writeFileSync(join(outDir, 'index.html'), '<!doctype html><title>Preview</title>');
+});
+afterAll(async () => {
+  if (previousApi === undefined) delete process.env.ORP_API_URL;
+  else process.env.ORP_API_URL = previousApi;
+  rmSync(outDir, { recursive: true, force: true });
+  await new Promise((r) => backend.close(r));
+});
+
+const servers: Record<string, () => Promise<{ base: string; close: () => Promise<void> }>> = {
+  dev: async () => {
+    const vite: ViteDevServer = await createServer({
+      configFile: CONFIG,
       logLevel: 'silent',
-      server: {
-        host: '127.0.0.1',
-        port: 0,
-        proxy: { '/api': apiProxy(`http://127.0.0.1:${port}`) },
-      },
+      server: { host: '127.0.0.1', port: 0, strictPort: false },
     });
     await vite.listen();
-    base = `http://127.0.0.1:${(vite.httpServer!.address() as AddressInfo).port}`;
+    const { port } = vite.httpServer!.address() as AddressInfo;
+    return { base: `http://127.0.0.1:${port}`, close: () => vite.close() };
+  },
+  preview: async () => {
+    const vite: PreviewServer = await preview({
+      configFile: CONFIG,
+      logLevel: 'silent',
+      build: { outDir },
+      preview: { host: '127.0.0.1', port: 0, strictPort: false },
+    });
+    const { port } = vite.httpServer.address() as AddressInfo;
+    return { base: `http://127.0.0.1:${port}`, close: () => vite.close() };
+  },
+};
+
+describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
+  let base: string;
+  let close: () => Promise<void>;
+
+  beforeAll(async () => {
+    ({ base, close } = await servers[kind]!());
   });
-  afterAll(async () => {
-    await vite.close();
-    await new Promise((r) => backend.close(r));
-  });
+  afterAll(() => close());
 
   it('forwards GET and HEAD', async () => {
+    seen.length = 0;
     expect((await fetch(`${base}/api/index`)).status).toBe(200);
     expect((await fetch(`${base}/api/index`, { method: 'HEAD' })).status).toBe(200);
     expect(seen).toEqual(['GET /api/index', 'HEAD /api/index']);
