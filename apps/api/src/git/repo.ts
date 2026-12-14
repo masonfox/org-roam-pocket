@@ -387,6 +387,7 @@ export class NotesRepo {
     const theirFiles = await changed(theirsRev);
 
     const conflicts: { id: string; path: string }[] = [];
+    // Texts to commit again on top of the remote: local-only changes and clean merges.
     const localOnly: { path: string; text: string | null }[] = [];
     for (const path of [...mineFiles].sort()) {
       const mine = await this.readAt(mineRev, path);
@@ -396,10 +397,18 @@ export class NotesRepo {
       }
       const theirs = await this.readAt(theirsRev, path);
       if (mine === theirs) continue; // both made the same change
+      const baseText = await this.readAt(base, path);
+      if (baseText !== null && mine !== null && theirs !== null) {
+        const merged = await this.mergeText(baseText, mine, theirs);
+        if (merged !== null) {
+          if (merged !== theirs) localOnly.push({ path, text: merged });
+          continue;
+        }
+      }
       const last = await this.lastCommitTouching(theirsRev, path);
       const id = await this.conflicts.capture({
         path,
-        base: await this.readAt(base, path),
+        base: baseText,
         mine: mine ?? '',
         theirs,
         baseRev: base,

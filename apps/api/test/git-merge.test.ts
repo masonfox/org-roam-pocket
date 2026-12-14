@@ -184,6 +184,40 @@ describe('three-way merge and conflict capture (bare remote)', () => {
     expect(await store.get(id!)).toMatchObject({ path: IDEA, mine, theirs, base: original });
   });
 
+  it('sync after a rebase conflict merges a disjoint edit to a second file and captures only the overlapping one', async () => {
+    const TOPIC = 'maps/sample_topic.org';
+    const app = await clonedApp();
+    const idea = appText(IDEA);
+    const topic = appText(TOPIC);
+    // Offline: two local commits, A (IDEA) and B (TOPIC).
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const mineA = replaceLine(idea, /^#\+title:/, '#+title: Offline title');
+    const mineB = topic.replace(/(listed twice on purpose\)?)/, '$1\n- Local entry');
+    expect((await app.save(IDEA, mineA)).status).toBe('not-synced');
+    expect((await app.save(TOPIC, mineB)).status).toBe('not-synced');
+    // Upstream: an overlapping edit to A and a disjoint edit to B.
+    const theirsA = replaceLine(idea, /^#\+title:/, '#+title: Emacs title');
+    await r.emacs.commit(IDEA, theirsA);
+    const emacsCommit = await r.emacs.commit(
+      TOPIC,
+      replaceLine(topic, /^#\+created:/, '#+created: [2026-12-14 Mon 08:00]'),
+    );
+    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+
+    const res = await app.sync();
+    expect(res.status).toBe('conflict');
+    const ids = await store.list();
+    expect(ids).toHaveLength(1);
+    expect(await store.get(ids[0]!)).toMatchObject({ path: IDEA, mine: mineA, theirs: theirsA });
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).parents).toEqual([emacsCommit]);
+    expect(await git(r.bare, ['show', `${head}:${IDEA}`])).toBe(theirsA.trimEnd());
+    const mergedB = await git(r.bare, ['show', `${head}:${TOPIC}`]);
+    expect(mergedB).toContain('#+created: [2026-12-14 Mon 08:00]');
+    expect(mergedB).toContain('- Local entry');
+    expect(await app.unpushedCount()).toBe(0);
+  });
+
   it('a stale save of a note deleted upstream is a conflict and does not re-create it', async () => {
     const app = await clonedApp();
     const baseRev = await app.head();
