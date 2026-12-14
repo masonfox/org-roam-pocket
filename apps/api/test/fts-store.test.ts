@@ -155,6 +155,25 @@ describe('FtsStore', () => {
     });
   });
 
+  it('maps each snippet of a broad prefix page back to its own hit', () => {
+    const { files, nodes } = corpus(120);
+    const store = open(null);
+    store.sync(REV_A, files, nodes);
+    const match = sanitizeQuery('me').match as string;
+    const all = store.search(match, 0, 200);
+    expect(all.total).toBe(120);
+    const paged = [0, 50, 100].flatMap((o) => store.search(match, o, 50).groups);
+    expect(paged).toEqual(all.groups);
+    for (const g of all.groups) {
+      const file = nodes.find((x) => x.id === g.fileId)?.file;
+      expect(g.hits.length).toBeGreaterThan(0);
+      for (const h of g.hits) {
+        expect(nodes.find((x) => x.id === h.nodeId)?.file).toBe(file);
+        expect(h.snippet.some((s) => s.mark && s.text.toLowerCase().startsWith('me'))).toBe(true);
+      }
+    }
+  });
+
   it('falls back to memory', () => {
     // The "cache directory" is a regular file, so nothing can be created under it.
     const blocked = join(dir, 'blocked');

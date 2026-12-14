@@ -55,6 +55,14 @@ export type SyncResult = 'reused' | 'rebuilt' | 'unavailable';
 
 type Log = (msg: string) => void;
 
+interface SnippetRow {
+  id: number;
+  node_id: string;
+  heading_ix: number;
+  title: string;
+  snip: string;
+}
+
 /** True when this Node build's SQLite has FTS5. */
 export function fts5Available(): boolean {
   try {
@@ -287,18 +295,26 @@ export class FtsStore {
       )
       .all(match, limit, offset) as { total: number; id: number | null; file_id: string | null }[];
     const total = rows[0]?.total ?? 0;
-    // The snippet needs the MATCH context; the bound rowid keeps each lookup to one section.
-    // CAST: node:sqlite binds a JS number as REAL, which FTS5 ignores as a rowid constraint.
-    const hitOf = db.prepare(
-      `SELECT node_id, heading_ix, title,
-              snippet(sections, -1, '${MARK_START}', '${MARK_END}', '…', ${SNIPPET_TOKENS}) AS snip
-       FROM sections WHERE sections MATCH ? AND rowid = CAST(? AS INTEGER)`,
-    );
+    // The snippet needs the MATCH context. One more MATCH scan serves every hit of
+    // the page: the unary + keeps the rowid membership test out of FTS5's plan, so
+    // MATCH stays the outer scan instead of rerunning (prefix expansion included)
+    // once per hit. Snippets are mapped back by rowid in the ranked order.
+    const ids = rows.flatMap((r) => (r.id === null ? [] : [r.id]));
+    const byId = new Map<number, SnippetRow>();
+    if (ids.length > 0) {
+      const snips = db
+        .prepare(
+          `SELECT rowid AS id, node_id, heading_ix, title,
+                  snippet(sections, -1, '${MARK_START}', '${MARK_END}', '…', ${SNIPPET_TOKENS}) AS snip
+           FROM sections WHERE sections MATCH ? AND +rowid IN (SELECT value FROM json_each(?))`,
+        )
+        .all(match, JSON.stringify(ids)) as unknown as SnippetRow[];
+      for (const s of snips) byId.set(Number(s.id), s);
+    }
     const groups = new Map<string, RawHit[]>();
     for (const { id, file_id } of rows) {
       if (id === null || file_id === null) continue;
-      const h = hitOf.get(match, id) as
-        { node_id: string; heading_ix: number; title: string; snip: string } | undefined;
+      const h = byId.get(Number(id));
       if (!h) continue;
       let hits = groups.get(file_id);
       if (!hits) groups.set(file_id, (hits = []));
