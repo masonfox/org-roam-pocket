@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { AppShell } from './AppShell';
 import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { NAV_ITEMS, parseRoute } from './nav';
@@ -101,6 +102,25 @@ describe('navigation shell', () => {
     expect(window.location.hash).toBe('#/find');
     expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
     expect(document.activeElement).toBe(document.getElementById('main'));
+  });
+
+  it('wires the sidebar status chip to onOpenStatus', async () => {
+    const user = userEvent.setup();
+    const onOpenStatus = vi.fn();
+    render(
+      <AppShell
+        route="today"
+        onNavigate={() => undefined}
+        status={{ kind: 'conflict' }}
+        onOpenStatus={onOpenStatus}
+        recent={[]}
+      >
+        content
+      </AppShell>,
+    );
+    const aside = document.querySelector('aside')!;
+    await user.click(within(aside).getByRole('button', { name: /Conflict/ }));
+    expect(onOpenStatus).toHaveBeenCalledWith({ kind: 'conflict' });
   });
 
   it('pads the edges that meet the screen with the safe-area insets', () => {

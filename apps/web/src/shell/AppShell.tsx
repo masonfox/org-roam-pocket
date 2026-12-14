@@ -56,7 +56,7 @@ export function AppShell({
         onNavigate={onNavigate}
         recent={recent}
         status={status}
-        {...openProps}
+        {...(onOpenStatus ? { onOpenStatus } : {})}
       />
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-10 border-0 border-b border-solid border-border bg-surface pt-safe pr-safe pl-safe">
