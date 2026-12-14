@@ -98,6 +98,7 @@ describe('findColorLiterals', () => {
   it.each([
     ['#abc', ['#abc']],
     ['#abcd #aabbcc #aabbccdd', ['#abcd', '#aabbcc', '#aabbccdd']],
+    ['shadow-[0_0_0_#fff]', ['#fff']],
     [
       'rgb(0 0 0) RGBA(0,0,0,1) hsl(1 2% 3%) oklch(50% 0.1 200)',
       ['rgb(', 'RGBA(', 'hsl(', 'oklch('],
