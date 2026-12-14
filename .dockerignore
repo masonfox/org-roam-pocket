@@ -1,0 +1,3 @@
+# Allow-list: the build context holds only what the image needs, never notes, indexes or keys.
+*
+!package.json

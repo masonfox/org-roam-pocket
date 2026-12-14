@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000060
+:END:
+#+title: File link variants
+
+Bracket [[file+sys:docs/bracket-sys.txt]] and [[file+emacs:docs/bracket-emacs.org::*Section][described]].
+Angle <file+sys:docs/angle-sys.txt> and <file+emacs:docs/angle-emacs.org>.
+Plain file+sys:docs/plain-sys.txt and file+emacs:docs/plain-emacs.org here.
+Unknown variant [[file+other:docs/unknown.txt]] is not a file link.

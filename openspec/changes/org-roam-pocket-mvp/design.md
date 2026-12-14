@@ -70,13 +70,13 @@ One image (multi-stage, Node LTS Alpine, with git and openssh-client), non-root,
 By the device's local date at action time, sent with the request and stored with queue entries. The server never guesses a day.
 
 ### D13. Design reconciliation
-The design's token values for surface, raised, sunken, ink, muted, border, accent and on-accent were read from an image and verified by the contrast check (they pass). The design names status and org syntax tokens but prints no values; values in `tokens/tokens.css` are proposed (see Open Questions in `proposal.md`). Screens the design did not draw (More tab, full-text results, edit on desktop/iPad, error state) are composed from existing components: note list row, search field, chip, backlink row, sheet, toast, status indicator, empty state.
+The design's token values for surface, raised, sunken, ink, muted, border, accent and on-accent were read from an image and verified by the contrast check (they pass). The design names status and org syntax tokens but prints no values; values in `apps/web/src/styles/tokens.css` are proposed (see Open Questions in `proposal.md`). Screens the design did not draw (More tab, full-text results, edit on desktop/iPad, error state) are composed from existing components: note list row, search field, chip, backlink row, sheet, toast, status indicator, empty state.
 
 ## Reference tokens
 
-The files below ship with this change in `tokens/` and are moved into `apps/web/src/styles/` in batch 3. They are reproduced here so the design reads standalone.
+The files below shipped with this change in `tokens/` and were moved into `apps/web/src/styles/` in batch 1. They are reproduced here so the design reads standalone.
 
-### CSS custom properties (`tokens/tokens.css`)
+### CSS custom properties (`apps/web/src/styles/tokens.css`)
 
 ```css
 /* org-roam-pocket design tokens ("Margin" system). Source of truth for colors.
@@ -196,7 +196,7 @@ The files below ship with this change in `tokens/` and are moved into `apps/web/
 }
 ```
 
-### Tailwind theme block (`tokens/tailwind-theme.css`)
+### Tailwind theme block (`apps/web/src/styles/tailwind-theme.css`)
 
 ```css
 /* Tailwind v4 theme block. Maps utilities to the CSS custom properties in
@@ -240,7 +240,7 @@ The files below ship with this change in `tokens/` and are moved into `apps/web/
 ```
 
 ### Contrast check
-`tokens/check-contrast.py` parses `tokens.css` and checks each text token against surface, raised and sunken in every theme (ink at least 7:1, others at least 4.5:1, org meta at least 3:1, on-accent over accent at least 4.5:1). Run: `python3 tokens/check-contrast.py tokens/tokens.css`. Result on the shipped tokens: 0 failures. Lowest margins: Light muted on sunken 4.62:1, Light org-todo on sunken 4.77:1, Light status-queued on sunken 4.93:1.
+`apps/web/src/styles/check-contrast.py` parses `tokens.css` and checks each text token against surface, raised and sunken in every theme (ink at least 7:1, others at least 4.5:1, org meta at least 3:1, on-accent over accent at least 4.5:1). Run: `npm run contrast`. Result on the shipped tokens: 0 failures. Lowest margins: Light muted on sunken 4.62:1, Light org-todo on sunken 4.77:1, Light status-queued on sunken 4.93:1.
 
 ## Risks / Trade-offs
 

@@ -1,0 +1,37 @@
+{
+  "name": "org-roam-pocket",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "conformance"
+  ],
+  "scripts": {
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "contrast": "node scripts/run-python.mjs apps/web/src/styles/check-contrast.py apps/web/src/styles/tokens.css",
+    "hygiene": "tsx scripts/hygiene.ts",
+    "golden": "tsx packages/org/test/write-golden.ts",
+    "conformance": "tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details",
+    "conformance:local": "bash conformance/run-local.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

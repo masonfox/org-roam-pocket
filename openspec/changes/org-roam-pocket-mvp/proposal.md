@@ -9,7 +9,7 @@ This change is the MVP plan: it fixes scope, behavior, architecture and build or
 ## What Changes
 
 - Add one OpenSpec change, `org-roam-pocket-mvp`, with this proposal, `design.md`, `tasks.md` and 14 capability deltas.
-- Add reference artifacts the build batches will move into `src/`: the design tokens (`tokens/tokens.css`, `tokens/tailwind-theme.css`) and the contrast check (`tokens/check-contrast.py`).
+- Add reference artifacts, moved into `apps/web/src/styles/` in batch 1: the design tokens (`tokens.css`, `tailwind-theme.css`) and the contrast check (`check-contrast.py`, run with `npm run contrast`).
 - Add the synthetic conformance fixtures `fixtures/edge-notes/` (invented content only).
 - Add a short "Architecture" pointer to this change in `README.md`.
 - No app code, no CI workflow files, no Dockerfile. Those arrive in the build batches listed in `tasks.md`.
@@ -72,7 +72,7 @@ Each has a recommendation; none blocks the specs as written. The specs follow th
 4. **Commit message verbs.** Emacs writes `#desktop: UPDATE <file> - <time>` and `#desktop: MOVE`/`DELETE`. Recommendation: the app writes `#pocket: UPDATE <file> - <time>` for edits and creations (as Emacs does for captures) and never moves or deletes in MVP.
 5. **Image registry.** Recommendation: CI publishes a public image to GHCR on pushes to `main` (the image contains no notes); the NAS pulls it. Alternative: build on the NAS.
 6. **Real-corpus oracle runs.** Public CI can only run on synthetic fixtures. Recommendation: provide a local script that runs the same comparison against a real notes checkout, run by Mason on demand or after an org-roam or Emacs bump, with its output never committed.
-7. **Status and org syntax colors.** The design names these tokens but prints no values. The values in `tokens/tokens.css` are proposed and pass AA by the contrast check. Recommendation: Mason eyeballs them on device in batch 3 and any change must keep the check green.
+7. **Status and org syntax colors.** The design names these tokens but prints no values. The values in `apps/web/src/styles/tokens.css` are proposed and pass AA by the contrast check. Recommendation: the maintainer eyeballs them on device in batch 3 and any change must keep the check green.
 8. **Image attachments.** The brief mentions "a simple image display". Recommendation: defer to phase 2; MVP shows image links as plain links.
 9. **Required status checks.** Branch protection requires configuration after the first green CI run. Recommendation: after batch 1 merges and its run is green, add the seven check names from `ci-pipeline` as required checks.
 10. **Delete and rename of notes.** Recommendation: out of scope for MVP; notes are created and edited only, so the app never produces `MOVE`/`DELETE` commits.

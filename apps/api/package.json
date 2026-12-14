@@ -1,0 +1,13 @@
+{
+  "name": "@org-roam-pocket/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Node API (Fastify) serving notes, the index and git writes. Built in batch 2.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@org-roam-pocket/org": "0.0.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // No Node or DOM types: this package is pure and must not do I/O.
+    "types": []
+  },
+  "include": ["src/**/*.ts"]
+}

@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000022
+:END:
+#+title: Sample Topic (MOC)
+#+created: [2026-12-13 Sun 10:00]
+#+filetags: :moc:top:
+
+* Notes
+- [[id:aaaaaaaa-0000-4000-8000-000000000023][Sample Idea]]
+- [[id:aaaaaaaa-0000-4000-8000-000000000020][Sample Person]]
+- [[id:aaaaaaaa-0000-4000-8000-000000000023][Sample Idea]] (listed twice on purpose)

@@ -1,0 +1,129 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000040
+:END:
+#+title: Block edge cases
+
+* Source block nested in a quote
+#+begin_quote
+Quoted link survives [[https://blocks.example.com/quote-kept]]
+#+begin_src emacs-lisp
+(message "[[https://blocks.example.com/nested-src-dropped]]")
+#+end_src
+# comment line in a quote [[https://blocks.example.com/quote-comment-dropped]]
+#+end_quote
+
+* Closer case and trailing prose
+#+BEGIN_EXAMPLE
+[[https://blocks.example.com/example-dropped]]
+#+End_Example
+#+begin_src
+[[https://blocks.example.com/src-before-prose-dropped]]
+#+end_src is not a closer when prose follows
+[[https://blocks.example.com/src-after-prose-dropped]]
+#+end_src
+After the block [[https://blocks.example.com/after-src-kept]]
+
+* Source closer only after the quote ends
+#+begin_quote
+#+begin_src
+Inner opener without a closer in the quote [[https://blocks.example.com/inner-src-kept]]
+#+end_quote
+After the quote [[https://blocks.example.com/after-quote-kept]]
+#+end_src
+
+* Verse parses objects only
+#+begin_verse
+#+begin_src
+Verse line [[https://blocks.example.com/verse-kept]]
+#+end_src
+#+end_verse
+
+* Heading splits a source block
+#+begin_src
+Before the heading [[https://blocks.example.com/split-before-kept]]
+* Heading inside the would-be block
+After the heading [[https://blocks.example.com/split-after-kept]]
+#+end_src
+
+* Unmatched opener
+#+begin_src emacs-lisp
+Opener without a closer [[https://blocks.example.com/unmatched-kept]]
+** Node after the unmatched opener
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000041
+:END:
+Owned by the later node [[https://blocks.example.com/later-node-kept]]
+
+* Bare and tab-separated stars are not headings
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000042
+:END:
+#+begin_src text
+*
+Under a bare star in a block [[https://blocks.example.com/bare-star-dropped]]
+#+end_src
+#+begin_example
+*	Tab after the stars
+Under a tab star in a block [[https://blocks.example.com/tab-star-dropped]]
+#+end_example
+#+begin_quote
+*
+Quote line after a bare star [[https://blocks.example.com/quote-star-kept]]
+#+end_quote
+*	Not a heading
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000043
+:END:
+Still owned by the node above [[https://blocks.example.com/tab-star-kept]]
+
+* Drawers and dynamic blocks bound a nested block
+#+begin_quote
+:LOGBOOK:
+#+begin_src text
+Closer is outside the drawer [[https://blocks.example.com/drawer-inner-kept]]
+:END:
+After the drawer [[https://blocks.example.com/drawer-after-kept]]
+#+end_src
+#+end_quote
+#+begin: clocktable :scope file [[https://blocks.example.com/dblock-opener-dropped]]
+#+begin_example
+Closer is outside the dynamic block [[https://blocks.example.com/dblock-inner-kept]]
+#+end:
+After the dynamic block [[https://blocks.example.com/dblock-after-kept]]
+#+end_example
+:Notes:
+#+begin_src
+Closed inside the drawer [[https://blocks.example.com/drawer-src-dropped]]
+#+end_src
+Drawer body [[https://blocks.example.com/drawer-body-kept]]
+:end:
+
+* Dynamic block opener without a closer
+#+begin: clocktable =[[https://blocks.example.com/unclosed-dblock-verbatim-dropped]]= [[https://blocks.example.com/unclosed-dblock-kept]]
+
+* Dynamic block name after Org whitespace (U+200B)
+#+begin:​ [[https://blocks.example.com/dblock-zwsp-kept]]
+#+end:
+
+* Dynamic block names that are not Org whitespace (U+000B, U+2028)
+#+begin: [[https://blocks.example.com/dblock-vt-dropped]]
+#+end:
+#+begin:  [[https://blocks.example.com/dblock-line-separator-dropped]]
+#+end:
+
+* Drawer names use Org word syntax
+:é:
+#+begin_src text
+Combining mark in the drawer name [[https://blocks.example.com/combining-drawer-kept]]
+:END:
+#+end_src
+:a$b:
+#+begin_src text
+Dollar sign in the drawer name [[https://blocks.example.com/dollar-drawer-kept]]
+:END:
+#+end_src
+:aˇb:
+#+begin_src text
+U+02C7 is a letter but not a word character [[https://blocks.example.com/caron-drawer-dropped]]
+:END:
+#+end_src

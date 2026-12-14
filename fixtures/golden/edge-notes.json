@@ -1,0 +1,799 @@
+{
+ "links": [
+  {
+   "dest": "//books.example.com/sample-novel",
+   "source": "2026-12-13",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "2026-12-13",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000022",
+   "source": "2026-12-13",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000024",
+   "source": "2026-12-13",
+   "type": "id"
+  },
+  {
+   "dest": "person@example.com",
+   "source": "2026-12-13",
+   "type": "mailto"
+  },
+  {
+   "dest": "*Top heading",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "fuzzy"
+  },
+  {
+   "dest": "./sub/notitle.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "file"
+  },
+  {
+   "dest": "//example.com/angle",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "https"
+  },
+  {
+   "dest": "//example.com/path",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "https"
+  },
+  {
+   "dest": "//github.com/org-roam/org-roam",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "id"
+  },
+  {
+   "dest": "custom-id",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "custom-id"
+  },
+  {
+   "dest": "foo:bar",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "fuzzy"
+  },
+  {
+   "dest": "someone@example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "mailto"
+  },
+  {
+   "dest": "sub/notitle.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000001",
+   "type": "file"
+  },
+  {
+   "dest": "//t.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000002",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000001",
+   "source": "aaaaaaaa-0000-4000-8000-000000000002",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000001",
+   "source": "aaaaaaaa-0000-4000-8000-000000000003",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000010",
+   "type": "id"
+  },
+  {
+   "dest": "//deep.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000011",
+   "type": "https"
+  },
+  {
+   "dest": "Some Roam Title",
+   "source": "aaaaaaaa-0000-4000-8000-000000000014",
+   "type": "roam"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000003",
+   "source": "aaaaaaaa-0000-4000-8000-000000000014",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000001",
+   "source": "aaaaaaaa-0000-4000-8000-000000000015",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000002",
+   "source": "aaaaaaaa-0000-4000-8000-000000000016",
+   "type": "id"
+  },
+  {
+   "dest": "//person.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000021",
+   "type": "https"
+  },
+  {
+   "dest": "people-extra.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000021",
+   "type": "file"
+  },
+  {
+   "dest": "person@example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000021",
+   "type": "mailto"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000022",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000023",
+   "source": "aaaaaaaa-0000-4000-8000-000000000022",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000023",
+   "source": "aaaaaaaa-0000-4000-8000-000000000022",
+   "type": "id"
+  },
+  {
+   "dest": "//duckduckgo.com/?q=org roam",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "//en.wikipedia.org/wiki/Zettelkasten",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "//plain.example.com/path_(with)_parens",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "http"
+  },
+  {
+   "dest": "//trailing.example.com/end",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "//youtube.com/watch?v=abc123",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000022",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000022",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000024",
+   "source": "aaaaaaaa-0000-4000-8000-000000000023",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000025",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000023",
+   "source": "aaaaaaaa-0000-4000-8000-000000000026",
+   "type": "id"
+  },
+  {
+   "dest": "//olp.example.com",
+   "source": "aaaaaaaa-0000-4000-8000-000000000030",
+   "type": "https"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000034",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000034",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000034",
+   "type": "id"
+  },
+  {
+   "dest": "aaaaaaaa-0000-4000-8000-000000000020",
+   "source": "aaaaaaaa-0000-4000-8000-000000000036",
+   "type": "id"
+  },
+  {
+   "dest": "//blocks.example.com/after-quote-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/after-src-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/combining-drawer-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/dblock-after-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/dblock-inner-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/dblock-zwsp-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/dollar-drawer-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/drawer-after-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/drawer-body-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/drawer-inner-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/inner-src-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/quote-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/split-after-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/split-before-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/unclosed-dblock-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/unmatched-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/verse-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/later-node-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000041",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/quote-star-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000042",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/tab-star-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000042",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/after-blank",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/after-prose",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/cut-off",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/prose",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/valid",
+   "source": "aaaaaaaa-0000-4000-8000-000000000052",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/lowercase-end",
+   "source": "aaaaaaaa-0000-4000-8000-000000000055",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/unusual-property",
+   "source": "aaaaaaaa-0000-4000-8000-000000000056",
+   "type": "https"
+  },
+  {
+   "dest": "docs/angle-emacs.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/angle-sys.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/bracket-emacs.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/bracket-sys.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/plain-emacs.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/plain-sys.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "file+other:docs/unknown.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "fuzzy"
+  }
+ ],
+ "nodes": [
+  {
+   "aliases": [],
+   "file": "journal/2026-12-13.org",
+   "id": "2026-12-13",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "journal",
+    "daily"
+   ],
+   "title": "December, 13 2026 (Sun)"
+  },
+  {
+   "aliases": [
+    "Multi Word Alias",
+    "single"
+   ],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000001",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "crypt"
+   ],
+   "title": "First half second half"
+  },
+  {
+   "aliases": [],
+   "file": "parent.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000002",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "p1",
+    "p2"
+   ],
+   "title": "Parent with link"
+  },
+  {
+   "aliases": [],
+   "file": "sub/notitle.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000003",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": ""
+  },
+  {
+   "aliases": [
+    "TopAlias"
+   ],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000010",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Top heading with link"
+  },
+  {
+   "aliases": [],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000011",
+   "level": 3,
+   "olp": [
+    "Top heading with link",
+    "Child without id"
+   ],
+   "tags": [
+    "alpha",
+    "beta",
+    "gamma",
+    "delta"
+   ],
+   "title": "Grandchild node"
+  },
+  {
+   "aliases": [],
+   "file": "aliases.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000014",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha"
+   ],
+   "title": "COMMENT Commented heading"
+  },
+  {
+   "aliases": [],
+   "file": "sub/excluded.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000015",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Node inside excluded file"
+  },
+  {
+   "aliases": [],
+   "file": "sub/title-first.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000016",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Heading node in drawerless file"
+  },
+  {
+   "aliases": [
+    "Sam Person",
+    "Sam"
+   ],
+   "file": "people/sample_person.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000020",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "person"
+   ],
+   "title": "Sample Person"
+  },
+  {
+   "aliases": [
+    "Sample Contact",
+    "card"
+   ],
+   "file": "people/sample_person.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000021",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "person"
+   ],
+   "title": "Contact"
+  },
+  {
+   "aliases": [],
+   "file": "maps/sample_topic.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000022",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "moc",
+    "top"
+   ],
+   "title": "Sample Topic (MOC)"
+  },
+  {
+   "aliases": [],
+   "file": "permanent/sample_idea.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000023",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "Sample Idea"
+  },
+  {
+   "aliases": [],
+   "file": "literature/sample_novel.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000024",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "literature"
+   ],
+   "title": "Sample Novel"
+  },
+  {
+   "aliases": [],
+   "file": "literature/sample_novel.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000025",
+   "level": 2,
+   "olp": [
+    "Quotes"
+   ],
+   "tags": [
+    "literature",
+    "quotes"
+   ],
+   "title": "Chapter one"
+  },
+  {
+   "aliases": [],
+   "file": "permanent/tagged_map.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000026",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "moc"
+   ],
+   "title": "Sample Map Kept Under Permanent"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000030",
+   "level": 0,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Heading edge cases"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000031",
+   "level": 2,
+   "olp": [
+    "Secret parent"
+   ],
+   "tags": [
+    "alpha",
+    "beta",
+    "private"
+   ],
+   "title": "Child of crypt heading"
+  },
+  {
+   "aliases": [
+    "'Single",
+    "quoted'",
+    "plain"
+   ],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000032",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta",
+    "@home"
+   ],
+   "title": "Cancelled plan"
+  },
+  {
+   "aliases": [
+    "before",
+    "Mid Quote",
+    "after",
+    "Esc \"q\" \\ x",
+    "tail"
+   ],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000033",
+   "level": 1,
+   "olp": null,
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Priority without keyword"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000034",
+   "level": 2,
+   "olp": [
+    "Parent with a link in title"
+   ],
+   "tags": [
+    "alpha",
+    "beta",
+    "w"
+   ],
+   "title": "Deep child"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/headings.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000036",
+   "level": 2,
+   "olp": [
+    "Excluded parent"
+   ],
+   "tags": [
+    "alpha",
+    "beta"
+   ],
+   "title": "Child of excluded heading"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/blocks.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000040",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "Block edge cases"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/blocks.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000041",
+   "level": 2,
+   "olp": [
+    "Unmatched opener"
+   ],
+   "tags": [],
+   "title": "Node after the unmatched opener"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/blocks.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000042",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Bare and tab-separated stars are not headings"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000050",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "Property drawer edge cases"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000052",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Valid node after a damaged drawer"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000055",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Drawer closed by a lowercase end"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000056",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Drawer with an unusual property name"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/file-links.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000060",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "File link variants"
+  }
+ ]
+}

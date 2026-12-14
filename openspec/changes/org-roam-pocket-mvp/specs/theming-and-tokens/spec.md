@@ -18,7 +18,7 @@ The system SHALL define all colors, type, space, radius, elevation and touch siz
 - **THEN** any hex color literal outside the token file fails the check
 
 ### Requirement: Color tokens
-The system SHALL provide for each theme the tokens surface, raised, sunken, ink, muted, border, accent and on-accent with the values in `tokens/tokens.css`, status tokens for saved, saving, queued, conflict and error, and org syntax tokens for todo, done, tag, link, date and meta.
+The system SHALL provide for each theme the tokens surface, raised, sunken, ink, muted, border, accent and on-accent with the values in `apps/web/src/styles/tokens.css`, status tokens for saved, saving, queued, conflict and error, and org syntax tokens for todo, done, tag, link, date and meta.
 
 #### Scenario: Light values
 - **WHEN** the Light theme is active

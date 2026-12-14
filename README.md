@@ -4,7 +4,7 @@ A self-hosted web app (PWA) for reading and editing [org-roam](https://www.orgro
 
 It reads the same git repository of `.org` files that Emacs uses, understands org-roam IDs, links and backlinks, and writes files exactly as Emacs would. It runs in Docker.
 
-Status: early design and research. Nothing to run yet.
+Status: the app is scaffolded only. The org-roam indexer (`packages/org`) and the checks are runnable: `npm test`, `npm run conformance` (see [conformance/README.md](conformance/README.md)), `npm run hygiene` and `npm run contrast`.
 
 ## No real notes in this repo
 
