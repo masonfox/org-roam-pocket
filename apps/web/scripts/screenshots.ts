@@ -110,20 +110,73 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
   const surfaces = surfaceColors();
   for (const theme of THEMES) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    await ctx.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
-      'orp-theme',
-      theme,
-    ] as const);
+    // Runs before any page script: saves the theme, then records when data-theme
+    // is first set (and to what) and every paint entry, for the timing check.
+    await ctx.addInitScript(
+      ([key, value]) => {
+        window.localStorage.setItem(key, value);
+        const w = window as unknown as {
+          __orpTheme?: { value: string | null; at: number };
+          __orpPaint: Record<string, number>;
+        };
+        w.__orpPaint = {};
+        new MutationObserver((records, observer) => {
+          for (const r of records) {
+            const el = r.target as Element;
+            if (el !== document.documentElement || w.__orpTheme) continue;
+            w.__orpTheme = { value: el.getAttribute('data-theme'), at: performance.now() };
+            observer.disconnect();
+          }
+        }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-theme'] });
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) w.__orpPaint[e.name] = e.startTime;
+        }).observe({ type: 'paint', buffered: true });
+      },
+      ['orp-theme', theme] as const,
+    );
     const page = await ctx.newPage();
     // Block the app bundle: only the inline pre-paint script and CSS can run.
     await page.route('**/*.js', (route) => route.abort());
     await page.goto(base + '/');
-    const got = await page.evaluate(() => ({
-      theme: document.documentElement.getAttribute('data-theme'),
-      bg: getComputedStyle(document.body).backgroundColor,
-      surface: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim(),
-    }));
+    const painted = await page
+      .waitForFunction(
+        () => 'first-paint' in (window as unknown as { __orpPaint: object }).__orpPaint,
+        undefined,
+        { timeout: 5000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    const got = await page.evaluate(() => {
+      const w = window as unknown as {
+        __orpTheme?: { value: string | null; at: number };
+        __orpPaint: Record<string, number>;
+      };
+      return {
+        theme: document.documentElement.getAttribute('data-theme'),
+        bg: getComputedStyle(document.body).backgroundColor,
+        surface: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim(),
+        applied: w.__orpTheme ?? null,
+        paint: w.__orpPaint,
+      };
+    });
     await ctx.close();
+    if (!painted) {
+      throw new Error(`no-flash check for ${theme}: Chromium reported no first-paint entry`);
+    }
+    const paints = ['first-paint', 'first-contentful-paint']
+      .map((name) => [name, got.paint[name]] as const)
+      .filter((entry): entry is readonly [string, number] => entry[1] !== undefined);
+    const early =
+      got.applied !== null &&
+      got.applied.value === theme &&
+      paints.every(([, at]) => (got.applied?.at ?? Number.POSITIVE_INFINITY) < at);
+    if (!early) {
+      throw new Error(
+        `no-flash check failed for ${theme}: theme not applied before first paint: ${JSON.stringify({ applied: got.applied, paint: got.paint })}`,
+      );
+    }
     // Computed colours come back as "rgb(r, g, b)": compare the channels.
     const channels = (got.bg.match(/\d+(\.\d+)?/g) ?? []).map(Number);
     const want = surfaces[theme];
@@ -135,7 +188,11 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
         `no-flash check failed for ${theme}: ${JSON.stringify(got)}, expected body background ${want.join(',')}`,
       );
     }
-    console.log(`no-flash ok: ${theme} (data-theme=${got.theme}, body ${got.bg})`);
+    console.log(
+      `no-flash ok: ${theme} (data-theme=${got.theme} at ${got.applied?.at.toFixed(1)}ms, ${paints
+        .map(([name, at]) => `${name} ${at.toFixed(1)}ms`)
+        .join(', ')}; body ${got.bg})`,
+    );
   }
 }
 
