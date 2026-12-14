@@ -114,8 +114,9 @@ function createSchema(db: DatabaseSync): void {
       tokenize = 'unicode61 remove_diacritics 2'
     );
   `);
-  // Reading the table proves the file is a usable database.
-  db.prepare('SELECT count(*) AS n FROM sections').get();
+  // A row count can succeed over damaged index data that MATCH then fails on:
+  // the FTS5 integrity check reads the index itself, so a damaged cache is recreated.
+  db.exec("INSERT INTO sections(sections) VALUES('integrity-check')");
 }
 
 export class FtsStore {

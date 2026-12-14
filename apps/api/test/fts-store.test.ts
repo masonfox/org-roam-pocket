@@ -7,6 +7,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { indexCorpus, type SourceFile } from '@org-roam-pocket/org';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sanitizeQuery } from '../src/search/query';
@@ -104,6 +105,25 @@ describe('FtsStore', () => {
     expect(logs.some((l) => l.includes('recreating'))).toBe(true);
     expect(store.sync(REV_A, files, nodes)).toBe('rebuilt');
     expect(total(store, 'orchards')).toBe(2);
+  });
+
+  it('recreates a file whose FTS index data is damaged', () => {
+    const cache = join(dir, 'cache');
+    const { files, nodes } = corpus(20);
+    open(cache).sync(REV_A, files, nodes);
+    for (const s of stores.splice(0)) s.close();
+    // Damage the index blobs only: the schema and meta rows (rev) stay intact.
+    const raw = new DatabaseSync(join(cache, FTS_FILE), { defensive: false });
+    raw.exec('DELETE FROM sections_data WHERE id > 10');
+    expect(raw.prepare('SELECT count(*) AS n FROM sections').get()).toMatchObject({ n: 60 });
+    raw.close();
+
+    const store = open(cache);
+    expect(logs.some((l) => l.includes('recreating'))).toBe(true);
+    expect(store.path).toBe(join(cache, FTS_FILE));
+    expect(store.rev).toBeNull();
+    expect(store.sync(REV_A, files, nodes)).toBe('rebuilt');
+    expect(total(store, 'orchards')).toBe(20);
   });
 
   it('falls back to memory', () => {
