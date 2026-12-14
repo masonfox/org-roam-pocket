@@ -6,11 +6,11 @@
  * serves dist/ with `vite preview` proxying /api to it, and captures with
  * Playwright Chromium. These are harness captures, not device captures.
  *
- * Checks before publishing: the note opens in Read mode; at 1280px the
- * outline column and the backlinks are visible beside the body, at 390px the
- * outline is hidden; every request the read view sends is a GET; every
- * visible control is at least 44x44 px (inline links in running text are
- * exempt, WCAG 2.5.8).
+ * Checks before publishing: the note opens in Read mode; at 1024px and 1280px
+ * the outline column and the backlinks are visible beside the body; at 390px
+ * and 1023px the outline is hidden and the backlinks sit below the body;
+ * every request the read view sends is a GET; every visible control is at
+ * least 44x44 px (inline links in running text are exempt, WCAG 2.5.8).
  *
  * Needs Chromium for Playwright once: `npx playwright install chromium`.
  */
@@ -153,7 +153,10 @@ async function openNote(page: Page, base: string, id: string): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** Read mode by default; outline and backlinks beside the body at 1280px; outline hidden at 390px. */
+/**
+ * Read mode by default; outline and backlinks beside the body from 1024px;
+ * below that the outline is hidden and the backlinks start below the body.
+ */
 async function checkLayout(
   browser: Browser,
   base: string,
@@ -161,7 +164,7 @@ async function checkLayout(
 ): Promise<void> {
   const id = ids.get('Compost basics');
   if (!id) throw new Error('fixture note "Compost basics" not in the index');
-  for (const width of [390, 1280]) {
+  for (const width of [390, 1023, 1024, 1280]) {
     const ctx = await browser.newContext({ viewport: { width, height: HEIGHTS[width] ?? 800 } });
     const page = await ctx.newPage();
     await openNote(page, base, id);
@@ -178,8 +181,10 @@ async function checkLayout(
         outlineLeft: ob?.left ?? 0,
         outlineTop: ob?.top ?? 0,
         bodyRight: body?.right ?? 0,
+        bodyBottom: body?.bottom ?? 0,
         backlinksVisible: !!bl && bl.height > 0,
         backlinksLeft: bl?.left ?? 0,
+        backlinksTop: bl?.top ?? 0,
         viewportHeight: window.innerHeight,
       };
     });
@@ -193,7 +198,7 @@ async function checkLayout(
           got.outlineLeft >= got.bodyRight &&
           got.backlinksLeft >= got.bodyRight &&
           got.outlineTop < got.viewportHeight
-        : !got.outlineVisible);
+        : !got.outlineVisible && got.backlinksTop >= got.bodyBottom);
     if (!ok) throw new Error(`read-view layout check failed at ${width}px: ${JSON.stringify(got)}`);
     console.log(
       `layout ok at ${width}px: Read mode, ${wide ? 'outline and backlinks in the column right of the body' : 'outline hidden, backlinks below the body'}`,
