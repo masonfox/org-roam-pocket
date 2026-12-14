@@ -3,13 +3,13 @@
  * Task 4.4: the outline column on wide screens and the Read/Edit toggle
  * scaffold, as component tests of the note screen (in-memory API).
  */
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../api/client';
+import { ApiError, type NotesApi } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
-import { NOTE_NOT_FOUND } from './NoteScreen';
-import { renderNote } from './note-fixture';
+import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
+import { NOTE, lookup, renderNote } from './note-fixture';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -62,9 +62,17 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     expect(within(aside).getByText('Dug the Sample Pond.')).toBeTruthy();
   });
 
-  it('a note that cannot be loaded shows an error with Retry', async () => {
-    await renderNote(new ApiError(404, 'not found'));
+  it('a note that cannot be loaded shows an error; Retry fetches it again', async () => {
+    const getNote = vi
+      .fn<NotesApi['getNote']>()
+      .mockRejectedValueOnce(new ApiError(404, 'not found'))
+      .mockResolvedValueOnce(NOTE);
+    const api: NotesApi = { getIndex: () => Promise.reject(new Error('unused')), getNote };
+    render(<NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />);
     expect(await screen.findByText(NOTE_NOT_FOUND)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sample Pond' })).toBeTruthy();
+    expect(getNote).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(NOTE_NOT_FOUND)).toBeNull();
   });
 });
