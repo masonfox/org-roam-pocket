@@ -364,7 +364,8 @@ export class NotesRepo {
         if (existsSync(this.dir)) await rmdir(this.dir);
         await rename(tmp, this.dir);
       } catch (err) {
-        await rm(tmp, { recursive: true, force: true });
+        // A cleanup failure (e.g. EBUSY on Windows) must not replace the cause.
+        await rm(tmp, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
         throw err;
       }
       this.lastPullAt = this.now();
