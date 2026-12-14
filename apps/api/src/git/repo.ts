@@ -414,11 +414,18 @@ export class NotesRepo {
   }
 
   private async commit(paths: readonly string[], trailers: CommitTrailers): Promise<void> {
-    await this.gitOk(['add', '--', ...paths]);
-    await this.gitOk(
-      ['commit', '--quiet', '--no-verify', '--file=-'],
-      commitMessage(paths, this.now(), trailers),
-    );
+    // Commit only the named paths; on failure unstage them so nothing leaks
+    // into the next commit.
+    try {
+      await this.gitOk(['add', '--', ...paths]);
+      await this.gitOk(
+        ['commit', '--quiet', '--no-verify', '--file=-', '--only', '--', ...paths],
+        commitMessage(paths, this.now(), trailers),
+      );
+    } catch (err) {
+      await this.git(['reset', '-q', '--', ...paths]).catch(() => undefined);
+      throw err;
+    }
   }
 
   private async push(): Promise<GitResult> {
