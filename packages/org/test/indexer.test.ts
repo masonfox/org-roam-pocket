@@ -308,6 +308,80 @@ describe('link extraction', () => {
     ]);
   });
 
+  it('parses elements inside a quote: nested raw blocks and comments hide links', () => {
+    const text = org(
+      ...head,
+      '#+begin_quote',
+      'kept [[id:x1]]',
+      '#+begin_src emacs-lisp',
+      '[[id:x2]]',
+      '#+end_src',
+      '# comment [[id:x3]]',
+      '#+end_quote',
+    );
+    expect(links(text).map((l) => l.dest)).toEqual(['x1']);
+  });
+
+  it('parses only objects inside a verse block', () => {
+    const text = org(
+      ...head,
+      '#+begin_verse',
+      '#+begin_src',
+      '[[id:x1]]',
+      '#+end_src',
+      '#+end_verse',
+    );
+    expect(links(text).map((l) => l.dest)).toEqual(['x1']);
+  });
+
+  it('closes a block only at a whole-line closer, matched case-insensitively', () => {
+    const text = org(
+      ...head,
+      '#+BEGIN_EXAMPLE',
+      '[[id:x1]]',
+      '#+End_Example',
+      '#+begin_src',
+      '#+end_src then prose [[id:x2]]',
+      '[[id:x3]]',
+      '#+end_src',
+      '[[id:x4]]',
+    );
+    expect(links(text).map((l) => l.dest)).toEqual(['x4']);
+  });
+
+  it('treats an opener without a closer in its section or parent as a paragraph', () => {
+    const unmatched = org(
+      ...head,
+      '#+begin_src [[id:x1]]',
+      '[[id:x2]]',
+      '* Later',
+      ':PROPERTIES:',
+      ':ID: h1',
+      ':END:',
+      '[[id:x3]]',
+    );
+    expect(nodes(unmatched).map((n) => n.id)).toEqual(['f1', 'h1']);
+    expect(links(unmatched)).toEqual([
+      { source: 'f1', dest: 'x1', type: 'id' },
+      { source: 'f1', dest: 'x2', type: 'id' },
+      { source: 'h1', dest: 'x3', type: 'id' },
+    ]);
+    // The closer after the heading is in another section.
+    const split = org(...head, '#+begin_src', '[[id:x1]]', '* H', '[[id:x2]]', '#+end_src');
+    expect(links(split).map((l) => l.dest)).toEqual(['x1', 'x2']);
+    // The closer after #+end_quote is outside the quote.
+    const outside = org(
+      ...head,
+      '#+begin_quote',
+      '#+begin_src',
+      '[[id:x1]]',
+      '#+end_quote',
+      '[[id:x2]]',
+      '#+end_src',
+    );
+    expect(links(outside).map((l) => l.dest)).toEqual(['x1', 'x2']);
+  });
+
   it('attributes links to the nearest enclosing node', () => {
     const text = org(
       ...head,

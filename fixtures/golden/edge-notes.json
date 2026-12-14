@@ -264,6 +264,51 @@
    "dest": "aaaaaaaa-0000-4000-8000-000000000020",
    "source": "aaaaaaaa-0000-4000-8000-000000000036",
    "type": "id"
+  },
+  {
+   "dest": "//blocks.example.com/after-quote-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/after-src-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/inner-src-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/quote-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/split-after-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/split-before-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/unmatched-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/verse-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/later-node-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000041",
+   "type": "https"
   }
  ],
  "nodes": [
@@ -550,6 +595,26 @@
     "beta"
    ],
    "title": "Child of excluded heading"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/blocks.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000040",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "Block edge cases"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/blocks.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000041",
+   "level": 2,
+   "olp": [
+    "Unmatched opener"
+   ],
+   "tags": [],
+   "title": "Node after the unmatched opener"
   }
  ]
 }

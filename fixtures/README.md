@@ -14,6 +14,10 @@ Invented content only (see the repository README). IDs are synthetic
     lowercase drawers, `crypt` on a heading, multiple `#+filetags`, alias
     quoting and `ROAM_ALIASES+`, links in heading drawers, duplicate links, a
     child of an excluded heading.
+  - `constructs/blocks.org`: a source block and a comment inside a quote,
+    closer case and trailing prose, an inner opener whose closer is outside
+    its quote, a verse block, a heading inside a would-be block, and an
+    opener with no closer followed by an ID heading.
   - `.dotfile.org`: a hidden file, not indexed.
 - `golden/edge-notes.json`: the indexer's output for `edge-notes/`
   (`npm run golden` regenerates it after an oracle-checked change).

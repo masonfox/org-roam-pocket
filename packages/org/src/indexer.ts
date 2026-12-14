@@ -25,6 +25,9 @@
  *   would return a link object, or inside a keyword / node property (except
  *   `#+transclude` and `:ROAM_REFS:`). Skipped: src / example / export /
  *   comment blocks, fixed-width lines, comment lines, `=verbatim=` / `~code~`.
+ *   A block needs a whole-line `#+end_NAME` (any case) inside its section and
+ *   parent block, else its opener is a paragraph line; quote / center / special
+ *   blocks parse nested elements, verse blocks parse objects only.
  *   `::search` options are stripped from the path. source = nearest enclosing
  *   node (heading chain, then the file node); links with no enclosing node are
  *   dropped (as org-roam does).
@@ -42,7 +45,6 @@ import {
 import {
   DOT,
   NS,
-  WORD_BOUNDARY,
   WS,
   W_BODY,
   compareCodePoints,
@@ -50,7 +52,6 @@ import {
   pySplitOnce,
   pyStrip,
   pyStripChars,
-  reEscape,
 } from './pycompat';
 import { splitStringAndUnquote } from './aliases';
 
@@ -80,6 +81,8 @@ export const TODO_KEYWORDS: ReadonlySet<string> = new Set([
 export const TAGS_EXCLUDE_FROM_INHERITANCE: ReadonlySet<string> = new Set(['crypt']);
 /** Blocks whose contents org-element does not parse for objects. */
 const RAW_BLOCKS: ReadonlySet<string> = new Set(['src', 'example', 'export', 'comment']);
+/** Blocks whose contents are objects only (no nested elements). */
+const OBJECT_BLOCKS: ReadonlySet<string> = new Set(['verse']);
 
 const HEADING_RE = new RegExp(`^(\\*+)[ \\t]+(${DOT}*?)[ \\t]*$`, 'u');
 const HEADING_EMPTY_RE = /^(\*+)[ \t]*$/u;
@@ -87,6 +90,7 @@ const KEYWORD_RE = new RegExp(`^[ \\t]*#\\+([^:${WS}]+):[ \\t]*(${DOT}*)$`, 'u')
 const PROP_RE = new RegExp(`^[ \\t]*:([^:${WS}]+):(?:[ \\t]+(${DOT}*?))?[ \\t]*$`, 'u');
 const PLANNING_RE = /^[ \t]*(SCHEDULED|DEADLINE|CLOSED):/u;
 const BLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin_(${NS}+)`, 'iu');
+const BLOCK_END_RE = new RegExp(`^[ \\t]*#\\+end_(${NS}+)[ \\t]*$`, 'iu');
 const TAGS_RE = new RegExp(`[ \\t]+(:[${W_BODY}@#%:]+:)$`, 'u');
 const PRIORITY_RE = new RegExp(`^\\[#${DOT}\\][ \\t]*`, 'u');
 const COMMENT_LINE_RE = /^[ \t]*#( |$)/u;
@@ -218,14 +222,26 @@ function isNode(props: Map<string, string> | null): props is Map<string, string>
   );
 }
 
-const blockEndCache = new Map<string, RegExp>();
-function blockEndRe(block: string): RegExp {
-  let re = blockEndCache.get(block);
-  if (!re) {
-    re = new RegExp(`^[ \\t]*#\\+end_${reEscape(block)}${WORD_BOUNDARY}`, 'iu');
-    blockEndCache.set(block, re);
+function isHeadingLine(line: string): boolean {
+  return line.startsWith('*') && (HEADING_RE.test(line) || HEADING_EMPTY_RE.test(line));
+}
+
+/** A block with a valid closer: its lower-cased name and the closer's line index. */
+interface OpenBlock {
+  name: string;
+  end: number;
+}
+
+/** First index in ascending `xs` greater than `x`. */
+function firstAfter(xs: readonly number[], x: number): number | undefined {
+  let lo = 0;
+  let hi = xs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((xs[mid] as number) <= x) lo = mid + 1;
+    else hi = mid;
   }
-  return re;
+  return xs[lo];
 }
 
 /** Index one file's text. `file` is its path relative to the notes root. */
@@ -260,22 +276,48 @@ export function indexFile(text: string, file: string): FileIndex {
     start = top.end;
   }
 
+  // Block closers by lower-cased name (ascending line indices), and the index of
+  // the next heading at or after each line: a block counts only when its first
+  // whole-line `#+end_NAME` lies inside the current section and parent block
+  // (org-element); otherwise the opener is a paragraph line.
+  const closers = new Map<string, number[]>();
+  const nextHeading = new Array<number>(lines.length + 1).fill(lines.length);
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const line = lines[k] as string;
+    nextHeading[k] = isHeadingLine(line) ? k : (nextHeading[k + 1] as number);
+  }
+  lines.forEach((line, k) => {
+    const em = BLOCK_END_RE.exec(line);
+    if (!em) return;
+    const name = (em[1] as string).toLowerCase();
+    const at = closers.get(name);
+    if (at) at.push(k);
+    else closers.set(name, [k]);
+  });
+
   let current: Heading | null = null;
   const stack: Heading[] = [];
-  let block: string | null = null;
+  // Open blocks, innermost last. Quote, center and special blocks parse nested
+  // elements; verse parses objects only; raw blocks do not recurse.
+  const blocks: OpenBlock[] = [];
   i = start;
   while (i < lines.length) {
     const line = lines[i] as string;
-    if (block !== null) {
-      lineOwner[i] = current;
-      if (blockEndRe(block).test(line)) {
+    const inner = blocks[blocks.length - 1];
+    if (inner) {
+      if (i === inner.end) {
+        lineOwner[i] = current;
         lineKind[i] = 'raw';
-        block = null;
-      } else if (RAW_BLOCKS.has(block.toLowerCase())) {
-        lineKind[i] = 'raw';
+        blocks.pop();
+        i++;
+        continue;
       }
-      i++;
-      continue;
+      if (RAW_BLOCKS.has(inner.name) || OBJECT_BLOCKS.has(inner.name)) {
+        lineOwner[i] = current;
+        if (RAW_BLOCKS.has(inner.name)) lineKind[i] = 'raw';
+        i++;
+        continue;
+      }
     }
     const hm = HEADING_RE.exec(line);
     const hmEmpty = hm ? null : HEADING_EMPTY_RE.exec(line);
@@ -318,8 +360,13 @@ export function indexFile(text: string, file: string): FileIndex {
     lineOwner[i] = current;
     const bm = BLOCK_BEGIN_RE.exec(line);
     if (bm) {
-      block = bm[1] as string;
-      lineKind[i] = 'raw';
+      const name = (bm[1] as string).toLowerCase();
+      const limit = inner ? inner.end : (nextHeading[i] as number);
+      const end = firstAfter(closers.get(name) ?? [], i);
+      if (end !== undefined && end < limit) {
+        blocks.push({ name, end });
+        lineKind[i] = 'raw';
+      }
       i++;
       continue;
     }

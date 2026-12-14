@@ -1,0 +1,55 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000040
+:END:
+#+title: Block edge cases
+
+* Source block nested in a quote
+#+begin_quote
+Quoted link survives [[https://blocks.example.com/quote-kept]]
+#+begin_src emacs-lisp
+(message "[[https://blocks.example.com/nested-src-dropped]]")
+#+end_src
+# comment line in a quote [[https://blocks.example.com/quote-comment-dropped]]
+#+end_quote
+
+* Closer case and trailing prose
+#+BEGIN_EXAMPLE
+[[https://blocks.example.com/example-dropped]]
+#+End_Example
+#+begin_src
+[[https://blocks.example.com/src-before-prose-dropped]]
+#+end_src is not a closer when prose follows
+[[https://blocks.example.com/src-after-prose-dropped]]
+#+end_src
+After the block [[https://blocks.example.com/after-src-kept]]
+
+* Source closer only after the quote ends
+#+begin_quote
+#+begin_src
+Inner opener without a closer in the quote [[https://blocks.example.com/inner-src-kept]]
+#+end_quote
+After the quote [[https://blocks.example.com/after-quote-kept]]
+#+end_src
+
+* Verse parses objects only
+#+begin_verse
+#+begin_src
+Verse line [[https://blocks.example.com/verse-kept]]
+#+end_src
+#+end_verse
+
+* Heading splits a source block
+#+begin_src
+Before the heading [[https://blocks.example.com/split-before-kept]]
+* Heading inside the would-be block
+After the heading [[https://blocks.example.com/split-after-kept]]
+#+end_src
+
+* Unmatched opener
+#+begin_src emacs-lisp
+Opener without a closer [[https://blocks.example.com/unmatched-kept]]
+** Node after the unmatched opener
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000041
+:END:
+Owned by the later node [[https://blocks.example.com/later-node-kept]]
