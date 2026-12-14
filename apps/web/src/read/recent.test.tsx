@@ -12,7 +12,7 @@ import { parseLocation } from '../shell/nav';
 import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { noteHref } from './lookup';
-import { readViewed, recentNotes, rememberViewed } from './recent';
+import { noteCounts, readViewed, recentNotes, rememberViewed } from './recent';
 
 const node = (id: string, title: string, type: IndexNode['type'], level = 0): IndexNode => ({
   id,
@@ -69,6 +69,16 @@ describe('routes', () => {
 });
 
 describe('recent notes', () => {
+  it('builds the count lookup once per snapshot', () => {
+    const counts = noteCounts(INDEX);
+    expect(noteCounts(INDEX)).toBe(counts);
+    // A refetched snapshot is a new object: its counts are built afresh.
+    const next: IndexSnapshot = { ...INDEX, links: [{ source: 'a', dest: 'c', type: 'id' }] };
+    expect(noteCounts(next)).not.toBe(counts);
+    expect(noteCounts(next)(INDEX.nodes[4]!)).toBe('1 backlink');
+    expect(counts(INDEX.nodes[4]!)).toBe('0 backlinks');
+  });
+
   it('lists viewed notes first, then file nodes in index order without journal days', () => {
     expect(recentNotes(null, [])).toEqual([]);
     const rows = recentNotes(INDEX, [

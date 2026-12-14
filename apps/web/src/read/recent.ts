@@ -52,13 +52,26 @@ export function rememberViewed(
   return next;
 }
 
+type CountIndex = Pick<IndexSnapshot, 'nodes' | 'links'>;
+
+/** One count lookup per snapshot object: Recent and Find share it. */
+const countsBySnapshot = new WeakMap<CountIndex, (n: IndexNode) => string>();
+
 /**
  * The count line of a note row: `<n> backlinks` (distinct notes linking to it
  * by ID), or for a MOC `<n> notes` (distinct notes its file links to).
+ * Built once per snapshot object and reused (snapshots are not mutated).
  */
-export function noteCounts(
-  index: Pick<IndexSnapshot, 'nodes' | 'links'>,
-): (n: IndexNode) => string {
+export function noteCounts(index: CountIndex): (n: IndexNode) => string {
+  let counts = countsBySnapshot.get(index);
+  if (!counts) {
+    counts = buildCounts(index);
+    countsBySnapshot.set(index, counts);
+  }
+  return counts;
+}
+
+function buildCounts(index: CountIndex): (n: IndexNode) => string {
   const byId = new Map(index.nodes.map((n) => [n.id, n]));
   const sources = new Map<string, Set<string>>();
   const fileDests = new Map<string, Set<string>>();

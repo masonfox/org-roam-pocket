@@ -403,7 +403,6 @@ function TitlesBody({
   const key = `${filter}\u0000${query}`;
   const [shown, setShown] = useState({ key, n: TITLE_PAGE });
   if (shown.key !== key) setShown({ key, n: TITLE_PAGE });
-  const counts = useMemo(() => (index ? noteCounts(index) : null), [index]);
   const fileTitles = useMemo(
     () => new Map(index?.nodes.filter((n) => n.level === 0).map((n) => [n.file, n.title]) ?? []),
     [index],
@@ -458,9 +457,11 @@ function TitlesBody({
 
   // A type with an empty query lists all of it (A–Z); typed queries come in pages.
   const visible = query ? results.slice(0, shown.n) : results;
+  // Only a type's A–Z rows show counts (built once per snapshot, shared with Recent).
+  const counts = query ? null : noteCounts(index);
   const rows = visible.map(({ node, field, alias }) => {
     const parts: string[] = [];
-    if (!query && counts) parts.push(counts(node));
+    if (counts) parts.push(counts(node));
     if (field === 'alias' && alias !== undefined) parts.push(`aka ${alias}`);
     if (node.level > 0) parts.push(`in ${fileTitles.get(node.file) ?? node.file}`);
     return (
