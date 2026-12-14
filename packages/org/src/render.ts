@@ -992,18 +992,20 @@ export interface MocEntry {
 /** A list in a MOC's Notes section and which of its items are entries. */
 export interface MocList {
   list: Extract<Block, { t: 'list' }>;
-  /** Indexes into `list.items` of the items taken as entries, in order. */
+  /**
+   * Indexes into `list.items` of the items taken as entries, in order. An
+   * entry item's `children` (nested content) are not part of the entry.
+   */
   entryItems: number[];
 }
 
-/** An entry item: starts with an `id:` link; no checkbox, term or nested content. */
+/**
+ * An entry item: starts with an `id:` link; no checkbox or term. Nested
+ * content does not stop it being an entry: the caller keeps that in the body.
+ */
 function isMocEntryItem(it: ListItem): boolean {
   return (
-    it.c[0]?.t === 'link' &&
-    it.c[0].linkType === 'id' &&
-    it.children.length === 0 &&
-    it.checkbox === null &&
-    it.term === null
+    it.c[0]?.t === 'link' && it.c[0].linkType === 'id' && it.checkbox === null && it.term === null
   );
 }
 

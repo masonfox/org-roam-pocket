@@ -363,6 +363,14 @@ describe('MOC entries', () => {
     expect(doc.blocks.some((b) => b.t === 'paragraph')).toBe(true);
   });
 
+  it('counts an id-link item with nested content as an entry, keeping its children', () => {
+    const doc = parseOrgDocument('* Notes\n- [[id:a][A]]\n  - related\n- [[id:b][B]]\n');
+    const { entries, lists } = mocEntries(doc);
+    expect(entries.map((e) => e.id)).toEqual(['a', 'b']);
+    expect(lists[0]!.entryItems).toEqual([0, 1]);
+    expect(lists[0]!.list.items[0]!.children).toHaveLength(1);
+  });
+
   it('has no entries without a Notes heading', () => {
     expect(mocEntries(parseOrgDocument('* Other\n- [[id:a][A]]\n')).entries).toEqual([]);
   });

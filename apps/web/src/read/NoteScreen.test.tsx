@@ -113,6 +113,17 @@ describe('MOC Notes section', () => {
     // The entries are not repeated as body links.
     expect(within(body).queryByRole('link', { name: /Pond/u })).toBeNull();
   });
+
+  it('an entry with nested content becomes a row; its nested content stays in the body', async () => {
+    await renderMoc(
+      '* Notes\n- [[id:note-1][Pond]]\n  - A related aside\n- [[id:note-1][Pond again]]\n',
+    );
+    const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
+    expect(within(moc).getAllByRole('button', { name: /Sample Pond/u })).toHaveLength(2);
+    const body = document.querySelector('[data-note-body]') as HTMLElement;
+    expect(within(body).getByText('A related aside')).toBeTruthy();
+    expect(within(body).queryByRole('link', { name: /Pond/u })).toBeNull();
+  });
 });
 
 describe('empty MOC', () => {

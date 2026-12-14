@@ -1,4 +1,10 @@
-import { mocEntries, outlineOf, parseOrgDocument, type Block } from '@org-roam-pocket/org';
+import {
+  mocEntries,
+  outlineOf,
+  parseOrgDocument,
+  type Block,
+  type ListItem,
+} from '@org-roam-pocket/org';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { NoteResponse, NotesApi } from '../api/client';
 import { ApiError } from '../api/client';
@@ -120,10 +126,26 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
       );
       // Entry items move into the rows above. A list made only of entries is
       // dropped; a mixed list stays in place with just its other items (an
-      // ordered list renumbers them), so nothing else in the body is lost.
+      // ordered list renumbers them), and an entry's nested content stays
+      // where the entry was, so nothing else in the body is lost.
       for (const { list, entryItems } of moc.lists) {
-        const rest = list.items.filter((_, n) => !entryItems.includes(n));
-        replace.set(list, rest.length > 0 ? <OrgBlock b={{ ...list, items: rest }} /> : null);
+        const parts: ReactNode[] = [];
+        let rest: ListItem[] = [];
+        const flush = () => {
+          if (rest.length > 0) {
+            parts.push(<OrgBlock key={parts.length} b={{ ...list, items: rest }} />);
+          }
+          rest = [];
+        };
+        list.items.forEach((it, n) => {
+          if (!entryItems.includes(n)) rest.push(it);
+          else if (it.children.length > 0) {
+            flush();
+            parts.push(<OrgBlocks key={parts.length} blocks={it.children} />);
+          }
+        });
+        flush();
+        replace.set(list, parts.length > 0 ? <>{parts}</> : null);
       }
     } else {
       mocEmpty = <MocEntries entries={[]} lookup={lookup} anchor={null} onOpen={onOpen} />;
