@@ -25,6 +25,7 @@ import { NotesRepo } from '../../api/src/git/repo.ts';
 import { ServedIndex } from '../../api/src/notes.ts';
 import { buildApp, refreshIndex } from '../../api/src/server.ts';
 import { APP_AUTHOR, BRANCH, makeRemote } from '../../api/test/bare-remote.ts';
+import { apiProxy } from './api-proxy.ts';
 import { publishDir } from './publish-dir.ts';
 import { auditTouchTargets } from './touch-audit.ts';
 
@@ -232,7 +233,7 @@ async function main(): Promise<void> {
   const api = await startApi();
   const server = await preview({
     root: WEB_ROOT,
-    preview: { port: 4189, strictPort: false, proxy: { '/api': { target: api.url } } },
+    preview: { port: 4189, strictPort: false, proxy: { '/api': apiProxy(api.url) } },
   });
   const base = server.resolvedUrls?.local[0]?.replace(/\/$/, '');
   if (!base) throw new Error('vite preview did not report a URL');
