@@ -20,20 +20,28 @@
  * `text-red-500`-style utilities do not exist either.
  */
 
-// Both sides allow `_`, Tailwind's space in arbitrary values: `shadow-[0_0_0_#fff]`,
-// `shadow-[#fff_0_0_0]`.
-const HEX =
-  /(?<![A-Za-z0-9&#$-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![A-Za-z0-9-])/g;
+// A hex color is not part of a longer word: `#abc_section` is not a color.
+const HEX = /(?<![\w&#$-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g;
 const FUNCTIONS = ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color'];
 const FUNCTION_RE = new RegExp(`(?<![\\w-])(?:${FUNCTIONS.join('|')})\\(`, 'gi');
+
+/**
+ * Inside a Tailwind arbitrary value (`[...]`) an underscore stands for a space:
+ * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores replaced by
+ * spaces, so indices are unchanged.
+ */
+function arbitraryValuesSpaced(text) {
+  return text.replace(/\[[^\]]*\]/g, (segment) => segment.replaceAll('_', ' '));
+}
 
 /** Every color literal in `text`, as `{ index, literal }`. */
 export function findColorLiterals(text) {
   const out = [];
+  const scanned = arbitraryValuesSpaced(text);
   for (const re of [HEX, FUNCTION_RE]) {
     re.lastIndex = 0;
-    for (let m = re.exec(text); m; m = re.exec(text)) {
-      out.push({ index: m.index, literal: m[0] });
+    for (let m = re.exec(scanned); m; m = re.exec(scanned)) {
+      out.push({ index: m.index, literal: text.slice(m.index, m.index + m[0].length) });
     }
   }
   return out.sort((a, b) => a.index - b.index);

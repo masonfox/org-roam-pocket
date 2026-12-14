@@ -180,6 +180,8 @@ describe('findColorLiterals', () => {
     '#12',
     '#abcde',
     'issue #3.4',
+    '#abc_section',
+    'https://example.test/#abc_def',
     '&#123;',
     'color-mix(in srgb, var(--ink) 5%, transparent)',
     'var(--accent)',
