@@ -1,4 +1,7 @@
-/** Test helpers for jsdom: a controllable `prefers-color-scheme` media query. */
+/**
+ * Test helpers for jsdom: a controllable `prefers-color-scheme` media query, and
+ * a minimal `<dialog>` showModal()/close() where jsdom lacks them.
+ */
 import { vi } from 'vitest';
 
 export interface FakeDarkQuery {
@@ -39,5 +42,27 @@ export function installMatchMedia(initialDark: boolean): FakeDarkQuery {
     restore() {
       window.matchMedia = original;
     },
+  };
+}
+
+/**
+ * jsdom has no HTMLDialogElement showModal()/close(). Installs stand-ins that
+ * set and remove the `open` attribute (close() also fires `close`); returns a
+ * function that removes them again. A no-op where the methods exist.
+ */
+export function installDialogPolyfill(): () => void {
+  const proto = HTMLDialogElement.prototype as Partial<HTMLDialogElement>;
+  if (typeof proto.showModal === 'function') return () => undefined;
+  proto.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  proto.close = function (this: HTMLDialogElement) {
+    if (!this.hasAttribute('open')) return;
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
+  return () => {
+    delete proto.showModal;
+    delete proto.close;
   };
 }

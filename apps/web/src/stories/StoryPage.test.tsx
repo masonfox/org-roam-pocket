@@ -2,18 +2,21 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
+import { installDialogPolyfill, installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { StoryPage } from './StoryPage';
 
 let mq: FakeDarkQuery;
+let restoreDialog: () => void;
 beforeEach(() => {
   window.localStorage.clear();
   mq = installMatchMedia(false);
+  restoreDialog = installDialogPolyfill();
 });
 afterEach(() => {
   cleanup();
   mq.restore();
+  restoreDialog();
 });
 
 describe('story page', () => {

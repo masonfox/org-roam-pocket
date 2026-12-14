@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BacklinkRow } from './BacklinkRow';
 import { Button } from './Button';
@@ -13,6 +13,7 @@ import { SearchField } from './SearchField';
 import { Sheet } from './Sheet';
 import { TOAST_MS, Toast, ToastView } from './Toast';
 import { TypeLabel } from './TypeLabel';
+import { installDialogPolyfill } from '../test-utils';
 
 afterEach(() => {
   cleanup();
@@ -198,29 +199,18 @@ describe('ReadEditToggle', () => {
 });
 
 describe('Sheet', () => {
-  // jsdom lays nothing out, so every element has no client rects. Give rendered
-  // elements one box (anything under [hidden] stays unrendered) so the sheet's
-  // "can this take focus" check behaves as in a browser.
+  // jsdom has no showModal()/close(): a minimal stand-in that toggles `open`.
+  let restoreDialog: () => void;
   beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return (this.closest('[hidden]')
-        ? []
-        : [new DOMRect(0, 0, 44, 44)]) as unknown as DOMRectList;
-    });
+    restoreDialog = installDialogPolyfill();
   });
   afterEach(() => {
-    vi.restoreAllMocks();
+    // Unmount first: closing an open sheet calls close().
+    cleanup();
+    restoreDialog();
   });
 
-  function Harness({
-    onClose = () => undefined,
-    extra,
-  }: {
-    onClose?: () => void;
-    extra?: ReactNode;
-  }) {
+  function Harness({ onClose = () => undefined }: { onClose?: () => void }) {
     const [open, setOpen] = useState(false);
     return (
       <>
@@ -236,56 +226,51 @@ describe('Sheet', () => {
           title="Link to MOC"
         >
           <button type="button">First choice</button>
-          {extra}
         </Sheet>
       </>
     );
   }
 
-  it('opens as a labelled modal dialog and moves focus inside', async () => {
+  it('opens as a labelled native modal dialog and moves focus inside', async () => {
     const user = userEvent.setup();
     render(<Harness />);
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Open' }));
     const dialog = screen.getByRole('dialog', { name: 'Link to MOC' });
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog.hasAttribute('open')).toBe(true);
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
-  it('closes on Escape and returns focus to the opener', async () => {
+  it('closes on Escape (the cancel event) and returns focus to the opener', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(<Harness onClose={onClose} />);
     const opener = screen.getByRole('button', { name: 'Open' });
     await user.click(opener);
-    await user.keyboard('{Escape}');
+    const cancel = new Event('cancel', { cancelable: true });
+    act(() => {
+      screen.getByRole('dialog').dispatchEvent(cancel);
+    });
+    // The native close is prevented: React state closes the sheet.
+    expect(cancel.defaultPrevented).toBe(true);
     expect(onClose).toHaveBeenCalledOnce();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
 
-  it('closes from the backdrop and the close button', async () => {
+  it('closes from the backdrop and the close button, not from a click inside', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(<Harness onClose={onClose} />);
     await user.click(screen.getByRole('button', { name: 'Open' }));
-    await user.click(screen.getByTestId('sheet-backdrop'));
+    await user.click(screen.getByRole('button', { name: 'First choice' }));
+    expect(onClose).not.toHaveBeenCalled();
+    // A click on the dialog element itself is a click on its ::backdrop.
+    await user.click(screen.getByRole('dialog'));
     await user.click(screen.getByRole('button', { name: 'Open' }));
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps Tab inside the sheet', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    const dialog = screen.getByRole('dialog');
-    for (let i = 0; i < 4; i++) {
-      await user.tab();
-      expect(dialog.contains(document.activeElement)).toBe(true);
-    }
-    await user.tab({ shift: true });
-    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
   it('caps its height to the viewport and scrolls only the content', async () => {
@@ -301,146 +286,6 @@ describe('Sheet', () => {
       false,
     );
     expect(content.contains(within(dialog).getByRole('button', { name: 'Close' }))).toBe(false);
-  });
-
-  it('does not let Tab escape past controls that cannot take focus', async () => {
-    const user = userEvent.setup();
-    render(
-      <Harness
-        extra={
-          <>
-            <button type="button">Last choice</button>
-            <textarea disabled aria-label="Disabled note" />
-            <div hidden>
-              <button type="button">Hidden choice</button>
-            </div>
-          </>
-        }
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    const dialog = screen.getByRole('dialog');
-    const close = within(dialog).getByRole('button', { name: 'Close' });
-    const last = within(dialog).getByRole('button', { name: 'Last choice' });
-    expect(document.activeElement).toBe(close);
-    last.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(close);
-    await user.tab({ shift: true });
-    expect(document.activeElement).toBe(last);
-  });
-
-  it('follows the browser tab order: positive tabIndex first', async () => {
-    const user = userEvent.setup();
-    render(
-      <Harness
-        extra={
-          <button type="button" tabIndex={1}>
-            Priority
-          </button>
-        }
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    const dialog = screen.getByRole('dialog');
-    const priority = within(dialog).getByRole('button', { name: 'Priority' });
-    const first = within(dialog).getByRole('button', { name: 'First choice' });
-    // Order: Priority (tabIndex 1), Close, First choice.
-    expect(document.activeElement).toBe(priority);
-    first.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(priority);
-    await user.tab({ shift: true });
-    expect(document.activeElement).toBe(first);
-  });
-
-  it('treats a radio group as one stop: its checked radio', async () => {
-    const user = userEvent.setup();
-    render(
-      <Harness
-        extra={
-          <>
-            <input type="radio" name="moc" aria-label="Checked MOC" defaultChecked />
-            <input type="radio" name="moc" aria-label="Other MOC" />
-          </>
-        }
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    const dialog = screen.getByRole('dialog');
-    const close = within(dialog).getByRole('button', { name: 'Close' });
-    const checked = within(dialog).getByRole('radio', { name: 'Checked MOC' });
-    checked.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(close);
-    await user.tab({ shift: true });
-    expect(document.activeElement).toBe(checked);
-  });
-
-  it('scopes radio groups by form: same-named checked radios in two forms are two stops', async () => {
-    const user = userEvent.setup();
-    render(
-      <Harness
-        extra={
-          <>
-            <form aria-label="Form A">
-              <input type="radio" name="pick" aria-label="Pick A" defaultChecked />
-            </form>
-            <form aria-label="Form B">
-              <input type="radio" name="pick" aria-label="Pick B" defaultChecked />
-            </form>
-          </>
-        }
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    const dialog = screen.getByRole('dialog');
-    const close = within(dialog).getByRole('button', { name: 'Close' });
-    const a = within(dialog).getByRole('radio', { name: 'Pick A' });
-    const b = within(dialog).getByRole('radio', { name: 'Pick B' });
-    a.focus();
-    await user.tab();
-    expect(document.activeElement).not.toBe(close);
-    b.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(close);
-  });
-
-  it('Shift+Tab wraps into an unchecked trailing group at its last radio', async () => {
-    const user = userEvent.setup();
-    render(
-      <Harness
-        extra={
-          <>
-            <input type="radio" name="moc" aria-label="First MOC" />
-            <input type="radio" name="moc" aria-label="Last MOC" />
-          </>
-        }
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    const dialog = screen.getByRole('dialog');
-    const close = within(dialog).getByRole('button', { name: 'Close' });
-    expect(document.activeElement).toBe(close);
-    await user.tab({ shift: true });
-    expect(document.activeElement).toBe(within(dialog).getByRole('radio', { name: 'Last MOC' }));
-    // Forward, the group is entered at its first radio and Tab from it wraps.
-    within(dialog).getByRole('radio', { name: 'First MOC' }).focus();
-    await user.tab();
-    expect(document.activeElement).toBe(close);
-  });
-
-  it('makes the background inert while open, and only while open', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<Harness />);
-    expect(container.hasAttribute('inert')).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Open' }));
-    expect(container.hasAttribute('inert')).toBe(true);
-    const layer = screen.getByRole('dialog').parentElement!;
-    expect(layer.parentElement).toBe(document.body);
-    expect(layer.hasAttribute('inert')).toBe(false);
-    await user.keyboard('{Escape}');
-    expect(container.hasAttribute('inert')).toBe(false);
   });
 
   it('slides only when motion is allowed (motion-safe), so reduced motion shows no slide', async () => {

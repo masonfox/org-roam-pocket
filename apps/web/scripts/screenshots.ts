@@ -287,6 +287,68 @@ async function checkSkipLink(browser: Browser, base: string): Promise<void> {
 }
 
 /**
+ * The sheet is a native modal dialog, so the browser keeps Tab inside it. With
+ * a radio group split around a button and a tabindex=2 control appended, 12
+ * Tab and 12 Shift+Tab presses must never move focus out of the dialog.
+ */
+async function checkSheetFocus(browser: Browser, base: string): Promise<void> {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+  });
+  const page = await ctx.newPage();
+  await page.goto(base + '/stories.html');
+  await page.waitForSelector('[data-ready]');
+  await page.getByRole('button', { name: 'Open the sheet' }).click();
+  await page.getByRole('dialog', { name: 'Link to MOC' }).waitFor();
+  await page.evaluate(() => {
+    const content = document.querySelector('dialog[open] [data-sheet-content]');
+    if (!content) return;
+    // One insert, no named helpers: tsx would wrap them in __name(), which does
+    // not exist in the page.
+    content.insertAdjacentHTML(
+      'beforeend',
+      [
+        '<label><input type="radio" name="probe-group"> Group first</label>',
+        '<button type="button">Between</button>',
+        '<label><input type="radio" name="probe-group"> Group last</label>',
+        '<button type="button" tabindex="2">Tabindex two</button>',
+      ].join(''),
+    );
+  });
+  const escapes: string[] = [];
+  let wraps = 0;
+  for (const shift of [false, true]) {
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press(shift ? 'Shift+Tab' : 'Tab');
+      const where = await page.evaluate(() => {
+        const a = document.activeElement;
+        return {
+          inside: document.querySelector('dialog[open]')?.contains(a) ?? false,
+          // At the wrap point Chromium moves focus out of the page to the
+          // browser itself: then no element of the page has focus.
+          outOfPage: a === document.body && !document.hasFocus(),
+          what: `${a?.tagName.toLowerCase()} "${a?.textContent?.trim().slice(0, 30)}"`,
+        };
+      });
+      if (where.outOfPage) wraps += 1;
+      else if (!where.inside) {
+        escapes.push(`${shift ? 'Shift+Tab' : 'Tab'} #${i + 1}: ${where.what}`);
+      }
+    }
+  }
+  await ctx.close();
+  if (escapes.length) {
+    throw new Error(
+      `sheet focus check failed, focus reached the page behind: ${escapes.join('; ')}`,
+    );
+  }
+  console.log(
+    `sheet focus ok: 12 Tab and 12 Shift+Tab presses never reached the page behind the dialog (${wraps} wrap(s) through the browser itself)`,
+  );
+}
+
+/**
  * A sheet with tall content stays inside the viewport (story page, 390x844):
  * its top, heading and Close button are on screen, and only the content
  * scrolls (computed overflow-y auto or scroll), down to the last row with the
@@ -304,7 +366,7 @@ async function checkTallSheet(browser: Browser, base: string): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
   await dialog.waitFor();
   const before = await page.evaluate(() => {
-    const d = document.querySelector<HTMLElement>('[role="dialog"]');
+    const d = document.querySelector<HTMLElement>('dialog[open]');
     const list = d?.querySelector('ul');
     const row = list?.querySelector('li');
     if (!d || !list || !row) return null;
@@ -341,7 +403,7 @@ async function checkTallSheet(browser: Browser, base: string): Promise<void> {
   await page.mouse.move(before.x, before.y);
   const lastVisible = () =>
     page.evaluate(() => {
-      const d = document.querySelector('[role="dialog"]');
+      const d = document.querySelector('dialog[open]');
       const scroller = d?.querySelector('[data-sheet-content]');
       const last = d?.querySelector('[data-last-row]');
       if (!scroller || !last) return false;
@@ -356,7 +418,7 @@ async function checkTallSheet(browser: Browser, base: string): Promise<void> {
     await page.waitForTimeout(50);
   }
   const after = await page.evaluate(() => {
-    const d = document.querySelector('[role="dialog"]');
+    const d = document.querySelector('dialog[open]');
     const scroller = d?.querySelector<HTMLElement>('[data-sheet-content]');
     const heading = d?.querySelector('h2');
     const r = heading?.getBoundingClientRect();
@@ -497,6 +559,7 @@ async function main(): Promise<void> {
     await checkBreakpoint(browser, base);
     await checkSkipLink(browser, base);
     await checkTallSheet(browser, base);
+    await checkSheetFocus(browser, base);
     let touchFailures = 0;
     let touchMeasured = 0;
     for (const shot of SHOTS) {
