@@ -1,5 +1,6 @@
-// Placeholder: the Fastify API arrives in batch 2 (tasks.md section 2).
-import type { NoteIndex } from '@org-roam-pocket/org';
-
-export const SERVICE_NAME = 'org-roam-pocket-api';
-export type ServedIndex = NoteIndex;
+// Public surface of the API package (the container entry point is ./main.ts).
+export { buildApp, refreshIndex, type AppDeps } from './server';
+export { loadConfig, ConfigError, type Config, type WriteAccess } from './config';
+export { NotesRepo, type SaveResult, type SyncResult } from './git/repo';
+export { FileConflictStore } from './git/conflicts';
+export { ServedIndex, readNotes, type IndexSnapshot } from './notes';

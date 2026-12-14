@@ -21,7 +21,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 - [x] 2.2 Git layer: clone, fetch, serialized write queue, commit with identity and `#pocket:` message, rebase, fast-forward push with retries. Verify: integration tests against a local bare remote, including a concurrent remote commit.
 - [x] 2.3 Forbidden-flag guard: command builder rejects `--force`, `--force-with-lease`, `reset --hard` on the remote branch. Verify: unit test asserting rejection.
 - [x] 2.4 Three-way merge and conflict capture to `/data/conflicts`. Verify: tests for disjoint (merges) and overlapping (conflict) edits.
-- [ ] 2.5 API: `GET /api/index`, `GET /api/notes/:id`, `GET /healthz`, `POST /api/notes/:id/save`; rebuild index after pull and write. Verify: API tests with a fixture remote.
+- [x] 2.5 API: `GET /api/index`, `GET /api/notes/:id`, `GET /healthz`, `POST /api/notes/:id/save`; rebuild index after pull and write. Verify: API tests with a fixture remote.
 - [ ] 2.6 Real `docker-build` job and Dockerfile (non-root, git, openssh-client, pinned GitHub host key) plus a smoke test hitting `/healthz`. Verify: job green; image listing contains no `.org` files outside fixtures.
 
 ## 3. Batch 3: PWA shell, tokens and theming

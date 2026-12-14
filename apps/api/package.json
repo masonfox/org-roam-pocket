@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
   },
   "dependencies": {
-    "@org-roam-pocket/org": "0.0.0"
+    "@org-roam-pocket/org": "0.0.0",
+    "fastify": "^5.12.9"
   }
 }
