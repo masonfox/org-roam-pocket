@@ -19,3 +19,9 @@
 **/.env
 **/node_modules
 **/dist
+**/.env*
+**/*.pem
+**/*.key
+**/id_*
+**/*deploy_key*
+**/*.p12
