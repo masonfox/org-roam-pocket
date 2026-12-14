@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { StatusIndicator } from '../../sync/StatusIndicator';
-import { statusLabel, type SyncStatus } from '../../sync/status';
+import type { SyncStatus } from '../../sync/status';
 import { ThemeSwitcher } from '../../theme/ThemeSwitcher';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -36,10 +36,8 @@ export function MoreScreen({ status }: { status: SyncStatus }) {
       <Section title="Sync">
         <dl className="m-0 border-0 border-t border-solid border-border">
           <Detail term="Status">
-            <span className="inline-flex items-center gap-1">
-              <StatusIndicator status={status} className="-my-2 px-0" />
-              {status.kind === 'saved' && <span aria-hidden="true">{statusLabel(status)}</span>}
-            </span>
+            {/* Saved is the dot only, here as everywhere (one status vocabulary). */}
+            <StatusIndicator status={status} className="-my-2 px-0" />
           </Detail>
           <Detail term="Last sync">—</Detail>
           <Detail term="Local head">—</Detail>

@@ -4,7 +4,14 @@ A self-hosted web app (PWA) for reading and editing [org-roam](https://www.orgro
 
 It reads the same git repository of `.org` files that Emacs uses, understands org-roam IDs, links and backlinks, and writes files exactly as Emacs would. It runs in Docker.
 
-Status: the app is scaffolded only. The org-roam indexer (`packages/org`) and the checks are runnable: `npm test`, `npm run conformance` (see [conformance/README.md](conformance/README.md)), `npm run hygiene` and `npm run contrast`.
+Status: in development. The org-roam indexer (`packages/org`), the API (`apps/api`) and the PWA shell (`apps/web`: navigation, theming, core components) are in place; note screens arrive in later batches. Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run conformance` (see [conformance/README.md](conformance/README.md)), `npm run hygiene` and `npm run contrast`.
+
+## Web app
+
+- `npm run dev -w @org-roam-pocket/web`: Vite dev server; `/` is the app, `/stories.html` the component story page.
+- `npm run build -w @org-roam-pocket/web`: production build into `apps/web/dist/`.
+- `npm run screenshots`: builds the app and regenerates [`docs/screenshots/batch3/`](docs/screenshots/batch3/) with Playwright (run `npx playwright install chromium` once). It also checks the no-flash first paint and 44px touch targets.
+- Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css); `npm run lint` rejects color literals anywhere else (`local/no-color-literals`).
 
 ## No real notes in this repo
 
