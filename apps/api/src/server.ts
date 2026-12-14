@@ -6,15 +6,35 @@
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks
  *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
  *   POST /api/sync             pull (and push anything unpushed), then rebuild the index
+ *   GET  /api/search?q=&offset=&limit=   full-text search (task 5.2), see below
  *
  * The index is rebuilt after every pull and every write. Responses never carry
  * raw git output, the remote URL or anything about the deploy key.
+ *
+ * GET /api/search (task 5.2) searches note text with SQLite FTS5 (search/store.ts),
+ * rebuilt with the index from the same file texts, so its `rev` equals `/api/index` rev.
+ *   q       the user's text, at most 1,000 characters (400 beyond). Searched as plain
+ *           words (search/query.ts): never FTS5 syntax; the last word also matches as a prefix.
+ *   offset  notes to skip (default 0); limit: notes per page, 1 to 50 (default 50).
+ *   200 { rev, query, total, offset, groups: [{ id, title, type, file,
+ *           hits: [{ nodeId, heading, headingIx, snippet: [{ text, mark }] }] }], tooShort? }
+ *       One group per note (file node), best first; `total` counts matching notes. Up to
+ *       three hits per note, best first: `heading` is the heading text (null for the
+ *       preamble before the first heading), `headingIx` the 0-based ordinal of that heading
+ *       among all headings of the file (-1 for the preamble), `nodeId` the nearest node
+ *       with an ID. A client opens `#/note/<id>?h=<headingIx>`. Snippets are plain text
+ *       segments; `mark: true` segments are the matched words (no HTML anywhere).
+ *       `query` is the searched words joined by spaces. A query with fewer than two
+ *       letters or digits searches nothing: `total: 0, groups: [], tooShort: true`.
+ *   503 when FTS5 is unavailable (`/healthz` is unaffected: reading still works).
+ * Property drawers, `#+keyword` lines, planning lines and comments are not searchable.
  */
 import { readdirSync } from 'node:fs';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { WriteAccess } from './config';
 import { GitError, NotesRepo, PathError, SaveError } from './git/repo';
 import { ServedIndex } from './notes';
+import { registerSearch } from './search/route';
 
 export interface AppDeps {
   repo: NotesRepo;
@@ -107,6 +127,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   app.get('/api/index', async () => index.snapshot());
+
+  registerSearch(app, index);
 
   app.get<{ Params: { id: string } }>(
     '/api/notes/:id',
