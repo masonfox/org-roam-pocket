@@ -8,8 +8,17 @@ sets it (the saved setting in localStorage), so the pre-paint script applies it.
 on so nothing is captured mid-animation. Headless Chromium reports zero safe-area insets, so the
 notch and home-indicator padding is not visible here. All content is invented sample text.
 
-| File                      | Task | Width | Shows                                                                     |
-| ------------------------- | ---- | ----- | ------------------------------------------------------------------------- |
-| `3.1-theme-390-light.png` | 3.1  | 390px | Theme setting (System / Light / Sepia / Dark) at 390px, light theme saved |
-| `3.1-theme-390-sepia.png` | 3.1  | 390px | Theme setting (System / Light / Sepia / Dark) at 390px, sepia theme saved |
-| `3.1-theme-390-dark.png`  | 3.1  | 390px | Theme setting (System / Light / Sepia / Dark) at 390px, dark theme saved  |
+| File                       | Task | Width  | Shows                                                                                                  |
+| -------------------------- | ---- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `3.1-theme-390-light.png`  | 3.1  | 390px  | Theme setting (System / Light / Sepia / Dark) on More at 390px, light saved                            |
+| `3.1-theme-390-sepia.png`  | 3.1  | 390px  | Theme setting (System / Light / Sepia / Dark) on More at 390px, sepia saved                            |
+| `3.1-theme-390-dark.png`   | 3.1  | 390px  | Theme setting (System / Light / Sepia / Dark) on More at 390px, dark saved                             |
+| `3.2-shell-390-light.png`  | 3.2  | 390px  | Navigation shell on Today at 390px, light: header with sync status, bottom tab bar, Add to today       |
+| `3.2-shell-390-sepia.png`  | 3.2  | 390px  | Navigation shell on Today at 390px, sepia: header with sync status, bottom tab bar, Add to today       |
+| `3.2-shell-390-dark.png`   | 3.2  | 390px  | Navigation shell on Today at 390px, dark: header with sync status, bottom tab bar, Add to today        |
+| `3.2-shell-820-light.png`  | 3.2  | 820px  | Navigation shell on Today at 820px, light: header with sync status, bottom tab bar, Add to today       |
+| `3.2-shell-820-sepia.png`  | 3.2  | 820px  | Navigation shell on Today at 820px, sepia: header with sync status, bottom tab bar, Add to today       |
+| `3.2-shell-820-dark.png`   | 3.2  | 820px  | Navigation shell on Today at 820px, dark: header with sync status, bottom tab bar, Add to today        |
+| `3.2-shell-1280-light.png` | 3.2  | 1280px | Navigation shell on Today at 1280px, light: sidebar (Today, Find, New note, More, Recent, sync status) |
+| `3.2-shell-1280-sepia.png` | 3.2  | 1280px | Navigation shell on Today at 1280px, sepia: sidebar (Today, Find, New note, More, Recent, sync status) |
+| `3.2-shell-1280-dark.png`  | 3.2  | 1280px | Navigation shell on Today at 1280px, dark: sidebar (Today, Find, New note, More, Recent, sync status)  |

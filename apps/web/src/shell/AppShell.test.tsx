@@ -1,0 +1,117 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { App } from '../App';
+import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
+import { ThemeProvider } from '../theme/ThemeProvider';
+import { NAV_ITEMS, parseRoute } from './nav';
+
+let mq: FakeDarkQuery;
+
+function renderApp() {
+  return render(
+    <ThemeProvider>
+      <App />
+    </ThemeProvider>,
+  );
+}
+
+beforeEach(() => {
+  window.location.hash = '';
+  window.localStorage.clear();
+  mq = installMatchMedia(false);
+});
+
+afterEach(() => {
+  cleanup();
+  mq.restore();
+});
+
+describe('navigation shell', () => {
+  it('has a tab bar with Today, Find, New and More', () => {
+    renderApp();
+    const [tabBar] = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .filter((n) => n.tagName === 'NAV' && n.closest('aside') === null);
+    expect(tabBar).toBeDefined();
+    const links = within(tabBar!).getAllByRole('link');
+    expect(links.map((l) => l.textContent)).toEqual(['Today', 'Find', 'New', 'More']);
+    expect(tabBar!.className).toContain('lg:hidden');
+    expect(tabBar!.className).toContain('pb-safe');
+  });
+
+  it('has a sidebar for 1024px and above with New note, Recent and the sync status', () => {
+    renderApp();
+    const aside = document.querySelector('aside')!;
+    expect(aside.className).toContain('hidden');
+    expect(aside.className).toContain('lg:flex');
+    const nav = within(aside).getByRole('navigation', { name: 'Primary' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((l) => l.textContent),
+    ).toEqual(['Today', 'Find', 'New note', 'More']);
+    expect(within(aside).getByRole('heading', { name: 'Recent' })).toBeTruthy();
+    expect(within(aside).getByText('Sync')).toBeTruthy();
+    expect(aside.querySelector('[data-status="saved"]')).not.toBeNull();
+  });
+
+  it('opens Today by default with the Add to today action', () => {
+    renderApp();
+    expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Add to today/ }).length).toBeGreaterThan(0);
+  });
+
+  it('switches screens from the tab bar and marks the current tab', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    const tabBar = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .find((n) => n.closest('aside') === null)!;
+    await user.click(within(tabBar).getByRole('link', { name: 'More' }));
+    expect(window.location.hash).toBe('#/more');
+    expect(screen.getByRole('heading', { level: 1, name: 'More' })).toBeTruthy();
+    expect(within(tabBar).getByRole('link', { name: 'More' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    expect(
+      within(tabBar).getByRole('link', { name: 'Today' }).getAttribute('aria-current'),
+    ).toBeNull();
+    // The theme setting lives on More and applies immediately.
+    await user.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('follows the URL hash', () => {
+    renderApp();
+    act(() => {
+      window.location.hash = '#/find';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search titles and aliases' })).toBeTruthy();
+  });
+
+  it('pads the edges that meet the screen with the safe-area insets', () => {
+    renderApp();
+    const header = document.querySelector('header')!;
+    expect(header.className).toMatch(/pt-safe/);
+    expect(header.className).toMatch(/pl-safe/);
+    expect(header.className).toMatch(/pr-safe/);
+    expect(document.getElementById('main')!.className).toContain('env(safe-area-inset-bottom)');
+  });
+});
+
+describe('nav model', () => {
+  it('every area is one entry that both the tab bar and the sidebar render', () => {
+    expect(NAV_ITEMS.map((i) => i.route)).toEqual(['today', 'find', 'new', 'more']);
+  });
+
+  it('parses routes and falls back to Today', () => {
+    expect(parseRoute('#/find')).toBe('find');
+    expect(parseRoute('#/more?x=1')).toBe('more');
+    expect(parseRoute('')).toBe('today');
+    expect(parseRoute('#/nowhere')).toBe('today');
+  });
+});
