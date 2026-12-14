@@ -10,13 +10,14 @@
  *
  * Needs Chromium for Playwright once: `npx playwright install chromium`.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { format, resolveConfig } from 'prettier';
 import { preview } from 'vite';
 import { PREPAINT_SCRIPT } from '../src/theme/prepaint.ts';
+import { publishDir } from './publish-dir.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch3');
@@ -419,24 +420,6 @@ function readme(shots: Shot[]): string {
   ].join('\n');
 }
 
-/**
- * Swaps the staged set into OUT_DIR: the current set moves aside to `backup`,
- * staging is renamed into place, and the backup is deleted only after that
- * succeeds; if the rename fails, the backup is restored.
- */
-function publish(staging: string, backup: string): void {
-  rmSync(backup, { recursive: true, force: true });
-  const hadOutput = existsSync(OUT_DIR);
-  if (hadOutput) renameSync(OUT_DIR, backup);
-  try {
-    renameSync(staging, OUT_DIR);
-  } catch (err) {
-    if (hadOutput) renameSync(backup, OUT_DIR);
-    throw err;
-  }
-  rmSync(backup, { recursive: true, force: true });
-}
-
 async function main(): Promise<void> {
   const server = await preview({ root: WEB_ROOT, preview: { port: 4179, strictPort: false } });
   const base = server.resolvedUrls?.local[0]?.replace(/\/$/, '');
@@ -444,8 +427,10 @@ async function main(): Promise<void> {
   const browser = await chromium.launch();
   // Capture into a staging directory beside OUT_DIR (same volume, so it can be
   // renamed into place); the committed set is replaced only after every capture
-  // and check has passed, so a failed run leaves it intact. Staging and backup
-  // directories are removed in `finally` and git-ignored.
+  // and check has passed, so a failed run leaves it intact. Staging is removed
+  // in `finally`; publishDir deletes the backup itself once the new set is in
+  // place, and keeps it (naming it in the error) if a rollback fails. Both are
+  // git-ignored.
   const staging = join(dirname(OUT_DIR), `.batch3-staging-${process.pid}`);
   const backup = join(dirname(OUT_DIR), `.batch3-backup-${process.pid}`);
   rmSync(staging, { recursive: true, force: true });
@@ -496,11 +481,10 @@ async function main(): Promise<void> {
       `touch targets ok: ${touchMeasured} visible controls measured, all at least 44x44 px`,
     );
     writeFileSync(join(staging, 'README.md'), await format(readme(SHOTS), options));
-    publish(staging, backup);
+    publishDir(staging, OUT_DIR, backup);
     console.log(`wrote ${SHOTS.length} screenshots and README.md to ${OUT_DIR}`);
   } finally {
     rmSync(staging, { recursive: true, force: true });
-    rmSync(backup, { recursive: true, force: true });
     await browser.close();
     await new Promise<void>((resolve) => server.httpServer.close(() => resolve()));
   }
