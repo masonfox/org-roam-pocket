@@ -454,23 +454,38 @@ const FOLD_EXTRA = new Map([
 const oneCodePoint = (s: string) =>
   s.length === 1 || (s.length === 2 && (s.codePointAt(0) ?? 0) > 0xffff);
 
-/** One code point's key: its upper case's lower case where each is one code point. */
-function foldChar(c: string): string {
-  if (c < '\u0080') return c.toLowerCase();
-  const extra = FOLD_EXTRA.get(c);
-  if (extra) return extra;
-  const upper = c.toUpperCase();
-  const base = oneCodePoint(upper) ? upper : c;
-  const lower = base.toLowerCase();
-  return oneCodePoint(lower) ? lower : base;
+/** Escapes regex syntax characters for a `u`-mode pattern. */
+const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&');
+
+const foldMemo = new Map<string, string>();
+
+/**
+ * One code point's key: its upper case's lower case where each is one code
+ * point, kept only if an `iu` match pairs it with the code point, else the
+ * code point itself. A key is therefore always `iu`-equal to its source, so
+ * code points sharing a key are `iu`-equal to each other. Exported for tests.
+ */
+export function foldChar(c: string): string {
+  let key = foldMemo.get(c);
+  if (key !== undefined) return key;
+  let k = FOLD_EXTRA.get(c);
+  if (!k) {
+    const upper = c.toUpperCase();
+    const base = oneCodePoint(upper) ? upper : c;
+    const lower = base.toLowerCase();
+    k = oneCodePoint(lower) ? lower : base;
+  }
+  key = new RegExp(`^${escapeRe(c)}$`, 'iu').test(k) ? k : c;
+  foldMemo.set(c, key);
+  return key;
 }
 
 /**
  * A grouping key for block names: names a case-insensitive (`iu`) match can
  * pair always share it (simple case folding keeps the code point count, and
- * each code point's key is shared by everything it matches); distinct names
- * almost always differ. Group members are still checked exactly.
- * Exported for tests.
+ * each code point's key is shared by everything it matches), and names that
+ * share it are `iu`-equal code point by code point. Group members are still
+ * checked exactly. Exported for tests.
  */
 export const foldKey = (name: string) => Array.from(name, foldChar).join('');
 
@@ -487,7 +502,7 @@ interface LineIndex {
   dblockEnds: number[];
   /** `#+end_` lines by `foldKey` of their name. */
   endGroups: Map<string, number[]>;
-  /** Closer lines per block name, filled on first use. */
+  /** Closer lines per `foldKey` of a block name, filled on first use. */
   blockEnds: Map<string, number[]>;
 }
 
@@ -528,14 +543,12 @@ function nextEnd(idx: LineIndex, ends: readonly number[], i: number): number {
 
 /** The line index of a block's closer (`#+end_NAME`), or -1. Stops at a heading. */
 function findBlockEnd(idx: LineIndex, i: number, name: string): number {
-  let ends = idx.blockEnds.get(name);
+  const key = foldKey(name);
+  let ends = idx.blockEnds.get(key);
   if (!ends) {
-    const re = new RegExp(
-      `^[ \\t]*#\\+end_${name.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')}[ \\t]*$`,
-      'iu',
-    );
-    ends = (idx.endGroups.get(foldKey(name)) ?? []).filter((j) => re.test(idx.lines[j] as string));
-    idx.blockEnds.set(name, ends);
+    const re = new RegExp(`^[ \\t]*#\\+end_${escapeRe(name)}[ \\t]*$`, 'iu');
+    ends = (idx.endGroups.get(key) ?? []).filter((j) => re.test(idx.lines[j] as string));
+    idx.blockEnds.set(key, ends);
   }
   return nextEnd(idx, ends, i);
 }

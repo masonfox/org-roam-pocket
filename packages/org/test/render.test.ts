@@ -8,6 +8,7 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  foldChar,
   foldKey,
   formatCreated,
   inlineSource,
@@ -540,6 +541,33 @@ describe('large and adversarial input', () => {
     expect(bad).toEqual([]);
     expect(foldKey('一')).not.toBe(foldKey('丁'));
     expect(foldKey('QUOTE')).toBe(foldKey('quote'));
+  });
+
+  it('keys every BMP code point by a code point it matches under iu', () => {
+    const bad: string[] = [];
+    for (let i = 0; i < 0x10000; i++) {
+      const c = String.fromCharCode(i);
+      const re = new RegExp(`^${c.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')}$`, 'iu');
+      if (!re.test(foldChar(c))) bad.push(i.toString(16));
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('keeps dotless i and i apart in block-name keys', () => {
+    expect(foldKey('ı')).not.toBe(foldKey('i'));
+    expect(foldKey('I')).toBe(foldKey('i'));
+  });
+
+  it('parses many unclosed blocks with dotless-i names quickly', () => {
+    const n = 8_000;
+    const name = (v: number) =>
+      Array.from({ length: 15 }, (_, b) => ((v >> b) & 1 ? 'ı' : 'i')).join('');
+    const openers = Array.from({ length: n }, (_, v) => `#+begin_${name(v)}\n`).join('');
+    const closers = Array.from({ length: n }, (_, v) => `#+end_${name(16_384 + v)}\n`).join('');
+    const start = performance.now();
+    const doc = parseOrgDocument(`A paragraph.\n${openers}${closers}`);
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(doc.blocks.map((b) => b.t)).toEqual(['paragraph']);
   });
 
   it('keeps a block in a list item around a dedented star bullet', () => {
