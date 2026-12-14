@@ -289,6 +289,36 @@ describe('three-way merge and conflict capture (bare remote)', () => {
       expect(await app.head()).toBe(emacsCommit);
     });
 
+    it('a save of A that conflicts against its baseRev also names a pulled conflict on B', async () => {
+      const app = await clonedApp();
+      const baseRev = await app.head();
+      const idea = appText(IDEA);
+      const topic = appText(TOPIC);
+      // Offline: an edit to B that will conflict upstream.
+      await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+      const mineB = replaceLine(topic, /^#\+title:/, '#+title: Offline topic');
+      expect((await app.save(TOPIC, mineB)).status).toBe('not-synced');
+      await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+      // Upstream: overlapping edits to B and to A.
+      await r.emacs.commit(TOPIC, replaceLine(topic, /^#\+title:/, '#+title: Emacs topic'));
+      const emacsCommit = await r.emacs.commit(
+        IDEA,
+        replaceLine(idea, /^#\+title:/, '#+title: Emacs title'),
+      );
+
+      const text = replaceLine(idea, /^#\+title:/, '#+title: Phone title');
+      const res = await app.save(IDEA, text, { baseRev });
+      expect(res).toMatchObject({ status: 'conflict', path: IDEA });
+      if (res.status !== 'conflict') throw new Error('expected a conflict');
+      const ids = await store.list();
+      expect(ids).toHaveLength(2);
+      const pulledB = ids.find((id) => id !== res.conflictId)!;
+      expect(await store.get(pulledB)).toMatchObject({ path: TOPIC, mine: mineB });
+      expect(await store.get(res.conflictId)).toMatchObject({ path: IDEA, mine: text });
+      expect(res.otherConflictIds).toEqual([pulledB]);
+      expect(await remoteHead(r)).toBe(emacsCommit);
+    });
+
     it('a save with no pending conflicts carries no otherConflictIds', async () => {
       const app = await clonedApp();
       const res = await app.save(IDEA, `${appText(IDEA)}tail\n`);

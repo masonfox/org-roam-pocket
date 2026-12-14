@@ -787,7 +787,7 @@ export class NotesRepo {
     const current = await this.readAt('HEAD', path);
     const resolved = await this.resolveSaveText(path, text, current, opts);
     if ('conflictId' in resolved)
-      return { status: 'conflict', conflictId: resolved.conflictId, path };
+      return { status: 'conflict', conflictId: resolved.conflictId, path, ...others };
     if (resolved.text !== null && current !== resolved.text) {
       await this.writeWorktree(path, resolved.text);
       await this.commit([path], opts);
