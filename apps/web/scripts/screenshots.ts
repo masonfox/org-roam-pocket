@@ -376,23 +376,32 @@ async function checkSheetBackdrop(browser: Browser, base: string): Promise<void>
     await ctx.close();
     throw new Error(`sheet backdrop check: no room above the sheet (top ${panelTop}px)`);
   }
-  await page.mouse.move(heading.x + heading.width / 2, heading.y + heading.height / 2);
+  const headingPoint = { x: heading.x + heading.width / 2, y: heading.y + heading.height / 2 };
+  await page.mouse.move(headingPoint.x, headingPoint.y);
   await page.mouse.down();
   await page.mouse.move(backdrop.x, backdrop.y, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(100);
-  const openAfterDrag = await dialog.isVisible();
+  const openAfterDragOut = await dialog.isVisible();
+  // The reverse: pressed on the backdrop, released on the heading.
+  await page.mouse.move(backdrop.x, backdrop.y);
+  await page.mouse.down();
+  await page.mouse.move(headingPoint.x, headingPoint.y, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const openAfterDragIn = await dialog.isVisible();
+  const openAfterDrag = openAfterDragOut && openAfterDragIn;
   await page.mouse.click(backdrop.x, backdrop.y);
   await page.waitForTimeout(100);
   const openAfterClick = await page.locator('dialog[open]').count();
   await ctx.close();
   if (!openAfterDrag || openAfterClick !== 0) {
     throw new Error(
-      `sheet backdrop check failed: open after drag ${openAfterDrag}, open dialogs after backdrop click ${openAfterClick}`,
+      `sheet backdrop check failed: open after drag out ${openAfterDragOut}, after drag in ${openAfterDragIn}, open dialogs after backdrop click ${openAfterClick}`,
     );
   }
   console.log(
-    'sheet backdrop ok: a drag from the heading keeps it open, a backdrop click closes it',
+    'sheet backdrop ok: drags heading -> backdrop and backdrop -> heading keep it open, a backdrop click closes it',
   );
 }
 

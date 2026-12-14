@@ -273,19 +273,28 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('does not close when a press starts on the panel and ends on the backdrop', async () => {
+  it('does not close when a press starts or ends on the panel', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(<Harness onClose={onClose} />);
     await user.click(screen.getByRole('button', { name: 'Open' }));
     const dialog = screen.getByRole('dialog');
+    const heading = within(dialog).getByRole('heading', { name: 'Link to MOC' });
     // Pressed on the heading, released on the backdrop: the click targets the dialog.
-    fireEvent.pointerDown(within(dialog).getByRole('heading', { name: 'Link to MOC' }));
+    fireEvent.pointerDown(heading);
+    fireEvent.pointerUp(dialog);
+    fireEvent.click(dialog);
+    expect(onClose).not.toHaveBeenCalled();
+    // Pressed on the backdrop, released on the heading: the click targets the
+    // dialog (their common ancestor) too.
+    fireEvent.pointerDown(dialog);
+    fireEvent.pointerUp(heading);
     fireEvent.click(dialog);
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeTruthy();
     // Pressed and released on the backdrop: closes.
     fireEvent.pointerDown(dialog);
+    fireEvent.pointerUp(dialog);
     fireEvent.click(dialog);
     expect(onClose).toHaveBeenCalledOnce();
   });
