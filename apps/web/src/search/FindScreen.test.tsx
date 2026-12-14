@@ -481,6 +481,53 @@ describe('full text (AC18)', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
+  it('Show more after an index rebuild reloads page one instead of appending', async () => {
+    const group = (n: number): SearchGroup => ({
+      id: `g${n}`,
+      title: `Tulip ${n}`,
+      type: 'note',
+      file: `notes/g${n}.org`,
+      hits: [
+        { nodeId: `g${n}`, heading: null, headingIx: -1, snippet: [{ text: 'tulip', mark: true }] },
+      ],
+    });
+    // Revision r1 ranks g0–g59; r2 adds g99 ahead of them (61 notes).
+    const r1 = Array.from({ length: 60 }, (_, i) => group(i));
+    const r2 = [group(99), ...r1];
+    let rev = 'r1';
+    const search = vi.fn<NotesApi['search']>((q, offset) => {
+      const all = rev === 'r1' ? r1 : r2;
+      return Promise.resolve({
+        rev,
+        query: q,
+        total: all.length,
+        offset,
+        groups: all.slice(offset, offset + 50),
+      });
+    });
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'tulip');
+    await screen.findByRole('heading', { name: '60 notes' });
+    rev = 'r2';
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await screen.findByRole('heading', { name: '61 notes' });
+    expect(search.mock.calls.map(([q, offset]) => [q, offset])).toEqual([
+      ['tulip', 0],
+      ['tulip', 50],
+      ['tulip', 0],
+    ]);
+    // Page one of r2, no duplicate of g49 and the new top note present.
+    const ids = groups().map((g) => g.textContent);
+    expect(ids).toHaveLength(50);
+    expect(ids[0]).toContain('Tulip 99');
+    expect(new Set(ids).size).toBe(50);
+    // Paging carries on in r2.
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(groups()).toHaveLength(61));
+    expect(search.mock.calls.at(-1)?.[1]).toBe(50);
+  });
+
   it('keyboard Show more keeps focus while loading, then moves to the new results', async () => {
     // Notes 0–49 and 55–59 are notes; 50–54 are people.
     const all: SearchGroup[] = Array.from({ length: 60 }, (_, i) => ({

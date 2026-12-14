@@ -22,6 +22,8 @@ export type FullText =
       state: 'ready';
       /** The query these results answer. */
       query: string;
+      /** The index revision the loaded pages come from (null: no index yet). */
+      rev: string | null;
       total: number;
       groups: SearchGroup[];
       /** A "Show more" request is in flight, or the last one failed. */
@@ -32,7 +34,9 @@ export type FullText =
 /**
  * Server full-text search for the Find screen: debounced, the stale request
  * aborted when the query changes, at least two letters or digits. `showMore`
- * fetches the next page (offset = groups loaded so far) and appends it.
+ * fetches the next page (offset = groups loaded so far) and appends it; if
+ * the index was rebuilt meanwhile (another revision), offsets no longer line
+ * up, so it loads page one again and replaces the results instead.
  */
 export function useFullText(
   api: NotesApi,
@@ -59,6 +63,7 @@ export function useFullText(
           setResult({
             state: 'ready',
             query: q,
+            rev: res.rev,
             total: res.total,
             groups: res.groups,
             more: 'idle',
@@ -85,24 +90,35 @@ export function useFullText(
     const ctl = new AbortController();
     more.current?.abort();
     more.current = ctl;
-    const { query: forQuery, groups } = result;
+    const { query: forQuery, groups, rev } = result;
     setResult({ ...result, more: 'loading' });
-    api.search(forQuery, groups.length, ctl.signal).then(
-      (res) => {
+    const current = (r: FullText): r is Extract<FullText, { state: 'ready' }> =>
+      r.state === 'ready' && r.query === forQuery && r.rev === rev;
+    void (async () => {
+      try {
+        const res = await api.search(forQuery, groups.length, ctl.signal);
+        if (ctl.signal.aborted) return;
+        if (res.rev === rev) {
+          setResult((r) =>
+            current(r)
+              ? { ...r, total: res.total, groups: [...r.groups, ...res.groups], more: 'idle' }
+              : r,
+          );
+          return;
+        }
+        // Another index revision: start over from page one.
+        const first = await api.search(forQuery, 0, ctl.signal);
         if (ctl.signal.aborted) return;
         setResult((r) =>
-          r.state === 'ready' && r.query === forQuery
-            ? { ...r, total: res.total, groups: [...r.groups, ...res.groups], more: 'idle' }
+          current(r)
+            ? { ...r, rev: first.rev, total: first.total, groups: first.groups, more: 'idle' }
             : r,
         );
-      },
-      () => {
+      } catch {
         if (ctl.signal.aborted) return;
-        setResult((r) =>
-          r.state === 'ready' && r.query === forQuery ? { ...r, more: 'error' } : r,
-        );
-      },
-    );
+        setResult((r) => (current(r) ? { ...r, more: 'error' } : r));
+      }
+    })();
   }, [api, result]);
 
   const retry = useCallback(() => {
