@@ -164,6 +164,51 @@ async function checkBreakpoint(browser: Browser, base: string): Promise<void> {
 }
 
 /**
+ * Skip to content, used from the keyboard after scrolling down, must leave the
+ * first content of main below the sticky header, not under it.
+ */
+async function checkSkipLink(browser: Browser, base: string): Promise<void> {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 390 } });
+  const page = await ctx.newPage();
+  await page.goto(base + '/#/today');
+  await page.waitForSelector('[data-ready]');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const scrolled = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('Tab');
+  const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+  if (focused !== 'Skip to content') {
+    await ctx.close();
+    throw new Error(`skip-link check: first Tab focused "${focused}", not the skip link`);
+  }
+  await page.keyboard.press('Enter');
+  const got = await page.evaluate(() => {
+    const main = document.getElementById('main');
+    const header = document.querySelector('header');
+    const first = main?.firstElementChild;
+    return {
+      onMain: document.activeElement === main,
+      hash: window.location.hash,
+      headerBottom: header?.getBoundingClientRect().bottom ?? Number.NaN,
+      firstTop: first?.getBoundingClientRect().top ?? Number.NaN,
+    };
+  });
+  await ctx.close();
+  if (
+    scrolled <= 0 ||
+    !got.onMain ||
+    got.hash !== '#/today' ||
+    !(got.firstTop >= got.headerBottom - 0.5)
+  ) {
+    throw new Error(
+      `skip-link check failed (scrolled ${scrolled}px first): ${JSON.stringify(got)}`,
+    );
+  }
+  console.log(
+    `skip link ok: focus on main, first content top ${got.firstTop}px >= header bottom ${got.headerBottom}px`,
+  );
+}
+
+/**
  * Measures every visible interactive control on the page: each hit area must be
  * at least 44 by 44 CSS px (theming spec, "Touch target"). Only controls that are
  * not rendered (display none, visibility hidden, no boxes) or visually hidden
@@ -234,6 +279,7 @@ async function main(): Promise<void> {
   try {
     await checkNoFlash(browser, base);
     await checkBreakpoint(browser, base);
+    await checkSkipLink(browser, base);
     let touchFailures = 0;
     let touchMeasured = 0;
     for (const shot of SHOTS) {
