@@ -140,6 +140,30 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
 }
 
 /**
+ * The tab bar and the sidebar switch at 1024px (app-shell spec): at 1023px the
+ * tab bar (the Primary nav outside the aside) is visible and the sidebar is
+ * not; at 1024px the reverse.
+ */
+async function checkBreakpoint(browser: Browser, base: string): Promise<void> {
+  for (const width of [1023, 1024]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(base + '/#/today');
+    await page.waitForSelector('[data-ready]');
+    const tabBar = await page.locator('nav[aria-label="Primary"]:not(aside nav)').isVisible();
+    const sidebar = await page.locator('aside').isVisible();
+    await ctx.close();
+    const wide = width >= 1024;
+    if (tabBar === wide || sidebar !== wide) {
+      throw new Error(
+        `breakpoint check failed at ${width}px: tab bar ${tabBar ? 'visible' : 'hidden'}, sidebar ${sidebar ? 'visible' : 'hidden'}`,
+      );
+    }
+    console.log(`breakpoint ok: ${width}px shows the ${wide ? 'sidebar' : 'tab bar'} only`);
+  }
+}
+
+/**
  * Measures every visible interactive control on the page: each hit area must be
  * at least 44 by 44 CSS px (theming spec, "Touch target"). Only controls that are
  * not rendered (display none, visibility hidden, no boxes) or visually hidden
@@ -209,6 +233,7 @@ async function main(): Promise<void> {
   const staging = mkdtempSync(join(tmpdir(), 'orp-screenshots-'));
   try {
     await checkNoFlash(browser, base);
+    await checkBreakpoint(browser, base);
     let touchFailures = 0;
     let touchMeasured = 0;
     for (const shot of SHOTS) {
