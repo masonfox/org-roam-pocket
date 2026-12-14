@@ -167,6 +167,10 @@ describe('empty MOC', () => {
   it('a map without a Notes heading shows the empty state after the body', async () => {
     await renderMap('Only some intro text.\n');
     expectEmptyState();
-    expect(screen.getByText('Only some intro text.')).toBeTruthy();
+    const body = document.querySelector('[data-note-body]') as HTMLElement;
+    const intro = within(body).getByText('Only some intro text.');
+    const empty = body.querySelector('[data-moc-entries]') as HTMLElement;
+    expect(within(empty).getByText(MOC_EMPTY)).toBeTruthy();
+    expect(intro.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
