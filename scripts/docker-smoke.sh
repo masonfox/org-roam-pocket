@@ -33,12 +33,19 @@ if [ "$uid" = "0" ]; then
   exit 1
 fi
 
-# Every *.org or *.db file in the image filesystem, except under a fixtures directory.
-found="$(docker run --rm --user 0 --entrypoint sh "$image" -c \
-  "find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -type f \\( -name '*.org' -o -name '*.db' \\) -print" \
-  | grep -v '/fixtures/' || true)"
+# Every *.db file anywhere, and every *.org file not under a fixtures directory.
+# The scan runs as root, so a non-zero exit is a real failure, not noise.
+scan_status=0
+listing="$(docker run --rm --user 0 --entrypoint sh "$image" -c \
+  "find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -type f \\( -name '*.org' -o -name '*.db' \\) -print 2>/dev/null")" \
+  || scan_status=$?
+if [ "$scan_status" -ne 0 ]; then
+  echo "smoke: FAIL the image file scan exited with status $scan_status" >&2
+  exit 1
+fi
+found="$(printf '%s\n' "$listing" | awk '/\.db$/ || (/\.org$/ && !/\/fixtures\//)')"
 if [ -n "$found" ]; then
-  echo "smoke: FAIL the image contains .org or .db files outside fixtures:" >&2
+  echo "smoke: FAIL the image contains a .db file, or an .org file outside fixtures:" >&2
   echo "$found" | sed 's/^/  /' >&2
   exit 1
 fi
