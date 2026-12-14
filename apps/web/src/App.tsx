@@ -62,6 +62,16 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
   const openNote = useCallback((id: string, heading?: number) => {
     window.location.hash = noteHref(id, heading);
   }, []);
+  // A note opened from Find takes focus to its heading once loaded (used once).
+  const [focusNote, setFocusNote] = useState<string | null>(null);
+  const openFromFind = useCallback(
+    (id: string, heading?: number) => {
+      setFocusNote(id);
+      openNote(id, heading);
+    },
+    [openNote],
+  );
+  const focused = useCallback(() => setFocusNote(null), []);
   // Find keeps its query, mode and chip while a note is open, so Back returns to the results.
   const [findState, setFindState] = useState<FindState>(FIND_START);
   const retryIndex = useCallback(() => {
@@ -110,6 +120,8 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
           lookup={lookup}
           onOpen={openNote}
           onLoaded={onLoaded}
+          focusOnOpen={focusNote === noteId}
+          onFocused={focused}
         />
       </AppShell>
     );
@@ -124,7 +136,7 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
           indexError={indexLoad.state === 'error'}
           onRetryIndex={retryIndex}
           recent={recent}
-          onOpen={openNote}
+          onOpen={openFromFind}
           initial={findState}
           onStateChange={setFindState}
         />

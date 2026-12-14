@@ -493,6 +493,9 @@ describe('full text (AC18)', () => {
       );
       await screen.findByRole('heading', { level: 1, name: 'Raised bed layout' });
       await waitFor(() => expect(scrolled).toEqual(['Next season']));
+      // Focus follows the view: the heading scrolled to, not the removed button.
+      expect(document.activeElement?.textContent).toBe('Next season');
+      expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
     } finally {
       Element.prototype.scrollIntoView = original;
     }

@@ -120,6 +120,58 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       Element.prototype.scrollIntoView = original;
     }
   });
+
+  it('opened from Find, focus moves to the heading, or to the note without one', async () => {
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = () => undefined;
+    try {
+      const onFocused = vi.fn();
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={1}
+          focusOnOpen
+          onFocused={onFocused}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement?.id).toBe('h-marginal');
+      expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+      expect(onFocused).toHaveBeenCalledTimes(1);
+      cleanup();
+      // No heading to go to: the note article takes focus.
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={9}
+          focusOnOpen
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement?.tagName).toBe('ARTICLE');
+      cleanup();
+      // Not from Find: focus stays where it was.
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={1}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });
 
 describe('MOC Notes section', () => {
