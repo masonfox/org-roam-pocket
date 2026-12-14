@@ -242,6 +242,24 @@ describe('lists', () => {
     expect(list.items[4]!.children.map((b) => b.t)).toEqual(['list', 'paragraph']);
   });
 
+  it('a nested star bullet is a list item; a column-0 star is a heading at the top level', () => {
+    const list = one('- Parent\n  * [X] Child\n', 'list');
+    expect(inlineText(list.items[0]!.c)).toBe('Parent');
+    const nested = list.items[0]!.children[0] as Extract<Block, { t: 'list' }>;
+    expect(nested).toMatchObject({ t: 'list', ordered: false });
+    expect(nested.items.map((it) => [it.bullet, it.checkbox, inlineText(it.c)])).toEqual([
+      ['*', 'X', 'Child'],
+    ]);
+    expect(parseOrgDocument('- a\n* H\n').blocks.map((b) => b.t)).toEqual(['list', 'heading']);
+    // In a block, a star indented in the source is a bullet; a bare star at column 0 is text.
+    const quoted = (src: string) =>
+      (parseOrgDocument(src).blocks[0] as Extract<Block, { t: 'quote' | 'center' }>).c.map(
+        (b) => b.t,
+      );
+    expect(quoted('#+begin_quote\n  * item\n#+end_quote\n')).toEqual(['list']);
+    expect(quoted('#+begin_quote\n*\nafter\n#+end_quote\n')).toEqual(['paragraph']);
+  });
+
   it('ends a list at two blank lines or a less-indented paragraph', () => {
     const doc = parseOrgDocument('- a\n\n- b\n\n\n- c\nplain\n');
     expect(doc.blocks.map((b) => b.t)).toEqual(['list', 'list', 'paragraph']);

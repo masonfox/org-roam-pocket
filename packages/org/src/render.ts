@@ -148,6 +148,9 @@ const TABLE_EL_RE = /^[ \t]*\+-[-+]*\+?[ \t]*$/u;
 const RULE_RE = /^[ \t]*-{5,}[ \t]*$/u;
 /** A list bullet; `*` only when indented (at column 0 it is a heading). No alphabetical bullets (org default). */
 const ITEM_RE = /^([ \t]*)((?<=[ \t])\*|[-+]|\d+[.)])([ \t]+|$)/u;
+/** For dedented lines (indented in the source, so never headings): `*` at column 0 is a bullet. */
+const DEDENTED_ITEM_RE = /^([ \t]*)(\*|[-+]|\d+[.)])([ \t]+|$)/u;
+const itemRe = (dedented: boolean) => (dedented ? DEDENTED_ITEM_RE : ITEM_RE);
 const CHECKBOX_RE = /^\[([ X-])\](?:[ \t]+|$)/u;
 const TERM_RE = /^(.*?)[ \t]+::(?:[ \t]+|$)/u;
 const PRIORITY_RE = /^\[#([A-Za-z0-9])\][ \t]*/u;
@@ -437,11 +440,16 @@ function pushAll<T>(out: T[], items: readonly T[]): void {
 }
 
 /** True when line `i` starts something other than a paragraph line. */
-function startsBlock(lines: readonly string[], i: number, top: boolean): boolean {
+function startsBlock(
+  lines: readonly string[],
+  i: number,
+  top: boolean,
+  dedented: boolean,
+): boolean {
   const line = lines[i] as string;
   if (isBlank(line)) return true;
   if (top && HEADING_RE.test(line)) return true;
-  if (ITEM_RE.test(line)) return true;
+  if (itemRe(dedented).test(line)) return true;
   if (
     TABLE_RE.test(line) ||
     TABLE_EL_RE.test(line) ||
@@ -499,14 +507,16 @@ function parseList(
   i: number,
   offset: number,
   state: ParseState,
+  dedented: boolean,
 ): { block: Block; end: number } {
-  const first = ITEM_RE.exec(lines[i] as string) as RegExpExecArray;
+  const ITEM = itemRe(dedented);
+  const first = ITEM.exec(lines[i] as string) as RegExpExecArray;
   const indent = (first[1] as string).length;
   const ordered = /^\d/u.test(first[2] as string);
   const items: ListItem[] = [];
   let j = i;
   while (j < lines.length) {
-    const m = ITEM_RE.exec(lines[j] as string);
+    const m = ITEM.exec(lines[j] as string);
     if (!m || (m[1] as string).length !== indent) break;
     // The item runs until a non-blank line at or left of the bullet, or two blank lines.
     let k = j + 1;
@@ -547,12 +557,12 @@ function parseList(
     // The first paragraph: the bullet line plus following paragraph lines.
     let p = 0;
     const para = [rest];
-    while (p < bodyLines.length && !startsBlock(bodyLines, p, false)) {
+    while (p < bodyLines.length && !startsBlock(bodyLines, p, false, true)) {
       para.push(bodyLines[p] as string);
       p += 1;
     }
     const childLines = bodyLines.slice(p);
-    const children = parseBlocks(childLines, offset + j + 1 + p, state, false);
+    const children = parseBlocks(childLines, offset + j + 1 + p, state, false, true);
     items.push({
       bullet: m[2] as string,
       checkbox,
@@ -565,7 +575,7 @@ function parseList(
     let b = j;
     while (b < lines.length && isBlank(lines[b] as string)) b += 1;
     if (b - j >= 2) break;
-    const next = ITEM_RE.exec(lines[b] ?? '');
+    const next = ITEM.exec(lines[b] ?? '');
     if (b < lines.length && next && (next[1] as string).length === indent) j = b;
     else break;
   }
@@ -581,13 +591,16 @@ function parseTableRow(line: string): Inline[][] | 'rule' {
 
 /**
  * Parse a run of lines into blocks. `offset` maps local line indexes to file
- * lines; `top` is true for the document level (headings are recognised only there).
+ * lines; `top` is true for the document level (headings are recognised only there);
+ * `dedented` is true when the lines were indented in the source, so a `*` at
+ * column 0 here is a list bullet, not a heading or text.
  */
 function parseBlocks(
   lines: readonly string[],
   offset: number,
   state: ParseState,
   top: boolean,
+  dedented = false,
 ): Block[] {
   const out: Block[] = [];
   let i = 0;
@@ -665,7 +678,8 @@ function parseBlocks(
         else if (name === 'verse') {
           out.push({ t: 'verse', lines: inner.map((l) => parseInline(l)), ...range });
         } else {
-          const c = parseBlocks(dedent(inner, minIndent(inner)), at(i + 1), state, false);
+          const n = minIndent(inner);
+          const c = parseBlocks(dedent(inner, n), at(i + 1), state, false, dedented || n > 0);
           if (name === 'quote' || name === 'center') out.push({ t: name, c, ...range });
           else out.push({ t: 'special', name, c, ...range });
         }
@@ -769,8 +783,8 @@ function parseBlocks(
       continue;
     }
 
-    if (ITEM_RE.test(line)) {
-      const { block, end } = parseList(lines, i, offset, state);
+    if (itemRe(dedented).test(line)) {
+      const { block, end } = parseList(lines, i, offset, state, dedented);
       out.push(block);
       i = end;
       continue;
@@ -778,7 +792,7 @@ function parseBlocks(
 
     // Paragraph: until a blank line or another block starts.
     let j = i + 1;
-    while (j < lines.length && !startsBlock(lines, j, top)) j += 1;
+    while (j < lines.length && !startsBlock(lines, j, top, dedented)) j += 1;
     out.push({
       t: 'paragraph',
       c: parseInline(lines.slice(i, j).join('\n')),
