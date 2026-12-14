@@ -422,8 +422,18 @@ function dedent(lines: readonly string[], n: number): string[] {
 }
 
 function minIndent(lines: readonly string[]): number {
-  const ind = lines.filter((l) => !isBlank(l)).map(indentOf);
-  return ind.length ? Math.min(...ind) : 0;
+  let min = -1;
+  for (const l of lines) {
+    if (isBlank(l)) continue;
+    const n = indentOf(l);
+    if (min < 0 || n < min) min = n;
+  }
+  return min < 0 ? 0 : min;
+}
+
+/** Append without spreading into arguments (no call-stack limit on huge notes). */
+function pushAll<T>(out: T[], items: readonly T[]): void {
+  for (const x of items) out.push(x);
 }
 
 /** True when line `i` starts something other than a paragraph line. */
@@ -694,7 +704,7 @@ function parseBlocks(
       if (top && state.headerOpen && HEADER_KEYWORDS.has(key)) {
         if (key === 'TITLE') state.header.title.push(value);
         else if (key === 'CREATED') state.header.created ??= value;
-        else if (key === 'FILETAGS') state.header.fileTags.push(...parseTags(value));
+        else if (key === 'FILETAGS') pushAll(state.header.fileTags, parseTags(value));
         else if (key === 'PARENT') state.header.parent ??= parseInline(value);
         state.hidden.push({ reason: 'header', from: at(i), to: at(i + 1) });
       } else {
@@ -809,11 +819,11 @@ export function parseOrgDocument(text: string): OrgDoc {
   if (d) {
     fileProps = d.props;
     // Leading comments stay visible.
-    blocks.push(...parseBlocks(lines.slice(0, start), 0, state, true));
+    pushAll(blocks, parseBlocks(lines.slice(0, start), 0, state, true));
     state.hidden.push({ reason: 'properties', from: start, to: d.end });
-    blocks.push(...parseBlocks(lines.slice(d.end), d.end, state, true));
+    pushAll(blocks, parseBlocks(lines.slice(d.end), d.end, state, true));
   } else {
-    blocks.push(...parseBlocks(lines, 0, state, true));
+    pushAll(blocks, parseBlocks(lines, 0, state, true));
   }
   const { title, created, fileTags, parent } = state.header;
   return {

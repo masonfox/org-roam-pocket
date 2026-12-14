@@ -394,3 +394,12 @@ describe('nothing is dropped, over every fixture note', () => {
     }
   });
 });
+
+describe('large and adversarial input', () => {
+  it('parses 150,000 headings and a 150,000-line quote without overflowing the stack', () => {
+    const headings = Array.from({ length: 150_000 }, (_, i) => `* H${i}`).join('\n');
+    expect(parseOrgDocument(headings).blocks).toHaveLength(150_000);
+    const quote = `#+begin_quote\n${'  x\n'.repeat(150_000)}#+end_quote\n`;
+    expect(parseOrgDocument(quote).blocks.map((b) => b.t)).toEqual(['quote']);
+  });
+});
