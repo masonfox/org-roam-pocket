@@ -58,9 +58,17 @@ function cloneReadable(repo: NotesRepo): boolean {
   }
 }
 
-/** Rebuilds the index from the clone's current commit. */
-export async function refreshIndex(repo: NotesRepo, index: ServedIndex): Promise<void> {
-  index.rebuild(await repo.head());
+/**
+ * Rebuilds the index from the clone's current commit, only when HEAD moved
+ * since the last build (or always with `force`, as at startup).
+ */
+export async function refreshIndex(
+  repo: NotesRepo,
+  index: ServedIndex,
+  force = false,
+): Promise<void> {
+  const head = await repo.head();
+  if (force || head !== index.rev) index.rebuild(head);
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {

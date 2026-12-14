@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     log(`clone or pull failed: ${CAUSE_MESSAGES[cause]}`);
   }
   if (repo.cloned) {
-    await refreshIndex(repo, index);
+    await refreshIndex(repo, index, true);
     log(`index built: ${index.snapshot().nodes.length} nodes in ${index.buildMs.toFixed(0)} ms`);
   }
 
