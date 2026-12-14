@@ -1,7 +1,43 @@
-# Placeholder production image for the `docker-build` check (task 1.3).
-# Replaced by the real multi-stage image (API + PWA, git, openssh-client) in batch 2 (task 2.6).
+# org-roam-pocket production image (task 2.6; deployment spec, design D11).
+# Build stage bundles the API with esbuild; the runtime stage is Node on Alpine
+# with git and openssh-client, GitHub's host keys pinned from the repository,
+# running as the unprivileged `node` user. No notes, indexes or keys are copied:
+# the build context is an allow-list (.dockerignore).
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
+WORKDIR /src
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/org/package.json packages/org/
+COPY conformance/package.json conformance/
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY packages/org/src packages/org/src
+COPY apps/api/build.mjs apps/api/
+COPY apps/api/src apps/api/src
+RUN npm run build -w @org-roam-pocket/api
+
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+# The runtime needs only node: remove the package managers so they cannot run
+# in the container (the bytes stay in the base layer).
+RUN apk add --no-cache git openssh-client tini \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-* \
+           /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+ && install -d -o node -g node -m 700 /data
+# Pinned host keys (verified against GitHub's published fingerprints by
+# apps/api/test/known-hosts.test.ts); never fetched with ssh-keyscan.
+COPY deploy/github_known_hosts /etc/ssh/ssh_known_hosts
 WORKDIR /app
-COPY package.json ./
+COPY --from=build /src/apps/api/dist/server.mjs /app/server.mjs
+ENV NODE_ENV=production \
+    DATA_DIR=/data \
+    PORT=8080 \
+    SSH_KNOWN_HOSTS_FILE=/etc/ssh/ssh_known_hosts \
+    NOTES_DEPLOY_KEY_FILE=/run/secrets/notes_deploy_key
 USER node
-CMD ["node", "-e", "console.log('org-roam-pocket placeholder image')"]
+VOLUME ["/data"]
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "/app/server.mjs"]

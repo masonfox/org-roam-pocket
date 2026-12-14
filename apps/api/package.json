@@ -5,6 +5,8 @@
   "type": "module",
   "description": "Node API (Fastify) serving notes, the index and git writes.",
   "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
   },
   "dependencies": {

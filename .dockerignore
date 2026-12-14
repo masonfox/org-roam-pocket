@@ -1,3 +1,21 @@
 # Allow-list: the build context holds only what the image needs, never notes, indexes or keys.
 *
 !package.json
+!package-lock.json
+!tsconfig.base.json
+!apps/api/package.json
+!apps/api/build.mjs
+!apps/api/src/**
+!apps/web/package.json
+!packages/org/package.json
+!packages/org/src/**
+!conformance/package.json
+!deploy/github_known_hosts
+# Never, even inside an allowed directory.
+**/*.org
+**/*.db
+**/*.db-journal
+**/.orgids
+**/.env
+**/node_modules
+**/dist
