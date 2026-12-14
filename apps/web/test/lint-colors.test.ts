@@ -206,6 +206,8 @@ describe('findColorLiterals', () => {
     '#abc_section',
     'items [#abc_section]',
     "bg-[url('/img/asset_rgb(1).svg')]",
+    'bg-[url(/img/asset_rgb(1).svg)]',
+    'bg-[url(/foo_#abc.svg)]',
     'https://example.test/#abc_def',
     '&#123;',
     'color-mix(in srgb, var(--ink) 5%, transparent)',

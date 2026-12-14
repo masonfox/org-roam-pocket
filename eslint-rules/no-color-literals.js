@@ -64,10 +64,36 @@ function opensArbitraryValue(text, i) {
 }
 
 /**
+ * Index of the `)` that closes the `(` at `open` (balanced, quote-aware, with
+ * backslash escapes inside quotes); -1 when there is none.
+ */
+function closingParen(text, open, limit) {
+  let depth = 0;
+  let quote = null;
+  for (let i = open; i < limit; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
  * Inside a Tailwind arbitrary value an underscore stands for a space:
  * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores (outside quoted
  * substrings such as `url('/a_b.svg')`) replaced by spaces, so indices are
- * unchanged. Other bracketed text (`items [#abc_section]`) is left alone.
+ * unchanged. The contents of `url(...)`, quoted or not, are a path, not CSS:
+ * they are blanked out, so they are neither decoded nor scanned for colors.
+ * Other bracketed text (`items [#abc_section]`) is left alone.
  */
 function arbitraryValuesSpaced(text) {
   const out = text.split('');
@@ -83,6 +109,11 @@ function arbitraryValuesSpaced(text) {
         else if (ch === quote) quote = null;
       } else if (ch === "'" || ch === '"') {
         quote = ch;
+      } else if (/^url\(/i.test(text.slice(k, k + 4)) && !/[\w-]/.test(text[k - 1] ?? '')) {
+        const close = closingParen(text, k + 3, end);
+        if (close < 0) break;
+        for (let m = k + 4; m < close; m++) out[m] = ' ';
+        k = close;
       } else if (ch === '_') {
         out[k] = ' ';
       }
