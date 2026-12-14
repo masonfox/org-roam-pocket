@@ -1,0 +1,178 @@
+import { mocEntries, outlineOf, parseOrgDocument, type Block } from '@org-roam-pocket/org';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { NoteResponse, NotesApi } from '../api/client';
+import { ApiError } from '../api/client';
+import { useOnline } from '../api/useOnline';
+import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
+import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
+import { Toast } from '../components/Toast';
+import type { NoteLookup } from './lookup';
+import { MissingLinkSheet } from './MissingLinkSheet';
+import { NoteHeader, parentOf } from './NoteHeader';
+import { OrgBlocks, OrgProvider } from './OrgView';
+import { Backlinks, MocEntries, Outline } from './Sections';
+
+export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
+
+type Load =
+  | { state: 'loading' }
+  | { state: 'error'; notFound: boolean }
+  | { state: 'ready'; note: NoteResponse };
+
+interface NoteScreenProps {
+  id: string;
+  api: NotesApi;
+  lookup: NoteLookup;
+  onOpen: (id: string) => void;
+  /** Called once the note has loaded (recent notes). */
+  onLoaded?: (note: NoteResponse) => void;
+}
+
+/**
+ * The read view (tasks 4.1 to 4.4): header, rendered body, MOC entries,
+ * backlinks, and on wide screens an outline column. Opens in Read mode; Edit
+ * is a placeholder until the editor lands (batch 6). Strictly read-only: it
+ * only issues GET requests and never changes or sends back the note text.
+ */
+export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProps) {
+  const [load, setLoad] = useState<Load>({ state: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [mode, setMode] = useState<NoteMode>('read');
+  const [missingTitle, setMissingTitle] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const online = useOnline();
+
+  useEffect(() => {
+    // The screen is keyed by note id, so it starts in the loading state; Retry resets it.
+    const ctl = new AbortController();
+    api.getNote(id, ctl.signal).then(
+      (note) => {
+        if (ctl.signal.aborted) return;
+        setLoad({ state: 'ready', note });
+        onLoaded?.(note);
+      },
+      (err: unknown) => {
+        if (ctl.signal.aborted) return;
+        setLoad({ state: 'error', notFound: err instanceof ApiError && err.status === 404 });
+      },
+    );
+    return () => ctl.abort();
+    // onLoaded is a notification only; reloading when it changes is not wanted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, id, attempt]);
+
+  const note = load.state === 'ready' ? load.note : null;
+  const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
+
+  // A heading node opens its file scrolled to that heading.
+  useEffect(() => {
+    if (!note || !doc || note.level === 0) return;
+    const h = doc.blocks.find((b) => b.t === 'heading' && b.id === note.id);
+    if (h && h.t === 'heading') document.getElementById(h.anchor)?.scrollIntoView();
+  }, [note, doc]);
+
+  if (load.state === 'loading') {
+    return (
+      <p role="status" className="type-ui text-muted">
+        Loading note…
+      </p>
+    );
+  }
+  if (load.state === 'error' || !note || !doc) {
+    return (
+      <EmptyState
+        message={
+          load.state === 'error' && load.notFound ? NOTE_NOT_FOUND : 'Could not load this note.'
+        }
+        detail={online ? 'Check the connection and try again.' : 'You are offline.'}
+        action={
+          <Button
+            onClick={() => {
+              setLoad({ state: 'loading' });
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </Button>
+        }
+      />
+    );
+  }
+
+  const fileNode = note.level === 0 ? note : (lookup.fileNode(note.file) ?? note);
+  const title = (note.level === 0 && doc.title) || fileNode.title || doc.title;
+  const outline = outlineOf(doc);
+  const replace = new Map<Block, ReactNode>();
+  if (fileNode.type === 'moc') {
+    const moc = mocEntries(doc);
+    if (moc.heading && moc.heading.t === 'heading') {
+      replace.set(
+        moc.heading,
+        <MocEntries
+          entries={moc.entries}
+          lookup={lookup}
+          anchor={moc.heading.anchor}
+          onOpen={onOpen}
+        />,
+      );
+      if (moc.list) replace.set(moc.list, null);
+    }
+  }
+  const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();
+
+  return (
+    <OrgProvider
+      lookup={lookup}
+      actions={{ onMissingRoam: setMissingTitle, onMissingId: () => setToast(NOTE_NOT_FOUND) }}
+    >
+      <div
+        data-note={note.type}
+        className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
+      >
+        <article className="min-w-0">
+          <NoteHeader
+            type={fileNode.type}
+            title={title}
+            aliases={fileNode.aliases}
+            created={doc.created}
+            parent={parentOf(doc.parent, lookup)}
+            backlinkCount={note.backlinks.length}
+            fileTags={doc.fileTags}
+            actions={<ReadEditToggle mode={mode} onChange={setMode} />}
+          />
+          {mode === 'read' ? (
+            <div data-note-body className="type-body text-ink">
+              <OrgBlocks blocks={doc.blocks} replace={replace} />
+            </div>
+          ) : (
+            <EmptyState
+              message="Editing arrives in a later build."
+              detail={
+                online ? 'Switch back to Read to keep reading.' : 'Editing needs a connection'
+              }
+              action={<Button onClick={() => setMode('read')}>Back to Read</Button>}
+            />
+          )}
+        </article>
+        <aside
+          aria-label="About this note"
+          className="mt-10 lg:sticky lg:top-24 lg:mt-0 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto"
+        >
+          {outline.length > 0 && (
+            <div className="hidden lg:block">
+              <Outline headings={outline} onJump={jump} />
+            </div>
+          )}
+          <Backlinks rows={note.backlinks} onOpen={onOpen} />
+        </aside>
+      </div>
+      <MissingLinkSheet
+        title={missingTitle}
+        online={online}
+        onClose={() => setMissingTitle(null)}
+      />
+      {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
+    </OrgProvider>
+  );
+}

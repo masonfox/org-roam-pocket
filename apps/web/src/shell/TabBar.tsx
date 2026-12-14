@@ -3,7 +3,8 @@ import { isPlainClick } from './links';
 import { NAV_ITEMS, type Route } from './nav';
 
 interface TabBarProps {
-  route: Route;
+  /** The current area, or null on a screen that is no area (a note). */
+  route: Route | null;
   onNavigate: (route: Route) => void;
 }
 

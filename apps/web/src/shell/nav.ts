@@ -48,3 +48,22 @@ export function parseRoute(hash: string): Route {
   const name = hash.replace(/^#\/?/, '').split(/[/?]/)[0];
   return (ROUTES as readonly string[]).includes(name ?? '') ? (name as Route) : 'today';
 }
+
+/** Where the hash points: a top-level area, or a note (`#/note/<id>`), which is no area. */
+export interface AppLocation {
+  route: Route | null;
+  noteId: string | null;
+}
+
+export function parseLocation(hash: string): AppLocation {
+  const m = /^#\/?note\/([^?]+)/u.exec(hash);
+  if (m) {
+    try {
+      const id = decodeURIComponent(m[1] as string);
+      if (id) return { route: null, noteId: id };
+    } catch {
+      // A malformed escape: fall through to the default area.
+    }
+  }
+  return { route: parseRoute(hash), noteId: null };
+}

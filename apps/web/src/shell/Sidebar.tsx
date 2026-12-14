@@ -1,15 +1,15 @@
 import { Icon } from '../components/icons';
 import { TypeLabel } from '../components/TypeLabel';
-import type { SampleNote } from '../sample/sample-notes';
+import type { NoteSummary } from '../read/lookup';
 import { StatusIndicator } from '../sync/StatusIndicator';
 import type { SyncStatus } from '../sync/status';
 import { isPlainClick } from './links';
 import { NAV_ITEMS, type Route } from './nav';
 
 interface SidebarProps {
-  route: Route;
+  route: Route | null;
   onNavigate: (route: Route) => void;
-  recent: readonly SampleNote[];
+  recent: readonly NoteSummary[];
   status: SyncStatus;
   onOpenStatus?: (status: SyncStatus) => void;
 }
