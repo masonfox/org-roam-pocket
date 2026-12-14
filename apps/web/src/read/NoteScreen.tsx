@@ -129,6 +129,14 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
       // ordered list renumbers them), and an entry's nested content stays
       // where the entry was, so nothing else in the body is lost.
       for (const { list, entryItems } of moc.lists) {
+        if (
+          entryItems.length === list.items.length &&
+          !list.items.some((it) => it.children.length > 0)
+        ) {
+          replace.set(list, null);
+          continue;
+        }
+        const entries = new Set(entryItems);
         const parts: ReactNode[] = [];
         let rest: ListItem[] = [];
         const flush = () => {
@@ -138,7 +146,7 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
           rest = [];
         };
         list.items.forEach((it, n) => {
-          if (!entryItems.includes(n)) rest.push(it);
+          if (!entries.has(n)) rest.push(it);
           else if (it.children.length > 0) {
             flush();
             parts.push(<OrgBlocks key={parts.length} blocks={it.children} />);
