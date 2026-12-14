@@ -32,5 +32,27 @@ else
   if [ $# -eq 2 ]; then args+=(--db "$2"); fi
 fi
 
-cd "$root"
-exec npx --no-install tsx conformance/src/run.ts "${args[@]}"
+# Run the repository's own tsx with node directly: no npx lookup, no dependence
+# on the caller's cwd (relative paths stay relative to it), and the workspace
+# package resolved through conformance/tsconfig.json paths rather than the
+# node_modules link.
+tsx="$root/node_modules/tsx/dist/cli.mjs"
+if [ ! -f "$tsx" ]; then
+  echo "run-local.sh: tsx not found; run 'npm ci' in the repository root first" >&2
+  exit 2
+fi
+node=node
+winpath() { printf '%s' "$1"; }
+if ! command -v node >/dev/null 2>&1; then
+  # WSL bash (what a bare `bash` can be from cmd on Windows) seeing only the
+  # Windows node.exe through interop: hand it Windows paths.
+  if command -v node.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
+    node=node.exe
+    winpath() { wslpath -w "$1"; }
+  else
+    echo "run-local.sh: node not found on PATH (Node 24+ is required)" >&2
+    exit 2
+  fi
+fi
+exec "$node" "$(winpath "$tsx")" --tsconfig "$(winpath "$root/conformance/tsconfig.json")" \
+  "$(winpath "$root/conformance/src/run.ts")" "${args[@]}"

@@ -1,7 +1,13 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    // Resolve the workspace package to its source without the node_modules
+    // link, so the runner works whatever the cwd and however npm linked it.
+    // tsx applies this too: the runner is started with --tsconfig pointing here.
+    "paths": {
+      "@org-roam-pocket/org": ["../packages/org/src/index.ts"]
+    }
   },
   "include": ["src/**/*.ts"]
 }

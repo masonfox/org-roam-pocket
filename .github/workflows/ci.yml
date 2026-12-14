@@ -79,7 +79,10 @@ jobs:
           cache-from: type=gha,scope=conformance-oracle
           cache-to: type=gha,scope=conformance-oracle,mode=max
       - name: Compare the TypeScript indexer with the oracle over fixtures/edge-notes
-        run: npx tsx conformance/src/run.ts --details --no-build --image org-roam-pocket-oracle:ci
+        run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --image org-roam-pocket-oracle:ci
+      # The maintainer's counts-only entry point, so a break in it fails CI too.
+      - name: Run the local counts-only entry point over fixtures/edge-notes
+        run: bash conformance/run-local.sh --notes-dir fixtures/edge-notes --no-build --image org-roam-pocket-oracle:ci
 
   contrast:
     name: contrast

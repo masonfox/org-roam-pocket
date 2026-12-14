@@ -35,6 +35,13 @@ is mounted read-only and Emacs indexes a copy inside the container; the
 optional `org-roam.db` (for example the one Emacs keeps) is opened read-only
 and both indexes are also compared with it. Never commit the output.
 
+The script runs the repository's own `tsx` with `node` (no `npx`) and resolves
+`@org-roam-pocket/org` through `conformance/tsconfig.json` `paths`, so it works
+from any cwd and does not depend on the `node_modules` workspace link (a link
+that does not resolve, for example a broken Windows junction, used to fail with
+`ERR_MODULE_NOT_FOUND`). Relative paths are taken from the caller's cwd. CI runs
+it over `fixtures/edge-notes`, and `src/run-local.test.ts` covers it in `unit`.
+
 ## Bumping the oracle
 
 Change `sidecar/pins.txt` in a dedicated pull request. A new mismatch after a
