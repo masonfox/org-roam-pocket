@@ -145,6 +145,24 @@ describe('BacklinkRow', () => {
     expect(onSelect).toHaveBeenCalledOnce();
     expect(screen.getByText('Weekend reading list')).toBeTruthy();
   });
+
+  it('shares the row frame with ListRow: same classes, chevron only when selectable, disabled', () => {
+    const { container } = render(
+      <ul>
+        <ListRow title="List static" />
+        <BacklinkRow title="Backlink static" type="note" />
+        <ListRow title="List button" onSelect={() => undefined} disabled />
+        <BacklinkRow title="Backlink button" type="note" onSelect={() => undefined} disabled />
+      </ul>,
+    );
+    const frames = [...container.querySelectorAll('li > *')];
+    expect(frames.map((f) => f.tagName)).toEqual(['DIV', 'DIV', 'BUTTON', 'BUTTON']);
+    expect(frames[0]!.className).toBe(frames[1]!.className);
+    expect(frames[2]!.className).toBe(frames[3]!.className);
+    expect(frames.map((f) => f.querySelectorAll('svg').length)).toEqual([0, 0, 1, 1]);
+    for (const b of screen.getAllByRole('button'))
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe('EmptyState', () => {
