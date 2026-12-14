@@ -10,7 +10,8 @@
  *
  * Needs Chromium for Playwright once: `npx playwright install chromium`.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -192,10 +193,11 @@ async function main(): Promise<void> {
   const base = server.resolvedUrls?.local[0]?.replace(/\/$/, '');
   if (!base) throw new Error('vite preview did not report a URL');
   const browser = await chromium.launch();
+  // Capture into a staging directory; the committed set is replaced only after
+  // every capture and check has passed, so a failed run leaves it intact.
+  const staging = mkdtempSync(join(tmpdir(), 'orp-screenshots-'));
   try {
     await checkNoFlash(browser, base);
-    rmSync(OUT_DIR, { recursive: true, force: true });
-    mkdirSync(OUT_DIR, { recursive: true });
     let touchFailures = 0;
     let touchMeasured = 0;
     for (const shot of SHOTS) {
@@ -215,7 +217,7 @@ async function main(): Promise<void> {
       await page.goto(base + shot.path);
       await page.waitForSelector('[data-ready]');
       await page.evaluate(() => document.fonts.ready);
-      const file = join(OUT_DIR, shot.file);
+      const file = join(staging, shot.file);
       mkdirSync(dirname(file), { recursive: true });
       await page.screenshot({ path: file, fullPage: shot.fullPage ?? false });
       const [measured, failed] = await auditTouchTargets(page, shot.file);
@@ -231,8 +233,13 @@ async function main(): Promise<void> {
     console.log(
       `touch targets ok: ${touchMeasured} visible controls measured, all at least 44x44 px`,
     );
-    writeFileSync(readmePath, await format(readme(SHOTS), options));
+    writeFileSync(join(staging, 'README.md'), await format(readme(SHOTS), options));
+    rmSync(OUT_DIR, { recursive: true, force: true });
+    mkdirSync(OUT_DIR, { recursive: true });
+    cpSync(staging, OUT_DIR, { recursive: true });
+    console.log(`wrote ${SHOTS.length} screenshots and README.md to ${OUT_DIR}`);
   } finally {
+    rmSync(staging, { recursive: true, force: true });
     await browser.close();
     await new Promise<void>((resolve) => server.httpServer.close(() => resolve()));
   }
