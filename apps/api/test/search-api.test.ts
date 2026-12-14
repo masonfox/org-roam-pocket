@@ -35,8 +35,11 @@ let repo: NotesRepo;
 let index: ServedIndex;
 let generated: string | undefined;
 
-/** `<root>/app` plays $DATA_DIR: the clone in `notes`, the cache in `cache`. */
-async function start(fixtures = READ_VIEW) {
+/**
+ * `<root>/app` plays $DATA_DIR: the clone in `notes`, the cache in `cache`.
+ * `afterClone` runs once the clone exists and before the first index build.
+ */
+async function start(fixtures = READ_VIEW, afterClone?: () => Promise<void>) {
   r = await makeRemote(fixtures);
   repo = new NotesRepo({
     dir: r.appDir,
@@ -48,6 +51,7 @@ async function start(fixtures = READ_VIEW) {
   fts = FtsStore.open(join(r.appDir, '..', 'cache'), () => undefined);
   index = new ServedIndex(repo.dir, fts);
   await repo.ensureClone();
+  await afterClone?.();
   await refreshIndex(repo, index, true);
   app = buildApp({ repo, index, writes: WRITES_ON });
   await app.ready();
@@ -309,13 +313,20 @@ describe('GET /api/search', () => {
   });
 
   it('read-only: tree clean, remote unchanged, cache under DATA_DIR', async () => {
-    await start();
-    const head = await git(r!.appDir, ['rev-parse', 'HEAD']);
-    const remote = await remoteHead(r!);
+    // Snapshot before the first full-text build, so the checked interval spans a real rebuild.
+    let status: string | undefined;
+    let head = '';
+    let remote = '';
+    await start(READ_VIEW, async () => {
+      status = await git(r!.appDir, ['status', '--porcelain', '--ignored']);
+      head = await git(r!.appDir, ['rev-parse', 'HEAD']);
+      remote = await remoteHead(r!);
+    });
+    expect(index.ftsResult).toBe('rebuilt');
     for (const q of ['roadmap', '"no-dig": corner', 'compost', 'NEAR', '*', 'x'.repeat(1000)]) {
       await search(q);
     }
-    await refreshIndex(repo, index, true);
+    expect(status).toBe('');
     expect(await git(r!.appDir, ['status', '--porcelain', '--ignored'])).toBe('');
     expect(await git(r!.appDir, ['rev-parse', 'HEAD'])).toBe(head);
     expect(await remoteHead(r!)).toBe(remote);
