@@ -25,6 +25,8 @@ async function main(): Promise<void> {
     }
     throw err;
   }
+  // TZ may come from .env only: apply it before any commit timestamp is made.
+  if (config.tz) process.env.TZ = config.tz;
   log(`config ${JSON.stringify(describeConfig(config))}`);
   for (const d of [config.dataDir, config.cacheDir, config.conflictsDir]) {
     mkdirSync(d, { recursive: true });
