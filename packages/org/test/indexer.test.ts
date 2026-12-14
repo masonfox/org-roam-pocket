@@ -94,6 +94,24 @@ describe('file nodes and heading nodes', () => {
   });
 });
 
+describe('property drawer whitespace follows the Org syntax table', () => {
+  const head = [':PROPERTIES:', ':ID: f1', ':END:'];
+  const drawer = (...lines: string[]) => nodes(org(...head, '* H', ...lines)).map((n) => n.id);
+
+  it('accepts property names holding characters that are not Org whitespace', () => {
+    for (const ch of ['\u000b', '\u001c', '\u0085', ' ', ' ']) {
+      expect(drawer(':PROPERTIES:', ':ID: h1', `:a${ch}b: v`, ':END:')).toEqual(['f1', 'h1']);
+    }
+  });
+
+  it('rejects names holding Org whitespace, and padding other than spaces and tabs', () => {
+    expect(drawer(':PROPERTIES:', ':ID: h1', ':a​b: v', ':END:')).toEqual(['f1']);
+    expect(drawer(':PROPERTIES:', ':ID: h1', ':END:\u000b')).toEqual(['f1']);
+    expect(drawer(':PROPERTIES:　', ':ID: h1', ':END:')).toEqual(['f1']);
+    expect(drawer(' :PROPERTIES:\t', ':ID: h1', '\t:END: ')).toEqual(['f1', 'h1']);
+  });
+});
+
 describe('titles follow org-roam rules', () => {
   it('joins multiple #+title lines with a space', () => {
     expect(

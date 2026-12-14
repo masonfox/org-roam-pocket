@@ -376,6 +376,11 @@
    "type": "https"
   },
   {
+   "dest": "//drawers.example.com/unusual-property",
+   "source": "aaaaaaaa-0000-4000-8000-000000000056",
+   "type": "https"
+  },
+  {
    "dest": "docs/angle-emacs.org",
    "source": "aaaaaaaa-0000-4000-8000-000000000060",
    "type": "file"
@@ -751,6 +756,15 @@
    "olp": null,
    "tags": [],
    "title": "Drawer closed by a lowercase end"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000056",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Drawer with an unusual property name"
   },
   {
    "aliases": [],

@@ -29,3 +29,9 @@ After the blank-line drawer [[https://drawers.example.com/after-blank]]
 :ID:       aaaaaaaa-0000-4000-8000-000000000055
 :end:
 Owned by the lowercase-end node [[https://drawers.example.com/lowercase-end]]
+* Drawer with an unusual property name
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000056
+:synthetic name: an Ogham space mark is not Org whitespace
+:END:
+Owned by the unusual-property node [[https://drawers.example.com/unusual-property]]

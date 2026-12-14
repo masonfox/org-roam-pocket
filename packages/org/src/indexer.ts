@@ -96,8 +96,14 @@ const OBJECT_BLOCKS: ReadonlySet<string> = new Set(['verse']);
 const HEADING_RE = new RegExp(`^(\\*+) [ \\t]*(${DOT}*?)[ \\t]*$`, 'u');
 const KEYWORD_RE = new RegExp(`^[ \\t]*#\\+([^:${WS}]+):[ \\t]*(${DOT}*)$`, 'u');
 const PROP_RE = new RegExp(`^[ \\t]*:([^:${WS}]+):(?:[ \\t]+(${DOT}*?))?[ \\t]*$`, 'u');
+/**
+ * Characters with whitespace syntax in an Org buffer (Emacs `\s-`, not Python's
+ * set): `org-property-drawer-re` matches property names with `\S-+`.
+ */
+const EMACS_WS = '\\t\\n\\f\\r \\xa0\\u2000-\\u200b\\u202f\\u205f\\u3000';
+const PROPS_START_RE = /^[ \t]*:PROPERTIES:[ \t]*$/iu;
 /** A line `org-property-drawer-re` accepts between `:PROPERTIES:` and `:END:`. */
-const DRAWER_LINE_RE = new RegExp(`^[ \\t]*:${NS}+:(?:[ \\t]${DOT}*)?$`, 'u');
+const DRAWER_LINE_RE = new RegExp(`^[ \\t]*:[^${EMACS_WS}]+:(?:[ \\t]${DOT}*)?$`, 'u');
 const PLANNING_RE = /^[ \t]*(SCHEDULED|DEADLINE|CLOSED):/u;
 const BLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin_(${NS}+)`, 'iu');
 const BLOCK_END_RE = new RegExp(`^[ \\t]*#\\+end_(${NS}+)[ \\t]*$`, 'iu');
@@ -215,13 +221,13 @@ function readDrawer(
   lines: string[],
   i: number,
 ): { props: Map<string, string> | null; end: number } {
-  if (i >= lines.length || pyStrip(lines[i] as string).toUpperCase() !== ':PROPERTIES:') {
+  if (i >= lines.length || !PROPS_START_RE.test(lines[i] as string)) {
     return { props: null, end: i };
   }
   const props = new Map<string, string>();
   for (let j = i + 1; j < lines.length; j++) {
     const line = lines[j] as string;
-    if (pyStrip(line).toUpperCase() === ':END:') return { props, end: j + 1 };
+    if (DRAWER_END_RE.test(line)) return { props, end: j + 1 };
     if (!DRAWER_LINE_RE.test(line)) break;
     const m = PROP_RE.exec(line);
     if (m) {

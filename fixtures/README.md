@@ -21,7 +21,8 @@ Invented content only (see the repository README). IDs are synthetic
     lines (not headings) inside and outside blocks, and blocks inside
     drawers and dynamic blocks whose closers lie outside them.
   - `constructs/drawers.org`: property drawers cut off by a heading, with prose
-    or a blank line before `:END:`, and closed by a lowercase `:end:`.
+    or a blank line before `:END:`, closed by a lowercase `:end:`, and with a
+    property name holding U+1680 (not Org whitespace) before `:END:`.
   - `constructs/file-links.org`: `file+sys` / `file+emacs` in bracket, angle and
     plain form (stored as `file`), and an unknown `file+` prefix (fuzzy).
   - `.dotfile.org`: a hidden file, not indexed.
