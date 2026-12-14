@@ -174,6 +174,30 @@ describe('API with a fixture remote', () => {
     expect(snap.nodes.find((n) => n.id === id)?.title).toBe('Sample Idea Revised');
   });
 
+  it('save is 202 not-synced when the remote is unreachable; the index and /healthz show the local commit', async () => {
+    await start();
+    const id = await idOf('Sample Idea');
+    const note = (await app.inject({ method: 'GET', url: `/api/notes/${id}` })).json();
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const text = (note.text as string).replace('#+title: Sample Idea', '#+title: Offline Title');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/save`,
+      payload: { text, baseRev: note.rev },
+    });
+    expect(res.statusCode).toBe(202);
+    const body = res.json();
+    expect(body.status).toBe('not-synced');
+    expect(typeof body.cause).toBe('string');
+
+    const snap = await getIndex();
+    expect(snap.rev).toBe(body.rev);
+    expect(snap.nodes.find((n) => n.id === id)?.title).toBe('Offline Title');
+    const health = await app.inject({ method: 'GET', url: '/healthz' });
+    expect(health.json()).toMatchObject({ ok: true, unpushed: 1 });
+  });
+
   it('save with an old baseRev merges a disjoint remote edit; an overlapping one is 409 and nothing is pushed', async () => {
     await start();
     const id = await idOf('Sample Idea');
