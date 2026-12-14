@@ -8,7 +8,7 @@ export interface ParentInfo {
   /** The parent's ID when the `#+parent` link is an id link. */
   id: string | null;
   title: string;
-  /** Whether the parent is in the index (else shown as missing). */
+  /** Whether the parent is in the index, or not yet checked (else shown as missing). */
   resolved: boolean;
 }
 
@@ -27,6 +27,10 @@ export function parentOf(parent: Inline[] | null, lookup: NoteLookup): ParentInf
         ? lookup.byTitle(link.target)
         : undefined;
   const written = link.desc ? inlineText(link.desc) : link.target;
+  if (!node && !lookup.available && (link.linkType === 'id' || link.linkType === 'roam')) {
+    // Not checked yet: an id parent stays followable, a roam parent is plain text.
+    return { id: link.linkType === 'id' ? link.target : null, title: written, resolved: true };
+  }
   return node
     ? { id: node.id, title: node.title || written, resolved: true }
     : { id: link.linkType === 'id' ? link.target : null, title: written, resolved: false };
@@ -82,6 +86,13 @@ export function NoteHeader({
                 >
                   {parent.title}
                 </a>
+              ) : parent.resolved ? (
+                <span
+                  data-parent="unresolved"
+                  className="font-reading text-[15px] tracking-normal text-org-link normal-case"
+                >
+                  {parent.title}
+                </span>
               ) : (
                 <span
                   data-parent="missing"

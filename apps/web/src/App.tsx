@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { httpApi, type IndexSnapshot, type NoteResponse, type NotesApi } from './api/client';
 import { Icon } from './components/icons';
-import { buildLookup, EMPTY_LOOKUP, noteHref } from './read/lookup';
+import { buildLookup, noteHref, UNAVAILABLE_LOOKUP } from './read/lookup';
 import { NoteScreen } from './read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed } from './read/recent';
 import { AppShell } from './shell/AppShell';
@@ -22,8 +22,16 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
   // Static until the sync state machine lands (batch 10).
   const [status] = useState<SyncStatus>({ kind: 'saved' });
   const [indexLoad, setIndexLoad] = useState<IndexLoad>({ state: 'loading' });
+  // Bumped to refetch the index (a note newer than the snapshot, or a failed load).
+  const [indexAttempt, setIndexAttempt] = useState(0);
   const [viewed, setViewed] = useState(readViewed);
+  const indexLoadRef = useRef(indexLoad);
+  useEffect(() => {
+    indexLoadRef.current = indexLoad;
+  }, [indexLoad]);
 
+  // Fetched alongside the note, not before it: a refetch keeps the previous
+  // snapshot in place until the new one arrives.
   useEffect(() => {
     const ctl = new AbortController();
     api.getIndex(ctl.signal).then(
@@ -35,16 +43,23 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
       },
     );
     return () => ctl.abort();
-  }, [api]);
+  }, [api, indexAttempt]);
 
   const index = indexLoad.state === 'ready' ? indexLoad.index : null;
-  const lookup = useMemo(() => (index ? buildLookup(index) : EMPTY_LOOKUP), [index]);
+  // Until an index has loaded, links resolve to nothing but none is labelled missing.
+  const lookup = useMemo(() => (index ? buildLookup(index) : UNAVAILABLE_LOOKUP), [index]);
   const recent = useMemo(() => recentNotes(index, viewed), [index, viewed]);
   const openNote = useCallback((id: string) => {
     window.location.hash = noteHref(id);
   }, []);
   const onLoaded = useCallback((note: NoteResponse) => {
     setViewed((v) => rememberViewed(note.id, v));
+    // At most one index refetch per note load, so a server that keeps
+    // disagreeing cannot cause a loop.
+    const cur = indexLoadRef.current;
+    if (cur.state === 'error' || (cur.state === 'ready' && cur.index.rev !== note.rev)) {
+      setIndexAttempt((n) => n + 1);
+    }
   }, []);
 
   const { route, noteId } = location;
@@ -68,20 +83,14 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
           </button>
         }
       >
-        {indexLoad.state === 'loading' ? (
-          <p role="status" className="type-ui text-muted">
-            Loading note…
-          </p>
-        ) : (
-          <NoteScreen
-            key={noteId}
-            id={noteId}
-            api={api}
-            lookup={lookup}
-            onOpen={openNote}
-            onLoaded={onLoaded}
-          />
-        )}
+        <NoteScreen
+          key={noteId}
+          id={noteId}
+          api={api}
+          lookup={lookup}
+          onOpen={openNote}
+          onLoaded={onLoaded}
+        />
       </AppShell>
     );
   }

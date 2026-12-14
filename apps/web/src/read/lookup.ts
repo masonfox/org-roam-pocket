@@ -3,6 +3,11 @@ import type { IndexNode, IndexSnapshot } from '../api/client';
 
 /** What the read view needs to know about other notes: resolve id and roam links. */
 export interface NoteLookup {
+  /**
+   * False while the index is loading or after it failed: nothing has been
+   * checked, so links must not be labelled missing (they stay followable).
+   */
+  available: boolean;
   byId(id: string): IndexNode | undefined;
   /** org-roam resolves `roam:` links by exact title, then alias. */
   byTitle(title: string): IndexNode | undefined;
@@ -11,10 +16,14 @@ export interface NoteLookup {
 }
 
 export const EMPTY_LOOKUP: NoteLookup = {
+  available: true,
   byId: () => undefined,
   byTitle: () => undefined,
   fileNode: () => undefined,
 };
+
+/** The lookup while the index is loading or unavailable: resolves nothing, labels nothing missing. */
+export const UNAVAILABLE_LOOKUP: NoteLookup = { ...EMPTY_LOOKUP, available: false };
 
 export function buildLookup(snapshot: Pick<IndexSnapshot, 'nodes'>): NoteLookup {
   const ids = new Map<string, IndexNode>();
@@ -28,6 +37,7 @@ export function buildLookup(snapshot: Pick<IndexSnapshot, 'nodes'>): NoteLookup 
     if (n.level === 0 && !files.has(n.file)) files.set(n.file, n);
   }
   return {
+    available: true,
     byId: (id) => ids.get(id),
     byTitle: (t) => titles.get(t) ?? aliases.get(t),
     fileNode: (f) => files.get(f),

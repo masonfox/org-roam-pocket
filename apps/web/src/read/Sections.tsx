@@ -69,7 +69,9 @@ export function MocEntries({
       <RowList label="Notes" count={entries.length} {...(anchor ? { id: anchor } : {})}>
         {entries.map((e, i) => {
           const node = lookup.byId(e.id);
-          const detail = node ? e.note : `Not found${e.note ? ` · ${e.note}` : ''}`;
+          // Unchecked (index unavailable) entries stay openable and unlabelled.
+          const missing = !node && lookup.available;
+          const detail = missing ? `Not found${e.note ? ` · ${e.note}` : ''}` : e.note;
           return (
             <ListRow
               key={`${e.id}-${i}`}
@@ -77,7 +79,7 @@ export function MocEntries({
               {...(node ? { type: node.type } : {})}
               {...(detail ? { detail } : {})}
               onSelect={() => onOpen(e.id)}
-              disabled={!node}
+              disabled={missing}
             />
           );
         })}

@@ -70,6 +70,19 @@ function OrgLink({ n }: { n: Extract<Inline, { t: 'link' }> }) {
         </a>
       );
     }
+    if (!lookup.available) {
+      // The index has not been checked: an id link still opens its note (the
+      // note screen reports a missing one); a roam link is shown as link text.
+      return n.linkType === 'id' ? (
+        <a href={noteHref(n.target)} data-inline data-link="note" className={INLINE_LINK}>
+          {label}
+        </a>
+      ) : (
+        <span data-link="unresolved" className="text-org-link">
+          {label}
+        </span>
+      );
+    }
     return (
       <button
         type="button"
