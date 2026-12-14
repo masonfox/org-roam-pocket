@@ -77,6 +77,19 @@ describe('local/no-color-literals', () => {
     ]);
   });
 
+  it('reports the runtime string only: no double report, no invented literal', async () => {
+    const code = [
+      "export const a = '#fff\\x66ff';",
+      "export const b = '#fff\\x7a';",
+      'export const c = `#fff\\x7a`;',
+    ].join('\n');
+    const [result] = await eslint.lintText(code, { filePath: 'apps/web/src/escaped.ts' });
+    const errors = colorErrors(result!);
+    expect(errors.map((e) => [e.line, e.message.match(/'([^']+)'/)?.[1]])).toEqual([
+      [1, '#ffffff'],
+    ]);
+  });
+
   it('lints .jsx files too, parsing their JSX', async () => {
     const [result] = await eslint.lintText(
       "export const X = () => <div style={{ color: '#fff' }} />;\n",

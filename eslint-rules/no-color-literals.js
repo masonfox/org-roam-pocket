@@ -83,42 +83,27 @@ export const noColorLiterals = {
     }
 
     /**
-     * Scan a string's cooked value too, so escapes such as '\x23fff' do not
-     * hide a literal. Literals the raw text already reported are not reported
-     * twice; the rest are reported at the node.
+     * Scan a string by its runtime (cooked) value, so escapes such as '\x23fff'
+     * neither hide a literal nor invent one. When the source contents equal the
+     * cooked value, the source is scanned instead, for exact columns; otherwise
+     * the cooked value is scanned and reported at the node.
      */
-    function scanCooked(node, cooked) {
-      if (typeof cooked !== 'string') return;
-      const seen = new Map();
-      for (const { literal } of findColorLiterals(sourceCode.getText(node))) {
-        const key = literal.toLowerCase();
-        seen.set(key, (seen.get(key) ?? 0) + 1);
+    function scanString(node, rawContents, cooked) {
+      if (typeof cooked !== 'string' || rawContents === cooked) {
+        scanSource(node);
+        return;
       }
-      for (const { literal } of findColorLiterals(cooked)) {
-        const key = literal.toLowerCase();
-        const left = seen.get(key) ?? 0;
-        if (left > 0) {
-          seen.set(key, left - 1);
-          continue;
-        }
-        context.report({
-          node,
-          messageId: 'literal',
-          data: { literal: literal.endsWith('(') ? `${literal})` : literal },
-        });
-      }
+      scan(cooked, undefined, node);
     }
 
     return {
       // JavaScript / TypeScript
       Literal(node) {
         if (typeof node.value !== 'string') return;
-        scanSource(node);
-        scanCooked(node, node.value);
+        scanString(node, sourceCode.getText(node).slice(1, -1), node.value);
       },
       TemplateElement(node) {
-        scanSource(node);
-        scanCooked(node, node.value?.cooked);
+        scanString(node, node.value?.raw, node.value?.cooked);
       },
       JSXText(node) {
         scanSource(node);
