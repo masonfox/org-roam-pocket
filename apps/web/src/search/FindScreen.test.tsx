@@ -284,6 +284,33 @@ describe('titles (AC4 to AC6)', () => {
     expect(rowTitles()).toHaveLength(120);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
+
+  it('keyboard Show more focuses the first added title row', async () => {
+    const many: IndexSnapshot = {
+      ...index,
+      nodes: Array.from({ length: 120 }, (_, i) => ({
+        id: `n${i}`,
+        title: `Bulb ${String(i).padStart(3, '0')}`,
+        aliases: [],
+        file: `notes/n${i}.org`,
+        level: 0,
+        olp: null,
+        tags: [],
+        type: 'note' as const,
+      })),
+      links: [],
+    };
+    const { user } = renderFind(fx.api, many);
+    await user.type(field(), 'bulb');
+    screen.getByRole('button', { name: 'Show more' }).focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement?.textContent).toContain('Bulb 050');
+    // The last page removes the trigger: focus still lands on the first new row.
+    screen.getByRole('button', { name: 'Show more' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(document.activeElement?.textContent).toContain('Bulb 100');
+  });
 });
 
 describe('status announcements', () => {
@@ -452,6 +479,54 @@ describe('full text (AC18)', () => {
       ['tulip', 50],
     ]);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('keyboard Show more keeps focus while loading, then moves to the new results', async () => {
+    // Notes 0–49 and 55–59 are notes; 50–54 are people.
+    const all: SearchGroup[] = Array.from({ length: 60 }, (_, i) => ({
+      id: `g${i}`,
+      title: `Tulip ${i}`,
+      type: i >= 50 && i < 55 ? 'person' : 'note',
+      file: `notes/g${i}.org`,
+      hits: [
+        { nodeId: `g${i}`, heading: null, headingIx: -1, snippet: [{ text: 'tulip', mark: true }] },
+      ],
+    }));
+    let release: () => void = () => undefined;
+    const search = vi.fn<NotesApi['search']>(async (q, offset) => {
+      if (offset > 0) await new Promise<void>((r) => (release = r));
+      return {
+        rev: 'r',
+        query: q,
+        total: 60,
+        offset,
+        groups: all.slice(offset, offset + 5 + (offset ? 0 : 45)),
+      };
+    });
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'tulip');
+    await screen.findByRole('heading', { name: '60 notes' });
+    // People only: the next page (50–54) adds rows for this chip.
+    await user.click(chip(/^People/u));
+    const more = screen.getByRole('button', { name: 'Show more' });
+    more.focus();
+    await user.keyboard('{Enter}');
+    const loading = screen.getByRole('button', { name: 'Loading…' });
+    expect(loading.getAttribute('aria-disabled')).toBe('true');
+    expect((loading as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(loading);
+    // Activating it again while loading starts nothing.
+    await user.keyboard('{Enter}');
+    expect(search).toHaveBeenCalledTimes(2);
+    act(() => release());
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('Tulip 50'));
+    // The last page (55–59) adds no person: focus goes to the list heading.
+    screen.getByRole('button', { name: 'Show more' }).focus();
+    await user.keyboard('{Enter}');
+    act(() => release());
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'));
+    expect(document.activeElement?.textContent).toBe('60 notes');
   });
 
   it('snippet opens heading', async () => {

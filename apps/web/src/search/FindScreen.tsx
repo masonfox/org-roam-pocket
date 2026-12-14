@@ -6,7 +6,7 @@ import {
   type NoteType,
   type SearchFilter,
 } from '@org-roam-pocket/org';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { IndexNode, IndexSnapshot, NotesApi, SearchGroup } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
@@ -217,6 +217,7 @@ export function FindScreen({
         groups={text.groups}
         total={text.total}
         filter={filter}
+        query={q}
         stale={text.query !== q}
         more={text.more}
         onMore={showMore}
@@ -295,15 +296,17 @@ function ResultList({
   label,
   aside,
   busy = false,
+  listRef,
   children,
 }: {
   label: string;
   aside?: string;
   busy?: boolean;
+  listRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   return (
-    <section className="mt-6" aria-busy={busy || undefined}>
+    <section ref={listRef} className="mt-6" aria-busy={busy || undefined}>
       <div className="mb-1 flex items-baseline justify-between gap-3">
         <h2 className="type-label m-0 text-muted uppercase">{label}</h2>
         {aside && <span className="type-label text-muted">{aside}</span>}
@@ -313,14 +316,62 @@ function ResultList({
   );
 }
 
+/**
+ * "Show more": stays focusable while its page loads (aria-disabled, so a
+ * keyboard user keeps their place) and ignores activation meanwhile.
+ */
 function ShowMore({ onClick, busy = false }: { onClick: () => void; busy?: boolean }) {
   return (
-    <div className="mt-3 flex justify-center">
-      <Button onClick={onClick} disabled={busy}>
+    <div data-show-more className="mt-3 flex justify-center">
+      <Button
+        onClick={() => {
+          if (!busy) onClick();
+        }}
+        aria-disabled={busy || undefined}
+        className={busy ? 'cursor-not-allowed opacity-50' : ''}
+      >
         {busy ? 'Loading…' : 'Show more'}
       </Button>
     </div>
   );
+}
+
+/**
+ * Focus after a keyboard "Show more": once the page has rendered, the first
+ * result it added takes focus, so tabbing carries on through the new rows; a
+ * page that added no visible row focuses the list heading. Only when focus was
+ * still on the trigger (or lost with it); a failed page, or a new query or
+ * chip, drops the intent. `count` is the visible rows; `busy` a page loading.
+ */
+function useShowMoreFocus(count: number, busy: boolean, failed: boolean, resetKey: string) {
+  const list = useRef<HTMLElement>(null);
+  const pending = useRef<{ from: number; key: string } | null>(null);
+  useEffect(() => {
+    const p = pending.current;
+    if (!p) return;
+    if (p.key !== resetKey || failed) {
+      pending.current = null;
+      return;
+    }
+    if (busy) return;
+    pending.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.closest('[data-show-more]')) return;
+    const added = list.current?.querySelectorAll(':scope > ul > li')[p.from];
+    const target =
+      count > p.from
+        ? added?.querySelector<HTMLElement>('button')
+        : list.current?.querySelector('h2');
+    if (!target) return;
+    if (!target.matches('button') && !target.hasAttribute('tabindex')) {
+      target.setAttribute('tabindex', '-1');
+    }
+    target.focus();
+  }, [count, busy, failed, resetKey]);
+  const mark = () => {
+    pending.current = { from: count, key: resetKey };
+  };
+  return { list, mark };
 }
 
 interface TitlesBodyProps {
@@ -356,6 +407,12 @@ function TitlesBody({
   const fileTitles = useMemo(
     () => new Map(index?.nodes.filter((n) => n.level === 0).map((n) => [n.file, n.title]) ?? []),
     [index],
+  );
+  const pageFocus = useShowMoreFocus(
+    query ? Math.min(shown.n, results.length) : results.length,
+    false,
+    false,
+    key,
   );
 
   if (!index) {
@@ -418,7 +475,12 @@ function TitlesBody({
   });
   const more =
     visible.length < results.length ? (
-      <ShowMore onClick={() => setShown({ key, n: shown.n + TITLE_PAGE })} />
+      <ShowMore
+        onClick={() => {
+          pageFocus.mark();
+          setShown({ key, n: shown.n + TITLE_PAGE });
+        }}
+      />
     ) : null;
 
   if (!query) {
@@ -433,7 +495,11 @@ function TitlesBody({
     }
     return (
       <>
-        <ResultList label={`${counted(results.length, noun)} · A–Z`} aside="Sort: name">
+        <ResultList
+          label={`${counted(results.length, noun)} · A–Z`}
+          aside="Sort: name"
+          listRef={pageFocus.list}
+        >
           {rows}
         </ResultList>
         {more}
@@ -463,7 +529,9 @@ function TitlesBody({
   }
   return (
     <>
-      <ResultList label={counted(results.length, ['title', 'titles'])}>{rows}</ResultList>
+      <ResultList label={counted(results.length, ['title', 'titles'])} listRef={pageFocus.list}>
+        {rows}
+      </ResultList>
       {more}
     </>
   );
@@ -473,6 +541,8 @@ interface TextResultsProps {
   groups: SearchGroup[];
   total: number;
   filter: SearchFilter;
+  /** The query in the field (a new one drops a pending Show more focus). */
+  query: string;
   /** The results answer an earlier query; the new one is on its way. */
   stale: boolean;
   more: 'idle' | 'loading' | 'error';
@@ -481,12 +551,27 @@ interface TextResultsProps {
 }
 
 /** Full-text results grouped by note: the note opens, a snippet opens its heading. */
-function TextResults({ groups, total, filter, stale, more, onMore, onOpen }: TextResultsProps) {
+function TextResults({
+  groups,
+  total,
+  filter,
+  query,
+  stale,
+  more,
+  onMore,
+  onOpen,
+}: TextResultsProps) {
   const type = filter === 'All' ? null : FILTER_TYPES[filter];
   const shown = type ? groups.filter((g) => g.type === type) : groups;
+  const pageFocus = useShowMoreFocus(
+    shown.length,
+    more === 'loading',
+    more === 'error',
+    `${filter}\u0000${query}`,
+  );
   return (
     <>
-      <ResultList label={counted(total, ['note', 'notes'])} busy={stale}>
+      <ResultList label={counted(total, ['note', 'notes'])} busy={stale} listRef={pageFocus.list}>
         {shown.map((g) => (
           <li
             key={g.id}
@@ -534,7 +619,15 @@ function TextResults({ groups, total, filter, stale, more, onMore, onOpen }: Tex
           Could not load more results.
         </p>
       )}
-      {groups.length < total && <ShowMore onClick={onMore} busy={more === 'loading'} />}
+      {groups.length < total && (
+        <ShowMore
+          onClick={() => {
+            pageFocus.mark();
+            onMore();
+          }}
+          busy={more === 'loading'}
+        />
+      )}
     </>
   );
 }
