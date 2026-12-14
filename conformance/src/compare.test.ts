@@ -10,7 +10,7 @@ const base = (): IndexData => ({
       file: 'a.org',
       level: 0,
       olp: null,
-      aliases: ['Uno'],
+      aliases: ['Uno', 'Eins'],
       tags: ['x', 'y'],
     },
     { id: 'n2', title: 'Two', file: 'b.org', level: 1, olp: ['Top'], aliases: [], tags: [] },
@@ -24,6 +24,7 @@ const base = (): IndexData => ({
 describe('compare', () => {
   it('reports 0 mismatches for equal indexes, ignoring order of tags and aliases', () => {
     const cand = base();
+    cand.nodes[0]!.aliases.reverse();
     cand.nodes[0]!.tags.reverse();
     cand.links.reverse();
     expect(compare(base(), cand).mismatches).toBe(0);
@@ -76,6 +77,27 @@ describe('compare', () => {
     expect(r.nodes.missing).toEqual(['n2']);
     expect(r.nodes.extra).toEqual(['n3']);
     expect(r.fields.map((f) => f.field)).toEqual(['title']); // [] and null olp are equal
+    expect(r.mismatches).toBe(5);
+  });
+
+  it('counts a changed alias in the alias multiset and the node fields', () => {
+    const cand = base();
+    cand.nodes[0]!.aliases = ['Uno', 'Other'];
+    const r = compare(base(), cand);
+    expect(r.aliases.missing).toEqual([['n1', 'Eins']]);
+    expect(r.aliases.extra).toEqual([['n1', 'Other']]);
+    expect(r.fields.map((f) => f.field)).toEqual(['aliases']);
+    expect(r.mismatches).toBe(3);
+  });
+
+  it('counts a dropped tag in the tag multiset and the node fields', () => {
+    const cand = base();
+    cand.nodes[0]!.tags = ['x'];
+    const r = compare(base(), cand);
+    expect(r.tags.missing).toEqual([['n1', 'y']]);
+    expect(r.tags.extra).toEqual([]);
+    expect(r.fields.map((f) => f.field)).toEqual(['tags']);
+    expect(r.mismatches).toBe(2);
   });
 
   it('prints counts only without details', () => {
