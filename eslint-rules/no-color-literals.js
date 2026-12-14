@@ -279,6 +279,15 @@ export const noColorLiterals = {
       );
     }
 
+    /** A definition that binds a value (not a type-only import, alias or interface). */
+    function isValueDefinition(def) {
+      if (def.type === 'Type') return false;
+      if (def.type === 'ImportBinding') {
+        return def.parent?.importKind !== 'type' && def.node?.importKind !== 'type';
+      }
+      return true;
+    }
+
     /**
      * Whether `tag` is the built-in String.raw: `String.raw` or
      * `String['raw']` where `String` is not a local variable (a parameter,
@@ -293,7 +302,15 @@ export const noColorLiterals = {
       if (!key) return false;
       for (let scope = sourceCode.getScope(tag); scope; scope = scope.upper) {
         const variable = scope.set.get('String');
-        if (variable) return variable.defs.length === 0;
+        if (!variable) continue;
+        // The built-in global has no definitions. A type-only binding
+        // (`import type { String }`, `import { type String }`, a type alias or
+        // an interface) does not shadow the value String; typescript-eslint
+        // still marks a type-only import as a value variable, so judge the
+        // definitions themselves.
+        if (variable.defs.length === 0) return true;
+        if (variable.isValueVariable === false || !variable.defs.some(isValueDefinition)) continue;
+        return false;
       }
       return true;
     }

@@ -107,6 +107,19 @@ describe('local/no-color-literals', () => {
     ]);
   });
 
+  it('does not let a type-only String binding shadow String.raw', async () => {
+    const code = [
+      "import type { String } from './string-types';",
+      'export const a = String.raw`\\x23fff`;',
+      'export function b() {',
+      "  type String = 'not a value';",
+      '  return String.raw`\\x23abc`;',
+      '}',
+    ].join('\n');
+    const [result] = await eslint.lintText(code, { filePath: 'apps/web/src/raw-type.ts' });
+    expect(colorErrors(result!)).toEqual([]);
+  });
+
   it('treats only the built-in String.raw as raw-only', async () => {
     const code = [
       "export const a = String['raw']`\\x23fff`;",
