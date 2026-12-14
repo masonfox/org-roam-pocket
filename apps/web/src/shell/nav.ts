@@ -14,17 +14,17 @@ interface RouteMeta {
   label: string;
   /** Sidebar wording when it differs from the tab label. */
   sidebarLabel?: string;
-  /** Screen title in the header. */
-  title: string;
+  /** Screen title in the header, when it differs from `sidebarLabel ?? label`. */
+  title?: string;
   icon: IconName;
 }
 
 /** Every route's metadata, keyed by route: a missing route fails to typecheck. */
 const ROUTE_META: Record<Route, RouteMeta> = {
-  today: { label: 'Today', title: 'Today', icon: 'today' },
-  find: { label: 'Find', title: 'Find', icon: 'find' },
-  new: { label: 'New', sidebarLabel: 'New note', title: 'New note', icon: 'new' },
-  more: { label: 'More', title: 'More', icon: 'more' },
+  today: { label: 'Today', icon: 'today' },
+  find: { label: 'Find', icon: 'find' },
+  new: { label: 'New', sidebarLabel: 'New note', icon: 'new' },
+  more: { label: 'More', icon: 'more' },
 };
 
 export interface NavItem extends RouteMeta {
@@ -38,7 +38,10 @@ export const NAV_ITEMS: readonly NavItem[] = ROUTES.map((route) => ({
 }));
 
 export const SCREEN_TITLES = Object.fromEntries(
-  ROUTES.map((route) => [route, ROUTE_META[route].title]),
+  ROUTES.map((route) => {
+    const meta = ROUTE_META[route];
+    return [route, meta.title ?? meta.sidebarLabel ?? meta.label];
+  }),
 ) as Record<Route, string>;
 
 export function parseRoute(hash: string): Route {
