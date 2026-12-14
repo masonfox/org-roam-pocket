@@ -4,6 +4,9 @@
 @import "tailwindcss";
 
 @theme inline {
+  /* No default palette: only the token colors below exist as utilities. */
+  --color-*: initial;
+
   --color-surface: var(--surface);
   --color-raised: var(--raised);
   --color-sunken: var(--sunken);
