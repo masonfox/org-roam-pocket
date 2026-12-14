@@ -29,7 +29,8 @@ async function main(): Promise<void> {
   // TZ may come from .env only: apply it before any commit timestamp is made.
   if (config.tz) process.env.TZ = config.tz;
   log(`config ${JSON.stringify(describeConfig(config))}`);
-  for (const d of [config.dataDir, config.cacheDir, config.conflictsDir]) {
+  // The cache directory is optional: FtsStore.open creates it or falls back to memory.
+  for (const d of [config.dataDir, config.conflictsDir]) {
     mkdirSync(d, { recursive: true });
   }
 
