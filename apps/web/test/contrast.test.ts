@@ -50,12 +50,14 @@ describe('contrast check', () => {
   });
 
   it('fails and names theme and pair when toast text drops below 7:1', () => {
+    // eslint-disable-next-line local/no-color-literals -- a deliberately below-AA test value
     const r = check(editToken(tokens, 'dark', 'toast-ink', '#8A8885'));
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/FAIL dark +--toast-ink on --toast-surface/);
   });
 
   it('fails when a status color drops below AA', () => {
+    // eslint-disable-next-line local/no-color-literals -- a deliberately below-AA test value
     const r = check(editToken(tokens, 'sepia', 'status-queued', '#B89A60'));
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/FAIL sepia +--status-queued on --sunken/);

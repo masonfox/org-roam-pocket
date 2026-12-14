@@ -1,0 +1,6 @@
+/* Lint fixture (never built): color literals in CSS must fail. #123456 in a comment is fine. */
+#main {
+  color: #1c1b19;
+  background: rgba(0, 0, 0, 0.5);
+  --local-shadow: #00000080;
+}

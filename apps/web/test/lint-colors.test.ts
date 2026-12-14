@@ -1,0 +1,120 @@
+/**
+ * Task 3.4 proof: the lint rule banning color literals outside the token file
+ * fails on a sample violation. The fixtures in lint-fixtures/ are linted
+ * programmatically with the repository's real eslint.config.js (the same config
+ * `npm run lint` uses); `ignore: false` lifts the global ignore that keeps the
+ * deliberate violations out of `npm run lint`.
+ */
+import { ESLint } from 'eslint';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { findColorLiterals } from '../../../eslint-rules/no-color-literals.js';
+
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const RULE = 'local/no-color-literals';
+const eslint = new ESLint({ cwd: ROOT, ignore: false });
+
+async function lint(rel: string) {
+  const [result] = await eslint.lintFiles([rel]);
+  if (!result) throw new Error(`no lint result for ${rel}`);
+  return result;
+}
+
+function colorErrors(result: ESLint.LintResult) {
+  return result.messages
+    .filter((m) => m.ruleId === RULE)
+    .map((m) => ({ line: m.line, column: m.column, severity: m.severity, message: m.message }));
+}
+
+describe('local/no-color-literals', () => {
+  it('fails lint on the TSX sample violation (string, style object, template, JSX text)', async () => {
+    const result = await lint('apps/web/test/lint-fixtures/violation.tsx');
+    const errors = colorErrors(result);
+    expect(result.errorCount).toBe(4);
+    expect(errors.every((e) => e.severity === 2)).toBe(true);
+    expect(errors.map((e) => [e.line, e.column])).toEqual([
+      [6, 25],
+      [6, 61],
+      [7, 36],
+      [7, 57],
+    ]);
+    expect(errors[0]!.message).toBe(
+      "Color literal '#ff0000' outside the token file: use a token (a Tailwind token utility or var(--name) from styles/tokens.css).",
+    );
+    expect(errors.map((e) => e.message.match(/'([^']+)'/)?.[1])).toEqual([
+      '#ff0000',
+      'rgb()',
+      'hsl()',
+      '#abc',
+    ]);
+  });
+
+  it('fails lint on the CSS sample violation, but not on the ID selector or the comment', async () => {
+    const result = await lint('apps/web/test/lint-fixtures/violation.css');
+    const errors = colorErrors(result);
+    expect(errors.map((e) => [e.line, e.message.match(/'([^']+)'/)?.[1]])).toEqual([
+      [3, '#1c1b19'],
+      [4, 'rgba()'],
+      [5, '#00000080'],
+    ]);
+    expect(result.errorCount).toBe(3);
+  });
+
+  it('passes token-only TSX and CSS', async () => {
+    for (const rel of [
+      'apps/web/test/lint-fixtures/clean.tsx',
+      'apps/web/test/lint-fixtures/clean.css',
+    ]) {
+      const result = await lint(rel);
+      expect(result.messages, rel).toEqual([]);
+    }
+  });
+
+  it('exempts the token file, and only the token file', async () => {
+    const tokens = await eslint.calculateConfigForFile('apps/web/src/styles/tokens.css');
+    expect(tokens?.rules?.[RULE]).toBeUndefined();
+    for (const rel of [
+      'apps/web/src/app.css',
+      'apps/web/src/styles/tailwind-theme.css',
+      'apps/web/src/components/Button.tsx',
+      'apps/api/src/server.ts',
+    ]) {
+      const config = await eslint.calculateConfigForFile(rel);
+      expect(config?.rules?.[RULE]?.[0], rel).toBe(2);
+    }
+  });
+
+  it('the app sources themselves are clean', async () => {
+    const results = await eslint.lintFiles(['apps/web/src']);
+    const hits = results.flatMap((r) =>
+      r.messages.filter((m) => m.ruleId === RULE).map((m) => `${r.filePath}:${m.line}`),
+    );
+    expect(hits).toEqual([]);
+    expect(results.some((r) => r.filePath.endsWith('app.css'))).toBe(true);
+  });
+});
+
+describe('findColorLiterals', () => {
+  it.each([
+    ['#abc', ['#abc']],
+    ['#abcd #aabbcc #aabbccdd', ['#abcd', '#aabbcc', '#aabbccdd']],
+    [
+      'rgb(0 0 0) RGBA(0,0,0,1) hsl(1 2% 3%) oklch(50% 0.1 200)',
+      ['rgb(', 'RGBA(', 'hsl(', 'oklch('],
+    ],
+  ])('finds %s', (text, expected) => {
+    expect(findColorLiterals(text).map((m) => m.literal)).toEqual(expected);
+  });
+
+  it.each([
+    '#main',
+    '#12',
+    '#abcde',
+    'issue #3.4',
+    '&#123;',
+    'color-mix(in srgb, var(--ink) 5%, transparent)',
+    'var(--accent)',
+  ])('ignores %s', (text) => {
+    expect(findColorLiterals(text)).toEqual([]);
+  });
+});
