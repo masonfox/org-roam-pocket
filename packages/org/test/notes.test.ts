@@ -4,6 +4,7 @@ import {
   computeBacklinks,
   indexCorpus,
   nodeTypes,
+  SNIPPET_MAX,
   snippetAround,
 } from '../src/index';
 
@@ -99,7 +100,34 @@ describe('backlinks', () => {
     expect(s).toContain('Target');
     expect(s.startsWith('…')).toBe(true);
     expect(s.endsWith('…')).toBe(true);
-    expect(s.length).toBeLessThanOrEqual(62);
+    expect(s.length).toBeLessThanOrEqual(60);
+  });
+
+  it('keeps snippets within the default budget, ellipses included, without splitting pairs', () => {
+    const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    for (const [run, pad] of [
+      ['a', ''],
+      ['\u{1F600}', ''],
+      ['\u{1F600}', 'x'],
+    ] as const) {
+      for (const [l, r] of [
+        [240, 240],
+        [0, 300],
+        [300, 0],
+        [7, 300],
+        [300, 7],
+      ] as const) {
+        const line = `${pad}${run.repeat(l)} [[id:p1][Target]] ${run.repeat(r)}`;
+        const start = line.indexOf('[[');
+        const s = snippetAround(line, start, line.indexOf(']]', start) + 2);
+        expect(s.length, `${run} ${l}/${r}`).toBeLessThanOrEqual(SNIPPET_MAX);
+        expect(s).toContain('Target');
+        expect(s).not.toMatch(loneSurrogate);
+      }
+    }
+    expect(
+      snippetAround(`${'a'.repeat(240)} [[id:p1][T]] ${'b'.repeat(240)}`, 241, 254),
+    ).toHaveLength(SNIPPET_MAX);
   });
 
   it('drops heading stars and list bullets from snippets', () => {

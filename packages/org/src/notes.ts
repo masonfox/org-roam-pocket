@@ -47,7 +47,8 @@ export const SNIPPET_MAX = 140;
 /**
  * A short, single-line snippet of the text around a link: org links shown as
  * their descriptions, leading heading stars / list bullets dropped, and long
- * lines windowed around the link with ellipses.
+ * lines windowed around the link with ellipses. The result is at most `max`
+ * UTF-16 units, ellipses included, and never splits a surrogate pair.
  */
 export function snippetAround(
   lineText: string,
@@ -65,10 +66,25 @@ export function snippetAround(
   at = Math.max(0, at - lead);
   text = text.replace(/\s+$/u, '');
   if (text.length <= max) return text;
-  const half = Math.floor((max - link.length) / 2);
-  let from = Math.max(0, at - Math.max(half, 0));
-  const to = Math.min(text.length, from + max);
-  from = Math.max(0, to - max);
+  if (max < 3) return '…'.slice(0, Math.max(0, max));
+  // Window of max - 2 units centred on the link; one ellipsis less at an edge.
+  const inner = max - 2;
+  let from = Math.max(0, at - Math.max(Math.floor((inner - link.length) / 2), 0));
+  let to: number;
+  if (from === 0) {
+    to = max - 1;
+  } else {
+    to = from + inner;
+    if (to >= text.length) {
+      to = text.length;
+      from = text.length - (max - 1);
+    }
+  }
+  const unit = (i: number) => text.charCodeAt(i);
+  const isLow = (i: number) => unit(i) >= 0xdc00 && unit(i) <= 0xdfff;
+  const isHigh = (i: number) => unit(i) >= 0xd800 && unit(i) <= 0xdbff;
+  if (from > 0 && isLow(from)) from++;
+  if (to < text.length && isHigh(to - 1)) to--;
   return `${from > 0 ? '…' : ''}${pyStrip(text.slice(from, to))}${to < text.length ? '…' : ''}`;
 }
 
