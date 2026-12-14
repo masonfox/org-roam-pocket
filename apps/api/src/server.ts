@@ -100,11 +100,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     '/api/notes/:id',
     { schema: { params: ID_PARAM } },
     async (req, reply) => {
+      // Take rev and backlinks before awaiting, so a concurrent rebuild cannot mix commits.
+      const rev = index.rev;
       const node = index.node(req.params.id);
-      if (!node || index.rev === null) return reply.code(404).send({ error: 'not found' });
-      const text = await repo.readAt(index.rev, node.file);
+      if (!node || rev === null) return reply.code(404).send({ error: 'not found' });
+      const backlinks = index.backlinksOf(node.id);
+      const text = await repo.readAt(rev, node.file);
       if (text === null) return reply.code(404).send({ error: 'not found' });
-      return { ...node, rev: index.rev, text, backlinks: index.backlinksOf(node.id) };
+      return { ...node, rev, text, backlinks };
     },
   );
 
