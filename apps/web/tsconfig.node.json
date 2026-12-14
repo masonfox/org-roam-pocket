@@ -3,7 +3,8 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM"],
     "types": ["node"],
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx"
   },
-  "include": ["vite.config.ts", "scripts/**/*.ts", "test/**/*.ts"]
+  "include": ["vite.config.ts", "scripts/**/*.ts", "test/**/*.ts", "test/**/*.tsx"]
 }

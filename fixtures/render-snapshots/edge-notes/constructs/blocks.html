@@ -1,0 +1,108 @@
+<h2 id="h-source-block-nested-in-a-quote" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Source block nested in a quote</h2>
+<blockquote class="my-4 ml-0 border-0 border-l-4 border-solid border-border pl-4 text-muted italic">
+<p class="my-3">Quoted link survives <a href="https://blocks.example.com/quote-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/quote-kept</a>
+</p>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink" data-lang="emacs-lisp">
+<code>(message &quot;[[https://blocks.example.com/nested-src-dropped]]&quot;)</code>
+</pre>
+<pre data-org="comment" class="my-3 overflow-x-auto type-code whitespace-pre-wrap text-org-meta"># comment line in a quote [[https://blocks.example.com/quote-comment-dropped]]</pre>
+</blockquote>
+<h2 id="h-closer-case-and-trailing-prose" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Closer case and trailing prose</h2>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink" data-org="example">[[https://blocks.example.com/example-dropped]]</pre>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink">
+<code>[[https://blocks.example.com/src-before-prose-dropped]]
+#+end_src is not a closer when prose follows
+[[https://blocks.example.com/src-after-prose-dropped]]</code>
+</pre>
+<p class="my-3">After the block <a href="https://blocks.example.com/after-src-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/after-src-kept</a>
+</p>
+<h2 id="h-source-closer-only-after-the-quote-ends" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Source closer only after the quote ends</h2>
+<blockquote class="my-4 ml-0 border-0 border-l-4 border-solid border-border pl-4 text-muted italic">
+<p class="my-3">#+begin_src
+Inner opener without a closer in the quote <a href="https://blocks.example.com/inner-src-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/inner-src-kept</a>
+</p>
+</blockquote>
+<p class="my-3">After the quote <a href="https://blocks.example.com/after-quote-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/after-quote-kept</a>
+#+end_src</p>
+<h2 id="h-verse-parses-objects-only" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Verse parses objects only</h2>
+<p class="my-4 pl-4 italic">#+begin_src<br/>Verse line <a href="https://blocks.example.com/verse-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/verse-kept</a>
+<br/>#+end_src</p>
+<h2 id="h-heading-splits-a-source-block" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Heading splits a source block</h2>
+<p class="my-3">#+begin_src
+Before the heading <a href="https://blocks.example.com/split-before-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/split-before-kept</a>
+</p>
+<h2 id="h-heading-inside-the-would-be-block" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Heading inside the would-be block</h2>
+<p class="my-3">After the heading <a href="https://blocks.example.com/split-after-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/split-after-kept</a>
+#+end_src</p>
+<h2 id="h-unmatched-opener" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Unmatched opener</h2>
+<p class="my-3">#+begin_src emacs-lisp
+Opener without a closer <a href="https://blocks.example.com/unmatched-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/unmatched-kept</a>
+</p>
+<h3 id="h-node-after-the-unmatched-opener" data-level="2" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[19px] text-ink">Node after the unmatched opener</h3>
+<p class="my-3">Owned by the later node <a href="https://blocks.example.com/later-node-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/later-node-kept</a>
+</p>
+<h2 id="h-bare-and-tab-separated-stars-are-not-headings" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Bare and tab-separated stars are not headings</h2>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink" data-lang="text">
+<code>*
+Under a bare star in a block [[https://blocks.example.com/bare-star-dropped]]</code>
+</pre>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink" data-org="example">*	Tab after the stars
+Under a tab star in a block [[https://blocks.example.com/tab-star-dropped]]</pre>
+<blockquote class="my-4 ml-0 border-0 border-l-4 border-solid border-border pl-4 text-muted italic">
+<p class="my-3">*
+Quote line after a bare star <a href="https://blocks.example.com/quote-star-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/quote-star-kept</a>
+</p>
+</blockquote>
+<p class="my-3">*	Not a heading</p>
+<p class="my-3">Still owned by the node above <a href="https://blocks.example.com/tab-star-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/tab-star-kept</a>
+</p>
+<h2 id="h-drawers-and-dynamic-blocks-bound-a-nested-block" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Drawers and dynamic blocks bound a nested block</h2>
+<blockquote class="my-4 ml-0 border-0 border-l-4 border-solid border-border pl-4 text-muted italic">
+<details class="my-3 type-ui text-org-meta" data-org="drawer">
+<summary class="cursor-pointer font-code text-[0.88em]">:LOGBOOK:</summary>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink">#+begin_src text
+Closer is outside the drawer [[https://blocks.example.com/drawer-inner-kept]]</pre>
+</details>
+<p class="my-3">After the drawer <a href="https://blocks.example.com/drawer-after-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/drawer-after-kept</a>
+#+end_src</p>
+</blockquote>
+<pre data-org="literal" class="my-3 overflow-x-auto type-code whitespace-pre-wrap text-ink">#+begin: clocktable :scope file [[https://blocks.example.com/dblock-opener-dropped]]
+#+begin_example
+Closer is outside the dynamic block [[https://blocks.example.com/dblock-inner-kept]]
+#+end:</pre>
+<p class="my-3">After the dynamic block <a href="https://blocks.example.com/dblock-after-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/dblock-after-kept</a>
+#+end_example</p>
+<details class="my-3 type-ui text-org-meta" data-org="drawer">
+<summary class="cursor-pointer font-code text-[0.88em]">:Notes:</summary>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink">#+begin_src
+Closed inside the drawer [[https://blocks.example.com/drawer-src-dropped]]
+#+end_src
+Drawer body [[https://blocks.example.com/drawer-body-kept]]</pre>
+</details>
+<h2 id="h-dynamic-block-opener-without-a-closer" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Dynamic block opener without a closer</h2>
+<p class="my-2 font-code text-[0.88em] text-org-meta" data-org="keyword">#+begin: clocktable <code class="rounded-sm bg-sunken px-1 font-code text-[0.88em] text-ink" data-org="verbatim">[[https://blocks.example.com/unclosed-dblock-verbatim-dropped]]</code> <a href="https://blocks.example.com/unclosed-dblock-kept" data-inline="true" data-link="external" class="text-org-link underline decoration-1 underline-offset-2 hover:decoration-2" target="_blank" rel="noopener noreferrer">https://blocks.example.com/unclosed-dblock-kept</a>
+</p>
+<h2 id="h-dynamic-block-name-after-org-whitespace-u-200b" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Dynamic block name after Org whitespace (U+200B)</h2>
+<pre data-org="literal" class="my-3 overflow-x-auto type-code whitespace-pre-wrap text-ink">#+begin:​ [[https://blocks.example.com/dblock-zwsp-kept]]
+#+end:</pre>
+<h2 id="h-dynamic-block-names-that-are-not-org-whitespace-u-000b-u-2028" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Dynamic block names that are not Org whitespace (U+000B, U+2028)</h2>
+<pre data-org="literal" class="my-3 overflow-x-auto type-code whitespace-pre-wrap text-ink">#+begin: [[https://blocks.example.com/dblock-vt-dropped]]
+#+end:</pre>
+<pre data-org="literal" class="my-3 overflow-x-auto type-code whitespace-pre-wrap text-ink">#+begin:  [[https://blocks.example.com/dblock-line-separator-dropped]]
+#+end:</pre>
+<h2 id="h-drawer-names-use-org-word-syntax" data-level="1" class="mt-8 mb-2 scroll-mt-20 font-reading leading-snug font-semibold text-[22px] text-ink">Drawer names use Org word syntax</h2>
+<p class="my-3">:é:</p>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink" data-lang="text">
+<code>Combining mark in the drawer name [[https://blocks.example.com/combining-drawer-kept]]
+:END:</code>
+</pre>
+<p class="my-3">:a$b:</p>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink" data-lang="text">
+<code>Dollar sign in the drawer name [[https://blocks.example.com/dollar-drawer-kept]]
+:END:</code>
+</pre>
+<p class="my-3">:aˇb:</p>
+<pre class="my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink" data-lang="text">
+<code>U+02C7 is a letter but not a word character [[https://blocks.example.com/caron-drawer-dropped]]
+:END:</code>
+</pre>

@@ -6,10 +6,10 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { runGit } from '../src/git/exec';
 
-export const FIXTURES = fileURLToPath(new URL('../../../fixtures/edge-notes/', import.meta.url));
+// A path join, not `new URL()`: under jsdom (web tests) URL resolves against http://localhost.
+export const FIXTURES = join(import.meta.dirname, '..', '..', '..', 'fixtures', 'edge-notes');
 export const BRANCH = 'main';
 export const APP_AUTHOR = { name: 'org-roam-pocket test', email: 'pocket@example.com' };
 export const EMACS_AUTHOR = { name: 'emacs test', email: 'emacs@example.com' };
@@ -61,16 +61,17 @@ export function remoteHead(r: Remote): Promise<string> {
   return git(r.bare, ['rev-parse', `refs/heads/${BRANCH}`]);
 }
 
-export async function makeRemote(): Promise<Remote> {
+/** A fixture remote seeded from `fixtures` (default: fixtures/edge-notes). */
+export async function makeRemote(fixtures: string = FIXTURES): Promise<Remote> {
   const root = mkdtempSync(join(tmpdir(), 'orp-remote-'));
   const bare = join(root, 'notes.git');
   const seed = join(root, 'seed');
   await git(root, ['init', '--quiet', '--bare', '--initial-branch', BRANCH, bare]);
   mkdirSync(seed);
   await git(seed, ['init', '--quiet', '--initial-branch', BRANCH]);
-  cpSync(FIXTURES, seed, { recursive: true });
+  cpSync(fixtures, seed, { recursive: true });
   await git(seed, ['add', '--all']);
-  await git(seed, ['commit', '--quiet', '-m', '#desktop: seed from fixtures/edge-notes']);
+  await git(seed, ['commit', '--quiet', '-m', '#desktop: seed from fixtures']);
   await git(seed, ['push', '--quiet', bare, `${BRANCH}:${BRANCH}`]);
   rmSync(seed, { recursive: true, force: true });
 

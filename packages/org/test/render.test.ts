@@ -1,0 +1,396 @@
+/**
+ * Task 4.1: the org-to-view parser. One test per construct in the read-view
+ * spec ("Rendered org body", "Links in the body"), the literal fallback, and
+ * two invariants over every fixture note: no source line is dropped, and every
+ * inline run round-trips to its source text.
+ */
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  formatCreated,
+  inlineSource,
+  inlineText,
+  mocEntries,
+  outlineOf,
+  parseInline,
+  parseOrgDocument,
+  splitHeading,
+  type Block,
+  type Inline,
+  type OrgDoc,
+} from '../src/index';
+import { readCorpus } from './corpus';
+
+const EDGE = fileURLToPath(new URL('../../../fixtures/edge-notes/', import.meta.url));
+const READ = fileURLToPath(new URL('../../../fixtures/read-view/', import.meta.url));
+
+const ofType = <T extends Block['t']>(doc: OrgDoc, t: T) =>
+  doc.blocks.filter((b): b is Extract<Block, { t: T }> => b.t === t);
+const one = <T extends Block['t']>(text: string, t: T) => {
+  const found = ofType(parseOrgDocument(text), t);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
+const link = (n: Inline | undefined) => {
+  expect(n?.t).toBe('link');
+  return n as Extract<Inline, { t: 'link' }>;
+};
+
+describe('headings', () => {
+  it('splits keyword, priority, title and tags (spec: TODO heading with a tag)', () => {
+    const doc = parseOrgDocument('** TODO Pull quotes :quotes:\nSCHEDULED: <2026-12-14 Mon>\n');
+    const [h, p] = doc.blocks;
+    expect(h).toMatchObject({
+      t: 'heading',
+      level: 2,
+      keyword: 'TODO',
+      priority: null,
+      text: 'Pull quotes',
+      tags: ['quotes'],
+    });
+    expect(p).toMatchObject({ t: 'planning', items: [{ keyword: 'SCHEDULED' }] });
+    const ts = (p as Extract<Block, { t: 'planning' }>).items[0]!.ts[0];
+    expect(ts).toEqual({ t: 'timestamp', active: true, v: '<2026-12-14 Mon>' });
+  });
+
+  it('reads DONE, priority cookies and COMMENT; a heading that is only tags', () => {
+    expect(splitHeading('DONE [#A] Ship it :a:b:')).toEqual({
+      keyword: 'DONE',
+      priority: 'A',
+      title: 'Ship it',
+      tags: ['a', 'b'],
+    });
+    expect(splitHeading('COMMENT Hidden in export')).toMatchObject({
+      keyword: null,
+      title: 'COMMENT Hidden in export',
+    });
+    expect(splitHeading(':only:tags:')).toMatchObject({ title: '', tags: ['only', 'tags'] });
+    // A lowercase "todo" is a word, not a keyword.
+    expect(splitHeading('todo later')).toMatchObject({ keyword: null, title: 'todo later' });
+  });
+
+  it('hides a heading property drawer but keeps its ID for anchors; outline lists headings', () => {
+    const doc = parseOrgDocument('* One\n:PROPERTIES:\n:ID: x-1\n:END:\ntext\n** Two\n* One\n');
+    const outline = outlineOf(doc);
+    expect(outline.map((h) => [h.level, h.text, h.anchor])).toEqual([
+      [1, 'One', 'h-one'],
+      [2, 'Two', 'h-two'],
+      [1, 'One', 'h-one-2'],
+    ]);
+    expect(outline[0]!.id).toBe('x-1');
+    expect(doc.hidden).toEqual([{ reason: 'properties', from: 1, to: 4 }]);
+    expect(JSON.stringify(doc.blocks)).not.toContain(':ID:');
+  });
+
+  it('a bare star or star-tab line is not a heading', () => {
+    const doc = parseOrgDocument('*\n*\tx\n');
+    expect(ofType(doc, 'heading')).toHaveLength(0);
+  });
+});
+
+describe('file header', () => {
+  it('lifts title, created, filetags and parent out of the body and hides the ID drawer', () => {
+    const doc = parseOrgDocument(
+      [
+        ':PROPERTIES:',
+        ':ID:       sample-id',
+        ':ROAM_ALIASES: "Two Words" one',
+        ':END:',
+        '#+title: First',
+        '#+TITLE: second',
+        '#+created: [2026-12-13 Sun]',
+        '#+filetags: :person:x:',
+        '#+parent: [[id:moc-id][A Map]]',
+        '#+source: kept in the body',
+        '',
+        'Body.',
+      ].join('\n'),
+    );
+    expect(doc.title).toBe('First second');
+    expect(doc.created).toBe('[2026-12-13 Sun]');
+    expect(doc.fileTags).toEqual(['person', 'x']);
+    expect(link(doc.parent?.[0]).target).toBe('moc-id');
+    expect(doc.fileProps.get('ID')).toBe('sample-id');
+    expect(doc.blocks.map((b) => b.t)).toEqual(['keyword', 'paragraph']);
+    expect(JSON.stringify(doc.blocks)).not.toContain('sample-id');
+  });
+
+  it('keeps a header keyword after the first heading in the body', () => {
+    const doc = parseOrgDocument('* H\n#+title: late\n');
+    expect(doc.title).toBe('');
+    expect(ofType(doc, 'keyword')[0]).toMatchObject({ key: 'title' });
+  });
+
+  it('formats #+created as a short date and leaves other text alone', () => {
+    expect(formatCreated('[2026-12-13 Sun]')).toBe('Dec 13, 2026');
+    expect(formatCreated('[2026-01-05 Mon 10:00]')).toBe('Jan 5, 2026');
+    expect(formatCreated('someday')).toBe('someday');
+  });
+});
+
+describe('paragraphs and inline objects', () => {
+  it('parses emphasis, verbatim and code with org boundary rules', () => {
+    const c = parseInline('a *b* /i/ _u_ +s+ =v= ~c~ x*y* 2*3*4');
+    expect(c.map((n) => n.t)).toEqual([
+      'text',
+      'bold',
+      'text',
+      'italic',
+      'text',
+      'underline',
+      'text',
+      'strike',
+      'text',
+      'verbatim',
+      'text',
+      'code',
+      'text',
+    ]);
+    // `x*y*` and `2*3*4` are not emphasis (no allowed character before the marker).
+    expect(inlineText(c)).toBe('a b i u s v c x*y* 2*3*4');
+  });
+
+  it('nests emphasis and keeps links inside it', () => {
+    const [b] = parseInline('*bold [[https://e.example.com][link]]*');
+    expect(b).toMatchObject({ t: 'bold' });
+    const inner = (b as Extract<Inline, { c: Inline[] }>).c;
+    expect(link(inner[1]).linkType).toBe('https');
+  });
+
+  it('verbatim hides links and markup', () => {
+    const [v] = parseInline('=[[id:x]] *no*=');
+    expect(v).toEqual({ t: 'verbatim', marker: '=', v: '[[id:x]] *no*' });
+  });
+
+  it('parses active, inactive and range timestamps', () => {
+    const c = parseInline('<2026-12-14 Mon 10:00> [2026-12-13 Sun] <2026-12-01>--<2026-12-03>');
+    const ts = c.filter((n) => n.t === 'timestamp');
+    expect(ts).toEqual([
+      { t: 'timestamp', active: true, v: '<2026-12-14 Mon 10:00>' },
+      { t: 'timestamp', active: false, v: '[2026-12-13 Sun]' },
+      { t: 'timestamp', active: true, v: '<2026-12-01>--<2026-12-03>' },
+    ]);
+  });
+
+  it('joins paragraph lines and splits paragraphs on blank lines', () => {
+    const doc = parseOrgDocument('one\ntwo\n\nthree\n');
+    expect(ofType(doc, 'paragraph').map((p) => inlineSource(p.c))).toEqual(['one\ntwo', 'three']);
+  });
+});
+
+describe('links', () => {
+  it('types id, roam, https, mailto, fuzzy and abbreviation links', () => {
+    const c = parseInline(
+      '[[id:abc::*h][Desc]] [[roam:Missing Title]] [[https://e.example.com][web]] ' +
+        '[[mailto:a@example.com]] [[Some heading]] [[wikipedia:Org]]',
+    );
+    const links = c.filter((n) => n.t === 'link') as Extract<Inline, { t: 'link' }>[];
+    expect(links.map((l) => [l.linkType, l.target])).toEqual([
+      ['id', 'abc'],
+      ['roam', 'Missing Title'],
+      ['https', '//e.example.com'],
+      ['mailto', 'a@example.com'],
+      ['fuzzy', 'Some heading'],
+      ['https', '//en.wikipedia.org/wiki/Org'],
+    ]);
+    expect(inlineText(links[0]!.desc!)).toBe('Desc');
+    expect(links[1]!.desc).toBeNull();
+  });
+
+  it('finds angle and plain links, not trailing punctuation', () => {
+    const c = parseInline('see <https://a.example.com/x> and https://b.example.com/end, done');
+    const links = c.filter((n) => n.t === 'link') as Extract<Inline, { t: 'link' }>[];
+    expect(links.map((l) => l.raw)).toEqual([
+      '<https://a.example.com/x>',
+      'https://b.example.com/end',
+    ]);
+  });
+});
+
+describe('lists', () => {
+  it('parses checkboxes, ordered items, description terms and nesting', () => {
+    const list = one(
+      [
+        '- [ ] open',
+        '- [X] done',
+        '- [-] partly',
+        '- term :: meaning',
+        '- parent',
+        '  1. child one',
+        '  2. child two',
+        '  continued paragraph',
+        '- last',
+      ].join('\n'),
+      'list',
+    );
+    expect(list.ordered).toBe(false);
+    expect(list.items.map((it) => it.checkbox)).toEqual([' ', 'X', '-', null, null, null]);
+    expect(inlineText(list.items[3]!.term!)).toBe('term');
+    expect(inlineText(list.items[3]!.c)).toBe('meaning');
+    const nested = list.items[4]!.children[0]!;
+    expect(nested).toMatchObject({ t: 'list', ordered: true });
+    const sub = (nested as Extract<Block, { t: 'list' }>).items;
+    expect(sub.map((it) => inlineText(it.c))).toEqual(['child one', 'child two']);
+    // A line at the sub-list bullet column ends the sub-list: a paragraph of the parent item.
+    expect(list.items[4]!.children.map((b) => b.t)).toEqual(['list', 'paragraph']);
+  });
+
+  it('ends a list at two blank lines or a less-indented paragraph', () => {
+    const doc = parseOrgDocument('- a\n\n- b\n\n\n- c\nplain\n');
+    expect(doc.blocks.map((b) => b.t)).toEqual(['list', 'list', 'paragraph']);
+    expect(ofType(doc, 'list')[0]!.items).toHaveLength(2);
+  });
+});
+
+describe('tables, blocks, drawers and other elements', () => {
+  it('parses table rows, rule lines and cell objects', () => {
+    const t = one('| A | *B* |\n|---+---|\n| 1 | [[id:x][y]] |\n', 'table');
+    expect(t.rows[1]).toBe('rule');
+    expect((t.rows[0] as Inline[][])[1]![0]).toMatchObject({ t: 'bold' });
+    expect(link((t.rows[2] as Inline[][])[1]![0]).target).toBe('x');
+  });
+
+  it('parses quote blocks recursively and keeps src / example text verbatim', () => {
+    const doc = parseOrgDocument(
+      '#+begin_quote\nQuoted *line*\n#+end_quote\n#+BEGIN_SRC python\nprint("[[id:x]]")\n#+END_SRC\n#+begin_example\n  *raw*\n#+end_example\n',
+    );
+    const [q, s, e] = doc.blocks;
+    expect(q).toMatchObject({ t: 'quote', c: [{ t: 'paragraph' }] });
+    expect(s).toEqual({ t: 'src', lang: 'python', v: 'print("[[id:x]]")', from: 3, to: 6 });
+    expect(e).toMatchObject({ t: 'example', v: '*raw*' });
+  });
+
+  it('verse keeps lines; center and special blocks hold child blocks', () => {
+    const doc = parseOrgDocument(
+      '#+begin_verse\nline one\n  line two\n#+end_verse\n#+begin_center\nmid\n#+end_center\n#+begin_aside\n- x\n#+end_aside\n',
+    );
+    expect(doc.blocks.map((b) => b.t)).toEqual(['verse', 'center', 'special']);
+    expect((doc.blocks[0] as Extract<Block, { t: 'verse' }>).lines).toHaveLength(2);
+    expect(doc.blocks[2]).toMatchObject({ name: 'aside', c: [{ t: 'list' }] });
+  });
+
+  it('a block opener without a closer is paragraph text', () => {
+    const doc = parseOrgDocument('#+begin_quote\nno closer\n');
+    expect(doc.blocks.map((b) => b.t)).toEqual(['paragraph']);
+  });
+
+  it('comments, fixed-width lines, drawers, rules and keywords', () => {
+    const doc = parseOrgDocument(
+      '# a comment\n: fixed\n: width\n:LOGBOOK:\n- State "DONE"\n:END:\n-----\n#+startup: overview\n',
+    );
+    expect(doc.blocks.map((b) => b.t)).toEqual(['comment', 'fixed', 'drawer', 'rule', 'keyword']);
+    expect(doc.blocks[1]).toMatchObject({ v: 'fixed\nwidth' });
+    expect(doc.blocks[2]).toMatchObject({ name: 'LOGBOOK', v: '- State "DONE"' });
+  });
+});
+
+describe('literal fallback (spec: "Unrenderable construct")', () => {
+  it('shows dynamic blocks, table.el tables and unknown objects as written', () => {
+    const src = '#+BEGIN: clocktable :scope file\n| x |\n#+END:\n+---+\n| a |\n+---+\n';
+    const doc = parseOrgDocument(src);
+    expect(doc.blocks).toEqual([
+      { t: 'literal', v: '#+BEGIN: clocktable :scope file\n| x |\n#+END:', from: 0, to: 3 },
+      { t: 'literal', v: '+---+\n| a |\n+---+', from: 3, to: 6 },
+    ]);
+  });
+
+  it('keeps footnotes, entities, macros, LaTeX and cookies as text', () => {
+    const s = '[fn:1] note \\alpha {{{macro(x)}}} $a^2$ [1/3] [50%] \\\\';
+    expect(parseInline(s)).toEqual([{ t: 'text', v: s }]);
+  });
+});
+
+describe('MOC entries', () => {
+  it('lists the id-link items under * Notes, keeping duplicates and trailing text', () => {
+    const doc = parseOrgDocument(
+      '#+title: M\n\n* Notes\n- [[id:a][A]]\n- [[id:b][B]] (second)\n- [[id:a][A]]\n** Sub\n- [[id:c][C]]\n',
+    );
+    const { entries } = mocEntries(doc);
+    expect(entries).toEqual([
+      { id: 'a', label: 'A', note: '' },
+      { id: 'b', label: 'B', note: '(second)' },
+      { id: 'a', label: 'A', note: '' },
+    ]);
+  });
+
+  it('has no entries without a Notes heading', () => {
+    expect(mocEntries(parseOrgDocument('* Other\n- [[id:a][A]]\n')).entries).toEqual([]);
+  });
+});
+
+/** Every line of the text is in a block, a hidden range, or blank. */
+function uncoveredLines(doc: OrgDoc): number[] {
+  const covered = new Array<boolean>(doc.lines.length).fill(false);
+  for (const r of [...doc.blocks, ...doc.hidden]) {
+    for (let i = r.from; i < r.to; i++) covered[i] = true;
+  }
+  return covered.flatMap((c, i) => (c || /^[ \t]*$/u.test(doc.lines[i]!) ? [] : [i]));
+}
+
+/** Every inline run in the tree, for the round-trip invariant. */
+function inlineRuns(blocks: readonly Block[]): Inline[][] {
+  const out: Inline[][] = [];
+  const walk = (bs: readonly Block[]) => {
+    for (const b of bs) {
+      if (b.t === 'heading') out.push(b.title);
+      else if (b.t === 'paragraph') out.push(b.c);
+      else if (b.t === 'keyword') out.push(b.value);
+      else if (b.t === 'verse') out.push(...b.lines);
+      else if (b.t === 'planning') out.push(...b.items.map((p) => p.ts));
+      else if (b.t === 'table') {
+        for (const r of b.rows) if (r !== 'rule') out.push(...r);
+      } else if (b.t === 'quote' || b.t === 'center' || b.t === 'special') walk(b.c);
+      else if (b.t === 'list') {
+        for (const it of b.items) {
+          out.push(it.c);
+          if (it.term) out.push(it.term);
+          walk(it.children);
+        }
+      }
+    }
+  };
+  walk(blocks);
+  return out;
+}
+
+describe('nothing is dropped, over every fixture note', () => {
+  const files = [
+    ...readCorpus(EDGE).map((f) => ({ ...f, path: `edge-notes/${f.path}` })),
+    ...readCorpus(READ).map((f) => ({ ...f, path: `read-view/${f.path}` })),
+  ];
+
+  it('covers the fixture corpora', () => {
+    expect(files.length).toBeGreaterThan(20);
+  });
+
+  it.each(files.map((f) => [f.path, f.text] as const))(
+    '%s: every line is rendered, hidden as metadata, or blank; inline runs round-trip',
+    (_path, text) => {
+      const doc = parseOrgDocument(text);
+      expect(uncoveredLines(doc)).toEqual([]);
+      // Top-level blocks and hidden ranges do not overlap.
+      const ranges = [...doc.blocks, ...doc.hidden].sort((a, b) => a.from - b.from);
+      for (let i = 1; i < ranges.length; i++) {
+        expect(ranges[i]!.from).toBeGreaterThanOrEqual(ranges[i - 1]!.to);
+      }
+      for (const run of inlineRuns(doc.blocks)) {
+        expect(parseInline(inlineSource(run))).toEqual(run);
+      }
+      // Hidden lines are only property drawers and the header keywords.
+      for (const h of doc.hidden) {
+        const first = doc.lines[h.from]!;
+        if (h.reason === 'properties') expect(first).toMatch(/^\s*:PROPERTIES:\s*$/iu);
+        else expect(first).toMatch(/^\s*#\+(title|created|filetags|parent):/iu);
+      }
+    },
+  );
+
+  it('the parser does not alter the text it is given', () => {
+    for (const f of files) {
+      const before = f.text;
+      const doc = parseOrgDocument(f.text);
+      expect(f.text).toBe(before);
+      expect(doc.lines.join('\n')).toBe(before.replace(/\r\n?/gu, '\n').replace(/\n$/u, ''));
+    }
+  });
+});

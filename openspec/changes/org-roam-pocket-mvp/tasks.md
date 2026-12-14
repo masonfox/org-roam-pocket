@@ -34,7 +34,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 4. Batch 4: read view
 
-- [ ] 4.1 Org-to-view renderer for headings, lists, checkboxes, TODO, timestamps, tables, quotes, emphasis, links, tag chips, with literal fallback. Verify: unit tests plus snapshot of the fixture notes.
+- [x] 4.1 Org-to-view renderer for headings, lists, checkboxes, TODO, timestamps, tables, quotes, emphasis, links, tag chips, with literal fallback. Verify: unit tests plus snapshot of the fixture notes.
 - [ ] 4.2 Note header, parent MOC line, backlinks with journal snippets, MOC entries list. Verify: tests for person, MOC and note fixtures.
 - [ ] 4.3 Missing `roam:` link sheet (create and template actions disabled offline). Verify: component test.
 - [ ] 4.4 Outline column on wide screens and Read/Edit toggle scaffold. Verify: screenshots at 1280px.
