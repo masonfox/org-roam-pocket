@@ -63,7 +63,17 @@ export interface RunOptions extends GitEnvOptions {
   cwd: string;
   /** Text written to git's stdin. */
   input?: string;
+  /**
+   * Kill git after this many milliseconds and resolve with code -1 and stderr
+   * `git timed out` (classified as a network failure). No limit when omitted.
+   */
+  timeoutMs?: number | undefined;
+  /** Test hook: leave stdin open (as a pipe) so git waits on it. */
+  keepStdinOpen?: boolean;
 }
+
+/** stderr of a git run killed by {@link RunOptions.timeoutMs}. */
+export const GIT_TIMED_OUT = 'git timed out';
 
 /** Full argument vector passed to the git binary for `args`. */
 export function gitArgv(args: readonly string[]): string[] {
@@ -83,22 +93,38 @@ export function runGit(args: readonly string[], opts: RunOptions): Promise<GitRe
       cwd: opts.cwd,
       env: gitEnv(opts),
       // stdin only when there is input: git may exit before reading an unused pipe.
-      stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      stdio: [opts.input === undefined && !opts.keepStdinOpen ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout?.on('data', (b: Buffer) => out.push(b));
     child.stderr?.on('data', (b: Buffer) => err.push(b));
-    child.on('error', reject);
-    child.on('close', (code) =>
+    let timedOut = false;
+    const timer =
+      opts.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            // Windows has no signals: kill() terminates the process.
+            if (process.platform === 'win32') child.kill();
+            else child.kill('SIGKILL');
+          }, opts.timeoutMs);
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
       resolve({
-        code: code ?? -1,
+        code: timedOut ? -1 : (code ?? -1),
         stdout: Buffer.concat(out).toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
-      }),
-    );
-    if (child.stdin) {
+        stderr: timedOut ? GIT_TIMED_OUT : Buffer.concat(err).toString('utf8'),
+      });
+    });
+    if (child.stdin && opts.keepStdinOpen) {
+      child.stdin.on('error', () => undefined);
+    } else if (child.stdin) {
       // A git that exits without reading all of stdin closes the pipe (EPIPE):
       // its exit code and stderr already say what happened.
       child.stdin.on('error', () => undefined);
@@ -135,5 +161,11 @@ export function sshCommand(keyFile: string, knownHostsFile: string): string {
     'GlobalKnownHostsFile=/dev/null',
     '-o',
     'UpdateHostKeys=no',
+    '-o',
+    'ConnectTimeout=20',
+    '-o',
+    'ServerAliveInterval=15',
+    '-o',
+    'ServerAliveCountMax=2',
   ].join(' ');
 }

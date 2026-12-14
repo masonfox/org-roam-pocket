@@ -51,6 +51,12 @@ describe('ssh command for the deploy key', () => {
     expect(cmd).toContain('BatchMode=yes');
     expect(cmd).toContain('IdentitiesOnly=yes');
   });
+  it('gives up on a stalled connection', () => {
+    const cmd = sshCommand('/run/secrets/notes_deploy_key', '/etc/ssh/ssh_known_hosts');
+    expect(cmd).toContain('-o ConnectTimeout=20');
+    expect(cmd).toContain('-o ServerAliveInterval=15');
+    expect(cmd).toContain('-o ServerAliveCountMax=2');
+  });
   it('quotes paths for the shell', () => {
     expect(shellQuote("a b'c")).toBe(`'a b'\\''c'`);
   });

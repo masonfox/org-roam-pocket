@@ -46,7 +46,7 @@ export function classifyFailure(stderr: string): FailureCause {
   )
     return 'authentication';
   if (
-    /Could not resolve host|Connection (?:timed out|refused|reset|closed)|Network is unreachable|Operation timed out|early EOF|unable to access|No route to host/i.test(
+    /git timed out|Could not resolve host|Connection (?:timed out|refused|reset|closed)|Network is unreachable|Operation timed out|early EOF|unable to access|No route to host/i.test(
       stderr,
     )
   )
@@ -145,6 +145,8 @@ export interface NotesRepoOptions {
    * rebased or pushed, and save() refuses. Default true.
    */
   canPush?: boolean;
+  /** Time limit for one fetch, push or clone, in ms (default 120000). */
+  networkTimeoutMs?: number;
   /** Extra fetch, rebase and push rounds after a rejected push (spec: 3). */
   pushRetries?: number;
   now?: () => Date;
@@ -196,6 +198,8 @@ export function assertNotePath(path: string): void {
   }
 }
 
+const NETWORK_COMMANDS = new Set(['fetch', 'push', 'clone']);
+
 async function lstatOrNull(path: string): Promise<Stats | null> {
   try {
     return await lstat(path);
@@ -214,6 +218,7 @@ export class NotesRepo {
   private readonly conflicts: ConflictSink;
   readonly canPush: boolean;
   private readonly pushRetries: number;
+  private readonly networkTimeoutMs: number;
   private readonly now: () => Date;
   private readonly hooks: NonNullable<NotesRepoOptions['hooks']>;
   private readonly queue = new SerialQueue();
@@ -231,6 +236,7 @@ export class NotesRepo {
     this.conflicts = o.conflicts ?? new MemoryConflictSink();
     this.canPush = o.canPush ?? true;
     this.pushRetries = o.pushRetries ?? 3;
+    this.networkTimeoutMs = o.networkTimeoutMs ?? 120_000;
     this.now = o.now ?? (() => new Date());
     this.hooks = o.hooks ?? {};
   }
@@ -255,6 +261,8 @@ export class NotesRepo {
       sshCommand: this.sshCommand,
       extra: this.identityEnv(),
       ...(input === undefined ? {} : { input }),
+      // Only commands that talk to the remote can stall on the network.
+      ...(NETWORK_COMMANDS.has(args[0] ?? '') ? { timeoutMs: this.networkTimeoutMs } : {}),
     });
   }
 

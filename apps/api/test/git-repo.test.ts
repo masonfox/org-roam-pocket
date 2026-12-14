@@ -17,6 +17,7 @@ import {
   PathError,
   type NotesRepoOptions,
 } from '../src/git/repo';
+import { GIT_TIMED_OUT, runGit } from '../src/git/exec';
 import { SerialQueue } from '../src/git/queue';
 import {
   APP_AUTHOR,
@@ -107,6 +108,19 @@ describe('note paths and failure causes', () => {
       'repository unavailable',
     );
   });
+  it('kills a git that runs past its time limit and reports a network failure', async () => {
+    // hash-object --stdin waits for stdin, which stays open: git hangs until killed.
+    const started = Date.now();
+    const res = await runGit(['hash-object', '--stdin'], {
+      cwd: r.root,
+      timeoutMs: 200,
+      keepStdinOpen: true,
+    });
+    expect(res).toMatchObject({ code: -1, stderr: GIT_TIMED_OUT });
+    expect(classifyFailure(res.stderr)).toBe('network');
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
   it('retries a non-fast-forward push and a remote ref-update race, not other rejections', () => {
     expect(
       isRetryablePushFailure('!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)'),
