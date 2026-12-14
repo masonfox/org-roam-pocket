@@ -21,11 +21,21 @@
 
 (when (getenv "SIDECAR_COMPILE")
   (setq byte-compile-warnings nil)
-  (dolist (d '("compat" "dash" "cond-let" "llama" "transient/lisp" "emacsql" "org-mode/lisp" "org-roam"))
-    (byte-recompile-directory (expand-file-name d sidecar-elisp) 0 t))
-  (byte-compile-file (expand-file-name "magit/lisp/magit-section.el" sidecar-elisp))
-  (message "sidecar: compiled")
-  (kill-emacs 0))
+  ;; `byte-compile-file' returns nil when a file fails; the directory walk only
+  ;; logs it, so record failures and exit nonzero (fails the image build).
+  (let ((failed 0))
+    (advice-add 'byte-compile-file :around
+                (lambda (compile &rest args)
+                  (let ((ok (apply compile args)))
+                    (unless ok (setq failed (1+ failed)))
+                    ok)))
+    (dolist (d '("compat" "dash" "cond-let" "llama" "transient/lisp" "emacsql" "org-mode/lisp" "org-roam"))
+      (byte-recompile-directory (expand-file-name d sidecar-elisp) 0 t))
+    (byte-compile-file (expand-file-name "magit/lisp/magit-section.el" sidecar-elisp))
+    (if (> failed 0)
+        (progn (message "sidecar: %d file(s) failed to compile" failed) (kill-emacs 1))
+      (message "sidecar: compiled")
+      (kill-emacs 0))))
 
 (defun sidecar-env (k default) (let ((v (getenv k))) (if (and v (> (length v) 0)) v default)))
 
