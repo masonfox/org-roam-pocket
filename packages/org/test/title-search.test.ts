@@ -142,6 +142,19 @@ describe('title search', () => {
     expect(searchTitles([cafe], 'cafe  notes')[0]!.tier).toBe('exact');
   });
 
+  it('word starts look at the whole code point before the match', () => {
+    // U+10400 is an astral letter: `note` after it is inside the word.
+    const inside = node('\u{10400}note keeper');
+    // An astral symbol is not a letter: `note` after it starts a word.
+    const after = node('\u{1F331}note keeper');
+    expect(searchTitles([inside], 'note')[0]).toMatchObject({ tier: 'fuzzy' });
+    expect(searchTitles([after], 'note')[0]).toMatchObject({ tier: 'word-start' });
+    // The subsequence bonus follows the same boundary.
+    const fuzzyInside = searchTitles([node('\u{10400}nxote')], 'nt')[0]!.score;
+    const fuzzyAfter = searchTitles([node('\u{1F331}nxote')], 'nt')[0]!.score;
+    expect(fuzzyAfter).toBeGreaterThan(fuzzyInside);
+  });
+
   it('no match excluded', () => {
     const nodes = [node('Sample Note', { aliases: ['Example'] }), node('Garden Plan')];
     expect(searchTitles(nodes, 'xyz')).toEqual([]);

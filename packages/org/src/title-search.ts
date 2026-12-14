@@ -130,8 +130,19 @@ interface Candidate {
   length: number;
 }
 
+const isHighSurrogate = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLowSurrogate = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+/** Whether offset `i` starts a word: the whole code point before it (astral too) is not a letter or digit. */
 function isWordStart(text: string, i: number): boolean {
-  return i === 0 || !WORD_CHAR.test(text.charAt(i - 1));
+  if (i === 0) return true;
+  const before = text.charCodeAt(i - 1);
+  // Inside a surrogate pair: the middle of one character, never a boundary.
+  if (isHighSurrogate(before) && isLowSurrogate(text.charCodeAt(i))) return false;
+  if (i >= 2 && isLowSurrogate(before) && isHighSurrogate(text.charCodeAt(i - 2))) {
+    return !WORD_CHAR.test(text.slice(i - 2, i));
+  }
+  return !WORD_CHAR.test(text.charAt(i - 1));
 }
 
 const WORD_START_BONUS = 10;
