@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   foldChar,
   foldKey,
+  foldMemoSize,
   formatCreated,
   inlineSource,
   inlineText,
@@ -551,6 +552,19 @@ describe('large and adversarial input', () => {
       if (!re.test(foldChar(c))) bad.push(i.toString(16));
     }
     expect(bad).toEqual([]);
+  });
+
+  it('parses a closer of many distinct uncased code points quickly without memoising them', () => {
+    let name = '';
+    for (let i = 0; i < 60_000; i++) name += String.fromCodePoint(0xf0000 + i);
+    const before = foldMemoSize();
+    const start = performance.now();
+    const doc = parseOrgDocument(`A paragraph.\n#+end_${name}\n`);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(doc.blocks.length).toBeGreaterThan(0);
+    expect(foldMemoSize()).toBe(before);
+    expect(foldKey('\u4E00\uE000')).toBe('\u4E00\uE000');
+    expect(foldMemoSize()).toBe(before);
   });
 
   it('keeps dotless i and i apart in block-name keys', () => {

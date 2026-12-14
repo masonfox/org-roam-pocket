@@ -459,6 +459,9 @@ const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&');
 
 const foldMemo = new Map<string, string>();
 
+/** How many code points the fold memo holds. Test-only. */
+export const foldMemoSize = () => foldMemo.size;
+
 /**
  * One code point's key: its upper case's lower case where each is one code
  * point, kept only if an `iu` match pairs it with the code point, else the
@@ -475,6 +478,9 @@ export function foldChar(c: string): string {
     const lower = base.toLowerCase();
     k = oneCodePoint(lower) ? lower : base;
   }
+  // A code point always matches itself, so an identity key needs no check and
+  // no memo entry: the memo only grows for code points that case-map.
+  if (k === c) return c;
   key = new RegExp(`^${escapeRe(c)}$`, 'iu').test(k) ? k : c;
   foldMemo.set(c, key);
   return key;
