@@ -75,6 +75,9 @@ function renderApp() {
 }
 
 const field = () => screen.getByRole('searchbox');
+/** Text on screen, not its copy in the screen-reader status line. */
+const ON_SCREEN = { ignore: 'script, style, [role="status"]' };
+const status = () => screen.getByRole('status');
 const chip = (name: RegExp) => screen.getByRole('button', { name });
 const rowTitles = () =>
   [...document.querySelectorAll('[data-find] li > button .font-reading')].map((e) => e.textContent);
@@ -283,6 +286,39 @@ describe('titles (AC4 to AC6)', () => {
   });
 });
 
+describe('status announcements', () => {
+  it('one polite status line announces settled results, empty states and errors', async () => {
+    const search = vi
+      .fn<NotesApi['search']>()
+      .mockImplementationOnce((q, offset, signal) => fx.api.search(q, offset, signal))
+      .mockRejectedValueOnce(new ApiError(500, 'boom'));
+    const { user } = renderFind({ ...fx.api, search });
+    const region = status();
+    expect(region.getAttribute('aria-live')).toBe('polite');
+    expect(region.className).toContain('sr-only');
+    await user.type(field(), 'sample');
+    expect(status().textContent).toBe('3 titles');
+    await user.click(chip(/^Notes/u));
+    expect(status().textContent).toBe('No titles or aliases match “sample”');
+    await user.click(chip(/^All/u));
+    await user.clear(field());
+    await user.click(chip(/^MOCs/u));
+    expect(status().textContent).toBe('1 map · A–Z');
+    await user.click(chip(/^All/u));
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'roadmap');
+    await waitFor(() => expect(status().textContent).toBe('2 notes'));
+    await user.click(chip(/^People/u));
+    expect(status().textContent).toBe('2 notes · No people in the results so far.');
+    await user.click(chip(/^Notes/u));
+    expect(status().textContent).toBe('2 notes · 2 notes shown');
+    await user.type(field(), 's');
+    await waitFor(() => expect(status().textContent).toBe('Full-text search failed.'));
+    // The same mounted region throughout.
+    expect(status()).toBe(region);
+  });
+});
+
 describe('full text (AC18)', () => {
   it('full text mode shows groups and marks', async () => {
     const { user } = renderFind();
@@ -470,7 +506,7 @@ describe('full text (AC18)', () => {
     const { user } = renderFind({ ...fx.api, search });
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'compost');
-    expect(await screen.findByText('Full-text search failed.')).toBeTruthy();
+    expect(await screen.findByText('Full-text search failed.', ON_SCREEN)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: /^\d+ notes?$/u })).toBeTruthy();
   });
@@ -515,7 +551,7 @@ describe('no results (AC19)', () => {
   it('spec: no title results actions', async () => {
     const { user } = renderFind();
     await user.type(field(), 'qqzx');
-    expect(screen.getByText('No titles or aliases match “qqzx”')).toBeTruthy();
+    expect(screen.getByText('No titles or aliases match “qqzx”', ON_SCREEN)).toBeTruthy();
     const create = screen.getByRole('button', { name: 'Create note “qqzx”' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     expect(document.getElementById(create.getAttribute('aria-describedby')!)!.textContent).toBe(
@@ -526,14 +562,14 @@ describe('no results (AC19)', () => {
       true,
     );
     expect((field() as HTMLInputElement).value).toBe('qqzx');
-    expect(await screen.findByText('No notes mention “qqzx”')).toBeTruthy();
+    expect(await screen.findByText('No notes mention “qqzx”', ON_SCREEN)).toBeTruthy();
   });
 
   it('spec: full text also empty', async () => {
     const { user } = renderFind();
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'qqzx');
-    expect(await screen.findByText('No notes mention “qqzx”')).toBeTruthy();
+    expect(await screen.findByText('No notes mention “qqzx”', ON_SCREEN)).toBeTruthy();
     const create = screen.getByRole('button', { name: 'Create note “qqzx”' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     expect(screen.getByText(CREATE_LATER)).toBeTruthy();
@@ -547,7 +583,7 @@ describe('no results (AC19)', () => {
     const { user } = renderFind({ ...fx.api, search });
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'qqzx');
-    expect(await screen.findByText('No notes mention “qqzx”')).toBeTruthy();
+    expect(await screen.findByText('No notes mention “qqzx”', ON_SCREEN)).toBeTruthy();
     await user.type(field(), 'y');
     expect(screen.queryByText(/^No notes mention/u)).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Searching…');
@@ -575,7 +611,7 @@ describe('offline (AC20)', () => {
     const { user } = renderFind();
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'roadmap');
-    expect(screen.getByText(NEEDS_CONNECTION)).toBeTruthy();
+    expect(screen.getByText(NEEDS_CONNECTION, ON_SCREEN)).toBeTruthy();
     await new Promise((r) => setTimeout(r, 300));
     expect(searchCalls()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Search titles' }));

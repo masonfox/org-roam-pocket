@@ -62,6 +62,40 @@ function counted(n: number, [one, many]: [string, string]): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+const SEARCHING = 'Searching…';
+const LOADING_NOTES = 'Loading notes…';
+const TOO_SHORT = 'Type at least two letters to search note text.';
+
+/** The status line for the titles side: a count, an empty state or the index state. */
+function titlesAnnouncement(
+  index: IndexSnapshot | null,
+  indexError: boolean,
+  query: string,
+  filter: SearchFilter,
+  results: number,
+): string {
+  if (!index) return indexError ? 'Could not load the note list.' : LOADING_NOTES;
+  if (!query && filter === 'All') return '';
+  if (!query) {
+    const noun = NOUNS[FILTER_TYPES[filter as Exclude<SearchFilter, 'All'>]];
+    return results === 0 ? `No ${noun[1]} yet.` : `${counted(results, noun)} · A–Z`;
+  }
+  return results === 0
+    ? `No titles or aliases match “${query}”`
+    : counted(results, ['title', 'titles']);
+}
+
+/** The status line for settled full-text results under the current chip. */
+function textAnnouncement(groups: SearchGroup[], total: number, filter: SearchFilter): string {
+  const all = counted(total, ['note', 'notes']);
+  if (filter === 'All') return all;
+  const type = FILTER_TYPES[filter];
+  const shown = groups.filter((g) => g.type === type).length;
+  return shown === 0
+    ? `${all} · No ${NOUNS[type][1]} in the results so far.`
+    : `${all} · ${counted(shown, NOUNS[type])} shown`;
+}
+
 interface FindScreenProps {
   api: NotesApi;
   /** The index snapshot the shell holds (titles search it on the device). */
@@ -118,7 +152,10 @@ export function FindScreen({
   if (mode === 'text' && q) counts = text.state === 'ready' ? countByFilter(text.groups) : null;
 
   let body: ReactNode;
+  // What the one persistent status region says once the screen settles.
+  let announce: string;
   if (!q || mode === 'titles') {
+    announce = titlesAnnouncement(index, indexError, q, filter, titles?.results.length ?? 0);
     body = (
       <TitlesBody
         index={index}
@@ -134,6 +171,7 @@ export function FindScreen({
       />
     );
   } else if (!online) {
+    announce = NEEDS_CONNECTION;
     body = (
       <EmptyState
         message={NEEDS_CONNECTION}
@@ -142,35 +180,32 @@ export function FindScreen({
       />
     );
   } else if (text.state === 'too-short') {
-    body = (
-      <p className="type-ui m-0 mt-6 text-muted">Type at least two letters to search note text.</p>
-    );
+    announce = TOO_SHORT;
+    body = <p className="type-ui m-0 mt-6 text-muted">{TOO_SHORT}</p>;
   } else if (
     text.state === 'loading' ||
     text.state === 'idle' ||
     // An earlier query found nothing: say nothing about this one until it is answered.
     (text.state === 'ready' && text.total === 0 && text.query !== q)
   ) {
-    body = (
-      <p role="status" className="type-ui m-0 mt-6 text-muted">
-        Searching…
-      </p>
-    );
+    announce = SEARCHING;
+    body = <p className="type-ui m-0 mt-6 text-muted">{SEARCHING}</p>;
   } else if (text.state === 'error') {
+    announce = text.unavailable
+      ? 'Full-text search is not available right now.'
+      : 'Full-text search failed.';
     body = (
       <EmptyState
-        message={
-          text.unavailable
-            ? 'Full-text search is not available right now.'
-            : 'Full-text search failed.'
-        }
+        message={announce}
         detail="Check the connection and try again. Title search still works."
         action={<Button onClick={retry}>Retry</Button>}
       />
     );
   } else if (text.total === 0) {
+    announce = `No notes mention “${q}”`;
     body = <EmptyState message={`No notes mention “${q}”`} action={<CreateNote query={q} />} />;
   } else {
+    announce = text.query !== q ? SEARCHING : textAnnouncement(text.groups, text.total, filter);
     body = (
       <TextResults
         groups={text.groups}
@@ -219,6 +254,9 @@ export function FindScreen({
           ))}
         </div>
       </search>
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announce}
+      </p>
       {!online && mode === 'titles' && index && (
         <p data-from-cache className="type-ui m-0 mt-2 text-muted">
           From cache · updated {relativeTime(new Date(index.builtAt), new Date())}
@@ -314,11 +352,7 @@ function TitlesBody({
 
   if (!index) {
     if (!indexError) {
-      return (
-        <p role="status" className="type-ui m-0 mt-6 text-muted">
-          Loading notes…
-        </p>
-      );
+      return <p className="type-ui m-0 mt-6 text-muted">{LOADING_NOTES}</p>;
     }
     return (
       <div className="mt-6">
@@ -444,11 +478,6 @@ function TextResults({ groups, total, filter, stale, more, onMore, onOpen }: Tex
   const shown = type ? groups.filter((g) => g.type === type) : groups;
   return (
     <>
-      {stale && (
-        <p role="status" className="sr-only">
-          Searching…
-        </p>
-      )}
       <ResultList label={counted(total, ['note', 'notes'])} busy={stale}>
         {shown.map((g) => (
           <li
