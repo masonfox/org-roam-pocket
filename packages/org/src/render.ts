@@ -441,25 +441,78 @@ function propertyDrawer(
   return null;
 }
 
-/** The line index of a block's closer (`#+end_NAME`), or -1. Stops at a heading. */
-function findBlockEnd(lines: readonly string[], i: number, name: string): number {
-  const re = new RegExp(
-    `^[ \\t]*#\\+end_${name.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')}[ \\t]*$`,
-    'iu',
-  );
-  for (let j = i + 1; j < lines.length; j++) {
-    if (re.test(lines[j] as string)) return j;
-    if (HEADING_RE.test(lines[j] as string)) return -1;
-  }
-  return -1;
+/** Any `#+end_NAME` line; the capture is exactly the text a closer for NAME matches. */
+const END_ANY_RE = /^[ \t]*#\+end_(\S+)[ \t]*$/iu;
+
+/**
+ * A grouping key for block names: names a case-insensitive (`iu`) match can
+ * pair always share it (simple case folding keeps the code point count; only
+ * U+017F and U+212A fold to ASCII). Group members are still checked exactly.
+ */
+const foldKey = (name: string) =>
+  Array.from(name, (c) =>
+    c === '\u017F' ? 's' : c === '\u212A' ? 'k' : c < '\u0080' ? c.toLowerCase() : '\u0080',
+  ).join('');
+
+/**
+ * Where headings and closers are in one run of lines, built once per run so
+ * an opener without a closer costs a lookup instead of a scan of the rest of
+ * the note.
+ */
+interface LineIndex {
+  lines: readonly string[];
+  /** `nextHeading[j]`: the first heading line at or after `j` (`lines.length` if none). */
+  nextHeading: Int32Array;
+  drawerEnds: number[];
+  dblockEnds: number[];
+  /** `#+end_` lines by `foldKey` of their name. */
+  endGroups: Map<string, number[]>;
+  /** Closer lines per block name, filled on first use. */
+  blockEnds: Map<string, number[]>;
 }
 
-function findLineEnd(lines: readonly string[], i: number, re: RegExp): number {
-  for (let j = i + 1; j < lines.length; j++) {
-    if (re.test(lines[j] as string)) return j;
-    if (HEADING_RE.test(lines[j] as string)) return -1;
+function lineIndex(lines: readonly string[]): LineIndex {
+  const nextHeading = new Int32Array(lines.length + 1);
+  nextHeading[lines.length] = lines.length;
+  for (let j = lines.length - 1; j >= 0; j--) {
+    nextHeading[j] = HEADING_RE.test(lines[j] as string) ? j : (nextHeading[j + 1] as number);
   }
-  return -1;
+  const drawerEnds: number[] = [];
+  const dblockEnds: number[] = [];
+  const endGroups = new Map<string, number[]>();
+  for (let j = 0; j < lines.length; j++) {
+    const line = lines[j] as string;
+    if (DRAWER_END_RE.test(line)) drawerEnds.push(j);
+    if (DBLOCK_END_RE.test(line)) dblockEnds.push(j);
+    const e = END_ANY_RE.exec(line);
+    if (e) {
+      const key = foldKey(e[1] as string);
+      const group = endGroups.get(key);
+      if (group) group.push(j);
+      else endGroups.set(key, [j]);
+    }
+  }
+  return { lines, nextHeading, drawerEnds, dblockEnds, endGroups, blockEnds: new Map() };
+}
+
+/** The first of `ends` after line `i` and before the next heading, or -1. */
+function nextEnd(idx: LineIndex, ends: readonly number[], i: number): number {
+  const j = ends[lowerBound(ends, i + 1)];
+  return j !== undefined && j < (idx.nextHeading[i + 1] as number) ? j : -1;
+}
+
+/** The line index of a block's closer (`#+end_NAME`), or -1. Stops at a heading. */
+function findBlockEnd(idx: LineIndex, i: number, name: string): number {
+  let ends = idx.blockEnds.get(name);
+  if (!ends) {
+    const re = new RegExp(
+      `^[ \\t]*#\\+end_${name.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')}[ \\t]*$`,
+      'iu',
+    );
+    ends = (idx.endGroups.get(foldKey(name)) ?? []).filter((j) => re.test(idx.lines[j] as string));
+    idx.blockEnds.set(name, ends);
+  }
+  return nextEnd(idx, ends, i);
 }
 
 /** Remove up to `n` columns of leading indentation from every line. */
@@ -483,13 +536,8 @@ function pushAll<T>(out: T[], items: readonly T[]): void {
 }
 
 /** True when line `i` starts something other than a paragraph line. */
-function startsBlock(
-  lines: readonly string[],
-  i: number,
-  top: boolean,
-  dedented: boolean,
-): boolean {
-  const line = lines[i] as string;
+function startsBlock(idx: LineIndex, i: number, top: boolean, dedented: boolean): boolean {
+  const line = idx.lines[i] as string;
   if (isBlank(line)) return true;
   if (top && HEADING_RE.test(line)) return true;
   if (itemRe(dedented).test(line)) return true;
@@ -503,9 +551,9 @@ function startsBlock(
     return true;
   }
   const b = BLOCK_BEGIN_RE.exec(line);
-  if (b && findBlockEnd(lines, i, b[1] as string) >= 0) return true;
-  if (DBLOCK_BEGIN_RE.test(line) && findLineEnd(lines, i, DBLOCK_END_RE) >= 0) return true;
-  if (DRAWER_RE.test(line) && findLineEnd(lines, i, DRAWER_END_RE) >= 0) return true;
+  if (b && findBlockEnd(idx, i, b[1] as string) >= 0) return true;
+  if (DBLOCK_BEGIN_RE.test(line) && nextEnd(idx, idx.dblockEnds, i) >= 0) return true;
+  if (DRAWER_RE.test(line) && nextEnd(idx, idx.drawerEnds, i) >= 0) return true;
   if (KEYWORD_RE.test(line)) return true;
   return false;
 }
@@ -600,7 +648,8 @@ function parseList(
     // The first paragraph: the bullet line plus following paragraph lines.
     let p = 0;
     const para = [rest];
-    while (p < bodyLines.length && !startsBlock(bodyLines, p, false, true)) {
+    const bodyIdx = lineIndex(bodyLines);
+    while (p < bodyLines.length && !startsBlock(bodyIdx, p, false, true)) {
       para.push(bodyLines[p] as string);
       p += 1;
     }
@@ -646,6 +695,7 @@ function parseBlocks(
   dedented = false,
 ): Block[] {
   const out: Block[] = [];
+  const idx = lineIndex(lines);
   let i = 0;
   const at = (n: number) => offset + n;
   while (i < lines.length) {
@@ -707,7 +757,7 @@ function parseBlocks(
     // Greater and lesser blocks with a closer.
     const b = BLOCK_BEGIN_RE.exec(line);
     if (b) {
-      const end = findBlockEnd(lines, i, b[1] as string);
+      const end = findBlockEnd(idx, i, b[1] as string);
       if (end >= 0) {
         const name = (b[1] as string).toLowerCase();
         const inner = lines.slice(i + 1, end);
@@ -733,7 +783,7 @@ function parseBlocks(
 
     // Dynamic blocks: shown literally.
     if (DBLOCK_BEGIN_RE.test(line)) {
-      const end = findLineEnd(lines, i, DBLOCK_END_RE);
+      const end = nextEnd(idx, idx.dblockEnds, i);
       if (end >= 0) {
         out.push({
           t: 'literal',
@@ -749,7 +799,7 @@ function parseBlocks(
     // Other drawers (LOGBOOK, ...): shown collapsed with their raw text.
     const dr = DRAWER_RE.exec(line);
     if (dr && !DRAWER_END_RE.test(line)) {
-      const end = findLineEnd(lines, i, DRAWER_END_RE);
+      const end = nextEnd(idx, idx.drawerEnds, i);
       if (end >= 0) {
         out.push({
           t: 'drawer',
@@ -835,7 +885,7 @@ function parseBlocks(
 
     // Paragraph: until a blank line or another block starts.
     let j = i + 1;
-    while (j < lines.length && !startsBlock(lines, j, top, dedented)) j += 1;
+    while (j < lines.length && !startsBlock(idx, j, top, dedented)) j += 1;
     out.push({
       t: 'paragraph',
       c: parseInline(lines.slice(i, j).join('\n')),

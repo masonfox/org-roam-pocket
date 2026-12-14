@@ -435,6 +435,21 @@ describe('large and adversarial input', () => {
     expect(performance.now() - start).toBeLessThan(1500);
   });
 
+  it('parses 16,000 unclosed drawer or block openers in linear time', () => {
+    for (const opener of [':LOGBOOK:', '#+begin_quote']) {
+      const src = `A paragraph.\n${`${opener}\n`.repeat(16_000)}`;
+      const start = performance.now();
+      const doc = parseOrgDocument(src);
+      expect(performance.now() - start).toBeLessThan(1500);
+      expect(doc.blocks.map((b) => b.t)).toEqual(['paragraph']);
+    }
+  });
+
+  it('matches block closers case-insensitively and stops at headings, as before', () => {
+    const doc = parseOrgDocument('#+begin_Quote\nq\n#+END_QUOTE\n#+begin_src\nx\n* H\n#+end_src\n');
+    expect(doc.blocks.map((b) => b.t)).toEqual(['quote', 'paragraph', 'heading', 'paragraph']);
+  });
+
   it('still allows one line break inside emphasis, not two', () => {
     expect(parseInline('*a\nb*')[0]).toMatchObject({ t: 'bold' });
     expect(parseInline('*a\nb\nc*')).toEqual([{ t: 'text', v: '*a\nb\nc*' }]);
