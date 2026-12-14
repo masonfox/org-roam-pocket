@@ -286,6 +286,11 @@
    "type": "https"
   },
   {
+   "dest": "//blocks.example.com/dblock-zwsp-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
    "dest": "//blocks.example.com/drawer-after-kept",
    "source": "aaaaaaaa-0000-4000-8000-000000000040",
    "type": "https"

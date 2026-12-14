@@ -475,6 +475,15 @@ describe('link extraction', () => {
     expect(links(org(...head, '#+begin: clocktable [[id:x1]]', '#+end:'))).toEqual([]);
   });
 
+  it('starts a dynamic-block name at a character that is not Org whitespace', () => {
+    const opener = (ch: string) =>
+      links(org(...head, `#+begin:${ch} [[id:x1]]`, '#+end:')).map((l) => l.dest);
+    // Org whitespace: no name, so the line is a keyword and its link is kept.
+    for (const ch of ['​', '　', ' ']) expect(opener(ch)).toEqual(['x1']);
+    // Not Org whitespace: a dynamic block, whose opener's link is dropped.
+    for (const ch of ['\u000b', ' ', '\u0085', ' ']) expect(opener(ch)).toEqual([]);
+  });
+
   it('treats a dynamic-block opener without a closer as paragraph text', () => {
     const text = org(...head, '', '#+begin: clocktable =[[id:x1]]= [[id:x2]]', '* H', '#+end:');
     expect(links(text).map((l) => l.dest)).toEqual(['x2']);

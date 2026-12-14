@@ -110,8 +110,11 @@ const BLOCK_END_RE = new RegExp(`^[ \\t]*#\\+end_(${NS}+)[ \\t]*$`, 'iu');
 /** `org-element-drawer-re`: a drawer's opening line (`:END:` closes it). */
 const DRAWER_RE = /^[ \t]*:[-\p{L}\p{N}_]+:[ \t]*$/u;
 const DRAWER_END_RE = /^[ \t]*:END:[ \t]*$/iu;
-/** A dynamic block (`#+BEGIN: name`), closed by `#+END:` or `#+END`. */
-const DBLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin:[ \\t]*${NS}`, 'iu');
+/**
+ * A dynamic block (`#+BEGIN: name`), closed by `#+END:` or `#+END`. The name
+ * starts with a character that is not Org whitespace (`\S-` in an Org buffer).
+ */
+const DBLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin:[ \\t]*[^${EMACS_WS}]`, 'iu');
 const DBLOCK_END_RE = /^[ \t]*#\+end:?[ \t]*$/iu;
 /** Closer keys for drawers and dynamic blocks (a space never occurs in a block name). */
 const DRAWER = ' drawer';

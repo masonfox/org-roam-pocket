@@ -20,7 +20,9 @@ Invented content only (see the repository README). IDs are synthetic
     opener with no closer followed by an ID heading, bare `*` / `*<TAB>`
     lines (not headings) inside and outside blocks, and blocks inside
     drawers and dynamic blocks whose closers lie outside them, and a dynamic-block
-    opener with no closer (paragraph text, verbatim masked).
+    opener with no closer (paragraph text, verbatim masked), and dynamic-block
+    openers whose name follows U+200B (Org whitespace: a keyword) or starts
+    with U+000B / U+2028 (not Org whitespace: a block).
   - `constructs/drawers.org`: property drawers cut off by a heading, with prose
     or a blank line before `:END:`, closed by a lowercase `:end:`, and with a
     property name holding U+1680 (not Org whitespace) before `:END:`.

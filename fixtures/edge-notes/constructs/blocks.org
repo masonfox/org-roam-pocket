@@ -100,3 +100,13 @@ Drawer body [[https://blocks.example.com/drawer-body-kept]]
 
 * Dynamic block opener without a closer
 #+begin: clocktable =[[https://blocks.example.com/unclosed-dblock-verbatim-dropped]]= [[https://blocks.example.com/unclosed-dblock-kept]]
+
+* Dynamic block name after Org whitespace (U+200B)
+#+begin:​ [[https://blocks.example.com/dblock-zwsp-kept]]
+#+end:
+
+* Dynamic block names that are not Org whitespace (U+000B, U+2028)
+#+begin: [[https://blocks.example.com/dblock-vt-dropped]]
+#+end:
+#+begin:  [[https://blocks.example.com/dblock-line-separator-dropped]]
+#+end:
