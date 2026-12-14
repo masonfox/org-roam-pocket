@@ -26,12 +26,67 @@ const FUNCTIONS = ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', '
 const FUNCTION_RE = new RegExp(`(?<![\\w-])(?:${FUNCTIONS.join('|')})\\(`, 'gi');
 
 /**
- * Inside a Tailwind arbitrary value (`[...]`) an underscore stands for a space:
- * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores replaced by
- * spaces, so indices are unchanged.
+ * Index of the `]` that closes the `[` at `start`, counting nested brackets
+ * and ignoring brackets inside quotes; -1 when there is none.
+ */
+function closingBracket(text, start) {
+  let depth = 0;
+  let quote = null;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '[') {
+      depth += 1;
+    } else if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Whether the `[` at `i` opens a Tailwind arbitrary value in a class-like
+ * token: a utility value (`shadow-[...]`), or an arbitrary property
+ * (`[prop:value]`, optionally after a variant such as `md:`) at the start of
+ * a token (start of text, whitespace, a quote or a backtick before it).
+ */
+function opensArbitraryValue(text, i) {
+  const before = i === 0 ? '' : text[i - 1];
+  if (before === '-') return true;
+  const tokenStart = before === '' || /[\s'"`:]/.test(before);
+  return tokenStart && /^\[[a-zA-Z-]+:/.test(text.slice(i));
+}
+
+/**
+ * Inside a Tailwind arbitrary value an underscore stands for a space:
+ * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores (outside quoted
+ * substrings such as `url('/a_b.svg')`) replaced by spaces, so indices are
+ * unchanged. Other bracketed text (`items [#abc_section]`) is left alone.
  */
 function arbitraryValuesSpaced(text) {
-  return text.replace(/\[[^\]]*\]/g, (segment) => segment.replaceAll('_', ' '));
+  const out = text.split('');
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '[' || !opensArbitraryValue(text, i)) continue;
+    const end = closingBracket(text, i);
+    if (end < 0) continue;
+    let quote = null;
+    for (let k = i; k < end; k++) {
+      const ch = text[k];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === "'" || ch === '"') {
+        quote = ch;
+      } else if (ch === '_') {
+        out[k] = ' ';
+      }
+    }
+    i = end;
+  }
+  return out.join('');
 }
 
 /** Every color literal in `text`, as `{ index, literal }`. */
