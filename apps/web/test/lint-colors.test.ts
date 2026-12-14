@@ -98,6 +98,8 @@ describe('local/no-color-literals', () => {
       '    <a href="&#35;add">two</a>',
       '    <a data-target="#abc" style={{ color: "#abc" }}>three</a>',
       '    <a href="#abc def">four</a>',
+      "    <a href={'#abc'} style={{ color: '#abc' }}>five</a>",
+      '    <a href={`#abc`}>six</a>',
       '  </>',
       ');',
     ].join('\n');
@@ -106,6 +108,7 @@ describe('local/no-color-literals', () => {
       [5, '#abc'],
       [5, '#abc'],
       [6, '#abc'],
+      [7, '#abc'],
     ]);
   });
 

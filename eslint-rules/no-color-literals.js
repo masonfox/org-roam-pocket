@@ -105,22 +105,39 @@ export const noColorLiterals = {
       scan(cooked, undefined, node);
     }
 
+    /**
+     * A fragment-only JSX link is not a color: `href="#add"`, `href={'#add'}`
+     * or `href={\`#add\`}` (an untagged template with no expressions). `value`
+     * is the (cooked) string; `expr` is the attribute's value node.
+     */
+    function isFragmentHref(expr, value) {
+      let attr = expr.parent;
+      if (attr?.type === 'JSXExpressionContainer') attr = attr.parent;
+      return (
+        attr?.type === 'JSXAttribute' &&
+        attr.name?.type === 'JSXIdentifier' &&
+        attr.name.name === 'href' &&
+        typeof value === 'string' &&
+        /^#\S*$/.test(value)
+      );
+    }
+
     return {
       // JavaScript / TypeScript
       Literal(node) {
         if (typeof node.value !== 'string') return;
-        // A fragment-only JSX link (`href="#add"`) is not a color.
-        if (
-          node.parent?.type === 'JSXAttribute' &&
-          node.parent.name?.type === 'JSXIdentifier' &&
-          node.parent.name.name === 'href' &&
-          /^#\S*$/.test(node.value)
-        ) {
-          return;
-        }
+        if (isFragmentHref(node, node.value)) return;
         scanString(node, sourceCode.getText(node).slice(1, -1), node.value);
       },
       TemplateElement(node) {
+        const template = node.parent;
+        if (
+          template?.type === 'TemplateLiteral' &&
+          template.expressions.length === 0 &&
+          isFragmentHref(template, node.value?.cooked)
+        ) {
+          return;
+        }
         scanString(node, node.value?.raw, node.value?.cooked);
       },
       JSXText(node) {
