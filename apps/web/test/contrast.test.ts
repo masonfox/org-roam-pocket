@@ -85,6 +85,22 @@ describe('contrast check', () => {
     expect(r.out).toMatch(/FAIL light +--toast-accent on --toast-surface/);
   });
 
+  it('passes and prints an ok line when the toast accent is just above 4.5:1', () => {
+    // eslint-disable-next-line local/no-color-literals -- a deliberately near-threshold test value
+    const accent = '#6D85C4';
+    const surface = /\[data-theme="light"\][^}]*--toast-surface:\s*#([0-9A-Fa-f]{6})/.exec(
+      tokens,
+    )?.[1];
+    expect(surface).toBeDefined();
+    // Just over the minimum, the passing twin of the just-under case above.
+    const ratio = contrast(accent.slice(1), surface!);
+    expect(ratio).toBeGreaterThan(4.5);
+    expect(ratio).toBeLessThan(4.6);
+    const r = check(editToken(tokens, 'light', 'toast-accent', accent));
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(/ok +light +--toast-accent on --toast-surface/);
+  });
+
   it('fails when a status color drops below AA', () => {
     // eslint-disable-next-line local/no-color-literals -- a deliberately below-AA test value
     const r = check(editToken(tokens, 'sepia', 'status-queued', '#B89A60'));
