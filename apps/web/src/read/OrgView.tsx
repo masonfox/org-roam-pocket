@@ -382,7 +382,9 @@ export function OrgBlock({ b }: { b: Block }): ReactNode {
     case 'drawer':
       return (
         <details className="my-3 type-ui text-org-meta" data-org="drawer">
-          <summary className="cursor-pointer font-code text-[0.88em]">:{b.name}:</summary>
+          <summary className="min-h-11 cursor-pointer content-center font-code text-[0.88em]">
+            :{b.name}:
+          </summary>
           <pre className={PRE}>{b.v}</pre>
         </details>
       );

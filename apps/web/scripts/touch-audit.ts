@@ -45,7 +45,7 @@ export async function auditTouchTargets(
 ): Promise<[number, number]> {
   const [measured, small] = await page.evaluate((exemptSelector) => {
     const selector =
-      'a[href], button, input:not([type="radio"]), select, textarea, label:has(input[type="radio"])';
+      'a[href], button, summary, input:not([type="radio"]), select, textarea, label:has(input[type="radio"])';
     const out: string[] = [];
     let n = 0;
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
