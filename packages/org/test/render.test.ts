@@ -1,8 +1,9 @@
 /**
  * Task 4.1: the org-to-view parser. One test per construct in the read-view
  * spec ("Rendered org body", "Links in the body"), the literal fallback, and
- * two invariants over every fixture note: no source line is dropped, and every
- * inline run round-trips to its source text.
+ * two invariants over every fixture note: every source line is accounted for by
+ * a top-level or hidden range, and every inline run round-trips to its source
+ * text. Nested content is checked by explicit source-to-output tests.
  */
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -378,6 +379,38 @@ function inlineRuns(blocks: readonly Block[]): Inline[][] {
   return out;
 }
 
+describe('nested and after-drawer text reaches the tree', () => {
+  it('keeps a dynamic block inside a quote and a footnote inside a list item', () => {
+    const doc = parseOrgDocument(
+      '#+begin_quote\n#+BEGIN: clocktable :scope file\n| cell |\n#+END:\n#+end_quote\n' +
+        '- item\n  [fn:1] a footnote line\n',
+    );
+    const [quote, list] = doc.blocks;
+    expect(quote).toMatchObject({
+      t: 'quote',
+      c: [{ t: 'literal', v: '#+BEGIN: clocktable :scope file\n| cell |\n#+END:' }],
+    });
+    const item = (list as Extract<Block, { t: 'list' }>).items[0]!;
+    expect(inlineSource(item.c)).toBe('item\n[fn:1] a footnote line');
+  });
+
+  it('does not hide visible text right after a heading or file property drawer', () => {
+    const heading = parseOrgDocument(
+      '* H\n:PROPERTIES:\n:ID: h-1\n:END:\nAfter the heading drawer\n',
+    );
+    expect(heading.hidden).toEqual([{ reason: 'properties', from: 1, to: 4 }]);
+    expect(heading.blocks[1]).toMatchObject({ t: 'paragraph', from: 4, to: 5 });
+    expect(inlineSource((heading.blocks[1] as Extract<Block, { t: 'paragraph' }>).c)).toBe(
+      'After the heading drawer',
+    );
+    const file = parseOrgDocument(':PROPERTIES:\n:ID: f-1\n:END:\nAfter the file drawer\n');
+    expect(file.hidden).toEqual([{ reason: 'properties', from: 0, to: 3 }]);
+    expect(file.blocks).toEqual([
+      { t: 'paragraph', c: [{ t: 'text', v: 'After the file drawer' }], from: 3, to: 4 },
+    ]);
+  });
+});
+
 describe('nothing is dropped, over every fixture note', () => {
   const files = [
     ...readCorpus(EDGE).map((f) => ({ ...f, path: `edge-notes/${f.path}` })),
@@ -389,7 +422,7 @@ describe('nothing is dropped, over every fixture note', () => {
   });
 
   it.each(files.map((f) => [f.path, f.text] as const))(
-    '%s: every line is rendered, hidden as metadata, or blank; inline runs round-trip',
+    '%s: range accounting (every line in a top-level block range, a hidden range, or blank); inline runs round-trip',
     (_path, text) => {
       const doc = parseOrgDocument(text);
       expect(uncoveredLines(doc)).toEqual([]);
