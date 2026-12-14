@@ -3,13 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "PWA (Vite, React, Tailwind v4). Shell, tokens and theming from batch 3; CodeMirror 6 arrives in batch 6.",
+  "description": "PWA (Vite, React, Tailwind v4). Shell, tokens and theming from batch 3; read view from batch 4; CodeMirror 6 arrives in batch 6.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "dev:fixtures": "tsx scripts/dev-fixtures.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
-    "screenshots": "vite build && tsx scripts/screenshots.ts"
+    "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",

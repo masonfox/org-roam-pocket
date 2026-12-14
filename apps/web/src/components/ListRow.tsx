@@ -28,11 +28,31 @@ export function ListRow({ title, type, detail, trailing, onSelect, disabled }: L
   );
 }
 
-/** A list of rows with an optional section label. */
-export function RowList({ label, children }: { label?: string; children: ReactNode }) {
+interface RowListProps {
+  label?: string;
+  /** Shown after the label as `Label · N` (Linked from, a MOC's Notes). */
+  count?: number;
+  /** Anchor id for the section heading (outline targets). */
+  id?: string;
+  children: ReactNode;
+}
+
+/** A list of rows with an optional section label and count. */
+export function RowList({ label, count, id, children }: RowListProps) {
   return (
     <section className="mt-6">
-      {label && <h2 className="type-label m-0 mb-1 text-muted uppercase">{label}</h2>}
+      {label && (
+        <h2 id={id} className="type-label m-0 mb-1 scroll-mt-20 text-muted uppercase">
+          {label}
+          {count !== undefined && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span className="sr-only">, </span>
+              <span data-count>{count}</span>
+            </>
+          )}
+        </h2>
+      )}
       <ul className="m-0 list-none border-0 border-t border-solid border-border p-0">{children}</ul>
     </section>
   );

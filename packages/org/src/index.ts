@@ -4,3 +4,4 @@ export { classifyLink, linkDisplayFormat, LINK_ABBREVS, LINK_TYPES } from './lin
 export { readElispString, splitStringAndUnquote } from './aliases';
 export { stringifyPyJson } from './pyjson';
 export { compareCodePoints } from './pycompat';
+export * from './render';

@@ -31,6 +31,17 @@ Invented content only (see the repository README). IDs are synthetic
   - `constructs/file-links.org`: `file+sys` / `file+emacs` in bracket, angle and
     plain form (stored as `file`), and an unknown `file+` prefix (fuzzy).
   - `.dotfile.org`: a hidden file, not indexed.
+- `read-view/`: a small invented garden corpus for the read view (batch 4): a
+  person with aliases and a parent MOC, a MOC with five `* Notes` entries, a
+  note with a table, TODO/DONE headings with planning lines, a quote, missing
+  `roam:` links and an id link to an unknown ID, and journal days that link to
+  them (backlink snippets). Not part of the conformance corpus; it uses only
+  constructs `edge-notes/` covers. The API tests, read-view tests and the
+  batch 4 screenshots run against a fixture remote seeded from it.
+- `render-snapshots/`: the read view's rendered markup of every note in
+  `edge-notes/` and `read-view/` (`apps/web/test/org-render.test.tsx`; update
+  with `npx vitest run apps/web/test/org-render.test.tsx -u`). Kept under
+  `fixtures/` because they carry the fixtures' synthetic IDs.
 - `golden/edge-notes.json`: the indexer's output for `edge-notes/`
   (`npm run golden` regenerates it after an oracle-checked change).
 

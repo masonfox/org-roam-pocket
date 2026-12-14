@@ -1,0 +1,10 @@
+:PROPERTIES:
+:ID:       bbbbbbbb-0000-4000-8000-000000000006
+:END:
+#+title: A Sample Garden Book
+#+created: [2026-11-15 Sun 10:00]
+#+filetags: :literature:
+#+source:
+
+* Quotes :quotes:
+Lent to me by [[id:bbbbbbbb-0000-4000-8000-000000000002][Pat Sample]].

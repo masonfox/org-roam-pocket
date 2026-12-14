@@ -18,3 +18,4 @@ node_modules/
 dist/
 # Screenshot staging and backup directories (removed by the script; never commit)
 docs/screenshots/.batch3-*/
+docs/screenshots/.batch4-*/

@@ -1,0 +1,34 @@
+:PROPERTIES:
+:ID:       bbbbbbbb-0000-4000-8000-000000000003
+:END:
+#+title: Compost basics
+#+created: [2026-11-08 Sun 18:40]
+#+filetags: :garden:soil:
+#+parent: [[id:bbbbbbbb-0000-4000-8000-000000000001][Sample Garden (MOC)]]
+
+Compost is /slow/ cooking for the soil. Balance *greens* and *browns*, keep it
+as damp as a wrung-out sponge, and turn it every week or two. See
+[[roam:Leaf Mould][leaf mould]] for the browns-only version and
+[[https://compost.example.com/guide][an invented guide]].
+
+* Ratios
+| Material      | Type   | Parts |
+|---------------+--------+-------|
+| Grass         | green  |     1 |
+| Dry leaves    | brown  |     2 |
+| Kitchen scraps| green  |     1 |
+
+* TODO Turn the pile :weekly:
+SCHEDULED: <2026-12-16 Wed>
+- [X] Check moisture
+- [ ] Add a layer of =browns=
+- [ ] Ask [[id:bbbbbbbb-0000-4000-8000-000000000002][Pat Sample]] about the sieve
+
+* DONE Build the second bay
+CLOSED: [2026-12-01 Tue 16:05]
+
+* Notes from the book
+#+begin_quote
+Turn the heap and the heap turns you. (an invented line)
+#+end_quote
+Missing link to [[roam:Worm Bin]] and a dangling [[id:bbbbbbbb-0000-4000-8000-000000000099][old note]].
