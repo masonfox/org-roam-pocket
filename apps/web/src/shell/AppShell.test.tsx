@@ -93,6 +93,16 @@ describe('navigation shell', () => {
     expect(screen.getByRole('searchbox', { name: 'Search titles and aliases' })).toBeTruthy();
   });
 
+  it('skip to content keeps the current screen and focuses the main content', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/find';
+    renderApp();
+    await user.click(screen.getByRole('link', { name: 'Skip to content' }));
+    expect(window.location.hash).toBe('#/find');
+    expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
+    expect(document.activeElement).toBe(document.getElementById('main'));
+  });
+
   it('pads the edges that meet the screen with the safe-area insets', () => {
     renderApp();
     const header = document.querySelector('header')!;

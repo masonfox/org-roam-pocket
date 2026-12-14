@@ -39,6 +39,14 @@ export function AppShell({
     <div data-ready className="min-h-dvh bg-surface text-ink lg:flex">
       <a
         href="#main"
+        onClick={(e) => {
+          // A #main fragment would reach the hash router and switch to Today;
+          // move focus to the content instead and leave the route alone.
+          e.preventDefault();
+          const main = document.getElementById('main');
+          main?.focus();
+          main?.scrollIntoView?.();
+        }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-raised focus:p-3 focus:text-ink"
       >
         Skip to content
