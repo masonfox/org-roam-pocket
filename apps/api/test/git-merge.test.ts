@@ -184,6 +184,27 @@ describe('three-way merge and conflict capture (bare remote)', () => {
     expect(await store.get(id!)).toMatchObject({ path: IDEA, mine, theirs, base: original });
   });
 
+  it('a conflict sync keeps the old local commits under a local refs/pocket/backup ref, never pushed', async () => {
+    const app = await clonedApp();
+    const original = appText(IDEA);
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const mine = replaceLine(original, /^#\+title:/, '#+title: Offline title');
+    expect((await app.save(IDEA, mine)).status).toBe('not-synced');
+    const local = await app.head();
+    await r.emacs.commit(IDEA, replaceLine(original, /^#\+title:/, '#+title: Emacs title'));
+    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+
+    expect((await app.sync()).status).toBe('conflict');
+    const refs = (
+      await git(r.appDir, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/pocket/'])
+    ).split('\n');
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toMatch(
+      new RegExp(`^refs/pocket/backup/\\d{8}T\\d{6}Z-${local.slice(0, 12)} ${local}$`),
+    );
+    expect(await git(r.bare, ['ls-remote', r.bare, 'refs/pocket/*'])).toBe('');
+  });
+
   it('sync after a rebase conflict merges a disjoint edit to a second file and captures only the overlapping one', async () => {
     const TOPIC = 'maps/sample_topic.org';
     const app = await clonedApp();

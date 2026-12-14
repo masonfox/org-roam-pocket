@@ -424,8 +424,20 @@ export class NotesRepo {
       conflicts.push({ id, path });
     }
 
-    // Move the local branch back to the common ancestor (kept: nothing in the
-    // work tree is lost, the captured texts are on disk) and fast-forward it.
+    // The local commits leave the branch below, and the replayed texts are only
+    // in memory until the new commit is made: keep them under a durable local
+    // ref first (never pushed: pushes name an explicit refspec).
+    const stamp = this.now()
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d+Z$/, 'Z');
+    await this.gitOk([
+      'update-ref',
+      `refs/pocket/backup/${stamp}-${mineRev.slice(0, 12)}`,
+      mineRev,
+    ]);
+    // Move the local branch back to the common ancestor (reset --keep refuses
+    // rather than drop uncommitted changes) and fast-forward it to the remote.
     await this.gitOk(['reset', '--keep', base]);
     await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
     const writable = localOnly.filter((f) => f.text !== null) as { path: string; text: string }[];
