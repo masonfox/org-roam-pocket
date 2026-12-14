@@ -537,13 +537,19 @@ export class NotesRepo {
     mine: string,
     current: string | null,
     opts: SaveOptions,
-  ): Promise<{ text: string } | { conflictId: string }> {
+  ): Promise<{ text: string | null } | { conflictId: string }> {
     if (opts.baseRev === undefined) return { text: mine };
     const base = await this.readAt(opts.baseRev, path);
-    if (current === null || current === base) return { text: mine };
-    if (mine === base) return { text: current }; // nothing changed on this side
-    const merged = await this.mergeText(base ?? '', mine, current);
-    if (merged !== null) return { text: merged };
+    if (current === null && base !== null) {
+      // Deleted on the other side: an unchanged save keeps it deleted (text
+      // null: nothing to commit); an edited one is a delete/modify conflict.
+      if (mine === base) return { text: null };
+    } else {
+      if (current === null || current === base) return { text: mine };
+      if (mine === base) return { text: current }; // nothing changed on this side
+      const merged = await this.mergeText(base ?? '', mine, current);
+      if (merged !== null) return { text: merged };
+    }
     const theirsRev = await this.head();
     const last = await this.lastCommitTouching(theirsRev, path);
     const conflictId = await this.conflicts.capture({
@@ -581,7 +587,7 @@ export class NotesRepo {
     const resolved = await this.resolveSaveText(path, text, current, opts);
     if ('conflictId' in resolved)
       return { status: 'conflict', conflictId: resolved.conflictId, path };
-    if (current !== resolved.text) {
+    if (resolved.text !== null && current !== resolved.text) {
       await this.writeWorktree(path, resolved.text);
       await this.commit([path], opts);
     }

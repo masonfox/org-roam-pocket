@@ -184,6 +184,24 @@ describe('three-way merge and conflict capture (bare remote)', () => {
     expect(await store.get(id!)).toMatchObject({ path: IDEA, mine, theirs, base: original });
   });
 
+  it('a stale save of a note deleted upstream is a conflict and does not re-create it', async () => {
+    const app = await clonedApp();
+    const baseRev = await app.head();
+    const mine = `${appText(IDEA)}Edited on the phone.\n`;
+    await r.emacs.pull();
+    await git(r.emacs.dir, ['rm', '--quiet', '--', IDEA]);
+    await git(r.emacs.dir, ['commit', '--quiet', '-m', '#desktop: DELETE sample_idea.org']);
+    await git(r.emacs.dir, ['push', '--quiet', 'origin', `${BRANCH}:${BRANCH}`]);
+    const emacsCommit = await remoteHead(r);
+
+    const res = await app.save(IDEA, mine, { baseRev });
+    expect(res).toMatchObject({ status: 'conflict', path: IDEA });
+    expect(await remoteHead(r)).toBe(emacsCommit);
+    expect(await git(r.bare, ['ls-tree', '--name-only', emacsCommit, '--', IDEA])).toBe('');
+    const [id] = await store.list();
+    expect((await store.get(id!))?.theirs).toBeNull();
+  });
+
   it('an unchanged remote file takes the user text without merging', async () => {
     const app = await clonedApp();
     const baseRev = await app.head();
