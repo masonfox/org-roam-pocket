@@ -110,24 +110,37 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
   const surfaces = surfaceColors();
   for (const theme of THEMES) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    // Runs before any page script: saves the theme, then records when data-theme
-    // is first set (and to what) and every paint entry, for the timing check.
+    // Runs before any page script: saves the theme, then records every data-theme
+    // value set on <html> (with its time) until load, and every paint entry.
     await ctx.addInitScript(
       ([key, value]) => {
         window.localStorage.setItem(key, value);
         const w = window as unknown as {
-          __orpTheme?: { value: string | null; at: number };
+          __orpThemes: { value: string | null; at: number }[];
           __orpPaint: Record<string, number>;
         };
+        w.__orpThemes = [];
         w.__orpPaint = {};
-        new MutationObserver((records, observer) => {
+        const observer = new MutationObserver((records) => {
           for (const r of records) {
             const el = r.target as Element;
-            if (el !== document.documentElement || w.__orpTheme) continue;
-            w.__orpTheme = { value: el.getAttribute('data-theme'), at: performance.now() };
-            observer.disconnect();
+            if (el !== document.documentElement) continue;
+            w.__orpThemes.push({ value: el.getAttribute('data-theme'), at: performance.now() });
           }
-        }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-theme'] });
+        });
+        observer.observe(document, {
+          attributes: true,
+          subtree: true,
+          attributeFilter: ['data-theme'],
+        });
+        window.addEventListener('load', () => {
+          for (const r of observer.takeRecords()) {
+            const el = r.target as Element;
+            if (el !== document.documentElement) continue;
+            w.__orpThemes.push({ value: el.getAttribute('data-theme'), at: performance.now() });
+          }
+          observer.disconnect();
+        });
         new PerformanceObserver((list) => {
           for (const e of list.getEntries()) w.__orpPaint[e.name] = e.startTime;
         }).observe({ type: 'paint', buffered: true });
@@ -150,14 +163,14 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
       );
     const got = await page.evaluate(() => {
       const w = window as unknown as {
-        __orpTheme?: { value: string | null; at: number };
+        __orpThemes: { value: string | null; at: number }[];
         __orpPaint: Record<string, number>;
       };
       return {
         theme: document.documentElement.getAttribute('data-theme'),
         bg: getComputedStyle(document.body).backgroundColor,
         surface: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim(),
-        applied: w.__orpTheme ?? null,
+        changes: w.__orpThemes,
         paint: w.__orpPaint,
       };
     });
@@ -168,13 +181,17 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
     const paints = ['first-paint', 'first-contentful-paint']
       .map((name) => [name, got.paint[name]] as const)
       .filter((entry): entry is readonly [string, number] => entry[1] !== undefined);
+    // Every value set before load is the saved theme, the first one lands
+    // before the first paint, and the final attribute is the saved theme.
+    const first = got.changes[0];
     const early =
-      got.applied !== null &&
-      got.applied.value === theme &&
-      paints.every(([, at]) => (got.applied?.at ?? Number.POSITIVE_INFINITY) < at);
+      first !== undefined &&
+      got.changes.every((c) => c.value === theme) &&
+      paints.every(([, at]) => first.at < at) &&
+      got.theme === theme;
     if (!early) {
       throw new Error(
-        `no-flash check failed for ${theme}: theme not applied before first paint: ${JSON.stringify({ applied: got.applied, paint: got.paint })}`,
+        `no-flash check failed for ${theme}: theme not applied (only) before first paint: ${JSON.stringify({ changes: got.changes, final: got.theme, paint: got.paint })}`,
       );
     }
     // Computed colours come back as "rgb(r, g, b)": compare the channels.
@@ -189,7 +206,7 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
       );
     }
     console.log(
-      `no-flash ok: ${theme} (data-theme=${got.theme} at ${got.applied?.at.toFixed(1)}ms, ${paints
+      `no-flash ok: ${theme} (data-theme=${got.theme} at ${first.at.toFixed(1)}ms, ${got.changes.length} change(s), ${paints
         .map(([name, at]) => `${name} ${at.toFixed(1)}ms`)
         .join(', ')}; body ${got.bg})`,
     );
