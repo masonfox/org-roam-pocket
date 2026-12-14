@@ -71,15 +71,16 @@ describe('contrast check', () => {
 
   it('fails and names theme and pair when the toast accent drops below 4.5:1', () => {
     // eslint-disable-next-line local/no-color-literals -- a deliberately below-AA test value
-    const accent = '#6B83C0';
+    const accent = '#6F83C4';
     const surface = /\[data-theme="light"\][^}]*--toast-surface:\s*#([0-9A-Fa-f]{6})/.exec(
       tokens,
     )?.[1];
     expect(surface).toBeDefined();
-    // Just under the minimum, so the test pins the 4.5:1 threshold itself.
+    // Just under the minimum (4.49:1, which check-contrast.py prints rounded as
+    // 4.49 but compares unrounded), so the test pins the 4.5:1 threshold itself.
     const ratio = contrast(accent.slice(1), surface!);
-    expect(ratio).toBeGreaterThan(4.3);
-    expect(ratio).toBeLessThan(4.5);
+    expect(ratio).toBeGreaterThanOrEqual(4.485);
+    expect(ratio).toBeLessThanOrEqual(4.499);
     const r = check(editToken(tokens, 'light', 'toast-accent', accent));
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/FAIL light +--toast-accent on --toast-surface/);
@@ -87,15 +88,15 @@ describe('contrast check', () => {
 
   it('passes and prints an ok line when the toast accent is just above 4.5:1', () => {
     // eslint-disable-next-line local/no-color-literals -- a deliberately near-threshold test value
-    const accent = '#6D85C4';
+    const accent = '#6F83C6';
     const surface = /\[data-theme="light"\][^}]*--toast-surface:\s*#([0-9A-Fa-f]{6})/.exec(
       tokens,
     )?.[1];
     expect(surface).toBeDefined();
-    // Just over the minimum, the passing twin of the just-under case above.
+    // Just over the minimum (4.51:1), the passing twin of the just-under case.
     const ratio = contrast(accent.slice(1), surface!);
-    expect(ratio).toBeGreaterThan(4.5);
-    expect(ratio).toBeLessThan(4.6);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+    expect(ratio).toBeLessThanOrEqual(4.515);
     const r = check(editToken(tokens, 'light', 'toast-accent', accent));
     expect(r.status, r.out).toBe(0);
     expect(r.out).toMatch(/ok +light +--toast-accent on --toast-surface/);
