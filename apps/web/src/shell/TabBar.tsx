@@ -1,4 +1,5 @@
 import { Icon } from '../components/icons';
+import { isPlainClick } from './links';
 import { NAV_ITEMS, type Route } from './nav';
 
 interface TabBarProps {
@@ -26,6 +27,7 @@ export function TabBar({ route, onNavigate }: TabBarProps) {
                 href={`#/${item.route}`}
                 aria-current={current ? 'page' : undefined}
                 onClick={(e) => {
+                  if (!isPlainClick(e)) return;
                   e.preventDefault();
                   onNavigate(item.route);
                 }}

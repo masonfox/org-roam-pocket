@@ -3,6 +3,7 @@ import { TypeLabel } from '../components/TypeLabel';
 import type { SampleNote } from '../sample/sample-notes';
 import { StatusIndicator } from '../sync/StatusIndicator';
 import type { SyncStatus } from '../sync/status';
+import { isPlainClick } from './links';
 import { NAV_ITEMS, type Route } from './nav';
 
 interface SidebarProps {
@@ -35,6 +36,7 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
                   href={`#/${item.route}`}
                   aria-current={current ? 'page' : undefined}
                   onClick={(e) => {
+                    if (!isPlainClick(e)) return;
                     e.preventDefault();
                     onNavigate(item.route);
                   }}
