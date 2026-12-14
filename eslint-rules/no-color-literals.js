@@ -120,6 +120,31 @@ function decodeArbitraryValue(text, out, open, close) {
 }
 
 /**
+ * Blanks out, in `out`, every ID selector (`#` and the name after it) outside
+ * quotes in the bracket `open`..`close`, so a selector variant such as
+ * `[&>#abc_section]` is not scanned for colors.
+ */
+function blankIdSelectors(text, out, open, close) {
+  let quote = null;
+  for (let k = open + 1; k < close; k++) {
+    const ch = text[k];
+    if (quote) {
+      if (ch === '\\') k += 1;
+      else if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '\\') {
+      k += 1;
+    } else if (ch === '#') {
+      let m = k + 1;
+      while (m < close && /[\w-]/.test(text[m])) m += 1;
+      for (let n = k; n < m; n++) out[n] = ' ';
+      k = m - 1;
+    }
+  }
+}
+
+/**
  * Inside a Tailwind arbitrary value an underscore stands for a space:
  * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores decoded, so
  * indices are unchanged. The text is split into class-like tokens (at
@@ -129,7 +154,9 @@ function decodeArbitraryValue(text, out, open, close) {
  * segment (one followed by a top-level `:`) is judged on its own, whatever the
  * last segment is: its bracket is decoded when it is an arbitrary variant
  * (`[&>p]`, `[@media...]`, `[:hover]`) or follows a variant name ending in
- * `-` (`has-[...]`, `supports-[color:_#abc]:block`). Other bracketed text
+ * `-` (`has-[...]`, `supports-[color:_#abc]:block`); in a selector variant
+ * (neither a declaration nor an at-rule) ID selectors are blanked out first,
+ * so `[&>#abc_section]:block` reports nothing. Other bracketed text
  * (`items [#abc_section]`) is left alone.
  */
 function arbitraryValuesSpaced(text) {
@@ -166,7 +193,14 @@ function arbitraryValuesSpaced(text) {
       const namedVariant = /^[A-Za-z0-9/.-]*[A-Za-z][A-Za-z0-9/.-]*-$/.test(
         text.slice(variantStart, open),
       );
-      if (arbitraryVariant || namedVariant) decodeArbitraryValue(text, out, open, close);
+      if (!arbitraryVariant && !namedVariant) continue;
+      // A selector variant (`[&>#abc_section]`, `has-[#abc]`) names IDs, not
+      // colors; a declaration (`supports-[color:_#abc]`) or an at-rule
+      // (`[@supports(...)]`) may carry a color.
+      const declaration = /^\[-*[A-Za-z0-9][A-Za-z0-9-]*:/.test(text.slice(open));
+      const atRule = text[open + 1] === '@';
+      if (!declaration && !atRule) blankIdSelectors(text, out, open, close);
+      decodeArbitraryValue(text, out, open, close);
     }
     const own = brackets.find(([open]) => open >= segmentStart);
     if (own && lastSegmentIsArbitrary(text, segmentStart, own[0])) {
