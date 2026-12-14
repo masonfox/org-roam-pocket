@@ -77,6 +77,15 @@ describe('local/no-color-literals', () => {
     ]);
   });
 
+  it('lints .jsx files too, parsing their JSX', async () => {
+    const [result] = await eslint.lintText(
+      "export const X = () => <div style={{ color: '#fff' }} />;\n",
+      { filePath: 'apps/web/src/inline.jsx' },
+    );
+    expect(result!.messages.filter((m) => m.fatal)).toEqual([]);
+    expect(colorErrors(result!).map((e) => e.message.match(/'([^']+)'/)?.[1])).toEqual(['#fff']);
+  });
+
   it('passes token-only TSX and CSS', async () => {
     for (const rel of [
       'apps/web/test/lint-fixtures/clean.tsx',

@@ -7,7 +7,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import local from './eslint-rules/no-color-literals.js';
 
-const CODE = ['**/*.{js,mjs,cjs,ts,mts,cts,tsx}'];
+const CODE = ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'];
 /** The only file allowed to define colors (theming spec, "No literal colors"). */
 export const TOKEN_FILE = 'apps/web/src/styles/tokens.css';
 
