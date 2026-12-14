@@ -273,6 +273,73 @@ async function checkSkipLink(browser: Browser, base: string): Promise<void> {
  * nothing was measured fails.
  */
 /**
+ * A sheet with tall content stays inside the viewport (story page, 390x844):
+ * its top, heading and Close button are on screen, and only the content
+ * scrolls, down to the last row.
+ */
+async function checkTallSheet(browser: Browser, base: string): Promise<void> {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+  });
+  const page = await ctx.newPage();
+  await page.goto(base + '/stories.html');
+  await page.waitForSelector('[data-ready]');
+  await page.getByRole('button', { name: 'Open the sheet' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
+  await dialog.waitFor();
+  const got = await page.evaluate(() => {
+    const d = document.querySelector<HTMLElement>('[role="dialog"]');
+    const list = d?.querySelector('ul');
+    const row = list?.querySelector('li');
+    if (!d || !list || !row) return null;
+    for (let i = 0; i < 60; i++) list.appendChild(row.cloneNode(true));
+    const last = list.lastElementChild as HTMLElement;
+    last.setAttribute('data-last-row', '');
+    const scroller = d.querySelector<HTMLElement>('[data-sheet-content]');
+    const heading = d.querySelector('h2');
+    const close = d.querySelector('button[aria-label="Close"]');
+    if (!scroller || !heading || !close) return null;
+    const vh = window.innerHeight;
+    // No named helper functions in here: tsx would wrap them in __name(), which
+    // does not exist in the page.
+    const [headingOn, closeOn] = [heading, close].map(
+      (el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= vh,
+    );
+    const before = {
+      dialogTop: d.getBoundingClientRect().top,
+      heading: headingOn === true,
+      close: closeOn === true,
+      scrollable: scroller.scrollHeight > scroller.clientHeight,
+    };
+    scroller.scrollTop = scroller.scrollHeight;
+    const box = scroller.getBoundingClientRect();
+    const lr = last.getBoundingClientRect();
+    return {
+      ...before,
+      lastRowVisible: lr.top >= box.top - 0.5 && lr.bottom <= box.bottom + 0.5 && lr.bottom <= vh,
+      headingAfterScroll:
+        heading.getBoundingClientRect().top >= 0 && heading.getBoundingClientRect().bottom <= vh,
+    };
+  });
+  await ctx.close();
+  if (
+    !got ||
+    got.dialogTop < 0 ||
+    !got.heading ||
+    !got.close ||
+    !got.scrollable ||
+    !got.lastRowVisible ||
+    !got.headingAfterScroll
+  ) {
+    throw new Error(`tall-sheet check failed: ${JSON.stringify(got)}`);
+  }
+  console.log(
+    `tall sheet ok: top ${got.dialogTop.toFixed(1)}px, heading and Close on screen, content scrolls to the last row`,
+  );
+}
+
+/**
  * Focuses the skip link from the keyboard (the first Tab on a fresh page) and
  * measures it while visible: it must be at least 44 by 44 CSS px too.
  */
@@ -387,6 +454,7 @@ async function main(): Promise<void> {
     await checkNoFlash(browser, base);
     await checkBreakpoint(browser, base);
     await checkSkipLink(browser, base);
+    await checkTallSheet(browser, base);
     let touchFailures = 0;
     let touchMeasured = 0;
     for (const shot of SHOTS) {
