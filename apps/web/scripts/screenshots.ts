@@ -267,10 +267,35 @@ async function checkSkipLink(browser: Browser, base: string): Promise<void> {
 /**
  * Measures every visible interactive control on the page: each hit area must be
  * at least 44 by 44 CSS px (theming spec, "Touch target"). Only controls that are
- * not rendered (display none, visibility hidden, no boxes) or visually hidden
- * for screen readers (`sr-only`, a zero clip; the skip link before it is
- * focused) are skipped; a page where nothing was measured fails.
+ * not rendered (no boxes, visibility hidden) or visually hidden by computed
+ * style (the element or an ancestor clipped to rect(0 0 0 0) or inset(50%), as
+ * `sr-only` does; the skip link before it is focused) are skipped; a page where
+ * nothing was measured fails.
  */
+/**
+ * Focuses the skip link from the keyboard (the first Tab on a fresh page) and
+ * measures it while visible: it must be at least 44 by 44 CSS px too.
+ */
+async function auditFocusedSkipLink(page: Page, label: string): Promise<number> {
+  await page.keyboard.press('Tab');
+  const got = await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    const r = el?.getBoundingClientRect();
+    return { text: el?.textContent?.trim() ?? '', width: r?.width ?? 0, height: r?.height ?? 0 };
+  });
+  if (got.text !== 'Skip to content') {
+    console.error(`skip link not focused by the first Tab on ${label}: "${got.text}"`);
+    return 1;
+  }
+  if (got.width < 43.5 || got.height < 43.5) {
+    console.error(
+      `touch target under 44px on ${label}: focused skip link ${got.width.toFixed(1)}x${got.height.toFixed(1)}`,
+    );
+    return 1;
+  }
+  return 0;
+}
+
 async function auditTouchTargets(page: Page, label: string): Promise<[number, number]> {
   const [measured, small] = await page.evaluate(() => {
     const selector =
@@ -278,13 +303,16 @@ async function auditTouchTargets(page: Page, label: string): Promise<[number, nu
     const out: string[] = [];
     let n = 0;
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
-      const style = getComputedStyle(el);
-      if (el.getClientRects().length === 0 || style.visibility === 'hidden') continue;
-      const srOnly =
-        el.closest('.sr-only') !== null ||
-        /^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(style.clip) ||
-        style.clipPath === 'inset(50%)';
-      if (srOnly) continue;
+      if (el.getClientRects().length === 0 || getComputedStyle(el).visibility === 'hidden') {
+        continue;
+      }
+      let clipped = false;
+      for (let e: Element | null = el; e && !clipped; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        clipped =
+          /^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(s.clip) || s.clipPath === 'inset(50%)';
+      }
+      if (clipped) continue;
       const r = el.getBoundingClientRect();
       n += 1;
       if (r.width < 43.5 || r.height < 43.5) {
@@ -384,6 +412,10 @@ async function main(): Promise<void> {
       const [measured, failed] = await auditTouchTargets(page, shot.file);
       touchMeasured += measured;
       touchFailures += failed;
+      if (!shot.path.startsWith('/stories')) {
+        touchFailures += await auditFocusedSkipLink(page, shot.file);
+        touchMeasured += 1;
+      }
       await ctx.close();
       console.log(`captured ${shot.file}`);
     }

@@ -48,7 +48,7 @@ export function AppShell({
           document.getElementById('main')?.focus({ preventScroll: true });
           window.scrollTo({ top: 0 });
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-raised focus:p-3 focus:text-ink"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:inline-flex focus:min-h-11 focus:min-w-11 focus:items-center focus:rounded-md focus:bg-raised focus:p-3 focus:text-ink"
       >
         Skip to content
       </a>
