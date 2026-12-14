@@ -21,6 +21,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  readdir,
   realpath,
   rename,
   rm,
@@ -319,6 +320,19 @@ export class NotesRepo {
           await this.git(['rebase', '--abort']);
         }
         return;
+      }
+      // Something other than an empty directory is in the way: fail before
+      // downloading anything (git clone itself refused this case up front).
+      if (
+        existsSync(this.dir) &&
+        (!(await lstat(this.dir)).isDirectory() || (await readdir(this.dir)).length > 0)
+      ) {
+        this.fail('repository unavailable');
+        throw new GitError('clone', {
+          code: 128,
+          stdout: '',
+          stderr: 'fatal: the notes directory is not empty and not a git repository',
+        });
       }
       // Clone into a temporary sibling and move it into place only on success:
       // a clone killed by the time limit leaves a partial .git behind, which

@@ -5,7 +5,7 @@
  * with a fast-forward push, push retries, and an unpushed commit surviving a
  * restart.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -13,6 +13,7 @@ import { formatCommitTime, commitMessage, commitTag } from '../src/git/message';
 import {
   assertNotePath,
   classifyFailure,
+  GitError,
   isRetryablePushFailure,
   MemoryConflictSink,
   NotesRepo,
@@ -229,6 +230,28 @@ describe('git layer against a local bare remote (fixtures/edge-notes)', () => {
       await server.close();
     }
   }, 15_000);
+
+  it('refuses to clone over a non-empty directory without downloading anything', async () => {
+    mkdirSync(r.appDir, { recursive: true });
+    writeFileSync(join(r.appDir, 'stray.txt'), 'left here by hand\n');
+    // A remote that never answers: starting the clone would stall past the test timeout.
+    const server = await hangingServer();
+    try {
+      const app = appRepo({ remote: server.url });
+      const err: unknown = await app.ensureClone().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(GitError); // server.ts maps GitError to 502
+      expect((err as GitError).failure).toBe('repository unavailable');
+      expect(app.lastError?.cause).toBe('repository unavailable');
+      expect(app.cloned).toBe(false);
+      expect(readFileSync(join(r.appDir, 'stray.txt'), 'utf8')).toBe('left here by hand\n');
+      expect(readdirSync(dirname(r.appDir)).filter((n) => n.includes('.clone-'))).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
 
   it('commits as the app identity with a #pocket: message and pushes as a fast-forward', async () => {
     const app = await clonedApp();
