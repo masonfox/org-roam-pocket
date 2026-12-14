@@ -96,14 +96,32 @@ function generate(n: number, body: (i: number) => string): string {
 describe('GET /api/search', () => {
   it('groups by note, ordered, ≤3 marked snippets', async () => {
     await start();
-    // One note that mentions pumpkins in its title and five sections, one that mentions them once.
-    const sections = Array.from(
-      { length: 5 },
-      (_, i) => `* Bed ${i + 1}\nPumpkins grow here, pumpkins everywhere.\n`,
-    ).join('');
+    // One note with five matching sections of clearly separated relevance, one that mentions pumpkins once.
     await r!.emacs.commit(
       'permanent/pumpkin_patch.org',
-      `:PROPERTIES:\n:ID:       pumpkin-patch-test-id\n:END:\n#+title: Pumpkin patch\n\nAll about pumpkins.\n\n${sections}`,
+      [
+        ':PROPERTIES:',
+        ':ID:       pumpkin-patch-test-id',
+        ':END:',
+        '#+title: Pumpkin patch',
+        '',
+        'All about the patch.',
+        '',
+        '* Bed 1',
+        'Along the fence there is a single pumpkin seedling beside the beans, the chard, the leeks and the onions.',
+        '* Giant pumpkins',
+        ':PROPERTIES:',
+        ':ID:       giant-pumpkins-test-id',
+        ':END:',
+        'Pumpkins, pumpkins, pumpkins.',
+        '* Bed 3',
+        'The far corner holds squash, melons, gourds, courgettes, cucumbers and, somewhere at the back, one pumpkin vine.',
+        '* Bed 4',
+        'Pumpkins grow here, pumpkins everywhere.',
+        '* Bed 5',
+        'Only carrots here.',
+        '',
+      ].join('\n'),
     );
     await r!.emacs.commit(
       'permanent/autumn_list.org',
@@ -134,10 +152,13 @@ describe('GET /api/search', () => {
         expect(h.snippet.map((s) => s.text).join('')).not.toMatch(/[<>\uE000\uE001]/u);
       }
     }
-    // Headed hits carry the heading text and its ordinal.
-    for (const h of patch!.hits.filter((x) => x.heading !== null)) {
-      expect(h.heading).toBe(`Bed ${h.headingIx + 1}`);
-    }
+    // The three best sections, best first: the ID-bearing heading (title and body),
+    // the file preamble (title only), then the denser of the body-only beds.
+    expect(patch!.hits.map((h) => [h.heading, h.headingIx, h.nodeId])).toEqual([
+      ['Giant pumpkins', 1, 'giant-pumpkins-test-id'],
+      [null, -1, 'pumpkin-patch-test-id'],
+      ['Bed 4', 3, 'pumpkin-patch-test-id'],
+    ]);
   });
 
   it('spec: roadmap matches two notes', async () => {
