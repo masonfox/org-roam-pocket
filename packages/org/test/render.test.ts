@@ -8,6 +8,7 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  foldKey,
   formatCreated,
   inlineSource,
   inlineText,
@@ -508,6 +509,37 @@ describe('large and adversarial input', () => {
       expect(performance.now() - start).toBeLessThan(1500);
       expect(doc.blocks.map((b) => b.t)).toEqual(['paragraph']);
     }
+  });
+
+  it('parses distinct same-length non-ASCII unclosed openers with non-matching closers in linear time', () => {
+    const n = 8_000;
+    const name = (i: number) => String.fromCharCode(0x4e00 + i);
+    const openers = Array.from({ length: n }, (_, i) => `#+begin_${name(i)}\n`).join('');
+    const closers = Array.from({ length: n }, (_, i) => `#+end_${name(n + i)}\n`).join('');
+    const start = performance.now();
+    const doc = parseOrgDocument(`A paragraph.\n${openers}${closers}`);
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(doc.blocks.map((b) => b.t)).toEqual(['paragraph']);
+  });
+
+  it('gives every pair of BMP code points equal under an iu match the same block-name key', () => {
+    let all = '';
+    for (let i = 0; i < 0x10000; i++) if (i < 0xd800 || i > 0xdfff) all += String.fromCharCode(i);
+    // A code point outside this set only matches itself under `iu`, so every
+    // matching pair has a member here; each member is matched against all.
+    const cased = Array.from(all).filter(
+      (c) => /\p{CWCM}|\p{CWCF}/u.test(c) || c.toLowerCase() !== c || c.toUpperCase() !== c,
+    );
+    const bad: string[] = [];
+    for (const c of cased) {
+      const re = new RegExp(c.replace(/[\\^$.*+?()[\]{}|/-]/gu, '\\$&'), 'giu');
+      for (const [d] of all.matchAll(re)) {
+        if (foldKey(d) !== foldKey(c)) bad.push(`${c} ${d}`);
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(foldKey('一')).not.toBe(foldKey('丁'));
+    expect(foldKey('QUOTE')).toBe(foldKey('quote'));
   });
 
   it('matches block closers case-insensitively and stops at headings, as before', () => {

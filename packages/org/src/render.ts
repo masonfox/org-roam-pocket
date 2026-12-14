@@ -444,15 +444,35 @@ function propertyDrawer(
 /** Any `#+end_NAME` line; the capture is exactly the text a closer for NAME matches. */
 const END_ANY_RE = /^[ \t]*#\+end_(\S+)[ \t]*$/iu;
 
+/** Simple case folds that upper- then lower-casing one code point misses. */
+const FOLD_EXTRA = new Map([
+  ['\u1FD3', '\u0390'],
+  ['\u1FE3', '\u03B0'],
+  ['\uFB05', '\uFB06'],
+]);
+
+const oneCodePoint = (s: string) =>
+  s.length === 1 || (s.length === 2 && (s.codePointAt(0) ?? 0) > 0xffff);
+
+/** One code point's key: its upper case's lower case where each is one code point. */
+function foldChar(c: string): string {
+  if (c < '\u0080') return c.toLowerCase();
+  const extra = FOLD_EXTRA.get(c);
+  if (extra) return extra;
+  const upper = c.toUpperCase();
+  const base = oneCodePoint(upper) ? upper : c;
+  const lower = base.toLowerCase();
+  return oneCodePoint(lower) ? lower : base;
+}
+
 /**
  * A grouping key for block names: names a case-insensitive (`iu`) match can
- * pair always share it (simple case folding keeps the code point count; only
- * U+017F and U+212A fold to ASCII). Group members are still checked exactly.
+ * pair always share it (simple case folding keeps the code point count, and
+ * each code point's key is shared by everything it matches); distinct names
+ * almost always differ. Group members are still checked exactly.
+ * Exported for tests.
  */
-const foldKey = (name: string) =>
-  Array.from(name, (c) =>
-    c === '\u017F' ? 's' : c === '\u212A' ? 'k' : c < '\u0080' ? c.toLowerCase() : '\u0080',
-  ).join('');
+export const foldKey = (name: string) => Array.from(name, foldChar).join('');
 
 /**
  * Where headings and closers are in one run of lines, built once per run so
