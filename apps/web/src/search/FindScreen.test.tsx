@@ -412,6 +412,31 @@ describe('full text (AC18)', () => {
     expect(onOpen).toHaveBeenLastCalledWith(fx.idOf('Raised bed layout'));
   });
 
+  it('snippet opens the note at its heading through the app route', async () => {
+    // jsdom has no scrollIntoView: record the text of each element scrolled to.
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent ?? '');
+    };
+    try {
+      renderApp();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('radio', { name: 'Full text' }));
+      await user.type(field(), 'roadmap');
+      await screen.findByRole('heading', { name: '2 notes' });
+      const beds = groups().find((g) => g.textContent?.includes('Raised bed layout'))!;
+      await user.click(beds.querySelector<HTMLButtonElement>('[data-snippet]')!);
+      await waitFor(() =>
+        expect(window.location.hash).toBe(`#/note/${fx.idOf('Raised bed layout')}?h=0`),
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Raised bed layout' });
+      await waitFor(() => expect(scrolled).toEqual(['Next season']));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('full text error shows retry', async () => {
     const search = vi
       .fn<NotesApi['search']>()
