@@ -29,6 +29,13 @@ describe('StatusIndicator', () => {
     expect(dot.className).toContain('size-1.5');
     expect(dot.className).toContain('bg-status-saved');
     expect(screen.getByText('Saved').className).toContain('sr-only');
+    // No hover tooltip either: Saved is the dot and nothing more.
+    expect((container.firstElementChild as HTMLElement).hasAttribute('title')).toBe(false);
+  });
+
+  it('keeps the hover title for the other states', () => {
+    const { container } = render(<StatusIndicator status={{ kind: 'saving' }} />);
+    expect((container.firstElementChild as HTMLElement).getAttribute('title')).toBe('Saving');
   });
 
   it.each(ALL.filter((s) => s.kind !== 'saved'))('shows a visible label for $kind', (status) => {

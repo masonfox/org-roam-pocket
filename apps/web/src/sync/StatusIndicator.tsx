@@ -58,7 +58,7 @@ export function StatusIndicator({ status, onOpen, className = '' }: StatusIndica
     );
   }
   return (
-    <span data-status={status.kind} className={`${base} px-2`} title={label}>
+    <span data-status={status.kind} className={`${base} px-2`} {...(quiet ? {} : { title: label })}>
       <span className="sr-only">Sync status: </span>
       {content}
     </span>
