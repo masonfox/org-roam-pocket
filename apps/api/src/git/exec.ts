@@ -82,13 +82,14 @@ export function runGit(args: readonly string[], opts: RunOptions): Promise<GitRe
     const child = spawn('git', argv, {
       cwd: opts.cwd,
       env: gitEnv(opts),
-      stdio: ['pipe', 'pipe', 'pipe'],
+      // stdin only when there is input: git may exit before reading an unused pipe.
+      stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout.on('data', (b: Buffer) => out.push(b));
-    child.stderr.on('data', (b: Buffer) => err.push(b));
+    child.stdout?.on('data', (b: Buffer) => out.push(b));
+    child.stderr?.on('data', (b: Buffer) => err.push(b));
     child.on('error', reject);
     child.on('close', (code) =>
       resolve({
@@ -97,7 +98,12 @@ export function runGit(args: readonly string[], opts: RunOptions): Promise<GitRe
         stderr: Buffer.concat(err).toString('utf8'),
       }),
     );
-    child.stdin.end(opts.input ?? '');
+    if (child.stdin) {
+      // A git that exits without reading all of stdin closes the pipe (EPIPE):
+      // its exit code and stderr already say what happened.
+      child.stdin.on('error', () => undefined);
+      child.stdin.end(opts.input);
+    }
   });
 }
 
