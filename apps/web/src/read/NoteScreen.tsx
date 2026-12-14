@@ -104,6 +104,8 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
   const title = (note.level === 0 && doc.title) || fileNode.title || doc.title;
   const outline = outlineOf(doc);
   const replace = new Map<Block, ReactNode>();
+  // A map without a Notes heading shows its empty state after the body.
+  let mocEmpty: ReactNode = null;
   if (fileNode.type === 'moc') {
     const moc = mocEntries(doc);
     if (moc.heading && moc.heading.t === 'heading') {
@@ -123,6 +125,8 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
         const rest = list.items.filter((_, n) => !entryItems.includes(n));
         replace.set(list, rest.length > 0 ? <OrgBlock b={{ ...list, items: rest }} /> : null);
       }
+    } else {
+      mocEmpty = <MocEntries entries={[]} lookup={lookup} anchor={null} onOpen={onOpen} />;
     }
   }
   const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();
@@ -150,6 +154,7 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
           {mode === 'read' ? (
             <div data-note-body className="type-body text-ink">
               <OrgBlocks blocks={doc.blocks} replace={replace} />
+              {mocEmpty}
             </div>
           ) : (
             <EmptyState

@@ -3,6 +3,7 @@ import type { Block, MocEntry } from '@org-roam-pocket/org';
 import type { BacklinkRowData } from '../api/client';
 import { BacklinkRow } from '../components/BacklinkRow';
 import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
 import { ListRow, RowList } from '../components/ListRow';
 import type { NoteLookup } from './lookup';
 
@@ -36,10 +37,13 @@ export function Backlinks({
   );
 }
 
+export const MOC_EMPTY = 'This map has no notes yet.';
+
 /**
  * A MOC's `* Notes` entries as a counted list of rows with type labels
  * (read-view spec, "MOC read view"). "Add a note to this map" needs the link
  * picker (batch 7) and two-sided MOC linking (batch 12): disabled until then.
+ * A map without entries shows the shared empty state with the same action.
  */
 export function MocEntries({
   entries,
@@ -49,12 +53,20 @@ export function MocEntries({
 }: {
   entries: readonly MocEntry[];
   lookup: NoteLookup;
-  anchor: string;
+  /** The Notes heading's anchor (outline target); null when the map has none. */
+  anchor: string | null;
   onOpen: (id: string) => void;
 }) {
+  if (entries.length === 0) {
+    return (
+      <section data-moc-entries className="mt-6 scroll-mt-20" {...(anchor ? { id: anchor } : {})}>
+        <EmptyState message={MOC_EMPTY} action={<AddToMap />} />
+      </section>
+    );
+  }
   return (
     <div data-moc-entries>
-      <RowList label="Notes" count={entries.length} id={anchor}>
+      <RowList label="Notes" count={entries.length} {...(anchor ? { id: anchor } : {})}>
         {entries.map((e, i) => {
           const node = lookup.byId(e.id);
           const detail = node ? e.note : `Not found${e.note ? ` · ${e.note}` : ''}`;
@@ -71,19 +83,28 @@ export function MocEntries({
         })}
       </RowList>
       <div className="mt-3">
-        <Button
-          variant="secondary"
-          disabled
-          aria-describedby="moc-add-later"
-          className="w-full sm:w-auto"
-        >
-          Add a note to this map
-        </Button>
-        <p id="moc-add-later" className="type-ui m-0 mt-1.5 text-muted">
-          Linking notes to a map arrives in a later build.
-        </p>
+        <AddToMap />
       </div>
     </div>
+  );
+}
+
+/** "Add a note to this map", disabled until linking lands, with its explanation. */
+function AddToMap() {
+  return (
+    <>
+      <Button
+        variant="secondary"
+        disabled
+        aria-describedby="moc-add-later"
+        className="w-full sm:w-auto"
+      >
+        Add a note to this map
+      </Button>
+      <p id="moc-add-later" className="type-ui m-0 mt-1.5 text-muted">
+        Linking notes to a map arrives in a later build.
+      </p>
+    </>
   );
 }
 

@@ -11,6 +11,7 @@ import { installDialogPolyfill } from '../test-utils';
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE, lookup, renderNote } from './note-fixture';
+import { MOC_EMPTY } from './Sections';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -111,5 +112,50 @@ describe('MOC Notes section', () => {
     expect(within(body).getByText('Between lists.')).toBeTruthy();
     // The entries are not repeated as body links.
     expect(within(body).queryByRole('link', { name: /Pond/u })).toBeNull();
+  });
+});
+
+describe('empty MOC', () => {
+  async function renderMap(text: string) {
+    const note: NoteResponse = {
+      ...NOTE,
+      id: 'map-2',
+      title: 'Empty Map',
+      file: 'moc/empty_map.org',
+      type: 'moc',
+      text: `#+title: Empty Map\n\n${text}`,
+      backlinks: [],
+    };
+    const mapApi: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote: () => Promise.resolve(note),
+    };
+    render(<NoteScreen id="map-2" api={mapApi} lookup={lookup} onOpen={() => undefined} />);
+    await screen.findByRole('heading', { level: 1, name: 'Empty Map' });
+  }
+
+  function expectEmptyState() {
+    const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
+    expect(within(moc).getByText(MOC_EMPTY)).toBeTruthy();
+    const add = within(moc).getByRole('button', { name: 'Add a note to this map' });
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    expect(add.getAttribute('aria-describedby')).toBe('moc-add-later');
+    expect(document.getElementById('moc-add-later')!.textContent).toBe(
+      'Linking notes to a map arrives in a later build.',
+    );
+  }
+
+  it('a Notes heading without entries shows the empty state', async () => {
+    await renderMap('Intro text.\n\n* Notes\n\n* Later\n');
+    expectEmptyState();
+    expect(
+      within(document.querySelector('[data-moc-entries]')!).queryByRole('listitem'),
+    ).toBeNull();
+  });
+
+  it('a map without a Notes heading shows the empty state after the body', async () => {
+    await renderMap('Only some intro text.\n');
+    expectEmptyState();
+    expect(screen.getByText('Only some intro text.')).toBeTruthy();
   });
 });
