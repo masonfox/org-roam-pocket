@@ -38,6 +38,19 @@ function editToken(css: string, theme: string, name: string, value: string): str
   return css.slice(0, start) + edited + css.slice(end);
 }
 
+/** WCAG 2 contrast ratio of two `rrggbb` colours. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [r = 0, g = 0, bl = 0] = [0, 2, 4].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 describe('contrast check', () => {
   it('passes on the shipped tokens and prints the toast pairs', () => {
     const r = check(tokens);
@@ -54,6 +67,22 @@ describe('contrast check', () => {
     const r = check(editToken(tokens, 'dark', 'toast-ink', '#8A8885'));
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/FAIL dark +--toast-ink on --toast-surface/);
+  });
+
+  it('fails and names theme and pair when the toast accent drops below 4.5:1', () => {
+    // eslint-disable-next-line local/no-color-literals -- a deliberately below-AA test value
+    const accent = '#6B83C0';
+    const surface = /\[data-theme="light"\][^}]*--toast-surface:\s*#([0-9A-Fa-f]{6})/.exec(
+      tokens,
+    )?.[1];
+    expect(surface).toBeDefined();
+    // Just under the minimum, so the test pins the 4.5:1 threshold itself.
+    const ratio = contrast(accent.slice(1), surface!);
+    expect(ratio).toBeGreaterThan(4.3);
+    expect(ratio).toBeLessThan(4.5);
+    const r = check(editToken(tokens, 'light', 'toast-accent', accent));
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/FAIL light +--toast-accent on --toast-surface/);
   });
 
   it('fails when a status color drops below AA', () => {
