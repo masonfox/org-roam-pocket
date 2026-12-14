@@ -104,7 +104,12 @@ export function FindScreen({
   const online = useOnline();
   const q = query.trim();
   const nodes = index?.nodes;
-  const titles = useMemo(() => (nodes ? titleSearch(nodes, q, filter) : null), [nodes, q, filter]);
+  // Full text with a query neither shows title results nor counts them: skip the ranking.
+  const needsTitles = mode === 'titles' || q === '';
+  const titles = useMemo(
+    () => (nodes && needsTitles ? titleSearch(nodes, q, filter) : null),
+    [nodes, needsTitles, q, filter],
+  );
   const textOn = mode === 'text' && online && q !== '';
   const { result: text, showMore, retry } = useFullText(api, q, textOn);
 

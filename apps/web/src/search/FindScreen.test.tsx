@@ -20,7 +20,14 @@ import { recentNotes } from '../read/recent';
 import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
+import { titleSearch } from '@org-roam-pocket/org';
 import { CREATE_LATER, FindScreen, NEEDS_CONNECTION } from './FindScreen';
+
+// The real title search, wrapped so a test can see when Find runs it.
+vi.mock('@org-roam-pocket/org', async (importOriginal) => {
+  const org = await importOriginal<typeof import('@org-roam-pocket/org')>();
+  return { ...org, titleSearch: vi.fn(org.titleSearch) };
+});
 
 let fx: FixtureApi;
 let index: IndexSnapshot;
@@ -340,6 +347,23 @@ describe('full text (AC18)', () => {
     expect(await screen.findByText('Full-text search failed.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: /^\d+ notes?$/u })).toBeTruthy();
+  });
+
+  it('typing in full text skips the title search', async () => {
+    const { user } = renderFind();
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    const ranked = vi.mocked(titleSearch).mock.calls.length;
+    await user.type(field(), 'roadmap');
+    await screen.findByRole('heading', { name: '2 notes' });
+    expect(
+      vi
+        .mocked(titleSearch)
+        .mock.calls.slice(ranked)
+        .map(([, q]) => q),
+    ).toEqual([]);
+    // Back in Titles the query is ranked on the device again.
+    await user.click(screen.getByRole('radio', { name: 'Titles' }));
+    expect(vi.mocked(titleSearch)).toHaveBeenLastCalledWith(expect.anything(), 'roadmap', 'All');
   });
 
   it('stale results stay at full opacity while the next query is pending', async () => {
