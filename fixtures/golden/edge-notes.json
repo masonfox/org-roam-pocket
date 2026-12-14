@@ -309,6 +309,36 @@
    "dest": "//blocks.example.com/later-node-kept",
    "source": "aaaaaaaa-0000-4000-8000-000000000041",
    "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/after-blank",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/after-prose",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/cut-off",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/prose",
+   "source": "aaaaaaaa-0000-4000-8000-000000000050",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/valid",
+   "source": "aaaaaaaa-0000-4000-8000-000000000052",
+   "type": "https"
+  },
+  {
+   "dest": "//drawers.example.com/lowercase-end",
+   "source": "aaaaaaaa-0000-4000-8000-000000000055",
+   "type": "https"
   }
  ],
  "nodes": [
@@ -615,6 +645,33 @@
    ],
    "tags": [],
    "title": "Node after the unmatched opener"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000050",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "Property drawer edge cases"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000052",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Valid node after a damaged drawer"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/drawers.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000055",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Drawer closed by a lowercase end"
   }
  ]
 }

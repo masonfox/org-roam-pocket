@@ -67,6 +67,31 @@ describe('file nodes and heading nodes', () => {
   it('treats an unterminated drawer as no drawer', () => {
     expect(nodes(org(':PROPERTIES:', ':ID: f1'))).toEqual([]);
   });
+
+  it('rejects a drawer at its first non-property line (heading, blank line or prose)', () => {
+    const head = [':PROPERTIES:', ':ID: f1', ':END:'];
+    const cutOff = org(
+      ...head,
+      '* Damaged',
+      ':PROPERTIES:',
+      ':ID: h1',
+      'body [[id:x1]]',
+      '* Valid',
+      ':PROPERTIES:',
+      ':ID: h2',
+      ':END:',
+    );
+    expect(nodes(cutOff).map((n) => [n.id, n.title])).toEqual([
+      ['f1', ''],
+      ['h2', 'Valid'],
+    ]);
+    expect(links(cutOff)).toEqual([{ source: 'f1', dest: 'x1', type: 'id' }]);
+    for (const bad of ['', 'prose [[id:x1]]']) {
+      const text = org(...head, '* H', ':PROPERTIES:', ':ID: h1', bad, ':END:', 'after [[id:x2]]');
+      expect(nodes(text).map((n) => n.id)).toEqual(['f1']);
+      expect(links(text).every((l) => l.source === 'f1')).toBe(true);
+    }
+  });
 });
 
 describe('titles follow org-roam rules', () => {

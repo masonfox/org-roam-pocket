@@ -1,0 +1,31 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000050
+:END:
+#+title: Property drawer edge cases
+
+* Drawer cut off by the next heading
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000051
+Body of a damaged drawer [[https://drawers.example.com/cut-off]]
+* Valid node after a damaged drawer
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000052
+:END:
+Owned by the valid node [[https://drawers.example.com/valid]]
+* Drawer with prose before its end
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000053
+Prose inside the drawer [[https://drawers.example.com/prose]]
+:END:
+After the drawer [[https://drawers.example.com/after-prose]]
+* Drawer with a blank line
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000054
+
+:end:
+After the blank-line drawer [[https://drawers.example.com/after-blank]]
+* Drawer closed by a lowercase end
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000055
+:end:
+Owned by the lowercase-end node [[https://drawers.example.com/lowercase-end]]

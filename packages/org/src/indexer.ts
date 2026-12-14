@@ -88,6 +88,8 @@ const HEADING_RE = new RegExp(`^(\\*+)[ \\t]+(${DOT}*?)[ \\t]*$`, 'u');
 const HEADING_EMPTY_RE = /^(\*+)[ \t]*$/u;
 const KEYWORD_RE = new RegExp(`^[ \\t]*#\\+([^:${WS}]+):[ \\t]*(${DOT}*)$`, 'u');
 const PROP_RE = new RegExp(`^[ \\t]*:([^:${WS}]+):(?:[ \\t]+(${DOT}*?))?[ \\t]*$`, 'u');
+/** A line `org-property-drawer-re` accepts between `:PROPERTIES:` and `:END:`. */
+const DRAWER_LINE_RE = new RegExp(`^[ \\t]*:${NS}+:(?:[ \\t]${DOT}*)?$`, 'u');
 const PLANNING_RE = /^[ \t]*(SCHEDULED|DEADLINE|CLOSED):/u;
 const BLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin_(${NS}+)`, 'iu');
 const BLOCK_END_RE = new RegExp(`^[ \\t]*#\\+end_(${NS}+)[ \\t]*$`, 'iu');
@@ -186,7 +188,12 @@ export function parseHeading(raw: string): { title: string; tags: string[] } {
   return { title: pyStrip(text), tags };
 }
 
-/** If `lines[i]` opens a `:PROPERTIES:` drawer, return its properties and the index after `:END:`. */
+/**
+ * If `lines[i]` opens a `:PROPERTIES:` drawer, return its properties and the
+ * index after `:END:`. Like `org-property-drawer-re`, every line before
+ * `:END:` must be a property line: a heading, blank line or prose ends the scan
+ * and the drawer is not a property drawer.
+ */
 function readDrawer(
   lines: string[],
   i: number,
@@ -198,6 +205,7 @@ function readDrawer(
   for (let j = i + 1; j < lines.length; j++) {
     const line = lines[j] as string;
     if (pyStrip(line).toUpperCase() === ':END:') return { props, end: j + 1 };
+    if (!DRAWER_LINE_RE.test(line)) break;
     const m = PROP_RE.exec(line);
     if (m) {
       let key = (m[1] as string).toUpperCase();
@@ -210,7 +218,7 @@ function readDrawer(
       }
     }
   }
-  return { props: null, end: i }; // an unterminated drawer is not a drawer
+  return { props: null, end: i }; // an unterminated or damaged drawer is not a drawer
 }
 
 function isNode(props: Map<string, string> | null): props is Map<string, string> {

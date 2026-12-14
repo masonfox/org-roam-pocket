@@ -18,6 +18,8 @@ Invented content only (see the repository README). IDs are synthetic
     closer case and trailing prose, an inner opener whose closer is outside
     its quote, a verse block, a heading inside a would-be block, and an
     opener with no closer followed by an ID heading.
+  - `constructs/drawers.org`: property drawers cut off by a heading, with prose
+    or a blank line before `:END:`, and closed by a lowercase `:end:`.
   - `.dotfile.org`: a hidden file, not indexed.
 - `golden/edge-notes.json`: the indexer's output for `edge-notes/`
   (`npm run golden` regenerates it after an oracle-checked change).
