@@ -427,4 +427,16 @@ describe('large and adversarial input', () => {
     const quote = `#+begin_quote\n${'  x\n'.repeat(150_000)}#+end_quote\n`;
     expect(parseOrgDocument(quote).blocks.map((b) => b.t)).toEqual(['quote']);
   });
+
+  it('parses 16,000 unclosed emphasis openers in linear time', () => {
+    const s = '*a '.repeat(16_000);
+    const start = performance.now();
+    expect(parseInline(s)).toEqual([{ t: 'text', v: s }]);
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
+  it('still allows one line break inside emphasis, not two', () => {
+    expect(parseInline('*a\nb*')[0]).toMatchObject({ t: 'bold' });
+    expect(parseInline('*a\nb\nc*')).toEqual([{ t: 'text', v: '*a\nb\nc*' }]);
+  });
 });

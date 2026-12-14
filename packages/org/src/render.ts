@@ -200,28 +200,69 @@ function linkNode(raw: string, rawPath: string, desc: string | null): Inline {
   };
 }
 
+/**
+ * Positions in one string that can close an emphasis (per marker, ascending),
+ * and its line breaks: built once per `parseInline` call, so openers without a
+ * closer cost a binary search rather than a scan of the rest of the text.
+ */
+interface EmphasisIndex {
+  closers: Map<string, number[]>;
+  newlines: number[];
+}
+
+function emphasisIndex(s: string): EmphasisIndex {
+  const closers = new Map<string, number[]>();
+  const newlines: number[] = [];
+  for (let j = 0; j < s.length; j++) {
+    const ch = s[j] as string;
+    if (ch === '\n') newlines.push(j);
+    if (!(ch in EMPHASIS) || j === 0 || /\s/u.test(s[j - 1] as string)) continue;
+    const after = s[j + 1];
+    if (after !== undefined && !POST_OK.test(after)) continue;
+    const list = closers.get(ch);
+    if (list) list.push(j);
+    else closers.set(ch, [j]);
+  }
+  return { closers, newlines };
+}
+
+/** The first index in ascending `xs` whose value is at least `v`. */
+function lowerBound(xs: readonly number[], v: number): number {
+  let lo = 0;
+  let hi = xs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((xs[mid] as number) < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** Try an emphasis object at `i`; returns it and its end, or null. */
-function emphasisAt(s: string, i: number): { node: Inline; end: number } | null {
+function emphasisAt(
+  s: string,
+  i: number,
+  idx: EmphasisIndex,
+): { node: Inline; end: number } | null {
   const marker = s[i] as string;
   const kind = EMPHASIS[marker];
   if (!kind) return null;
   if (i > 0 && !PRE_OK.test(s[i - 1] as string)) return null;
   const first = s[i + 1];
   if (first === undefined || /\s/u.test(first)) return null;
-  for (let j = i + 2; j < s.length; j++) {
-    if (s[j] !== marker) continue;
-    if (/\s/u.test(s[j - 1] as string)) continue;
-    const after = s[j + 1];
-    if (after !== undefined && !POST_OK.test(after)) continue;
-    const inner = s.slice(i + 1, j);
-    // At most one line break inside an emphasis (org's default).
-    if ((inner.match(/\n/gu)?.length ?? 0) > 1) return null;
-    if (kind === 'verbatim' || kind === 'code') {
-      return { node: { t: kind, marker, v: inner }, end: j + 1 };
-    }
-    return { node: { t: kind, marker, c: parseInline(inner) }, end: j + 1 };
+  // The first valid closer after the opener's first character.
+  const closers = idx.closers.get(marker) ?? [];
+  const j = closers[lowerBound(closers, i + 2)];
+  if (j === undefined) return null;
+  // At most one line break inside an emphasis (org's default).
+  const nl = lowerBound(idx.newlines, i + 1);
+  const second = idx.newlines[nl + 1];
+  if (second !== undefined && second < j) return null;
+  const inner = s.slice(i + 1, j);
+  if (kind === 'verbatim' || kind === 'code') {
+    return { node: { t: kind, marker, v: inner }, end: j + 1 };
   }
-  return null;
+  return { node: { t: kind, marker, c: parseInline(inner) }, end: j + 1 };
 }
 
 /** Parse inline objects. Unrecognised syntax stays as text, so `inlineSource` round-trips. */
@@ -229,6 +270,7 @@ export function parseInline(s: string): Inline[] {
   const out: Inline[] = [];
   let i = 0;
   let text = '';
+  let idx: EmphasisIndex | null = null;
   const flush = () => {
     pushText(out, text);
     text = '';
@@ -277,7 +319,8 @@ export function parseInline(s: string): Inline[] {
       }
     }
     if (ch in EMPHASIS) {
-      const e = emphasisAt(s, i);
+      idx ??= emphasisIndex(s);
+      const e = emphasisAt(s, i, idx);
       if (e) {
         flush();
         out.push(e.node);
