@@ -97,3 +97,6 @@ Closed inside the drawer [[https://blocks.example.com/drawer-src-dropped]]
 #+end_src
 Drawer body [[https://blocks.example.com/drawer-body-kept]]
 :end:
+
+* Dynamic block opener without a closer
+#+begin: clocktable =[[https://blocks.example.com/unclosed-dblock-verbatim-dropped]]= [[https://blocks.example.com/unclosed-dblock-kept]]

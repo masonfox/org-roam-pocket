@@ -475,6 +475,11 @@ describe('link extraction', () => {
     expect(links(org(...head, '#+begin: clocktable [[id:x1]]', '#+end:'))).toEqual([]);
   });
 
+  it('treats a dynamic-block opener without a closer as paragraph text', () => {
+    const text = org(...head, '', '#+begin: clocktable =[[id:x1]]= [[id:x2]]', '* H', '#+end:');
+    expect(links(text).map((l) => l.dest)).toEqual(['x2']);
+  });
+
   it('needs a space after the stars for a heading: a bare * or *<TAB> line is text', () => {
     for (const stars of ['*', '*\ttext']) {
       const inBlock = org(

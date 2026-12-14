@@ -412,10 +412,10 @@ export function indexFile(text: string, file: string): FileIndex {
         i++;
         continue;
       }
-      if (bm) {
-        i++;
-        continue;
-      }
+      // No closer in bounds: the opener is a paragraph line (text), like Org's
+      // fallback to the paragraph parser.
+      i++;
+      continue;
     }
     const km = KEYWORD_RE.exec(line);
     if (km) {

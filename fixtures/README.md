@@ -19,7 +19,8 @@ Invented content only (see the repository README). IDs are synthetic
     its quote, a verse block, a heading inside a would-be block, an
     opener with no closer followed by an ID heading, bare `*` / `*<TAB>`
     lines (not headings) inside and outside blocks, and blocks inside
-    drawers and dynamic blocks whose closers lie outside them.
+    drawers and dynamic blocks whose closers lie outside them, and a dynamic-block
+    opener with no closer (paragraph text, verbatim masked).
   - `constructs/drawers.org`: property drawers cut off by a heading, with prose
     or a blank line before `:END:`, closed by a lowercase `:end:`, and with a
     property name holding U+1680 (not Org whitespace) before `:END:`.
