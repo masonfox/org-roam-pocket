@@ -11,12 +11,14 @@ RUN sh /opt/fetch.sh /opt/elisp /opt/pins.txt
 
 COPY sidecar.el /opt/sidecar.el
 # fake org-version.el like Doom's straight recipe, then byte-compile everything
+# (log to a file, not a pipe, so a failing Emacs fails the build)
 RUN cd /opt/elisp/org-mode/lisp \
  && v=$(sed -n 's/^;; Version: \([^ -]*\).*/\1/p' org.el | head -1) \
  && sha=$(awk '$1 == "emacs-straight/org-mode" { print substr($2, 1, 7) }' /opt/pins.txt) \
  && printf '(defun org-release () "%s")\n(defun org-git-version (&rest _) "%s-??-%s")\n(provide (quote org-version))\n' "$v" "$v" "$sha" > org-version.el \
  && touch org-loaddefs.el \
- && SIDECAR_COMPILE=1 emacs --batch -Q -l /opt/sidecar.el 2>&1 | tail -3
+ && { SIDECAR_COMPILE=1 emacs --batch -Q -l /opt/sidecar.el > /tmp/compile.log 2>&1; \
+      status=$?; tail -3 /tmp/compile.log; rm -f /tmp/compile.log; exit $status; }
 
 WORKDIR /work
 ENTRYPOINT ["emacs", "--batch", "-Q", "-l", "/opt/sidecar.el", "-f", "sidecar-main"]
