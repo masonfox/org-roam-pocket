@@ -109,6 +109,14 @@ describe('local/no-color-literals', () => {
     ]);
   });
 
+  it('gives .jsx files under apps/web the browser globals', async () => {
+    const [result] = await eslint.lintText(
+      'export const X = () => <div>{window.innerWidth}</div>;\n',
+      { filePath: 'apps/web/src/width.jsx' },
+    );
+    expect(result!.messages.filter((m) => m.ruleId === 'no-undef')).toEqual([]);
+  });
+
   it('lints .jsx files too, parsing their JSX', async () => {
     const [result] = await eslint.lintText(
       "export const X = () => <div style={{ color: '#fff' }} />;\n",
