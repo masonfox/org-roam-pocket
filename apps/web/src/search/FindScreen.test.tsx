@@ -1,0 +1,384 @@
+/** @vitest-environment jsdom */
+/**
+ * Task 5.3: the Find screen. Titles run on the device over the index snapshot;
+ * full text goes to the REAL `/api/search` (buildApp over the read-view
+ * fixture remote with an in-memory FTS store), except where a test needs a
+ * shape the fixtures do not have (60 notes, a failing server).
+ */
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import {
+  ApiError,
+  type IndexNode,
+  type IndexSnapshot,
+  type NotesApi,
+  type SearchGroup,
+} from '../api/client';
+import { recentNotes } from '../read/recent';
+import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
+import { ThemeProvider } from '../theme/ThemeProvider';
+import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
+import { CREATE_LATER, FindScreen, NEEDS_CONNECTION } from './FindScreen';
+
+let fx: FixtureApi;
+let index: IndexSnapshot;
+let mq: FakeDarkQuery;
+
+beforeAll(async () => {
+  fx = await startFixtureApi(READ_VIEW);
+  index = await fx.api.getIndex();
+});
+afterAll(async () => {
+  await fx.close();
+});
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = '';
+  fx.calls.length = 0;
+  mq = installMatchMedia(false);
+});
+afterEach(() => {
+  cleanup();
+  mq.restore();
+  vi.restoreAllMocks();
+});
+
+const searchCalls = () => fx.calls.filter((c) => c.url.startsWith('/api/search'));
+
+function renderFind(api: NotesApi = fx.api, snapshot: IndexSnapshot = index) {
+  const onOpen = vi.fn<(id: string, heading?: number) => void>();
+  render(
+    <FindScreen api={api} index={snapshot} recent={recentNotes(snapshot, [])} onOpen={onOpen} />,
+  );
+  return { onOpen, user: userEvent.setup() };
+}
+
+function renderApp() {
+  act(() => {
+    window.location.hash = '#/find';
+  });
+  render(
+    <ThemeProvider>
+      <App api={fx.api} />
+    </ThemeProvider>,
+  );
+}
+
+const field = () => screen.getByRole('searchbox');
+const chip = (name: RegExp) => screen.getByRole('button', { name });
+const rowTitles = () =>
+  [...document.querySelectorAll('[data-find] li > button .font-reading')].map((e) => e.textContent);
+const groups = () => [...document.querySelectorAll<HTMLElement>('[data-result-group]')];
+
+function setOnline(online: boolean) {
+  vi.spyOn(window.navigator, 'onLine', 'get').mockImplementation(() => online);
+  act(() => {
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+  });
+}
+
+describe('opening Find (AC7, AC17)', () => {
+  it('field focused on open', async () => {
+    renderApp();
+    const box = await screen.findByRole('searchbox', { name: 'Search titles and aliases' });
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('Titles default', async () => {
+    const { user } = renderFind();
+    expect((screen.getByRole('radio', { name: 'Titles' }) as HTMLInputElement).checked).toBe(true);
+    expect(field().getAttribute('placeholder')).toBe('Search titles and aliases');
+    await user.type(field(), 'compost');
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    // The query is kept and the placeholder follows the mode.
+    expect((field() as HTMLInputElement).value).toBe('compost');
+    expect(field().getAttribute('placeholder')).toBe('Search note text');
+    expect(screen.getByRole('searchbox', { name: 'Search note text' })).toBe(field());
+    await user.click(screen.getByRole('radio', { name: 'Titles' }));
+    expect((field() as HTMLInputElement).value).toBe('compost');
+  });
+
+  it('chips one row', () => {
+    renderFind();
+    const row = screen.getByRole('group', { name: 'Note type' });
+    const cls = row.className.split(/\s+/u);
+    expect(cls).toEqual(
+      expect.arrayContaining(['flex', 'flex-nowrap', 'overflow-x-auto', 'whitespace-nowrap']),
+    );
+    expect(cls).not.toContain('flex-wrap');
+    // Spec order, each with its count (empty query: all nodes of the type).
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['All8', 'People1', 'MOCs1', 'Notes3', 'Books1', 'Journal2']);
+    expect(chip(/^All/u).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('spec: opening Find shows Recent', async () => {
+    const pat = index.nodes.find((n) => n.title === 'Pat Sample')!;
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12);
+    window.localStorage.setItem(
+      'orp-recent',
+      JSON.stringify([{ id: pat.id, at: yesterday.getTime() }]),
+    );
+    renderApp();
+    const main = document.getElementById('main')!;
+    const recent = await within(main).findByRole('heading', { name: 'Recent' });
+    const rows = within(recent.closest('section')!).getAllByRole('listitem');
+    expect(rows).toHaveLength(5);
+    // `PERSON · Pat Sample · Yesterday · 5 backlinks` (the type label is uppercase by CSS).
+    const first = rows[0]!;
+    expect(first.querySelector('[data-type-label]')!.textContent).toBe('Person');
+    expect(first.querySelector('[data-type-label]')!.className).toContain('uppercase');
+    expect(first.textContent).toBe('PersonPat SampleYesterday · 5 backlinks');
+    // Index-order rows have no date, only the count; a map counts its notes.
+    expect(rows.map((r) => r.textContent)).toContain('MOCSample Garden (MOC)5 notes');
+  });
+});
+
+describe('titles (AC4 to AC6)', () => {
+  it('chips show counts and filter', async () => {
+    const { user } = renderFind();
+    await user.type(field(), 'sample');
+    expect(
+      within(screen.getByRole('group', { name: 'Note type' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['All3', 'People1', 'MOCs1', 'Notes0', 'Books1', 'Journal0']);
+    // Prefix before word-start; at the same tier the shorter title first.
+    expect(rowTitles()).toEqual(['Sample Garden (MOC)', 'Pat Sample', 'A Sample Garden Book']);
+    expect(screen.getByRole('heading', { name: '3 titles' })).toBeTruthy();
+    await user.click(chip(/^People/u));
+    expect(chip(/^People/u).getAttribute('aria-pressed')).toBe('true');
+    expect(rowTitles()).toEqual(['Pat Sample']);
+    await user.click(chip(/^Books/u));
+    expect(rowTitles()).toEqual(['A Sample Garden Book']);
+    // An alias match says which alias.
+    await user.click(chip(/^All/u));
+    await user.clear(field());
+    await user.type(field(), 'pat s.');
+    const row = screen.getByRole('button', { name: /Pat Sample/u });
+    expect(row.textContent).toContain('aka Pat S.');
+  });
+
+  it('spec: MOC filter lists all MOCs A–Z with header and Sort: name', async () => {
+    const node = (id: string, title: string, type: IndexNode['type']): IndexNode => ({
+      id,
+      title,
+      aliases: [],
+      file: `${type}/${id}.org`,
+      level: 0,
+      olp: null,
+      tags: [],
+      type,
+    });
+    const snapshot: IndexSnapshot = {
+      rev: 'r',
+      builtAt: '2026-12-14T00:00:00.000Z',
+      nodes: [
+        node('m3', 'Zinnia beds (MOC)', 'moc'),
+        node('n1', 'Apple note', 'note'),
+        node('m1', 'allotment plans (MOC)', 'moc'),
+        node('m2', 'Birds (MOC)', 'moc'),
+        node('p1', 'Avery Example', 'person'),
+      ],
+      links: [
+        { source: 'm2', dest: 'n1', type: 'id' },
+        { source: 'm2', dest: 'p1', type: 'id' },
+      ],
+    };
+    const { user } = renderFind(fx.api, snapshot);
+    await user.click(chip(/^MOCs/u));
+    expect(screen.getByRole('heading', { name: '3 maps · A–Z' })).toBeTruthy();
+    expect(screen.getByText('Sort: name')).toBeTruthy();
+    expect(rowTitles()).toEqual(['allotment plans (MOC)', 'Birds (MOC)', 'Zinnia beds (MOC)']);
+    expect(screen.getByRole('button', { name: /Birds/u }).textContent).toContain('2 notes');
+    await user.click(chip(/^People/u));
+    expect(screen.getByRole('heading', { name: '1 person · A–Z' })).toBeTruthy();
+  });
+
+  it('typing makes no request', async () => {
+    const { user } = renderFind();
+    await user.type(field(), 'compost');
+    expect(rowTitles()).toEqual(['Compost basics']);
+    expect(fx.calls).toEqual([]);
+  });
+
+  it('title results show the first 50, then Show more', async () => {
+    const many: IndexSnapshot = {
+      ...index,
+      nodes: Array.from({ length: 120 }, (_, i) => ({
+        id: `n${i}`,
+        title: `Bulb ${String(i).padStart(3, '0')}`,
+        aliases: [],
+        file: `notes/n${i}.org`,
+        level: 0,
+        olp: null,
+        tags: [],
+        type: 'note' as const,
+      })),
+      links: [],
+    };
+    const { user } = renderFind(fx.api, many);
+    await user.type(field(), 'bulb');
+    expect(rowTitles()).toHaveLength(50);
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(rowTitles()).toHaveLength(100);
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(rowTitles()).toHaveLength(120);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+});
+
+describe('full text (AC18)', () => {
+  it('full text mode shows groups and marks', async () => {
+    const { user } = renderFind();
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'roadmap');
+    expect(await screen.findByRole('heading', { name: '2 notes' })).toBeTruthy();
+    expect(
+      groups()
+        .map((g) => g.querySelector('.font-reading')!.textContent)
+        .sort(),
+    ).toEqual(['Raised bed layout', 'Seed starting indoors']);
+    for (const g of groups()) {
+      const marks = [...g.querySelectorAll('mark')];
+      expect(marks.map((m) => m.textContent?.toLowerCase())).toEqual(['roadmap']);
+      expect(g.querySelector('[data-type-label]')!.textContent).toBe('Note');
+    }
+    // Debounced: one request for the whole word, and only GETs.
+    expect(searchCalls().map((c) => [c.method, c.url])).toEqual([
+      ['GET', '/api/search?q=roadmap&offset=0'],
+    ]);
+    // Chips count the loaded groups and filter them.
+    expect(chip(/^Notes/u).textContent).toBe('Notes2');
+    await user.click(chip(/^People/u));
+    expect(groups()).toEqual([]);
+    expect(screen.getByText('No people in the results so far.')).toBeTruthy();
+  });
+
+  it('Show more', async () => {
+    const all: SearchGroup[] = Array.from({ length: 60 }, (_, i) => ({
+      id: `g${i}`,
+      title: `Tulip ${i}`,
+      type: 'note',
+      file: `notes/g${i}.org`,
+      hits: [
+        { nodeId: `g${i}`, heading: null, headingIx: -1, snippet: [{ text: 'tulip', mark: true }] },
+      ],
+    }));
+    const search = vi.fn<NotesApi['search']>((q, offset) =>
+      Promise.resolve({
+        rev: 'r',
+        query: q,
+        total: 60,
+        offset,
+        groups: all.slice(offset, offset + 50),
+      }),
+    );
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'tulip');
+    expect(await screen.findByRole('heading', { name: '60 notes' })).toBeTruthy();
+    expect(groups()).toHaveLength(50);
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(groups()).toHaveLength(60));
+    expect(search.mock.calls.map(([q, offset]) => [q, offset])).toEqual([
+      ['tulip', 0],
+      ['tulip', 50],
+    ]);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('snippet opens heading', async () => {
+    const { user, onOpen } = renderFind();
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'roadmap');
+    await screen.findByRole('heading', { name: '2 notes' });
+    const beds = groups().find((g) => g.textContent?.includes('Raised bed layout'))!;
+    const seeds = groups().find((g) => g.textContent?.includes('Seed starting indoors'))!;
+    // The raised-bed hit is under its first heading ("Next season", ordinal 0).
+    const bedSnippet = beds.querySelector<HTMLButtonElement>('[data-snippet]')!;
+    expect(bedSnippet.textContent).toContain('Next season');
+    await user.click(bedSnippet);
+    expect(onOpen).toHaveBeenLastCalledWith(fx.idOf('Raised bed layout'), 0);
+    // A preamble hit opens the note at the top; the group title opens the note.
+    await user.click(seeds.querySelector<HTMLButtonElement>('[data-snippet]')!);
+    expect(onOpen).toHaveBeenLastCalledWith(fx.idOf('Seed starting indoors'), undefined);
+    await user.click(within(beds).getByRole('button', { name: /^Note\s*Raised bed layout$/u }));
+    expect(onOpen).toHaveBeenLastCalledWith(fx.idOf('Raised bed layout'));
+  });
+
+  it('full text error shows retry', async () => {
+    const search = vi
+      .fn<NotesApi['search']>()
+      .mockRejectedValueOnce(new ApiError(500, 'boom'))
+      .mockImplementation((q, offset, signal) => fx.api.search(q, offset, signal));
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'compost');
+    expect(await screen.findByText('Full-text search failed.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: /^\d+ notes?$/u })).toBeTruthy();
+  });
+});
+
+describe('no results (AC19)', () => {
+  it('spec: no title results actions', async () => {
+    const { user } = renderFind();
+    await user.type(field(), 'qqzx');
+    expect(screen.getByText('No titles or aliases match “qqzx”')).toBeTruthy();
+    const create = screen.getByRole('button', { name: 'Create note “qqzx”' }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    expect(document.getElementById(create.getAttribute('aria-describedby')!)!.textContent).toBe(
+      CREATE_LATER,
+    );
+    await user.click(screen.getByRole('button', { name: 'Search full text for “qqzx”' }));
+    expect((screen.getByRole('radio', { name: 'Full text' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((field() as HTMLInputElement).value).toBe('qqzx');
+    expect(await screen.findByText('No notes mention “qqzx”')).toBeTruthy();
+  });
+
+  it('spec: full text also empty', async () => {
+    const { user } = renderFind();
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'qqzx');
+    expect(await screen.findByText('No notes mention “qqzx”')).toBeTruthy();
+    const create = screen.getByRole('button', { name: 'Create note “qqzx”' }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    expect(screen.getByText(CREATE_LATER)).toBeTruthy();
+    expect(searchCalls()).toHaveLength(1);
+  });
+});
+
+describe('offline (AC20)', () => {
+  it('offline: from cache line', async () => {
+    setOnline(false);
+    const { user } = renderFind();
+    expect(screen.getByText(/^From cache · updated /u)).toBeTruthy();
+    await user.type(field(), 'pat');
+    expect(rowTitles()).toEqual(['Pat Sample']);
+    expect(screen.getByText(/^From cache · updated /u)).toBeTruthy();
+    expect(fx.calls).toEqual([]);
+    setOnline(true);
+    expect(screen.queryByText(/^From cache/u)).toBeNull();
+  });
+
+  it('offline: full text needs a connection', async () => {
+    setOnline(false);
+    const { user } = renderFind();
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'roadmap');
+    expect(screen.getByText(NEEDS_CONNECTION)).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(searchCalls()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Search titles' }));
+    expect((screen.getByRole('radio', { name: 'Titles' }) as HTMLInputElement).checked).toBe(true);
+  });
+});
