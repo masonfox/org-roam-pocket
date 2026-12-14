@@ -54,8 +54,13 @@ async function main(): Promise<void> {
     log(`clone or pull failed: ${CAUSE_MESSAGES[cause]}`);
   }
   if (repo.cloned) {
-    await refreshIndex(repo, index, true);
-    log(`index built: ${index.snapshot().nodes.length} nodes in ${index.buildMs.toFixed(0)} ms`);
+    try {
+      await refreshIndex(repo, index, true);
+      log(`index built: ${index.snapshot().nodes.length} nodes in ${index.buildMs.toFixed(0)} ms`);
+    } catch {
+      // Serve anyway: /healthz reports 503 while the checkout is unreadable.
+      log('index build failed: the notes checkout is not readable');
+    }
   }
 
   const app = buildApp({ repo, index, writes: config.writes, logger: { level: 'warn' } });

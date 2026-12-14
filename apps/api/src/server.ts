@@ -48,10 +48,11 @@ interface SaveBody {
   queueId?: string;
 }
 
-function cloneReadable(repo: NotesRepo): boolean {
+async function cloneReadable(repo: NotesRepo): Promise<boolean> {
   if (!repo.cloned) return false;
   try {
     readdirSync(repo.dir);
+    await repo.head();
     return true;
   } catch {
     return false;
@@ -84,7 +85,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const writesInfo = writes.enabled
       ? { enabled: true }
       : { enabled: false, reason: writes.reason, message: writes.message };
-    if (!cloneReadable(repo)) {
+    if (!(await cloneReadable(repo))) {
       return reply
         .code(503)
         .send({ ok: false, error: 'notes clone not readable', writes: writesInfo });
