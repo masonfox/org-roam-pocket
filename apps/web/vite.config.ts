@@ -15,11 +15,16 @@ function prepaintTheme(): Plugin {
   };
 }
 
+/** Where `vite` and `vite preview` send /api (the API from apps/api, port 8080 by default). */
+const API = process.env.ORP_API_URL ?? 'http://127.0.0.1:8080';
+
 const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [prepaintTheme(), react(), tailwindcss()],
+  server: { proxy: { '/api': API } },
+  preview: { proxy: { '/api': API } },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
