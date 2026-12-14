@@ -5,7 +5,7 @@
  * with a fast-forward push, push retries, and an unpushed commit surviving a
  * restart.
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatCommitTime, commitMessage, commitTag } from '../src/git/message';
@@ -14,6 +14,7 @@ import {
   classifyFailure,
   isRetryablePushFailure,
   NotesRepo,
+  PathError,
   type NotesRepoOptions,
 } from '../src/git/repo';
 import { SerialQueue } from '../src/git/queue';
@@ -328,4 +329,41 @@ describe('git layer against a local bare remote (fixtures/edge-notes)', () => {
     expect(appText('permanent/new_note.org')).toBe('#+title: New\n');
     expect(app.lastPullAt).toEqual(NOW);
   });
+});
+
+describe('saves never write through a symlink from the remote', () => {
+  /** Emacs replaces `path` (a file or a directory) with a symlink to `target`, pushed. */
+  async function pushSymlink(path: string, target: string) {
+    const e = r.emacs.dir;
+    await r.emacs.pull();
+    await git(e, ['rm', '-r', '--quiet', '--cached', '--', path]);
+    const blob = await git(e, ['hash-object', '-w', '--stdin'], undefined, target);
+    await git(e, ['update-index', '--add', '--cacheinfo', `120000,${blob},${path}`]);
+    await git(e, ['commit', '--quiet', '-m', `#desktop: LINK ${path}`]);
+    await git(e, ['push', '--quiet', 'origin', `${BRANCH}:${BRANCH}`]);
+  }
+
+  // On Windows the clone checks a symlink out as a plain file, which is refused too.
+  it('refuses a save when a parent directory became a symlink to an outside directory', async () => {
+    const outside = join(r.root, 'outside');
+    mkdirSync(outside);
+    const app = await clonedApp();
+    await pushSymlink('permanent', outside);
+    const before = await remoteHead(r);
+    await expect(app.save('permanent/escaped.org', 'x\n')).rejects.toBeInstanceOf(PathError);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(await remoteHead(r)).toBe(before);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a save when the note itself became a symlink to an outside file',
+    async () => {
+      const outside = join(r.root, 'outside');
+      mkdirSync(outside);
+      const app = await clonedApp();
+      await pushSymlink(IDEA, join(outside, 'target.org'));
+      await expect(app.save(IDEA, 'x\n')).rejects.toBeInstanceOf(PathError);
+      expect(readdirSync(outside)).toEqual([]);
+    },
+  );
 });

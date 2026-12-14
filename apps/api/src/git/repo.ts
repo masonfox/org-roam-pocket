@@ -14,10 +14,10 @@
  * that cannot complete is aborted, the conflicting texts are handed to the
  * {@link ConflictSink}, and nothing is pushed.
  */
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { constants, existsSync, type Stats } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { runGit, type GitResult } from './exec';
 import { commitMessage, type CommitTrailers } from './message';
 import { SerialQueue } from './queue';
@@ -193,6 +193,15 @@ export function assertNotePath(path: string): void {
     parts.some((p) => p === '' || p === '.' || p === '..' || p.toLowerCase() === '.git')
   ) {
     throw new PathError('not a note path inside the repository');
+  }
+}
+
+async function lstatOrNull(path: string): Promise<Stats | null> {
+  try {
+    return await lstat(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
   }
 }
 
@@ -451,10 +460,39 @@ export class NotesRepo {
     return { conflicts };
   }
 
+  /**
+   * Writes a note into the clone without following symlinks: the remote could
+   * replace the note or one of its directories with a link pointing outside.
+   */
   private async writeWorktree(path: string, text: string): Promise<void> {
-    const abs = join(this.dir, ...path.split('/'));
+    const parts = path.split('/');
+    const abs = join(this.dir, ...parts);
+    let cur = this.dir;
+    for (const part of parts.slice(0, -1)) {
+      cur = join(cur, part);
+      const st = await lstatOrNull(cur);
+      if (st === null) break; // mkdir creates the rest
+      if (st.isSymbolicLink() || !st.isDirectory()) {
+        throw new PathError('a parent of the note is not a plain directory');
+      }
+    }
+    const target = await lstatOrNull(abs);
+    if (target !== null && !target.isFile()) throw new PathError('the note is not a regular file');
     await mkdir(dirname(abs), { recursive: true });
-    await writeFile(abs, text, 'utf8');
+    const root = await realpath(this.dir);
+    const parent = await realpath(dirname(abs));
+    if (parent !== root && !parent.startsWith(root + sep)) {
+      throw new PathError('not a note path inside the repository');
+    }
+    // O_NOFOLLOW is not defined on Windows.
+    const flags =
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0);
+    const file = await open(abs, flags, 0o666);
+    try {
+      await file.writeFile(text, 'utf8');
+    } finally {
+      await file.close();
+    }
   }
 
   private async commit(paths: readonly string[], trailers: CommitTrailers): Promise<void> {
