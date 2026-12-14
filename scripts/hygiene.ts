@@ -49,6 +49,11 @@ function basename(path: string): string {
 
 function toText(content: string | Uint8Array): string | null {
   if (typeof content === 'string') return content;
+  // UTF-16 text with a BOM is full of NUL bytes: decode it before the binary heuristic.
+  if (content[0] === 0xff && content[1] === 0xfe)
+    return new TextDecoder('utf-16le').decode(content);
+  if (content[0] === 0xfe && content[1] === 0xff)
+    return new TextDecoder('utf-16be').decode(content);
   if (content.includes(0)) return null; // binary: no text rules apply
   return new TextDecoder('utf-8').decode(content);
 }

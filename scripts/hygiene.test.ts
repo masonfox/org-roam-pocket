@@ -94,6 +94,27 @@ describe('hygiene', () => {
     ]);
   });
 
+  it('applies text rules to UTF-16 text with a BOM', () => {
+    const text = `id: ${UUID}\n${KEY_HEADER}\n`;
+    const le = new Uint8Array(2 + text.length * 2);
+    le.set([0xff, 0xfe]);
+    const be = new Uint8Array(2 + text.length * 2);
+    be.set([0xfe, 0xff]);
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      le[2 + 2 * i] = c & 0xff;
+      le[3 + 2 * i] = c >> 8;
+      be[2 + 2 * i] = c >> 8;
+      be[3 + 2 * i] = c & 0xff;
+    }
+    for (const content of [le, be]) {
+      expect(rules([{ path: 'notes.txt', content }])).toEqual([
+        'uuid-outside-fixtures',
+        'private-key',
+      ]);
+    }
+  });
+
   it('skips text rules for binary files', () => {
     const bin = new TextEncoder().encode(`\0${UUID}\n${KEY_HEADER}`);
     expect(rules([{ path: 'blob.bin', content: bin }])).toEqual([]);
