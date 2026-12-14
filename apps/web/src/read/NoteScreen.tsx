@@ -10,7 +10,7 @@ import { Toast } from '../components/Toast';
 import type { NoteLookup } from './lookup';
 import { MissingLinkSheet } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
-import { OrgBlocks, OrgProvider } from './OrgView';
+import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { Backlinks, MocEntries, Outline } from './Sections';
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
@@ -116,7 +116,13 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
           onOpen={onOpen}
         />,
       );
-      if (moc.list) replace.set(moc.list, null);
+      // Entry items move into the rows above. A list made only of entries is
+      // dropped; a mixed list stays in place with just its other items (an
+      // ordered list renumbers them), so nothing else in the body is lost.
+      for (const { list, entryItems } of moc.lists) {
+        const rest = list.items.filter((_, n) => !entryItems.includes(n));
+        replace.set(list, rest.length > 0 ? <OrgBlock b={{ ...list, items: rest }} /> : null);
+      }
     }
   }
   const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();

@@ -6,9 +6,10 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, type NotesApi } from '../api/client';
+import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
+import { buildLookup } from './lookup';
 import { NOTE, lookup, renderNote } from './note-fixture';
 
 let restoreDialog: () => void;
@@ -74,5 +75,41 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Sample Pond' })).toBeTruthy();
     expect(getNote).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(NOTE_NOT_FOUND)).toBeNull();
+  });
+});
+
+describe('MOC Notes section', () => {
+  const mocNote = (text: string): NoteResponse => ({
+    ...NOTE,
+    id: 'map-1',
+    title: 'Sample Map',
+    file: 'moc/sample_map.org',
+    type: 'moc',
+    text: `#+title: Sample Map\n\n${text}`,
+    backlinks: [],
+  });
+  const mocLookup = buildLookup({ nodes: [NOTE] });
+
+  function renderMoc(text: string) {
+    const note = mocNote(text);
+    const mocApi: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote: () => Promise.resolve(note),
+    };
+    render(<NoteScreen id="map-1" api={mocApi} lookup={mocLookup} onOpen={() => undefined} />);
+    return screen.findByRole('heading', { level: 1, name: 'Sample Map' });
+  }
+
+  it('entries from mixed and split lists become rows; other items stay in the body', async () => {
+    await renderMoc(
+      '* Notes\n- [[id:note-1][Pond]]\n- A loose thought\n\nBetween lists.\n\n- [[id:note-1][Pond again]]\n',
+    );
+    const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
+    expect(within(moc).getAllByRole('button', { name: /Sample Pond/u })).toHaveLength(2);
+    const body = document.querySelector('[data-note-body]') as HTMLElement;
+    expect(within(body).getByText('A loose thought')).toBeTruthy();
+    expect(within(body).getByText('Between lists.')).toBeTruthy();
+    // The entries are not repeated as body links.
+    expect(within(body).queryByRole('link', { name: /Pond/u })).toBeNull();
   });
 });

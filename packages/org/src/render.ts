@@ -989,45 +989,57 @@ export interface MocEntry {
   note: string;
 }
 
+/** A list in a MOC's Notes section and which of its items are entries. */
+export interface MocList {
+  list: Extract<Block, { t: 'list' }>;
+  /** Indexes into `list.items` of the items taken as entries, in order. */
+  entryItems: number[];
+}
+
+/** An entry item: starts with an `id:` link; no checkbox, term or nested content. */
+function isMocEntryItem(it: ListItem): boolean {
+  return (
+    it.c[0]?.t === 'link' &&
+    it.c[0].linkType === 'id' &&
+    it.children.length === 0 &&
+    it.checkbox === null &&
+    it.term === null
+  );
+}
+
 /**
  * The entries of a MOC's `* Notes` heading (read-view spec, "MOC read view"):
- * every list item under the first level-1 `Notes` heading, before any
- * sub-heading, whose text starts with an `id:` link. Duplicates are kept.
+ * every list item directly under the first level-1 `Notes` heading, before
+ * any sub-heading and across all its lists, whose text starts with an `id:`
+ * link. Duplicates are kept. `lists` says, per list with at least one entry,
+ * which items are entries, so the caller can keep every other item in the body.
  */
 export function mocEntries(
   doc: OrgDoc,
   heading = 'Notes',
-): { heading: Block | null; entries: MocEntry[]; list: Block | null } {
+): { heading: Block | null; entries: MocEntry[]; lists: MocList[] } {
   const idx = doc.blocks.findIndex(
     (b) => b.t === 'heading' && b.level === 1 && b.text === heading && b.keyword === null,
   );
-  if (idx < 0) return { heading: null, entries: [], list: null };
+  if (idx < 0) return { heading: null, entries: [], lists: [] };
   const entries: MocEntry[] = [];
-  let list: Block | null = null;
+  const lists: MocList[] = [];
   for (let i = idx + 1; i < doc.blocks.length; i++) {
     const b = doc.blocks[i] as Block;
     if (b.t === 'heading') break;
-    if (b.t !== 'list' || list) continue;
-    if (
-      !b.items.every(
-        (it) =>
-          it.c[0]?.t === 'link' &&
-          it.c[0].linkType === 'id' &&
-          it.children.length === 0 &&
-          it.checkbox === null &&
-          it.term === null,
-      )
-    )
-      continue;
-    list = b;
-    for (const it of b.items) {
+    if (b.t !== 'list') continue;
+    const entryItems: number[] = [];
+    b.items.forEach((it, n) => {
+      if (!isMocEntryItem(it)) return;
+      entryItems.push(n);
       const link = it.c[0] as Extract<Inline, { t: 'link' }>;
       entries.push({
         id: link.target,
         label: link.desc ? inlineText(link.desc) : link.target,
         note: inlineText(it.c.slice(1)).trim(),
       });
-    }
+    });
+    if (entryItems.length > 0) lists.push({ list: b, entryItems });
   }
-  return { heading: doc.blocks[idx] as Block, entries, list };
+  return { heading: doc.blocks[idx] as Block, entries, lists };
 }

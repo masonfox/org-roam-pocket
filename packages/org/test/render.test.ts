@@ -339,6 +339,30 @@ describe('MOC entries', () => {
     ]);
   });
 
+  it('takes the id-link items of a mixed list and says which items they are', () => {
+    const doc = parseOrgDocument(
+      '* Notes\n- [[id:a][A]]\n- plain thought\n- [ ] [[id:x][X]]\n- [[id:b][B]] later\n',
+    );
+    const { entries, lists } = mocEntries(doc);
+    expect(entries).toEqual([
+      { id: 'a', label: 'A', note: '' },
+      { id: 'b', label: 'B', note: 'later' },
+    ]);
+    expect(lists).toHaveLength(1);
+    expect(lists[0]!.list.items).toHaveLength(4);
+    expect(lists[0]!.entryItems).toEqual([0, 3]);
+  });
+
+  it('collects entries across lists separated by a paragraph', () => {
+    const doc = parseOrgDocument(
+      '* Notes\n- [[id:a][A]]\n\nBetween the lists.\n\n- [[id:b][B]]\n- [[id:c][C]]\n',
+    );
+    const { entries, lists } = mocEntries(doc);
+    expect(entries.map((e) => e.id)).toEqual(['a', 'b', 'c']);
+    expect(lists.map((l) => l.entryItems)).toEqual([[0], [0, 1]]);
+    expect(doc.blocks.some((b) => b.t === 'paragraph')).toBe(true);
+  });
+
   it('has no entries without a Notes heading', () => {
     expect(mocEntries(parseOrgDocument('* Other\n- [[id:a][A]]\n')).entries).toEqual([]);
   });
