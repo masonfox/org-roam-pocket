@@ -108,7 +108,11 @@ function checkPrepaintFirst(): void {
 async function checkNoFlash(browser: Browser, base: string): Promise<void> {
   checkPrepaintFirst();
   const surfaces = surfaceColors();
-  for (const theme of THEMES) {
+  // Both built entries, each with every saved theme.
+  for (const [entry, theme] of ['/', '/stories.html'].flatMap((e) =>
+    THEMES.map((t) => [e, t] as const),
+  )) {
+    const label = `${theme} on ${entry}`;
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     // Runs before any page script: saves the theme, then records every data-theme
     // value set on <html> (with its time) until load, and every paint entry.
@@ -150,7 +154,7 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
     const page = await ctx.newPage();
     // Block the app bundle: only the inline pre-paint script and CSS can run.
     await page.route('**/*.js', (route) => route.abort());
-    await page.goto(base + '/');
+    await page.goto(base + entry);
     const painted = await page
       .waitForFunction(
         () => 'first-paint' in (window as unknown as { __orpPaint: object }).__orpPaint,
@@ -176,7 +180,7 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
     });
     await ctx.close();
     if (!painted) {
-      throw new Error(`no-flash check for ${theme}: Chromium reported no first-paint entry`);
+      throw new Error(`no-flash check for ${label}: Chromium reported no first-paint entry`);
     }
     const paints = ['first-paint', 'first-contentful-paint']
       .map((name) => [name, got.paint[name]] as const)
@@ -191,7 +195,7 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
       got.theme === theme;
     if (!early) {
       throw new Error(
-        `no-flash check failed for ${theme}: theme not applied (only) before first paint: ${JSON.stringify({ changes: got.changes, final: got.theme, paint: got.paint })}`,
+        `no-flash check failed for ${label}: theme not applied (only) before first paint: ${JSON.stringify({ changes: got.changes, final: got.theme, paint: got.paint })}`,
       );
     }
     // Computed colours come back as "rgb(r, g, b)": compare the channels.
@@ -202,11 +206,11 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
       channels.every((c, i) => Math.abs(c - (want[i] ?? Number.NaN)) < 0.5);
     if (got.theme !== theme || !got.surface || !sameBg) {
       throw new Error(
-        `no-flash check failed for ${theme}: ${JSON.stringify(got)}, expected body background ${want.join(',')}`,
+        `no-flash check failed for ${label}: ${JSON.stringify(got)}, expected body background ${want.join(',')}`,
       );
     }
     console.log(
-      `no-flash ok: ${theme} (data-theme=${got.theme} at ${first.at.toFixed(1)}ms, ${got.changes.length} change(s), ${paints
+      `no-flash ok: ${label} (data-theme=${got.theme} at ${first.at.toFixed(1)}ms, ${got.changes.length} change(s), ${paints
         .map(([name, at]) => `${name} ${at.toFixed(1)}ms`)
         .join(', ')}; body ${got.bg})`,
     );
