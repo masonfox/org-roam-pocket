@@ -287,14 +287,6 @@ async function checkSkipLink(browser: Browser, base: string): Promise<void> {
 }
 
 /**
- * Measures every visible interactive control on the page: each hit area must be
- * at least 44 by 44 CSS px (theming spec, "Touch target"). Only controls that are
- * not rendered (no boxes, visibility hidden) or visually hidden by computed
- * style (the element or an ancestor clipped to rect(0 0 0 0) or inset(50%), as
- * `sr-only` does; the skip link before it is focused) are skipped; a page where
- * nothing was measured fails.
- */
-/**
  * A sheet with tall content stays inside the viewport (story page, 390x844):
  * its top, heading and Close button are on screen, and only the content
  * scrolls (computed overflow-y auto or scroll), down to the last row with the
@@ -417,6 +409,15 @@ async function auditFocusedSkipLink(page: Page, label: string): Promise<number> 
   return 0;
 }
 
+/**
+ * Measures every visible interactive control on the page: each hit area must be
+ * at least 44 by 44 CSS px (theming spec, "Touch target"). Only controls that are
+ * not rendered (no boxes, visibility hidden) or visually hidden by computed
+ * style (the element or an ancestor clipped to inset(50%), or, when absolutely
+ * or fixed positioned, to rect(0 0 0 0), as
+ * `sr-only` does; the skip link before it is focused) are skipped; a page where
+ * nothing was measured fails.
+ */
 async function auditTouchTargets(page: Page, label: string): Promise<[number, number]> {
   const [measured, small] = await page.evaluate(() => {
     const selector =
@@ -430,8 +431,11 @@ async function auditTouchTargets(page: Page, label: string): Promise<[number, nu
       let clipped = false;
       for (let e: Element | null = el; e && !clipped; e = e.parentElement) {
         const s = getComputedStyle(e);
+        // `clip` only applies to absolutely or fixed positioned boxes.
+        const positioned = s.position === 'absolute' || s.position === 'fixed';
         clipped =
-          /^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(s.clip) || s.clipPath === 'inset(50%)';
+          (positioned && /^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(s.clip)) ||
+          s.clipPath === 'inset(50%)';
       }
       if (clipped) continue;
       const r = el.getBoundingClientRect();
