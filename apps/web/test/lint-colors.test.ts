@@ -90,6 +90,25 @@ describe('local/no-color-literals', () => {
     ]);
   });
 
+  it('exempts fragment-only JSX href values, and nothing else', async () => {
+    const code = [
+      'export const A = () => (',
+      '  <>',
+      '    <a href="#abc">one</a>',
+      '    <a href="&#35;add">two</a>',
+      '    <a data-target="#abc" style={{ color: "#abc" }}>three</a>',
+      '    <a href="#abc def">four</a>',
+      '  </>',
+      ');',
+    ].join('\n');
+    const [result] = await eslint.lintText(code, { filePath: 'apps/web/src/links.tsx' });
+    expect(colorErrors(result!).map((e) => [e.line, e.message.match(/'([^']+)'/)?.[1]])).toEqual([
+      [5, '#abc'],
+      [5, '#abc'],
+      [6, '#abc'],
+    ]);
+  });
+
   it('lints .jsx files too, parsing their JSX', async () => {
     const [result] = await eslint.lintText(
       "export const X = () => <div style={{ color: '#fff' }} />;\n",

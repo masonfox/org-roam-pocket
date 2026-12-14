@@ -9,7 +9,8 @@
  *
  * JavaScript and TypeScript: string literals, template literal text and JSX
  * text (so `bg-[#fff]` or `style={{ color: 'rgb(0 0 0)' }}` fail). Comments
- * and regular expressions are not checked.
+ * and regular expressions are not checked, nor are fragment-only JSX `href`
+ * values (`href="#add"`).
  * CSS (with @eslint/css): hex colors and color functions in values, and any
  * literal inside unparsed text such as custom property values or `@apply`
  * preludes. ID selectors (`#main`) are not colors and are not reported.
@@ -100,6 +101,15 @@ export const noColorLiterals = {
       // JavaScript / TypeScript
       Literal(node) {
         if (typeof node.value !== 'string') return;
+        // A fragment-only JSX link (`href="#add"`) is not a color.
+        if (
+          node.parent?.type === 'JSXAttribute' &&
+          node.parent.name?.type === 'JSXIdentifier' &&
+          node.parent.name.name === 'href' &&
+          /^#\S*$/.test(node.value)
+        ) {
+          return;
+        }
         scanString(node, sourceCode.getText(node).slice(1, -1), node.value);
       },
       TemplateElement(node) {
