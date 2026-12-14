@@ -64,6 +64,8 @@ interface SheetProps {
 export function Sheet({ open, onClose, title, children }: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  /** Whether the current press started on the backdrop (the dialog itself). */
+  const pressedBackdrop = useRef(false);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -94,12 +96,19 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
   if (!open) return null;
   return createPortal(
     // A click whose target is the dialog itself landed on the backdrop: the
-    // panel fills the dialog box, so everything inside targets the panel.
+    // panel fills the dialog box, so everything inside targets the panel. A
+    // press that starts on the panel and ends on the backdrop (a drag, a text
+    // selection) also targets the dialog, so the press must start there too.
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
+      onPointerDown={(e) => {
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        const fromBackdrop = pressedBackdrop.current;
+        pressedBackdrop.current = false;
+        if (fromBackdrop && e.target === e.currentTarget) onClose();
       }}
       className="inset-x-0 top-auto bottom-0 mx-auto my-0 max-h-[calc(100dvh-env(safe-area-inset-top)-24px)] w-auto max-w-xl flex-col overflow-visible border-0 bg-transparent py-0 pr-safe pl-safe text-ink open:flex backdrop:bg-ink/40 motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] motion-safe:backdrop:animate-[fade-in_200ms_ease-out]"
     >

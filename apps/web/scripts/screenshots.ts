@@ -351,6 +351,52 @@ async function checkSheetFocus(browser: Browser, base: string): Promise<void> {
 }
 
 /**
+ * Only a press that starts and ends on the backdrop closes the sheet: a real
+ * drag from the heading to the backdrop leaves it open, a backdrop click
+ * closes it.
+ */
+async function checkSheetBackdrop(browser: Browser, base: string): Promise<void> {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+  });
+  const page = await ctx.newPage();
+  await page.goto(base + '/stories.html');
+  await page.waitForSelector('[data-ready]');
+  await page.getByRole('button', { name: 'Open the sheet' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
+  await dialog.waitFor();
+  const heading = await dialog.getByRole('heading', { name: 'Link to MOC' }).boundingBox();
+  const panelTop = await page.evaluate(
+    () => document.querySelector('dialog[open]')?.getBoundingClientRect().top ?? 0,
+  );
+  // A point on the backdrop, well above the sheet.
+  const backdrop = { x: 195, y: Math.max(20, panelTop / 2) };
+  if (!heading || panelTop < 60) {
+    await ctx.close();
+    throw new Error(`sheet backdrop check: no room above the sheet (top ${panelTop}px)`);
+  }
+  await page.mouse.move(heading.x + heading.width / 2, heading.y + heading.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(backdrop.x, backdrop.y, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const openAfterDrag = await dialog.isVisible();
+  await page.mouse.click(backdrop.x, backdrop.y);
+  await page.waitForTimeout(100);
+  const openAfterClick = await page.locator('dialog[open]').count();
+  await ctx.close();
+  if (!openAfterDrag || openAfterClick !== 0) {
+    throw new Error(
+      `sheet backdrop check failed: open after drag ${openAfterDrag}, open dialogs after backdrop click ${openAfterClick}`,
+    );
+  }
+  console.log(
+    'sheet backdrop ok: a drag from the heading keeps it open, a backdrop click closes it',
+  );
+}
+
+/**
  * A sheet with tall content stays inside the viewport (story page, 390x844):
  * its top, heading and Close button are on screen, and only the content
  * scrolls (computed overflow-y auto or scroll), down to the last row with the
@@ -562,6 +608,7 @@ async function main(): Promise<void> {
     await checkSkipLink(browser, base);
     await checkTallSheet(browser, base);
     await checkSheetFocus(browser, base);
+    await checkSheetBackdrop(browser, base);
     let touchFailures = 0;
     let touchMeasured = 0;
     for (const shot of SHOTS) {
