@@ -9,14 +9,18 @@ interface SheetPanelProps {
   children: ReactNode;
 }
 
-/** The sheet's surface: grab handle, title, close button, content. Presentational. */
+/**
+ * The sheet's surface: grab handle, title, close button, content. Presentational.
+ * Inside a height-capped parent the handle, title and close button stay put and
+ * only the content scrolls; inline (story page) it takes its natural height.
+ */
 export function SheetPanel({ title, titleId, onClose, children }: SheetPanelProps) {
   return (
-    <div className="rounded-t-lg bg-raised text-ink shadow-sheet">
-      <div className="flex justify-center pt-2" aria-hidden="true">
+    <div className="flex max-h-full min-h-0 flex-col rounded-t-lg bg-raised text-ink shadow-sheet">
+      <div className="flex shrink-0 justify-center pt-2" aria-hidden="true">
         <span className="h-1 w-9 rounded-full bg-border" />
       </div>
-      <div className="flex items-center justify-between gap-3 px-4 pt-1">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-1">
         <h2 id={titleId} className="type-title-sm m-0">
           {title}
         </h2>
@@ -31,7 +35,12 @@ export function SheetPanel({ title, titleId, onClose, children }: SheetPanelProp
           </button>
         )}
       </div>
-      <div className="px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]">{children}</div>
+      <div
+        data-sheet-content
+        className="min-h-0 overflow-y-auto px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]"
+      >
+        {children}
+      </div>
     </div>
   );
 }
@@ -106,7 +115,7 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="absolute inset-x-0 bottom-0 mx-auto max-w-xl pr-safe pl-safe motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)]"
+        className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[calc(100dvh-env(safe-area-inset-top)-24px)] max-w-xl flex-col pr-safe pl-safe motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)]"
       >
         <SheetPanel title={title} titleId={titleId} onClose={onClose}>
           {children}

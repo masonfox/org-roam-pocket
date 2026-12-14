@@ -247,6 +247,21 @@ describe('Sheet', () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
+  it('caps its height to the viewport and scrolls only the content', async () => {
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('max-h-[calc(100dvh-env(safe-area-inset-top)-24px)]');
+    const content = dialog.querySelector('[data-sheet-content]')!;
+    expect(content.className).toContain('overflow-y-auto');
+    expect(content.className).toContain('min-h-0');
+    // The title and close button sit outside the scrolling area.
+    expect(content.contains(within(dialog).getByRole('heading', { name: 'Link to MOC' }))).toBe(
+      false,
+    );
+    expect(content.contains(within(dialog).getByRole('button', { name: 'Close' }))).toBe(false);
+  });
+
   it('slides only when motion is allowed (motion-safe), so reduced motion shows no slide', async () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
