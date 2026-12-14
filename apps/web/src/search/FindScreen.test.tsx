@@ -100,6 +100,16 @@ describe('opening Find (AC7, AC17)', () => {
     expect((field() as HTMLInputElement).value).toBe('compost');
   });
 
+  it('field, mode switch and chips sit in a named search landmark', () => {
+    renderFind();
+    // <search> maps to the search landmark in browsers (jsdom's role table predates it).
+    const landmark = document.querySelector('search')!;
+    expect(landmark.getAttribute('aria-label')).toBe('Find notes');
+    expect(landmark.contains(field())).toBe(true);
+    expect(landmark.contains(screen.getByRole('group', { name: 'Search in' }))).toBe(true);
+    expect(landmark.contains(screen.getByRole('group', { name: 'Note type' }))).toBe(true);
+  });
+
   it('chips one row', () => {
     renderFind();
     const row = screen.getByRole('group', { name: 'Note type' });

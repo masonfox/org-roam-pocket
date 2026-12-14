@@ -176,37 +176,39 @@ export function FindScreen({
 
   return (
     <div data-find>
-      <SearchField
-        value={query}
-        onChange={(v) => update({ query: v })}
-        label={PLACEHOLDERS[mode]}
-        autoFocus
-      />
-      <div className="mt-3">
-        <SegmentedControl
-          label="Search in"
-          options={MODES}
-          value={mode}
-          onChange={(m) => update({ mode: m })}
+      <search aria-label="Find notes">
+        <SearchField
+          value={query}
+          onChange={(v) => update({ query: v })}
+          label={PLACEHOLDERS[mode]}
+          autoFocus
         />
-      </div>
-      <div
-        role="group"
-        aria-label="Note type"
-        data-chips
-        className="-mx-4 mt-2 flex flex-nowrap gap-x-2 overflow-x-auto px-4 whitespace-nowrap [scrollbar-width:none] *:shrink-0 lg:mx-0 lg:px-0"
-      >
-        {SEARCH_FILTERS.map((f) => (
-          <Chip
-            key={f}
-            selected={filter === f}
-            onToggle={() => update({ filter: f })}
-            {...(counts ? { count: counts[f] } : {})}
-          >
-            {f}
-          </Chip>
-        ))}
-      </div>
+        <div className="mt-3">
+          <SegmentedControl
+            label="Search in"
+            options={MODES}
+            value={mode}
+            onChange={(m) => update({ mode: m })}
+          />
+        </div>
+        <div
+          role="group"
+          aria-label="Note type"
+          data-chips
+          className="-mx-4 mt-2 flex flex-nowrap gap-x-2 overflow-x-auto px-4 whitespace-nowrap [scrollbar-width:none] *:shrink-0 lg:mx-0 lg:px-0"
+        >
+          {SEARCH_FILTERS.map((f) => (
+            <Chip
+              key={f}
+              selected={filter === f}
+              onToggle={() => update({ filter: f })}
+              {...(counts ? { count: counts[f] } : {})}
+            >
+              {f}
+            </Chip>
+          ))}
+        </div>
+      </search>
       {!online && mode === 'titles' && index && (
         <p data-from-cache className="type-ui m-0 mt-2 text-muted">
           From cache · updated {relativeTime(new Date(index.builtAt), new Date())}
