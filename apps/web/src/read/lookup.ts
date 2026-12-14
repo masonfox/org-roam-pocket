@@ -45,8 +45,9 @@ export function buildLookup(snapshot: Pick<IndexSnapshot, 'nodes'>): NoteLookup 
 }
 
 /** The hash route of a note. */
-export function noteHref(id: string): string {
-  return `#/note/${encodeURIComponent(id)}`;
+export function noteHref(id: string, heading?: number): string {
+  const href = `#/note/${encodeURIComponent(id)}`;
+  return heading !== undefined && heading >= 0 ? `${href}?h=${heading}` : href;
 }
 
 export interface NoteSummary {

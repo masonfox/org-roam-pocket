@@ -10,7 +10,7 @@ import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
-import { NOTE, lookup, renderNote } from './note-fixture';
+import { NOTE, api as noteApi, lookup, renderNote } from './note-fixture';
 import { MOC_EMPTY } from './Sections';
 
 let restoreDialog: () => void;
@@ -69,13 +69,56 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       .fn<NotesApi['getNote']>()
       .mockRejectedValueOnce(new ApiError(404, 'not found'))
       .mockResolvedValueOnce(NOTE);
-    const api: NotesApi = { getIndex: () => Promise.reject(new Error('unused')), getNote };
+    const api: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote,
+      search: () => Promise.reject(new Error('unused')),
+    };
     render(<NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />);
     expect(await screen.findByText(NOTE_NOT_FOUND)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Sample Pond' })).toBeTruthy();
     expect(getNote).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(NOTE_NOT_FOUND)).toBeNull();
+  });
+
+  it('scrolls to heading from ?h=', async () => {
+    // jsdom has no scrollIntoView: record which element each call scrolls to.
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      // `?h=1` is the file's second heading in outline order (Plants, Marginal, Wildlife).
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={1}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(scrolled).toEqual(['h-marginal']);
+      cleanup();
+      // An ordinal past the last heading scrolls nowhere.
+      scrolled.length = 0;
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={9}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(scrolled).toEqual([]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });
 
@@ -95,6 +138,7 @@ describe('MOC Notes section', () => {
     const note = mocNote(text);
     const mocApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
+      search: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-1" api={mocApi} lookup={mocLookup} onOpen={() => undefined} />);
@@ -148,6 +192,7 @@ describe('empty MOC', () => {
     };
     const mapApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
+      search: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-2" api={mapApi} lookup={lookup} onOpen={() => undefined} />);

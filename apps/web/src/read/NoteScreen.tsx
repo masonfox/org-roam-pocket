@@ -33,6 +33,12 @@ interface NoteScreenProps {
   onOpen: (id: string) => void;
   /** Called once the note has loaded (recent notes). */
   onLoaded?: (note: NoteResponse) => void;
+  /**
+   * Scroll to the file's heading with this 0-based ordinal once loaded
+   * (`#/note/<id>?h=<n>`, a full-text snippet). Counts every heading of the
+   * file in order, as the outline does.
+   */
+  heading?: number;
 }
 
 /**
@@ -41,7 +47,7 @@ interface NoteScreenProps {
  * is a placeholder until the editor lands (batch 6). Strictly read-only: it
  * only issues GET requests and never changes or sends back the note text.
  */
-export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProps) {
+export function NoteScreen({ id, api, lookup, onOpen, onLoaded, heading }: NoteScreenProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [mode, setMode] = useState<NoteMode>('read');
@@ -71,12 +77,19 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
   const note = load.state === 'ready' ? load.note : null;
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
 
-  // A heading node opens its file scrolled to that heading.
+  // `?h=<n>` opens the file at its nth heading; otherwise a heading node opens
+  // its file scrolled to that heading.
   useEffect(() => {
-    if (!note || !doc || note.level === 0) return;
+    if (!note || !doc) return;
+    if (heading !== undefined) {
+      const h = outlineOf(doc)[heading];
+      if (h) document.getElementById(h.anchor)?.scrollIntoView();
+      return;
+    }
+    if (note.level === 0) return;
     const h = doc.blocks.find((b) => b.t === 'heading' && b.id === note.id);
     if (h && h.t === 'heading') document.getElementById(h.anchor)?.scrollIntoView();
-  }, [note, doc]);
+  }, [note, doc, heading]);
 
   if (load.state === 'loading') {
     return (

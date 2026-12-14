@@ -53,13 +53,19 @@ export function parseRoute(hash: string): Route {
 export interface AppLocation {
   route: Route | null;
   noteId: string | null;
+  /** `#/note/<id>?h=<n>`: open the note scrolled to its heading number n (0-based). */
+  heading?: number;
 }
 
 export function parseLocation(hash: string): AppLocation {
-  const m = /^#\/?note\/([^?]+)/u.exec(hash);
+  const m = /^#\/?note\/([^?]+)(?:\?(.*))?$/u.exec(hash);
   if (m) {
     try {
       const id = decodeURIComponent(m[1] as string);
+      const h = new URLSearchParams(m[2] ?? '').get('h');
+      if (id && h !== null && /^\d{1,6}$/u.test(h)) {
+        return { route: null, noteId: id, heading: Number(h) };
+      }
       if (id) return { route: null, noteId: id };
     } catch {
       // A malformed escape: fall through to the default area.

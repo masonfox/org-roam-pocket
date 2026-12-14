@@ -188,7 +188,7 @@ describe('read view against the API: read-view fixtures', () => {
     const note = await fx.api.getNote(fx.idOf('Compost basics'));
     const copy = note.text;
     const frozen = Object.freeze({ ...note });
-    const api = { getIndex: fx.api.getIndex, getNote: async () => frozen };
+    const api = { ...fx.api, getNote: async () => frozen };
     act(() => {
       window.location.hash = `#/note/${encodeURIComponent(note.id)}`;
     });
