@@ -124,10 +124,13 @@ function decodeArbitraryValue(text, out, open, close) {
  * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores decoded, so
  * indices are unchanged. The text is split into class-like tokens (at
  * whitespace, quotes and backticks outside brackets), each token into variant
- * segments at top-level `:`; only when the last segment carries an arbitrary
- * value (see lastSegmentIsArbitrary) are its bracket and the brackets of its
- * variants (`has-[...]`, `[&>p]`, `supports-[...]`) decoded. Other
- * bracketed text (`items [#abc_section]`) is left alone.
+ * segments at top-level `:`. The last segment's bracket is decoded when it
+ * carries an arbitrary value (see lastSegmentIsArbitrary). Each variant
+ * segment (one followed by a top-level `:`) is judged on its own, whatever the
+ * last segment is: its bracket is decoded when it is an arbitrary variant
+ * (`[&>p]`, `[@media...]`, `[:hover]`) or follows a variant name ending in
+ * `-` (`has-[...]`, `supports-[color:_#abc]:block`). Other bracketed text
+ * (`items [#abc_section]`) is left alone.
  */
 function arbitraryValuesSpaced(text) {
   const out = text.split('');
@@ -140,7 +143,7 @@ function arbitraryValuesSpaced(text) {
     }
     const start = i;
     const brackets = [];
-    let lastColon = -1;
+    const colons = [];
     while (i < text.length && !boundary.test(text[i])) {
       if (text[i] === '[') {
         const close = closingBracket(text, i);
@@ -150,14 +153,24 @@ function arbitraryValuesSpaced(text) {
           continue;
         }
       }
-      if (text[i] === ':') lastColon = i;
+      if (text[i] === ':') colons.push(i);
       i += 1;
     }
-    const segmentStart = lastColon >= 0 ? lastColon + 1 : start;
-    const own = brackets.find(([open]) => open >= segmentStart);
-    if (!own || !lastSegmentIsArbitrary(text, segmentStart, own[0])) continue;
+    const segmentStart = colons.length ? colons[colons.length - 1] + 1 : start;
+    // Variant brackets, each judged within its own segment.
     for (const [open, close] of brackets) {
-      if (open < segmentStart || open === own[0]) decodeArbitraryValue(text, out, open, close);
+      if (open >= segmentStart) continue;
+      const before = colons.filter((c) => c < open);
+      const variantStart = before.length ? before[before.length - 1] + 1 : start;
+      const arbitraryVariant = open === variantStart && /^\[[&@:]/.test(text.slice(open));
+      const namedVariant = /^[A-Za-z0-9/.-]*[A-Za-z][A-Za-z0-9/.-]*-$/.test(
+        text.slice(variantStart, open),
+      );
+      if (arbitraryVariant || namedVariant) decodeArbitraryValue(text, out, open, close);
+    }
+    const own = brackets.find(([open]) => open >= segmentStart);
+    if (own && lastSegmentIsArbitrary(text, segmentStart, own[0])) {
+      decodeArbitraryValue(text, out, own[0], own[1]);
     }
   }
   return out.join('');
