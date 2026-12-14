@@ -8,6 +8,19 @@ describe('elispRead', () => {
     expect(elispRead('"line\\\nnext"')).toBe('linenext');
   });
 
+  it('decodes the newline and control escapes emacsql prints', () => {
+    expect(elispRead('"one\\ntwo"')).toBe('one\ntwo');
+    expect(elispRead('"one\\1two"')).toBe('one\u0001two');
+    expect(elispRead('"one\\0012"')).toBe('one\u00012');
+    expect(elispRead('"tab\\there"')).toBe('tab\there');
+    expect(elispRead('("a\\nb" "c\\1")')).toEqual(['a\nb', 'c\u0001']);
+    expect(elispRead('#("x\\ny" 0 3 (face bold))')).toBe('x\ny');
+  });
+
+  it('rejects an unterminated string', () => {
+    expect(() => elispRead('"open')).toThrow();
+  });
+
   it('reads integers, nil and symbols', () => {
     expect(elispRead('42')).toBe(42);
     expect(elispRead(7)).toBe(7);

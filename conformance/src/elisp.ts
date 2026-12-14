@@ -1,8 +1,13 @@
 /**
  * Minimal reader for the Emacs Lisp values emacsql stores in org-roam.db:
  * strings, integers, nil, symbols, lists (and dotted pairs), and propertized
- * strings `#("str" ...)`. Port of the spike's compare.py reader.
+ * strings `#("str" ...)`. Port of the spike's compare.py reader. Strings use
+ * the Emacs Lisp reader's escapes: emacsql prints with print-escape-newlines
+ * and print-escape-control-characters, so a stored value may hold `\n` or a
+ * short octal escape such as `\1`.
  */
+import { readElispString } from '@org-roam-pocket/org';
+
 export type ElispValue = string | number | null | ElispValue[] | [ElispValue[], ElispValue];
 
 export function elispRead(input: unknown): ElispValue {
@@ -23,22 +28,9 @@ export function elispRead(input: unknown): ElispValue {
     expect(pos < s.length);
     const c = s[pos];
     if (c === '"') {
-      pos++;
-      let out = '';
-      while (s[pos] !== '"') {
-        expect(pos < s.length);
-        if (s[pos] === '\\') {
-          pos++;
-          if (s[pos] === '\n') {
-            pos++; // escaped newline is nothing
-            continue;
-          }
-        }
-        out += s[pos];
-        pos++;
-      }
-      pos++;
-      return out;
+      const [value, end] = readElispString(s, pos);
+      pos = end;
+      return value;
     }
     if (c === '(') {
       pos++;
