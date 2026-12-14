@@ -51,27 +51,18 @@ function closingBracket(text, start) {
 }
 
 /**
- * Whether the `[` at `i` opens a Tailwind arbitrary value in a class-like
- * token. The token runs back from `[` to the start of the text, whitespace, a
- * quote or a backtick. It opens one when
- *   (a) the token starts there (optionally after variants such as `md:`) and
- *       the contents start with a CSS property name, optionally `-`-prefixed
- *       (letters, digits, `-`), and a `:`: `[--tone2:0_#fff]`; or
- *   (b) it follows a utility name: letters, digits, `-` and `:` (variants)
- *       ending in `-`, with a letter before that `-`: `shadow-[...]`, not
- *       a bare `-[...]`.
+ * Whether the last variant segment of a class token (the text after its last
+ * top-level `:`) carries a Tailwind arbitrary value in the bracket at `open`:
+ *   (a) the segment starts with that `[` and its contents start with a CSS
+ *       property name, optionally `-`-prefixed (letters, digits, `-`), and a
+ *       `:`: `[--tone2:0_#fff]`; or
+ *   (b) the segment is a utility name (letters, digits, `-`, `/`, `.`) ending
+ *       in `-` with at least one letter, directly followed by that `[`:
+ *       `shadow-[...]`, not a bare `-[...]`.
  */
-function opensArbitraryValue(text, i) {
-  let start = i;
-  while (start > 0 && !/[\s'"`]/.test(text[start - 1])) start -= 1;
-  const prefix = text.slice(start, i);
-  if (
-    /^(?:[A-Za-z0-9-]+:)*$/.test(prefix) &&
-    /^\[-*[A-Za-z0-9][A-Za-z0-9-]*:/.test(text.slice(i))
-  ) {
-    return true;
-  }
-  return /^[A-Za-z0-9:-]*[A-Za-z][A-Za-z0-9:-]*-$/.test(prefix);
+function lastSegmentIsArbitrary(text, segmentStart, open) {
+  if (open === segmentStart) return /^\[-*[A-Za-z0-9][A-Za-z0-9-]*:/.test(text.slice(open));
+  return /^[A-Za-z0-9/.-]*[A-Za-z][A-Za-z0-9/.-]*-$/.test(text.slice(segmentStart, open));
 }
 
 /**
@@ -99,37 +90,71 @@ function closingParen(text, open, limit) {
 }
 
 /**
+ * Decodes one arbitrary value, the bracket `open`..`close`, into `out`:
+ * underscores outside quotes become spaces, and the contents of `url(...)`,
+ * quoted or not, are a path, not CSS: they are blanked out, so they are
+ * neither decoded nor scanned for colors.
+ */
+function decodeArbitraryValue(text, out, open, close) {
+  let quote = null;
+  for (let k = open; k < close; k++) {
+    const ch = text[k];
+    if (quote) {
+      if (ch === '\\') k += 1;
+      else if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (/^url\(/i.test(text.slice(k, k + 4)) && !/[\w-]/.test(text[k - 1] ?? '')) {
+      const end = closingParen(text, k + 3, close);
+      if (end < 0) break;
+      for (let m = k + 4; m < end; m++) out[m] = ' ';
+      k = end;
+    } else if (ch === '_') {
+      out[k] = ' ';
+    }
+  }
+}
+
+/**
  * Inside a Tailwind arbitrary value an underscore stands for a space:
- * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores (outside quoted
- * substrings such as `url('/a_b.svg')`) replaced by spaces, so indices are
- * unchanged. The contents of `url(...)`, quoted or not, are a path, not CSS:
- * they are blanked out, so they are neither decoded nor scanned for colors.
- * Other bracketed text (`items [#abc_section]`) is left alone.
+ * `shadow-[0_0_0_#fff]`. Returns `text` with those underscores decoded, so
+ * indices are unchanged. The text is split into class-like tokens (at
+ * whitespace, quotes and backticks outside brackets), each token into variant
+ * segments at top-level `:`; only when the last segment carries an arbitrary
+ * value (see lastSegmentIsArbitrary) are its bracket and the brackets of its
+ * variants (`has-[...]`, `[&>p]`, `supports-[...]`) decoded. Other
+ * bracketed text (`items [#abc_section]`) is left alone.
  */
 function arbitraryValuesSpaced(text) {
   const out = text.split('');
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] !== '[' || !opensArbitraryValue(text, i)) continue;
-    const end = closingBracket(text, i);
-    if (end < 0) continue;
-    let quote = null;
-    for (let k = i; k < end; k++) {
-      const ch = text[k];
-      if (quote) {
-        if (ch === '\\') k += 1;
-        else if (ch === quote) quote = null;
-      } else if (ch === "'" || ch === '"') {
-        quote = ch;
-      } else if (/^url\(/i.test(text.slice(k, k + 4)) && !/[\w-]/.test(text[k - 1] ?? '')) {
-        const close = closingParen(text, k + 3, end);
-        if (close < 0) break;
-        for (let m = k + 4; m < close; m++) out[m] = ' ';
-        k = close;
-      } else if (ch === '_') {
-        out[k] = ' ';
-      }
+  const boundary = /[\s'"`]/;
+  let i = 0;
+  while (i < text.length) {
+    if (boundary.test(text[i])) {
+      i += 1;
+      continue;
     }
-    i = end;
+    const start = i;
+    const brackets = [];
+    let lastColon = -1;
+    while (i < text.length && !boundary.test(text[i])) {
+      if (text[i] === '[') {
+        const close = closingBracket(text, i);
+        if (close >= 0) {
+          brackets.push([i, close]);
+          i = close + 1;
+          continue;
+        }
+      }
+      if (text[i] === ':') lastColon = i;
+      i += 1;
+    }
+    const segmentStart = lastColon >= 0 ? lastColon + 1 : start;
+    const own = brackets.find(([open]) => open >= segmentStart);
+    if (!own || !lastSegmentIsArbitrary(text, segmentStart, own[0])) continue;
+    for (const [open, close] of brackets) {
+      if (open < segmentStart || open === own[0]) decodeArbitraryValue(text, out, open, close);
+    }
   }
   return out.join('');
 }

@@ -207,6 +207,12 @@ describe('findColorLiterals', () => {
     ['[--tone2:0_#fff]', ['#fff']],
     ['[--tone2:#fff_!important]', ['#fff']],
     ['md:shadow-[0_0_0_#abc]', ['#abc']],
+    ['[&>p]:shadow-[0_0_0_#fff]', ['#fff']],
+    ['supports-[display:grid]:[--tone:0_#fff]', ['#fff']],
+    ['has-[:focus-visible]:shadow-[0_0_0_#abc]', ['#abc']],
+    ['[&:focus]:shadow-[0_0_0_#abc]', ['#abc']],
+    ['[&>span]:[box-shadow:0_0_0_#abc]', ['#abc']],
+    ['group-hover/card:shadow-[0_0_0_#fff]', ['#fff']],
     ['bg-[linear-gradient(#aabbcc_0%,_#112233_100%)]', ['#aabbcc', '#112233']],
     [
       'rgb(0 0 0) RGBA(0,0,0,1) hsl(1 2% 3%) oklch(50% 0.1 200)',
