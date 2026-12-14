@@ -141,8 +141,10 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
 
 /**
  * Measures every visible interactive control on the page: each hit area must be
- * at least 44 by 44 CSS px (theming spec, "Touch target"). Screen-reader-only
- * controls (the skip link before it is focused) are skipped.
+ * at least 44 by 44 CSS px (theming spec, "Touch target"). Only controls that are
+ * not rendered (display none, visibility hidden, no boxes) or visually hidden
+ * for screen readers (`sr-only`, a zero clip; the skip link before it is
+ * focused) are skipped; a page where nothing was measured fails.
  */
 async function auditTouchTargets(page: Page, label: string): Promise<[number, number]> {
   const [measured, small] = await page.evaluate(() => {
@@ -151,9 +153,14 @@ async function auditTouchTargets(page: Page, label: string): Promise<[number, nu
     const out: string[] = [];
     let n = 0;
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+      const style = getComputedStyle(el);
+      if (el.getClientRects().length === 0 || style.visibility === 'hidden') continue;
+      const srOnly =
+        el.closest('.sr-only') !== null ||
+        /^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(style.clip) ||
+        style.clipPath === 'inset(50%)';
+      if (srOnly) continue;
       const r = el.getBoundingClientRect();
-      if (r.width <= 1 || r.height <= 1) continue; // sr-only or not rendered
-      if (getComputedStyle(el).visibility === 'hidden') continue;
       n += 1;
       if (r.width < 43.5 || r.height < 43.5) {
         const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40);
@@ -165,6 +172,10 @@ async function auditTouchTargets(page: Page, label: string): Promise<[number, nu
     return [n, out] as const;
   });
   for (const s of small) console.error(`touch target under 44px on ${label}: ${s}`);
+  if (measured === 0) {
+    console.error(`no controls measured on ${label}`);
+    return [0, 1];
+  }
   return [measured, small.length];
 }
 
@@ -229,7 +240,8 @@ async function main(): Promise<void> {
     // Formatted like the rest of the repo, so `prettier --check` stays green.
     const readmePath = join(OUT_DIR, 'README.md');
     const options = { ...(await resolveConfig(readmePath)), filepath: readmePath };
-    if (touchFailures) throw new Error(`${touchFailures} control(s) under the 44px touch target`);
+    if (touchFailures)
+      throw new Error(`touch-target audit failed: ${touchFailures} problem(s), see above`);
     console.log(
       `touch targets ok: ${touchMeasured} visible controls measured, all at least 44x44 px`,
     );
