@@ -297,7 +297,8 @@ async function checkSkipLink(browser: Browser, base: string): Promise<void> {
 /**
  * A sheet with tall content stays inside the viewport (story page, 390x844):
  * its top, heading and Close button are on screen, and only the content
- * scrolls, down to the last row.
+ * scrolls (computed overflow-y auto or scroll), down to the last row with the
+ * mouse wheel.
  */
 async function checkTallSheet(browser: Browser, base: string): Promise<void> {
   const ctx = await browser.newContext({
@@ -310,14 +311,13 @@ async function checkTallSheet(browser: Browser, base: string): Promise<void> {
   await page.getByRole('button', { name: 'Open the sheet' }).click();
   const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
   await dialog.waitFor();
-  const got = await page.evaluate(() => {
+  const before = await page.evaluate(() => {
     const d = document.querySelector<HTMLElement>('[role="dialog"]');
     const list = d?.querySelector('ul');
     const row = list?.querySelector('li');
     if (!d || !list || !row) return null;
     for (let i = 0; i < 60; i++) list.appendChild(row.cloneNode(true));
-    const last = list.lastElementChild as HTMLElement;
-    last.setAttribute('data-last-row', '');
+    (list.lastElementChild as HTMLElement).setAttribute('data-last-row', '');
     const scroller = d.querySelector<HTMLElement>('[data-sheet-content]');
     const heading = d.querySelector('h2');
     const close = d.querySelector('button[aria-label="Close"]');
@@ -328,36 +328,68 @@ async function checkTallSheet(browser: Browser, base: string): Promise<void> {
     const [headingOn, closeOn] = [heading, close].map(
       (el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= vh,
     );
-    const before = {
+    const box = scroller.getBoundingClientRect();
+    return {
       dialogTop: d.getBoundingClientRect().top,
       heading: headingOn === true,
       close: closeOn === true,
+      overflowY: getComputedStyle(scroller).overflowY,
       scrollable: scroller.scrollHeight > scroller.clientHeight,
-    };
-    scroller.scrollTop = scroller.scrollHeight;
-    const box = scroller.getBoundingClientRect();
-    const lr = last.getBoundingClientRect();
-    return {
-      ...before,
-      lastRowVisible: lr.top >= box.top - 0.5 && lr.bottom <= box.bottom + 0.5 && lr.bottom <= vh,
-      headingAfterScroll:
-        heading.getBoundingClientRect().top >= 0 && heading.getBoundingClientRect().bottom <= vh,
+      scrollTop: scroller.scrollTop,
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
     };
   });
+  if (!before) {
+    await ctx.close();
+    throw new Error('tall-sheet check: dialog, list, heading, Close or content not found');
+  }
+  // Scroll the way a user does, with the wheel over the content: this only
+  // moves content that really scrolls (overflow auto or scroll).
+  await page.mouse.move(before.x, before.y);
+  const lastVisible = () =>
+    page.evaluate(() => {
+      const d = document.querySelector('[role="dialog"]');
+      const scroller = d?.querySelector('[data-sheet-content]');
+      const last = d?.querySelector('[data-last-row]');
+      if (!scroller || !last) return false;
+      const box = scroller.getBoundingClientRect();
+      const lr = last.getBoundingClientRect();
+      return (
+        lr.top >= box.top - 0.5 && lr.bottom <= box.bottom + 0.5 && lr.bottom <= window.innerHeight
+      );
+    });
+  for (let i = 0; i < 40 && !(await lastVisible()); i++) {
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(50);
+  }
+  const after = await page.evaluate(() => {
+    const d = document.querySelector('[role="dialog"]');
+    const scroller = d?.querySelector<HTMLElement>('[data-sheet-content]');
+    const heading = d?.querySelector('h2');
+    const r = heading?.getBoundingClientRect();
+    return {
+      scrollTop: scroller?.scrollTop ?? 0,
+      headingOnScreen: r !== undefined && r.top >= 0 && r.bottom <= window.innerHeight,
+    };
+  });
+  const lastRowVisible = await lastVisible();
   await ctx.close();
+  const got = { ...before, ...after, scrollTopBefore: before.scrollTop, lastRowVisible };
   if (
-    !got ||
     got.dialogTop < 0 ||
     !got.heading ||
     !got.close ||
+    !['auto', 'scroll'].includes(got.overflowY) ||
     !got.scrollable ||
+    !(after.scrollTop > before.scrollTop) ||
     !got.lastRowVisible ||
-    !got.headingAfterScroll
+    !got.headingOnScreen
   ) {
     throw new Error(`tall-sheet check failed: ${JSON.stringify(got)}`);
   }
   console.log(
-    `tall sheet ok: top ${got.dialogTop.toFixed(1)}px, heading and Close on screen, content scrolls to the last row`,
+    `tall sheet ok: top ${got.dialogTop.toFixed(1)}px, heading and Close on screen, overflow-y ${got.overflowY}, wheel scrolled ${before.scrollTop} -> ${after.scrollTop}px to the last row`,
   );
 }
 
