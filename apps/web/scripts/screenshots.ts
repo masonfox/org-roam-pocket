@@ -5,16 +5,18 @@
  *
  * Before capturing it checks "no flash on load": with every script except the
  * inline pre-paint script blocked, the first paint must already carry the saved
- * theme (data-theme and the body background resolved from tokens.css).
+ * theme (data-theme, and the body background equal to that theme's --surface in
+ * tokens.css), and the built HTML entries must start <head> with that script.
  *
  * Needs Chromium for Playwright once: `npx playwright install chromium`.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { format, resolveConfig } from 'prettier';
 import { preview } from 'vite';
+import { PREPAINT_SCRIPT } from '../src/theme/prepaint.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch3');
@@ -70,7 +72,41 @@ const SHOTS: Shot[] = [
   })),
 ];
 
+/** Each theme's `--surface` from tokens.css, as [r, g, b]. */
+function surfaceColors(): Record<Theme, [number, number, number]> {
+  const css = readFileSync(join(WEB_ROOT, 'src', 'styles', 'tokens.css'), 'utf8');
+  const out = {} as Record<Theme, [number, number, number]>;
+  for (const theme of THEMES) {
+    const block = new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1];
+    const hex = block && /--surface:\s*#([0-9a-fA-F]{6})\b/.exec(block)?.[1];
+    if (!hex) throw new Error(`no 6-digit --surface for ${theme} in tokens.css`);
+    out[theme] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [
+      number,
+      number,
+      number,
+    ];
+  }
+  return out;
+}
+
+/**
+ * The built HTML entries must start <head> with the inline pre-paint script,
+ * before any stylesheet or module script (design D10).
+ */
+function checkPrepaintFirst(): void {
+  for (const file of ['index.html', 'stories.html']) {
+    const html = readFileSync(join(WEB_ROOT, 'dist', file), 'utf8');
+    const head = /<head>\s*<script>([\s\S]*?)<\/script>/.exec(html);
+    if (!head || head[1] !== PREPAINT_SCRIPT) {
+      throw new Error(`dist/${file}: the first element in <head> is not the pre-paint script`);
+    }
+    console.log(`pre-paint first ok: dist/${file}`);
+  }
+}
+
 async function checkNoFlash(browser: Browser, base: string): Promise<void> {
+  checkPrepaintFirst();
+  const surfaces = surfaceColors();
   for (const theme of THEMES) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     await ctx.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
@@ -87,8 +123,16 @@ async function checkNoFlash(browser: Browser, base: string): Promise<void> {
       surface: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim(),
     }));
     await ctx.close();
-    if (got.theme !== theme || !got.surface) {
-      throw new Error(`no-flash check failed for ${theme}: ${JSON.stringify(got)}`);
+    // Computed colours come back as "rgb(r, g, b)": compare the channels.
+    const channels = (got.bg.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+    const want = surfaces[theme];
+    const sameBg =
+      channels.length === 3 &&
+      channels.every((c, i) => Math.abs(c - (want[i] ?? Number.NaN)) < 0.5);
+    if (got.theme !== theme || !got.surface || !sameBg) {
+      throw new Error(
+        `no-flash check failed for ${theme}: ${JSON.stringify(got)}, expected body background ${want.join(',')}`,
+      );
     }
     console.log(`no-flash ok: ${theme} (data-theme=${got.theme}, body ${got.bg})`);
   }
