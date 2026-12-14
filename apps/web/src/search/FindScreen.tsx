@@ -20,7 +20,7 @@ import type { NoteSummary } from '../read/lookup';
 import { noteCounts } from '../read/recent';
 import { relativeTime } from './relative-time';
 import { Snippet } from './Snippet';
-import { useFullText } from './useFullText';
+import { DEBOUNCE_MS, useFullText } from './useFullText';
 
 export type FindMode = 'titles' | 'text';
 
@@ -160,8 +160,11 @@ export function FindScreen({
   let body: ReactNode;
   // What the one persistent status region says once the screen settles.
   let announce: string;
+  // A title query with no matches, which each further keystroke would reword.
+  let typedNoMatch = false;
   if (!q || mode === 'titles') {
     announce = titlesAnnouncement(index, indexError, q, filter, titles?.results.length ?? 0);
+    typedNoMatch = index !== null && q !== '' && titles?.results.length === 0;
     body = (
       <TitlesBody
         index={index}
@@ -226,6 +229,8 @@ export function FindScreen({
     );
   }
 
+  const spoken = useQuietAnnouncement(announce, typedNoMatch, `${mode}\u0000${filter}`);
+
   return (
     <div data-find>
       <search aria-label="Find notes">
@@ -264,7 +269,7 @@ export function FindScreen({
         </div>
       </search>
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {announce}
+        {spoken}
       </p>
       {!online && mode === 'titles' && index && (
         <p data-from-cache className="type-ui m-0 mt-2 text-muted">
@@ -274,6 +279,27 @@ export function FindScreen({
       {body}
     </div>
   );
+}
+
+/**
+ * The status line's text. Typing on past a title query with no matches waits
+ * for a pause (DEBOUNCE_MS) before rewording the message, so a screen reader
+ * hears one announcement rather than one per keystroke; a pending one is
+ * replaced by the next keystroke and dropped by a mode or chip change
+ * (`context`), whose own line is announced at once.
+ */
+function useQuietAnnouncement(text: string, quiet: boolean, context: string): string {
+  const [spoken, setSpoken] = useState({ text, context });
+  const defer = quiet && spoken.context === context && spoken.text !== text;
+  if (!defer && (spoken.text !== text || spoken.context !== context)) {
+    setSpoken({ text, context });
+  }
+  useEffect(() => {
+    if (!defer) return;
+    const t = setTimeout(() => setSpoken({ text, context }), DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [defer, text, context]);
+  return defer ? spoken.text : text;
 }
 
 /** "Create note “q”": a disabled stub with its reason until batch 8 (template chooser). */

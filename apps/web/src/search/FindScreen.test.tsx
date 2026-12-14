@@ -344,6 +344,29 @@ describe('status announcements', () => {
     // The same mounted region throughout.
     expect(status()).toBe(region);
   });
+
+  it('typing on past a title query with no matches announces once, after a pause', async () => {
+    const { user } = renderFind();
+    await user.type(field(), 'sample');
+    expect(status().textContent).toBe('3 titles');
+    const said: string[] = [];
+    const watch = new MutationObserver(() => said.push(status().textContent ?? ''));
+    watch.observe(status(), { childList: true, characterData: true, subtree: true });
+    await user.type(field(), 'xyz');
+    await waitFor(() =>
+      expect(status().textContent).toBe('No titles or aliases match “samplexyz”'),
+    );
+    watch.disconnect();
+    expect(said.filter((s) => s.startsWith('No titles'))).toEqual([
+      'No titles or aliases match “samplexyz”',
+    ]);
+    // Switching mode cancels the pending title line: full text speaks for itself.
+    await user.type(field(), 'q');
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await waitFor(() => expect(status().textContent).toBe('No notes mention “samplexyzq”'));
+    await new Promise((r) => setTimeout(r, DEBOUNCE_MS * 2));
+    expect(status().textContent).toBe('No notes mention “samplexyzq”');
+  });
 });
 
 describe('full text (AC18)', () => {
