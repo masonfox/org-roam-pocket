@@ -190,11 +190,22 @@ export const KNOWN_LINK_TYPES: readonly string[] = [
 ];
 export const OTHER_LINK_TYPE = 'other';
 
+/** One report row: a {@link SetDiff} with its missing / extra items counted. */
+interface RowCounts {
+  truth: number;
+  candidate: number;
+  matched: number;
+  missing: number;
+  extra: number;
+}
+
+function rowCounts(d: SetDiff<unknown>): RowCounts {
+  return { ...d, missing: d.missing.length, extra: d.extra.length };
+}
+
 /** Per-type link rows for counts-only output: fixed labels, unknown types summed. */
-function countsOnlyLinkTypes(
-  byType: Map<string, SetDiff<IndexLink>>,
-): [string, SetDiff<unknown>][] {
-  const rows = new Map<string, SetDiff<unknown>>();
+function countsOnlyLinkTypes(byType: Map<string, SetDiff<IndexLink>>): [string, RowCounts][] {
+  const rows = new Map<string, RowCounts>();
   for (const [t, d] of byType) {
     const label = KNOWN_LINK_TYPES.find((k) => k === t) ?? OTHER_LINK_TYPE;
     const acc = rows.get(label);
@@ -205,10 +216,10 @@ function countsOnlyLinkTypes(
             truth: acc.truth + d.truth,
             candidate: acc.candidate + d.candidate,
             matched: acc.matched + d.matched,
-            missing: [...acc.missing, ...d.missing],
-            extra: [...acc.extra, ...d.extra],
+            missing: acc.missing + d.missing.length,
+            extra: acc.extra + d.extra.length,
           }
-        : d,
+        : rowCounts(d),
     );
   }
   const order = (l: string) =>
@@ -228,18 +239,20 @@ export function formatReport(
 ): string {
   const lines: string[] = [];
   const pad = (s: string | number, w: number) => String(s).padStart(w);
-  const row = (label: string, d: SetDiff<unknown>, differ: number | '-' = '-') =>
-    `${label.padEnd(24)}${pad(d.truth, 8)}${pad(d.candidate, 8)}${pad(d.matched, 8)}${pad(d.missing.length, 8)}${pad(d.extra.length, 8)}${pad(differ, 8)}`;
+  const row = (label: string, d: RowCounts, differ: number | '-' = '-') =>
+    `${label.padEnd(24)}${pad(d.truth, 8)}${pad(d.candidate, 8)}${pad(d.matched, 8)}${pad(d.missing, 8)}${pad(d.extra, 8)}${pad(differ, 8)}`;
   lines.push(`=== ${name} ===`);
   lines.push(
     `${'category'.padEnd(24)}${pad('truth', 8)}${pad('cand', 8)}${pad('match', 8)}${pad('miss', 8)}${pad('extra', 8)}${pad('differ', 8)}`,
   );
-  lines.push(row('files', r.files));
-  lines.push(row('nodes', r.nodes, new Set(r.fields.map((f) => f.id)).size));
-  lines.push(row('aliases', r.aliases));
-  lines.push(row('tags', r.tags));
-  lines.push(row('links', r.links));
-  const byType = opts.details ? [...r.linksByType] : countsOnlyLinkTypes(r.linksByType);
+  lines.push(row('files', rowCounts(r.files)));
+  lines.push(row('nodes', rowCounts(r.nodes), new Set(r.fields.map((f) => f.id)).size));
+  lines.push(row('aliases', rowCounts(r.aliases)));
+  lines.push(row('tags', rowCounts(r.tags)));
+  lines.push(row('links', rowCounts(r.links)));
+  const byType = opts.details
+    ? [...r.linksByType].map(([t, d]): [string, RowCounts] => [t, rowCounts(d)])
+    : countsOnlyLinkTypes(r.linksByType);
   for (const [t, d] of byType) lines.push(row(`  type=${t}`, d));
   const byField = NODE_FIELDS.map(
     (f) => `${f}=${r.fields.filter((d) => d.field === f).length}`,
