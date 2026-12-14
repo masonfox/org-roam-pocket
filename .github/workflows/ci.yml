@@ -83,6 +83,16 @@ jobs:
       # The maintainer's counts-only entry point, so a break in it fails CI too.
       - name: Run the local counts-only entry point over fixtures/edge-notes
         run: bash conformance/run-local.sh --notes-dir fixtures/edge-notes --no-build --image org-roam-pocket-oracle:ci
+      # macOS runs run-local.sh with /bin/bash 3.2: run its tests under bash 3.2 too.
+      # The repository is copied without node_modules and installed for Alpine.
+      - name: Run the run-local.sh tests under bash 3.2
+        run: |
+          docker build -q -t orp-bash32:ci conformance/bash32
+          docker run --rm -v "$PWD:/repo:ro" orp-bash32:ci sh -euc '
+            mkdir /w && cd /repo && tar cf - --exclude=node_modules . | tar xf - -C /w
+            cd /w && npm ci --ignore-scripts --no-audit --no-fund --silent
+            bash --version | head -n 1
+            npx vitest run conformance/src/run-local.test.ts'
 
   contrast:
     name: contrast
@@ -115,13 +125,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # Placeholder image until batch 2 (task 2.6); no cache so the build is clean.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      # Production image (task 2.6): Node on Alpine, git, openssh-client, pinned
+      # GitHub host keys, non-root. The build context is an allow-list (.dockerignore).
+      - name: Build the production image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: false
           load: true
-          no-cache: true
           tags: org-roam-pocket:ci
-      - name: Smoke-run the placeholder image
-        run: docker run --rm org-roam-pocket:ci
+          cache-from: type=gha,scope=docker-build
+          cache-to: type=gha,scope=docker-build,mode=max
+      # Size, non-root user, no .org/.db files outside fixtures, pinned host key
+      # accepted by github.com, and GET /healthz against a fixture bare remote.
+      - name: Smoke-test the image
+        env:
+          SMOKE_SSH: '1'
+        run: bash scripts/docker-smoke.sh org-roam-pocket:ci

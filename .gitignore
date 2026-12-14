@@ -13,3 +13,6 @@ org-roam.db*
 .env.*
 !.env.example
 node_modules/
+
+# Build output
+dist/

@@ -11,8 +11,11 @@
 # both indexes are also compared with it. Requires Node 24+, npm ci, and Docker
 # (unless --no-oracle).
 set -euo pipefail
-here="$(cd "$(dirname "$0")" && pwd)"
-root="$(cd "$here/.." && pwd)"
+# Physical paths (pwd -P): bash takes a logical $PWD from the environment when it
+# names the same directory, so plain pwd can return a symlinked or differently
+# cased path that no longer equals the real path node gives import.meta.url.
+here="$(cd "$(dirname "$0")" && pwd -P)"
+root="$(cd "$here/.." && pwd -P)"
 
 usage() { sed -n '5,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 

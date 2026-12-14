@@ -21,8 +21,8 @@
  * CLI: `npm run hygiene` checks the git tree (tracked plus untracked, non-ignored files).
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export type Rule = 'org-outside-fixtures' | 'index-file' | 'uuid-outside-fixtures' | 'private-key';
 
@@ -193,6 +193,17 @@ export function main(cwd = process.cwd()): number {
   return findings.length ? 1 : 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** True when this module is the entry point, comparing real paths (symlinks, case). */
+function isEntryPoint(): boolean {
+  const arg = process.argv[1];
+  if (!arg) return false;
+  try {
+    return realpathSync.native(arg) === realpathSync.native(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exit(main());
 }

@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Smoke test for the production image (task 2.6), used by the `docker-build` CI job.
+#   scripts/docker-smoke.sh <image>
+# Checks: the image runs as a non-root user; it holds no `.org` files outside
+# fixtures and no `*.db` files; the container serves GET /healthz with HTTP 200
+# when started against a bare remote built from fixtures/edge-notes inside a
+# throwaway volume (no deploy key: read-only mode). Prints the image size.
+# With SMOKE_SSH=1 it also connects to github.com with the image's ssh and
+# pinned known_hosts (no key): the host key must be accepted, so the only
+# failure allowed is "Permission denied (publickey)".
+set -euo pipefail
+image="${1:?usage: docker-smoke.sh <image>}"
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+fixtures="${FIXTURES_DIR:-$root/fixtures/edge-notes}"
+name="orp-smoke-$$"
+vol="orp-smoke-$$"
+port="${SMOKE_PORT:-18080}"
+
+cleanup() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker volume rm -f "$vol" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+bytes="$(docker image inspect "$image" --format '{{.Size}}')"
+awk -v b="$bytes" 'BEGIN { printf "image size: %.1f MB (%d bytes)\n", b / 1000000, b }'
+
+uid="$(docker run --rm --entrypoint id "$image" -u)"
+user="$(docker run --rm --entrypoint id "$image" -un)"
+echo "image user: $user (id -u: $uid)"
+if [ "$uid" = "0" ]; then
+  echo "smoke: FAIL the image runs as root" >&2
+  exit 1
+fi
+
+# Every *.db file anywhere, and every *.org file not under a fixtures directory.
+# The scan runs as root, so a non-zero exit is a real failure, not noise.
+scan_status=0
+listing="$(docker run --rm --user 0 --entrypoint sh "$image" -c \
+  "find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -type f \\( -name '*.org' -o -name '*.db' \\) -print 2>/dev/null")" \
+  || scan_status=$?
+if [ "$scan_status" -ne 0 ]; then
+  echo "smoke: FAIL the image file scan exited with status $scan_status" >&2
+  exit 1
+fi
+found="$(printf '%s\n' "$listing" | awk '/\.db$/ || (/\.org$/ && !/\/fixtures\//)')"
+if [ -n "$found" ]; then
+  echo "smoke: FAIL the image contains a .db file, or an .org file outside fixtures:" >&2
+  echo "$found" | sed 's/^/  /' >&2
+  exit 1
+fi
+echo "image listing: no .org files outside fixtures, no .db files"
+
+if [ "${SMOKE_SSH:-0}" = "1" ]; then
+  out="$(docker run --rm --entrypoint ssh "$image" -T -o BatchMode=yes -o IdentitiesOnly=yes \
+    -o IdentityFile=/dev/null -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+    -o UserKnownHostsFile=/etc/ssh/ssh_known_hosts -o ConnectTimeout=15 git@github.com 2>&1 || true)"
+  case "$out" in
+    *'Permission denied (publickey)'*) echo "ssh: github.com host key matches the pinned known_hosts" ;;
+    *) echo "smoke: FAIL ssh to github.com did not reach key authentication:" >&2
+       echo "$out" | sed 's/^/  /' >&2
+       exit 1 ;;
+  esac
+fi
+
+# A bare remote with the fixture notes, created inside the volume by the image's own user.
+docker volume create "$vol" >/dev/null
+docker run --rm -v "$vol:/data" -v "$fixtures:/fixtures:ro" --entrypoint sh "$image" -c '
+  set -e
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com \
+         GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
+  git init -q --bare -b main /data/remote.git
+  git init -q -b main /tmp/seed
+  cp -R /fixtures/. /tmp/seed/
+  cd /tmp/seed
+  git add -A
+  git commit -q -m "#desktop: seed from fixtures/edge-notes"
+  git push -q /data/remote.git main
+'
+
+docker run -d --name "$name" -v "$vol:/data" -p "127.0.0.1:$port:8080" \
+  -e NOTES_REMOTE=/data/remote.git -e NOTES_BRANCH=main \
+  -e GIT_AUTHOR_NAME=org-roam-pocket -e GIT_AUTHOR_EMAIL=pocket@example.com \
+  -e TZ=UTC "$image" >/dev/null
+
+for _ in $(seq 1 60); do
+  if body="$(curl -fsS "http://127.0.0.1:$port/healthz" 2>/dev/null)"; then
+    case "$body" in
+      *'"ok":true'*)
+        echo "healthz: $body"
+        nodes="$(curl -fsS "http://127.0.0.1:$port/api/index" | grep -o '"id":' | wc -l | tr -d ' ')"
+        echo "api/index: $nodes nodes"
+        [ "$nodes" -gt 0 ] || { echo "smoke: FAIL empty index" >&2; docker logs "$name" >&2; exit 1; }
+        docker logs "$name" 2>&1 | grep -q 'ready on port 8080' \
+          || { echo "smoke: FAIL no ready line in the logs" >&2; docker logs "$name" >&2; exit 1; }
+        echo "smoke: /healthz ok"
+        exit 0
+        ;;
+    esac
+  fi
+  sleep 1
+done
+echo "smoke: FAIL /healthz did not return ok within 60 s" >&2
+docker logs "$name" >&2 || true
+exit 1

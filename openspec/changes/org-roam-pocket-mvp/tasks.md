@@ -13,16 +13,16 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 - [x] 1.7 Wire the `conformance` job: build the sidecar with layer caching, run oracle and TS indexer over `fixtures/edge-notes`, compare, fail on any mismatch. Verify: the job is green, and a deliberately broken indexer commit (kept out of the PR) makes it red.
 - [x] 1.8 Add fixture cases for every construct listed in `note-index` that `edge-notes` does not yet cover, each checked against the oracle. Verify: conformance still reports 0 mismatches over the larger fixture set.
 - [x] 1.9 Add a local script `conformance/run-local.sh <notes-dir>` that runs the oracle and indexer over a real checkout and prints counts only (no titles, no paths in logs). Verify: run on the fixtures; real-corpus runs are the maintainer's, never committed.
-- [ ] 1.10 After the first green run, add the seven check names as required status checks on `main` (admin action). Verify: `gh api repos/masonfox/org-roam-pocket/rulesets` (or branch protection) lists them.
+- [x] 1.10 After the first green run, add the seven check names as required status checks on `main` (admin action). Verify: `gh api repos/masonfox/org-roam-pocket/rulesets` (or branch protection) lists them.
 
 ## 2. Batch 2: notes access, writes and the API skeleton
 
-- [ ] 2.1 Config loader for `.env` keys and the secret file path with startup validation and read-only fallback. Verify: unit tests for missing variable, missing key, key mode not 600.
-- [ ] 2.2 Git layer: clone, fetch, serialized write queue, commit with identity and `#pocket:` message, rebase, fast-forward push with retries. Verify: integration tests against a local bare remote, including a concurrent remote commit.
-- [ ] 2.3 Forbidden-flag guard: command builder rejects `--force`, `--force-with-lease`, `reset --hard` on the remote branch. Verify: unit test asserting rejection.
-- [ ] 2.4 Three-way merge and conflict capture to `/data/conflicts`. Verify: tests for disjoint (merges) and overlapping (conflict) edits.
-- [ ] 2.5 API: `GET /api/index`, `GET /api/notes/:id`, `GET /healthz`, `POST /api/notes/:id/save`; rebuild index after pull and write. Verify: API tests with a fixture remote.
-- [ ] 2.6 Real `docker-build` job and Dockerfile (non-root, git, openssh-client, pinned GitHub host key) plus a smoke test hitting `/healthz`. Verify: job green; image listing contains no `.org` files outside fixtures.
+- [x] 2.1 Config loader for `.env` keys and the secret file path with startup validation and read-only fallback. Verify: unit tests for missing variable, missing key, key mode not 600.
+- [x] 2.2 Git layer: clone, fetch, serialized write queue, commit with identity and `#pocket:` message, rebase, fast-forward push with retries. Verify: integration tests against a local bare remote, including a concurrent remote commit.
+- [x] 2.3 Forbidden-flag guard: command builder rejects `--force`, `--force-with-lease`, `reset --hard` on the remote branch. Verify: unit test asserting rejection.
+- [x] 2.4 Three-way merge and conflict capture to `/data/conflicts`. Verify: tests for disjoint (merges) and overlapping (conflict) edits.
+- [x] 2.5 API: `GET /api/index`, `GET /api/notes/:id`, `GET /healthz`, `POST /api/notes/:id/save`; rebuild index after pull and write. Verify: API tests with a fixture remote.
+- [x] 2.6 Real `docker-build` job and Dockerfile (non-root, git, openssh-client, pinned GitHub host key) plus a smoke test hitting `/healthz`. Verify: job green; image listing contains no `.org` files outside fixtures.
 
 ## 3. Batch 3: PWA shell, tokens and theming
 
