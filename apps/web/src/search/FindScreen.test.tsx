@@ -105,7 +105,13 @@ describe('opening Find (AC7, AC17)', () => {
     const row = screen.getByRole('group', { name: 'Note type' });
     const cls = row.className.split(/\s+/u);
     expect(cls).toEqual(
-      expect.arrayContaining(['flex', 'flex-nowrap', 'overflow-x-auto', 'whitespace-nowrap']),
+      expect.arrayContaining([
+        'flex',
+        'flex-nowrap',
+        'overflow-x-auto',
+        'whitespace-nowrap',
+        '*:shrink-0',
+      ]),
     );
     expect(cls).not.toContain('flex-wrap');
     // Spec order, each with its count (empty query: all nodes of the type).

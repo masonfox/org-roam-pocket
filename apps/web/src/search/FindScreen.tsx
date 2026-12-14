@@ -194,7 +194,7 @@ export function FindScreen({
         role="group"
         aria-label="Note type"
         data-chips
-        className="-mx-4 mt-2 flex flex-nowrap gap-x-2 overflow-x-auto px-3 whitespace-nowrap [scrollbar-width:none] lg:mx-0 lg:px-0"
+        className="-mx-4 mt-2 flex flex-nowrap gap-x-2 overflow-x-auto px-4 whitespace-nowrap [scrollbar-width:none] *:shrink-0 lg:mx-0 lg:px-0"
       >
         {SEARCH_FILTERS.map((f) => (
           <Chip
