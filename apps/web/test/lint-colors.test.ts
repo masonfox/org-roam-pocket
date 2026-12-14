@@ -60,6 +60,23 @@ describe('local/no-color-literals', () => {
     expect(result.errorCount).toBe(3);
   });
 
+  it('reports literals hidden behind string escapes, once', async () => {
+    const code = [
+      "export const a = '\\x23fff';",
+      'export const b = `\\u0023abc`;',
+      "export const c = 'rgb\\x28 0 0 0)';",
+      "export const d = '#fff';",
+    ].join('\n');
+    const [result] = await eslint.lintText(code, { filePath: 'apps/web/src/escaped.ts' });
+    const errors = colorErrors(result!);
+    expect(errors.map((e) => [e.line, e.message.match(/'([^']+)'/)?.[1]])).toEqual([
+      [1, '#fff'],
+      [2, '#abc'],
+      [3, 'rgb()'],
+      [4, '#fff'],
+    ]);
+  });
+
   it('passes token-only TSX and CSS', async () => {
     for (const rel of [
       'apps/web/test/lint-fixtures/clean.tsx',

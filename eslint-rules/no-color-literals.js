@@ -80,13 +80,43 @@ export const noColorLiterals = {
       scan(text, start, node);
     }
 
+    /**
+     * Scan a string's cooked value too, so escapes such as '\x23fff' do not
+     * hide a literal. Literals the raw text already reported are not reported
+     * twice; the rest are reported at the node.
+     */
+    function scanCooked(node, cooked) {
+      if (typeof cooked !== 'string') return;
+      const seen = new Map();
+      for (const { literal } of findColorLiterals(sourceCode.getText(node))) {
+        const key = literal.toLowerCase();
+        seen.set(key, (seen.get(key) ?? 0) + 1);
+      }
+      for (const { literal } of findColorLiterals(cooked)) {
+        const key = literal.toLowerCase();
+        const left = seen.get(key) ?? 0;
+        if (left > 0) {
+          seen.set(key, left - 1);
+          continue;
+        }
+        context.report({
+          node,
+          messageId: 'literal',
+          data: { literal: literal.endsWith('(') ? `${literal})` : literal },
+        });
+      }
+    }
+
     return {
       // JavaScript / TypeScript
       Literal(node) {
-        if (typeof node.value === 'string') scanSource(node);
+        if (typeof node.value !== 'string') return;
+        scanSource(node);
+        scanCooked(node, node.value);
       },
       TemplateElement(node) {
         scanSource(node);
+        scanCooked(node, node.value?.cooked);
       },
       JSXText(node) {
         scanSource(node);
