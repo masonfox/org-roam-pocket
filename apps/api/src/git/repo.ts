@@ -15,7 +15,8 @@
  * {@link ConflictSink}, and nothing is pushed.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runGit, type GitResult } from './exec';
 import { commitMessage, type CommitTrailers } from './message';
@@ -108,7 +109,7 @@ export type SyncResult =
   | { status: 'conflict'; conflictIds: string[]; rev: string };
 
 export interface SaveOptions extends CommitTrailers {
-  /** Revision the client edited from; enables the three-way merge (task 2.4). */
+  /** Commit the client edited from; a newer remote text is merged three-way (task 2.4). */
   baseRev?: string | undefined;
 }
 
@@ -138,6 +139,14 @@ export class GitError extends Error {
   }
   get failure(): FailureCause {
     return classifyFailure(this.result.stderr);
+  }
+}
+
+/** A save request that cannot be applied (bad or unknown base revision). */
+export class SaveError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SaveError';
   }
 }
 
@@ -320,22 +329,24 @@ export class NotesRepo {
    * remote, and the local branch ends on the remote commit, so nothing that
    * conflicts is pushed.
    */
-  private async rebaseOntoRemote(): Promise<{ conflictIds: string[] }> {
+  private async rebaseOntoRemote(): Promise<{ conflicts: { id: string; path: string }[] }> {
     const ahead = Number(
       (await this.gitOk(['rev-list', '--count', `${this.remoteRef}..HEAD`])).trim(),
     );
     if (ahead === 0) {
       await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
-      return { conflictIds: [] };
+      return { conflicts: [] };
     }
     const rebase = await this.git(['rebase', '--quiet', this.remoteRef]);
-    if (rebase.code === 0) return { conflictIds: [] };
+    if (rebase.code === 0) return { conflicts: [] };
 
-    const base = (await this.gitOk(['merge-base', 'HEAD', this.remoteRef])).trim();
-    // While a rebase is stopped HEAD is detached: compare against the local branch.
+    // Abort first: while a rebase is stopped HEAD is detached on the remote
+    // commit, so a merge base taken then would be the remote commit itself and
+    // every conflicting file would look changed on this side only.
     await this.gitOk(['rebase', '--abort']);
     const mineRev = (await this.gitOk(['rev-parse', '--verify', 'HEAD'])).trim();
     const theirsRev = (await this.gitOk(['rev-parse', '--verify', this.remoteRef])).trim();
+    const base = (await this.gitOk(['merge-base', mineRev, theirsRev])).trim();
     const changed = async (rev: string) =>
       new Set(
         (await this.gitOk(['diff', '--name-only', '--no-renames', '-z', base, rev]))
@@ -345,7 +356,7 @@ export class NotesRepo {
     const mineFiles = await changed(mineRev);
     const theirFiles = await changed(theirsRev);
 
-    const conflictIds: string[] = [];
+    const conflicts: { id: string; path: string }[] = [];
     const localOnly: { path: string; text: string | null }[] = [];
     for (const path of [...mineFiles].sort()) {
       const mine = await this.readAt(mineRev, path);
@@ -356,18 +367,17 @@ export class NotesRepo {
       const theirs = await this.readAt(theirsRev, path);
       if (mine === theirs) continue; // both made the same change
       const last = await this.lastCommitTouching(theirsRev, path);
-      conflictIds.push(
-        await this.conflicts.capture({
-          path,
-          base: await this.readAt(base, path),
-          mine: mine ?? '',
-          theirs,
-          baseRev: base,
-          theirsRev,
-          theirsSubject: last.subject,
-          theirsTime: last.time,
-        }),
-      );
+      const id = await this.conflicts.capture({
+        path,
+        base: await this.readAt(base, path),
+        mine: mine ?? '',
+        theirs,
+        baseRev: base,
+        theirsRev,
+        theirsSubject: last.subject,
+        theirsTime: last.time,
+      });
+      conflicts.push({ id, path });
     }
 
     // Move the local branch back to the common ancestor (kept: nothing in the
@@ -382,7 +392,7 @@ export class NotesRepo {
         {},
       );
     }
-    return { conflictIds };
+    return { conflicts };
   }
 
   private async writeWorktree(path: string, text: string): Promise<void> {
@@ -408,40 +418,38 @@ export class NotesRepo {
    * Pushes HEAD as a fast-forward; on a non-fast-forward rejection fetches,
    * rebases and tries again, at most `pushRetries` more times.
    */
-  private async pushWithRetries(): Promise<
-    | { status: 'pushed' }
-    | { status: 'not-synced'; error: SyncError }
-    | { status: 'conflict'; conflictIds: string[] }
-  > {
+  private async pushWithRetries(): Promise<{
+    error: SyncError | null;
+    conflicts: { id: string; path: string }[];
+  }> {
+    const conflicts: { id: string; path: string }[] = [];
     for (let attempt = 0; ; attempt++) {
       await this.hooks.beforePush?.(attempt);
       const r = await this.push();
       if (r.code === 0) {
         this.lastPushAt = this.now();
         this.lastError = null;
-        return { status: 'pushed' };
+        return { error: null, conflicts };
       }
       const output = `${r.stdout}\n${r.stderr}`;
       const cause = classifyFailure(output);
       const retryable = cause === 'rejected' && !/\[remote rejected\]/.test(output);
       if (!retryable || attempt >= this.pushRetries) {
-        return { status: 'not-synced', error: this.fail(cause) };
+        return { error: this.fail(cause), conflicts };
       }
       const fetchError = await this.fetch();
-      if (fetchError) return { status: 'not-synced', error: fetchError };
-      const { conflictIds } = await this.rebaseOntoRemote();
-      if (conflictIds.length > 0) return { status: 'conflict', conflictIds };
+      if (fetchError) return { error: fetchError, conflicts };
+      conflicts.push(...(await this.rebaseOntoRemote()).conflicts);
       this.lastPullAt = this.now();
+      // Everything left was captured as a conflict: nothing more to push.
+      if ((await this.unpushedCount()) === 0) return { error: null, conflicts };
     }
   }
 
   private async syncLocked(): Promise<SyncResult> {
     if (!this.cloned) {
-      return {
-        status: 'not-synced',
-        rev: null,
-        ...{ cause: 'repository unavailable', message: CAUSE_MESSAGES['repository unavailable'] },
-      };
+      const cause = 'repository unavailable';
+      return { status: 'not-synced', rev: null, cause, message: CAUSE_MESSAGES[cause] };
     }
     const before = await this.head();
     const fetchError = await this.fetch();
@@ -453,12 +461,12 @@ export class NotesRepo {
         message: fetchError.message,
       };
     }
-    const { conflictIds } = await this.rebaseOntoRemote();
+    const conflicts = (await this.rebaseOntoRemote()).conflicts;
     this.lastPullAt = this.now();
-    if (conflictIds.length > 0) return { status: 'conflict', conflictIds, rev: await this.head() };
     if ((await this.unpushedCount()) > 0) {
       const pushed = await this.pushWithRetries();
-      if (pushed.status === 'not-synced') {
+      conflicts.push(...pushed.conflicts);
+      if (pushed.error) {
         return {
           status: 'not-synced',
           rev: await this.head(),
@@ -466,13 +474,77 @@ export class NotesRepo {
           message: pushed.error.message,
         };
       }
-      if (pushed.status === 'conflict') {
-        return { status: 'conflict', conflictIds: pushed.conflictIds, rev: await this.head() };
-      }
+    }
+    const rev = await this.head();
+    if (conflicts.length > 0) {
+      return { status: 'conflict', conflictIds: conflicts.map((c) => c.id), rev };
     }
     this.lastError = null;
-    const rev = await this.head();
     return { status: 'synced', rev, changed: rev !== before };
+  }
+
+  /**
+   * Three-way merge of `mine` against the latest text with `base` as the common
+   * ancestor (`git merge-file`). Returns the merged text, or null when the
+   * changes overlap.
+   */
+  async mergeText(base: string, mine: string, theirs: string): Promise<string | null> {
+    const tmp = await mkdtemp(join(tmpdir(), 'orp-merge-'));
+    try {
+      const [b, m, t] = ['base', 'mine', 'theirs'].map((n) => join(tmp, n)) as [
+        string,
+        string,
+        string,
+      ];
+      await writeFile(b, base, 'utf8');
+      await writeFile(m, mine, 'utf8');
+      await writeFile(t, theirs, 'utf8');
+      const r = await this.git(['merge-file', '-p', '--', m, b, t], undefined, tmp);
+      if (r.code === 0) return r.stdout;
+      if (r.code > 0 && r.code < 128) return null; // number of conflicting hunks
+      throw new GitError('merge-file', r);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * The text to commit for a save (task 2.4). Without `baseRev` the user's text
+   * is taken as is. With it, a file that changed since `baseRev` is merged
+   * three-way; overlapping changes are captured as a conflict and nothing is
+   * committed.
+   */
+  private async resolveSaveText(
+    path: string,
+    mine: string,
+    current: string | null,
+    opts: SaveOptions,
+  ): Promise<{ text: string } | { conflictId: string }> {
+    if (opts.baseRev === undefined) return { text: mine };
+    if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(opts.baseRev)) {
+      throw new SaveError('baseRev must be a full commit id');
+    }
+    const known = await this.git(['cat-file', '-e', `${opts.baseRev}^{commit}`]);
+    if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
+    const base = await this.readAt(opts.baseRev, path);
+    if (current === null || current === base) return { text: mine };
+    if (mine === base) return { text: current }; // nothing changed on this side
+    const merged = await this.mergeText(base ?? '', mine, current);
+    if (merged !== null) return { text: merged };
+    const theirsRev = await this.head();
+    const last = await this.lastCommitTouching(theirsRev, path);
+    const conflictId = await this.conflicts.capture({
+      path,
+      base,
+      mine,
+      theirs: current,
+      baseRev: opts.baseRev,
+      theirsRev,
+      theirsSubject: last.subject,
+      theirsTime: last.time,
+      device: opts.device,
+    });
+    return { conflictId };
   }
 
   private async saveLocked(path: string, text: string, opts: SaveOptions): Promise<SaveResult> {
@@ -484,8 +556,10 @@ export class NotesRepo {
       this.lastPullAt = this.now();
     }
 
-    const resolved = { text };
     const current = await this.readAt('HEAD', path);
+    const resolved = await this.resolveSaveText(path, text, current, opts);
+    if ('conflictId' in resolved)
+      return { status: 'conflict', conflictId: resolved.conflictId, path };
     if (current !== resolved.text) {
       await this.writeWorktree(path, resolved.text);
       await this.commit([path], opts);
@@ -504,10 +578,10 @@ export class NotesRepo {
       return { status: 'saved', rev: await this.head(), changed: false };
     }
     const pushed = await this.pushWithRetries();
-    if (pushed.status === 'conflict') {
-      return { status: 'conflict', conflictId: pushed.conflictIds[0] ?? '', path };
-    }
-    if (pushed.status === 'not-synced') {
+    // The remote changed the same lines between the merge and the push.
+    const mine = pushed.conflicts.find((c) => c.path === path);
+    if (mine) return { status: 'conflict', conflictId: mine.id, path };
+    if (pushed.error) {
       return {
         status: 'not-synced',
         rev: await this.head(),
