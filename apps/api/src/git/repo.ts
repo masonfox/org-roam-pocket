@@ -14,8 +14,19 @@
  * that cannot complete is aborted, the conflicting texts are handed to the
  * {@link ConflictSink}, and nothing is pushed.
  */
+import { randomBytes } from 'node:crypto';
 import { constants, existsSync, type Stats } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { runGit, type GitResult } from './exec';
@@ -297,24 +308,38 @@ export class NotesRepo {
         }
         return;
       }
-      await mkdir(dirname(this.dir), { recursive: true });
-      const r = await this.git(
-        [
-          'clone',
-          '--no-tags',
-          '--single-branch',
-          '--branch',
-          this.branch,
-          '--',
-          this.remote,
-          this.dir,
-        ],
-        undefined,
-        dirname(this.dir),
-      );
-      if (r.code !== 0) {
-        this.fail(classifyFailure(r.stderr));
-        throw new GitError('clone', r);
+      // Clone into a temporary sibling and move it into place only on success:
+      // a clone killed by the time limit leaves a partial .git behind, which
+      // would otherwise count as cloned forever.
+      const parent = dirname(this.dir);
+      await mkdir(parent, { recursive: true });
+      const tmp = `${this.dir}.clone-${randomBytes(6).toString('hex')}`;
+      try {
+        const r = await this.git(
+          [
+            'clone',
+            '--no-tags',
+            '--single-branch',
+            '--branch',
+            this.branch,
+            '--',
+            this.remote,
+            tmp,
+          ],
+          undefined,
+          parent,
+        );
+        if (r.code !== 0) {
+          this.fail(classifyFailure(r.stderr));
+          throw new GitError('clone', r);
+        }
+        // An empty directory in the way (e.g. created by hand) is replaced;
+        // rmdir refuses a non-empty one, and so does rename.
+        if (existsSync(this.dir)) await rmdir(this.dir);
+        await rename(tmp, this.dir);
+      } catch (err) {
+        await rm(tmp, { recursive: true, force: true });
+        throw err;
       }
       this.lastPullAt = this.now();
     });

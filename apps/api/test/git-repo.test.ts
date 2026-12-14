@@ -5,9 +5,9 @@
  * with a fast-forward push, push retries, and an unpushed commit surviving a
  * restart.
  */
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatCommitTime, commitMessage, commitTag } from '../src/git/message';
 import {
@@ -74,7 +74,9 @@ async function hangingServer(): Promise<{ url: string; close: () => Promise<void
     close: () =>
       new Promise<void>((resolve) => {
         for (const s of sockets) s.destroy();
-        server.close(() => resolve());
+        // Give git's HTTP helper (which outlives a killed git on Windows) time
+        // to see the reset and exit before the test removes its directories.
+        server.close(() => setTimeout(resolve, 500));
       }),
   };
 }
@@ -213,6 +215,19 @@ describe('git layer against a local bare remote (fixtures/edge-notes)', () => {
     expect(appText(IDEA)).toBe(r.emacs.read(IDEA));
     await app.ensureClone(); // idempotent on later starts
   });
+
+  it('leaves no partial clone behind when the clone times out', async () => {
+    const server = await hangingServer();
+    try {
+      const app = appRepo({ remote: server.url, networkTimeoutMs: 1500 });
+      await expect(app.ensureClone()).rejects.toThrow('git clone failed');
+      expect(app.cloned).toBe(false);
+      expect(existsSync(r.appDir)).toBe(false);
+      expect(readdirSync(dirname(r.appDir)).filter((n) => n.includes('.clone-'))).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  }, 15_000);
 
   it('commits as the app identity with a #pocket: message and pushes as a fast-forward', async () => {
     const app = await clonedApp();
