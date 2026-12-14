@@ -87,8 +87,8 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
   }
   return (
     <AppShell route={route} onNavigate={navigate} status={status} recent={recent}>
-      {route === 'today' && <TodayScreen now={new Date()} recent={recent} />}
-      {route === 'find' && <FindScreen recent={recent} />}
+      {route === 'today' && <TodayScreen now={new Date()} recent={recent} onOpen={openNote} />}
+      {route === 'find' && <FindScreen recent={recent} onOpen={openNote} />}
       {route === 'new' && <NewScreen />}
       {route === 'more' && <MoreScreen status={status} />}
     </AppShell>

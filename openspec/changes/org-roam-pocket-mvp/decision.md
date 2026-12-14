@@ -106,3 +106,27 @@ Recorded with the batch 3 implementation (tasks 3.1 to 3.4). Task 3.5 (device re
 - When a Content Security Policy is added, the inline pre-paint script needs a hash or nonce.
 - Dynamic type to 200% and a keyboard walkthrough are task 13.2.
 - A few sizes are literal px values (list row and sidebar title sizes, the tag chip); only colors are token-enforced.
+
+## Batch 4 decisions (2026-12-14)
+
+Recorded with the batch 4 implementation (tasks 4.1 to 4.4, and Recent rows opening notes). Task 3.5 stays open; no status or org syntax colour token changed.
+
+1. **Renderer location.** The org-to-view parser is pure and lives in `packages/org/src/render.ts` (shared, no I/O), so the API or an offline cache can reuse it; the React rendering is `apps/web/src/read/OrgView.tsx`. It is a line-level parser like the indexer, not an org AST, and it never changes the text.
+2. **What is hidden.** Property drawers (file and heading, so every `:ID:`) and the header keywords `#+title`, `#+created`, `#+filetags` and `#+parent` before the first heading, which the note header shows instead. Everything else is rendered, or shown as written: other `#+keywords` (for example `#+source:`) as a muted keyword line, comments and comment blocks as muted text, other drawers (`:LOGBOOK:`) collapsed, dynamic blocks and table.el tables as literal text, unknown inline syntax (footnotes, entities, macros, LaTeX, cookies) as text. Tests prove every source line is rendered, hidden as one of those, or blank.
+3. **Links.** `id:` links resolve against the index snapshot; `roam:` links resolve by exact title, then alias (as org-roam does) and open the note when found. Missing ones use a dashed underline in `--muted` (no new token). http(s) open in a new tab, `mailto:` in place; `file:`, fuzzy, custom-id and other types are shown as link-coloured text and not followed (images are phase 2).
+4. **Header wording.** `<Type> · in <parent>` above the title; below it `aka <aliases> · created <Mon D, YYYY> · linked from N`. The date format and the "linked from N" wording are choices (the spec names neither).
+5. **MOC entries.** The list items under the first level-1 `* Notes` heading whose text starts with an `id:` link, in order, duplicates kept (a MOC listing a note twice shows two rows); text after the link is the row's detail. The Notes heading and that list are replaced by the counted rows; anything else in the section renders as body.
+6. **Routing.** A note is `#/note/<id>`; every navigation is a history entry, so the browser's Back returns to the previous note. The header's Back button goes back within the app, or to Today on a deep link. The note screen is no area: no tab is marked current.
+7. **Recent rows** (batch 3 placeholders) now open notes. Until search (batch 5) defines recents, the list is notes opened on this device (localStorage `orp-recent`, newest first), then file nodes in index order without journal days, five rows.
+8. **Read-only.** The client issues GET requests only (`/api/index`, `/api/notes/:id`). Tests run the view against the real API over a fixture remote and assert only GETs, an unmoved remote, and unchanged note files and text; the screenshot harness also fails on any non-GET.
+9. **Fixtures.** `fixtures/read-view/` is a new invented corpus (not part of conformance). Render snapshots live in `fixtures/render-snapshots/` because they carry the fixtures' UUID-shaped IDs.
+10. **Screenshots** are harness captures against the real API (`docs/screenshots/batch4/README.md`). Inline links in running text are exempt from the 44px audit (WCAG 2.5.8 inline exception); the header's parent link and every other control are 44px. The batch 3 harness, run first by `npm run screenshots`, has no API: its captures now show an empty Recent list, so the committed batch 3 images were not regenerated.
+
+### Open items (product questions, not decided here)
+
+- Header date format and "linked from N" wording; whether the backlink count belongs in the header at all when the section shows it.
+- Duplicate MOC entries: show each (current) or once.
+- Whether other file properties (for example `ROAM_REFS`) should be shown; all property drawers are hidden now.
+- Comments (`# ...`) are shown muted; org export hides them.
+- What "Recent" / "Recently edited" should mean (viewed on this device versus last edited in git).
+- The Edit placeholder and the disabled "Add a note to this map" and create actions are stubs for batches 6, 7, 8 and 12.

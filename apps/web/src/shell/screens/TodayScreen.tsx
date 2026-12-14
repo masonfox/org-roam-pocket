@@ -2,7 +2,7 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/icons';
 import { ListRow, RowList } from '../../components/ListRow';
-import type { SampleNote } from '../../sample/sample-notes';
+import type { NoteSummary } from '../../read/lookup';
 
 const DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
   weekday: 'long',
@@ -12,7 +12,9 @@ const DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
 
 interface TodayScreenProps {
   now: Date;
-  recent: readonly SampleNote[];
+  recent: readonly NoteSummary[];
+  /** Opens a recent note (rows with an `href`). */
+  onOpen?: (id: string) => void;
 }
 
 /**
@@ -20,7 +22,7 @@ interface TodayScreenProps {
  * the empty state and the "Add to today" floating action on phones. Add to
  * today stays visible but disabled until the journal flow lands (batch 9).
  */
-export function TodayScreen({ now, recent }: TodayScreenProps) {
+export function TodayScreen({ now, recent, onOpen }: TodayScreenProps) {
   return (
     <>
       <p className="type-label m-0 text-muted uppercase">Journal</p>
@@ -39,7 +41,12 @@ export function TodayScreen({ now, recent }: TodayScreenProps) {
       />
       <RowList label="Recently edited">
         {recent.slice(0, 3).map((n) => (
-          <ListRow key={n.key} title={n.title} type={n.type} />
+          <ListRow
+            key={n.key}
+            title={n.title}
+            type={n.type}
+            {...(n.href && onOpen ? { onSelect: () => onOpen(n.key) } : {})}
+          />
         ))}
       </RowList>
       <button

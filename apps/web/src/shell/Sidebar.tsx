@@ -16,9 +16,9 @@ interface SidebarProps {
 
 /**
  * Left sidebar at 1024px and above: the top-level areas (Today, Find, New note,
- * More), a Recent list and the sync status. Recent rows open notes once the
- * read view exists (batch 4). Areas come from NAV_ITEMS, so a
- * new one is one more entry.
+ * More), a Recent list and the sync status. Recent rows with an `href` open
+ * their note in the read view. Areas come from NAV_ITEMS, so a new one is one
+ * more entry.
  */
 export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: SidebarProps) {
   return (
@@ -62,10 +62,20 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
         <ul className="m-0 list-none p-0">
           {recent.map((note) => (
             <li key={note.key}>
-              <div className="flex min-h-11 flex-col justify-center rounded-md px-3 py-1.5">
-                <span className="truncate font-reading text-[15px] text-ink">{note.title}</span>
-                <TypeLabel type={note.type} />
-              </div>
+              {note.href ? (
+                <a
+                  href={note.href}
+                  className="flex min-h-11 flex-col justify-center rounded-md px-3 py-1.5 no-underline hover:bg-sunken"
+                >
+                  <span className="truncate font-reading text-[15px] text-ink">{note.title}</span>
+                  <TypeLabel type={note.type} />
+                </a>
+              ) : (
+                <div className="flex min-h-11 flex-col justify-center rounded-md px-3 py-1.5">
+                  <span className="truncate font-reading text-[15px] text-ink">{note.title}</span>
+                  <TypeLabel type={note.type} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

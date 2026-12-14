@@ -4,7 +4,7 @@ import { Chip } from '../../components/Chip';
 import { EmptyState } from '../../components/EmptyState';
 import { ListRow, RowList } from '../../components/ListRow';
 import { SearchField } from '../../components/SearchField';
-import type { SampleNote } from '../../sample/sample-notes';
+import type { NoteSummary } from '../../read/lookup';
 
 const FILTERS = ['All', 'Notes', 'MOCs', 'People', 'Books', 'Journal'] as const;
 type Filter = (typeof FILTERS)[number];
@@ -19,7 +19,14 @@ const FILTER_TYPES: Record<Exclude<Filter, 'All'>, NoteType> = {
 };
 
 /** Find (placeholder until batch 5 builds search): field, type chips, recents. */
-export function FindScreen({ recent }: { recent: readonly SampleNote[] }) {
+export function FindScreen({
+  recent,
+  onOpen,
+}: {
+  recent: readonly NoteSummary[];
+  /** Opens a note (rows with an `href`). */
+  onOpen?: (id: string) => void;
+}) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
   const q = query.trim().toLowerCase();
@@ -45,6 +52,7 @@ export function FindScreen({ recent }: { recent: readonly SampleNote[] }) {
               title={n.title}
               type={n.type}
               {...(n.detail ? { detail: n.detail } : {})}
+              {...(n.href && onOpen ? { onSelect: () => onOpen(n.key) } : {})}
             />
           ))}
         </RowList>
