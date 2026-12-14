@@ -330,6 +330,15 @@ export class NotesRepo {
     return this.queue.run(() => this.saveLocked(path, text, opts));
   }
 
+  /**
+   * Runs `fn` on the git queue, so no save or sync changes the clone while it
+   * runs. `fn` must not call queued methods (sync, save, ensureClone): they
+   * would wait on it forever. head(), readAt() and unpushedCount() are unqueued.
+   */
+  exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    return this.queue.run(fn);
+  }
+
   private async fetch(): Promise<SyncError | null> {
     const r = await this.git(['fetch', '--no-tags', 'origin']);
     if (r.code !== 0) return this.fail(classifyFailure(r.stderr));

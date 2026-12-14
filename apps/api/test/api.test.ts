@@ -34,6 +34,7 @@ const WRITES_OFF: WriteAccess = {
 let r: Remote;
 let app: FastifyInstance;
 let repo: NotesRepo;
+let index: ServedIndex;
 
 async function start(writes: WriteAccess = WRITES_ON, dir?: string) {
   repo = new NotesRepo({
@@ -43,7 +44,7 @@ async function start(writes: WriteAccess = WRITES_ON, dir?: string) {
     author: APP_AUTHOR,
     canPush: writes.enabled,
   });
-  const index = new ServedIndex(repo.dir);
+  index = new ServedIndex(repo.dir);
   if (dir === undefined) {
     await repo.ensureClone();
     await refreshIndex(repo, index);
@@ -173,6 +174,23 @@ describe('API with a fixture remote', () => {
     const snap = await getIndex();
     expect(snap.rev).toBe(head);
     expect(snap.nodes.find((n) => n.id === id)?.title).toBe('Sample Idea Revised');
+  });
+
+  it('a refresh that runs during a save waits for it: index.rev matches the tree it was built from', async () => {
+    await start();
+    const id = await idOf('Sample Idea');
+    const file = 'permanent/sample_idea.org';
+    const note = (await app.inject({ method: 'GET', url: `/api/notes/${id}` })).json();
+    const text = (note.text as string).replace('#+title: Sample Idea', '#+title: Concurrent Title');
+    const saving = repo.save(file, text, { baseRev: note.rev });
+    const refreshing = refreshIndex(repo, index, true);
+    const [saved] = await Promise.all([saving, refreshing]);
+    expect(saved.status).toBe('saved');
+    // The refresh queued behind the save, so it saw the saved commit and its tree.
+    expect(index.rev).toBe(await remoteHead(r));
+    const title = index.node(id)?.title;
+    expect(title).toBe('Concurrent Title');
+    expect(await git(r.bare, ['show', `${index.rev}:${file}`])).toContain(`#+title: ${title}`);
   });
 
   it('save is 202 not-synced when the remote is unreachable; the index and /healthz show the local commit', async () => {
