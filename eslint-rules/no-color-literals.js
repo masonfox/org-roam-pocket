@@ -250,6 +250,25 @@ export const noColorLiterals = {
       );
     }
 
+    /**
+     * Whether `tag` is the built-in String.raw: `String.raw` or
+     * `String['raw']` where `String` is not a local variable (a parameter,
+     * import or declaration named String shadows the built-in).
+     */
+    function isBuiltinStringRaw(tag) {
+      if (tag?.type !== 'MemberExpression') return false;
+      if (tag.object?.type !== 'Identifier' || tag.object.name !== 'String') return false;
+      const key = tag.computed
+        ? tag.property?.type === 'Literal' && tag.property.value === 'raw'
+        : tag.property?.type === 'Identifier' && tag.property.name === 'raw';
+      if (!key) return false;
+      for (let scope = sourceCode.getScope(tag); scope; scope = scope.upper) {
+        const variable = scope.set.get('String');
+        if (variable) return variable.defs.length === 0;
+      }
+      return true;
+    }
+
     return {
       // JavaScript / TypeScript
       Literal(node) {
@@ -270,16 +289,9 @@ export const noColorLiterals = {
           template?.parent?.type === 'TaggedTemplateExpression' &&
           template.parent.quasi === template
         ) {
-          // String.raw reads only the raw text; other tags may read either.
-          const tag = template.parent.tag;
-          const stringRaw =
-            tag?.type === 'MemberExpression' &&
-            !tag.computed &&
-            tag.object?.type === 'Identifier' &&
-            tag.object.name === 'String' &&
-            tag.property?.type === 'Identifier' &&
-            tag.property.name === 'raw';
-          if (stringRaw) scanSource(node);
+          // The built-in String.raw reads only the raw text; other tags may read
+          // either.
+          if (isBuiltinStringRaw(template.parent.tag)) scanSource(node);
           else scanTagged(node);
           return;
         }

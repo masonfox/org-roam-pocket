@@ -107,6 +107,21 @@ describe('local/no-color-literals', () => {
     ]);
   });
 
+  it('treats only the built-in String.raw as raw-only', async () => {
+    const code = [
+      "export const a = String['raw']`\\x23fff`;",
+      'export function b(String: { raw: (s: TemplateStringsArray) => string }) {',
+      '  return String.raw`\\x23abc`;',
+      '}',
+    ].join('\n');
+    const [result] = await eslint.lintText(code, { filePath: 'apps/web/src/raw.ts' });
+    // String['raw'] is the built-in: no colour in its raw text. The parameter
+    // named String is not, so the cooked #abc counts.
+    expect(colorErrors(result!).map((e) => [e.line, e.message.match(/'([^']+)'/)?.[1]])).toEqual([
+      [3, '#abc'],
+    ]);
+  });
+
   it('exempts fragment-only JSX href values, and nothing else', async () => {
     const code = [
       'export const A = () => (',
