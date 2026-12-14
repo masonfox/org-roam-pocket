@@ -422,6 +422,35 @@ describe('link extraction', () => {
     expect(links(outside).map((l) => l.dest)).toEqual(['x1', 'x2']);
   });
 
+  it('needs a space after the stars for a heading: a bare * or *<TAB> line is text', () => {
+    for (const stars of ['*', '*\ttext']) {
+      const inBlock = org(
+        ...head,
+        '#+begin_src text',
+        stars,
+        '[[id:x1]]',
+        '#+end_src',
+        '[[id:x2]]',
+      );
+      expect(links(inBlock)).toEqual([{ source: 'f1', dest: 'x2', type: 'id' }]);
+      const outside = org(
+        ...head,
+        '* H',
+        ':PROPERTIES:',
+        ':ID: h1',
+        ':END:',
+        stars,
+        ':PROPERTIES:',
+        ':ID: h2',
+        ':END:',
+        '[[id:x1]]',
+      );
+      expect(nodes(outside).map((n) => n.id)).toEqual(['f1', 'h1']);
+      expect(links(outside)).toEqual([{ source: 'h1', dest: 'x1', type: 'id' }]);
+    }
+    expect(nodes(org(...head, '* ', ':PROPERTIES:', ':ID: h1', ':END:'))).toHaveLength(1);
+  });
+
   it('attributes links to the nearest enclosing node', () => {
     const text = org(
       ...head,

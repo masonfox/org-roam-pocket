@@ -12,7 +12,7 @@
  *   comments before it) with a non-empty `:ID:` and no `:ROAM_EXCLUDE:`.
  *   title = all `#+title` values joined by " " ("" if none: org-roam quirk).
  *   tags = `#+filetags`.
- * - heading node: heading whose property drawer (right after the heading line,
+ * - heading node: heading (stars then a space) whose property drawer (right after the heading line,
  *   optionally after a planning line) has `:ID:` and no `:ROAM_EXCLUDE:`.
  *   title = heading text minus TODO keyword, priority and tags (`COMMENT` is
  *   kept). tags = file tags + ancestors' tags + own, minus tags excluded from
@@ -90,8 +90,8 @@ const FILE_LINK_VARIANTS: ReadonlySet<string> = new Set(['file+sys', 'file+emacs
 /** Blocks whose contents are objects only (no nested elements). */
 const OBJECT_BLOCKS: ReadonlySet<string> = new Set(['verse']);
 
-const HEADING_RE = new RegExp(`^(\\*+)[ \\t]+(${DOT}*?)[ \\t]*$`, 'u');
-const HEADING_EMPTY_RE = /^(\*+)[ \t]*$/u;
+/** `org-element-headline-re`: stars then a literal space (a bare `*` or `*<TAB>` is not one). */
+const HEADING_RE = new RegExp(`^(\\*+) [ \\t]*(${DOT}*?)[ \\t]*$`, 'u');
 const KEYWORD_RE = new RegExp(`^[ \\t]*#\\+([^:${WS}]+):[ \\t]*(${DOT}*)$`, 'u');
 const PROP_RE = new RegExp(`^[ \\t]*:([^:${WS}]+):(?:[ \\t]+(${DOT}*?))?[ \\t]*$`, 'u');
 /** A line `org-property-drawer-re` accepts between `:PROPERTIES:` and `:END:`. */
@@ -237,7 +237,7 @@ function isNode(props: Map<string, string> | null): props is Map<string, string>
 }
 
 function isHeadingLine(line: string): boolean {
-  return line.startsWith('*') && (HEADING_RE.test(line) || HEADING_EMPTY_RE.test(line));
+  return HEADING_RE.test(line);
 }
 
 /** A block with a valid closer: its lower-cased name and the closer's line index. */
@@ -334,10 +334,9 @@ export function indexFile(text: string, file: string): FileIndex {
       }
     }
     const hm = HEADING_RE.exec(line);
-    const hmEmpty = hm ? null : HEADING_EMPTY_RE.exec(line);
-    if ((hm || hmEmpty) && line.startsWith('*')) {
-      const level = ((hm ?? hmEmpty) as RegExpExecArray)[1]?.length as number;
-      const { title, tags } = parseHeading(hm ? (hm[2] as string) : '');
+    if (hm) {
+      const level = (hm[1] as string).length;
+      const { title, tags } = parseHeading(hm[2] as string);
       while (stack.length > 0 && (stack[stack.length - 1] as Heading).level >= level) stack.pop();
       const h: Heading = {
         level,

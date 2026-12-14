@@ -311,6 +311,16 @@
    "type": "https"
   },
   {
+   "dest": "//blocks.example.com/quote-star-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000042",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/tab-star-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000042",
+   "type": "https"
+  },
+  {
    "dest": "//drawers.example.com/after-blank",
    "source": "aaaaaaaa-0000-4000-8000-000000000050",
    "type": "https"
@@ -680,6 +690,15 @@
    ],
    "tags": [],
    "title": "Node after the unmatched opener"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/blocks.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000042",
+   "level": 1,
+   "olp": null,
+   "tags": [],
+   "title": "Bare and tab-separated stars are not headings"
   },
   {
    "aliases": [],

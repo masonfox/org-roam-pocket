@@ -53,3 +53,25 @@ Opener without a closer [[https://blocks.example.com/unmatched-kept]]
 :ID:       aaaaaaaa-0000-4000-8000-000000000041
 :END:
 Owned by the later node [[https://blocks.example.com/later-node-kept]]
+
+* Bare and tab-separated stars are not headings
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000042
+:END:
+#+begin_src text
+*
+Under a bare star in a block [[https://blocks.example.com/bare-star-dropped]]
+#+end_src
+#+begin_example
+*	Tab after the stars
+Under a tab star in a block [[https://blocks.example.com/tab-star-dropped]]
+#+end_example
+#+begin_quote
+*
+Quote line after a bare star [[https://blocks.example.com/quote-star-kept]]
+#+end_quote
+*	Not a heading
+:PROPERTIES:
+:ID:       aaaaaaaa-0000-4000-8000-000000000043
+:END:
+Still owned by the node above [[https://blocks.example.com/tab-star-kept]]
