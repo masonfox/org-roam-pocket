@@ -110,7 +110,10 @@ export function NoteScreen({
     if (!focusPending.current) return;
     focusPending.current = false;
     // The heading, or the note when there is none; the scroll above stays put.
-    const el = target ?? article.current;
+    // A control the user focused while the note loaded (the shell's Back) keeps it.
+    const active = document.activeElement;
+    const moved = active !== null && active !== document.body;
+    const el = moved ? null : (target ?? article.current);
     if (el) {
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
       el.focus({ preventScroll: true });

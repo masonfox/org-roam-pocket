@@ -3,7 +3,7 @@
  * Task 4.4: the outline column on wide screens and the Read/Edit toggle
  * scaffold, as component tests of the note screen (in-memory API).
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
@@ -168,6 +168,42 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
       expect(document.activeElement).toBe(document.body);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('opened from Find, a control focused while the note loads keeps focus', async () => {
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = () => undefined;
+    try {
+      let release: (n: NoteResponse) => void = () => undefined;
+      const slow: NotesApi = {
+        ...noteApi(NOTE),
+        getNote: () => new Promise<NoteResponse>((r) => (release = r)),
+      };
+      const onFocused = vi.fn();
+      render(
+        <>
+          <button type="button">Back</button>
+          <NoteScreen
+            id="note-1"
+            api={slow}
+            lookup={lookup}
+            onOpen={() => undefined}
+            heading={1}
+            focusOnOpen
+            onFocused={onFocused}
+          />
+        </>,
+      );
+      const back = screen.getByRole('button', { name: 'Back' });
+      back.focus();
+      await act(async () => release(NOTE));
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement).toBe(back);
+      // The intent is used up all the same.
+      expect(onFocused).toHaveBeenCalledTimes(1);
     } finally {
       Element.prototype.scrollIntoView = original;
     }
