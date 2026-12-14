@@ -475,6 +475,18 @@ describe('link extraction', () => {
     expect(links(org(...head, '#+begin: clocktable [[id:x1]]', '#+end:'))).toEqual([]);
   });
 
+  it('matches drawer names with Org word syntax', () => {
+    const nested = (name: string) =>
+      links(org(...head, `:${name}:`, '#+begin_src text', '[[id:x1]]', ':END:', '#+end_src')).map(
+        (l) => l.dest,
+      );
+    // A drawer bounds the source block, whose opener is then paragraph text.
+    for (const name of ['é', 'a$b', "a'b", 'a%b', 'LOG-book_2', 'été'])
+      expect(nested(name)).toEqual(['x1']);
+    // Not word syntax (U+02C7 and U+AADB are letters): no drawer, the block closes.
+    for (const name of ['aˇb', 'aꫛb', 'a+b', 'a.b']) expect(nested(name)).toEqual([]);
+  });
+
   it('starts a dynamic-block name at a character that is not Org whitespace', () => {
     const opener = (ch: string) =>
       links(org(...head, `#+begin:${ch} [[id:x1]]`, '#+end:')).map((l) => l.dest);

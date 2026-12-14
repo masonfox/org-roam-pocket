@@ -57,6 +57,7 @@ import {
   pyStripChars,
 } from './pycompat';
 import { splitStringAndUnquote } from './aliases';
+import { EMACS_WORD_BODY } from './emacs-syntax';
 
 /**
  * Doom Emacs defaults (modules/lang/org/config.el): they decide what counts as
@@ -107,8 +108,11 @@ const DRAWER_LINE_RE = new RegExp(`^[ \\t]*:[^${EMACS_WS}]+:(?:[ \\t]${DOT}*)?$`
 const PLANNING_RE = /^[ \t]*(SCHEDULED|DEADLINE|CLOSED):/u;
 const BLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin_(${NS}+)`, 'iu');
 const BLOCK_END_RE = new RegExp(`^[ \\t]*#\\+end_(${NS}+)[ \\t]*$`, 'iu');
-/** `org-element-drawer-re`: a drawer's opening line (`:END:` closes it). */
-const DRAWER_RE = /^[ \t]*:[-\p{L}\p{N}_]+:[ \t]*$/u;
+/**
+ * `org-element-drawer-re`: a drawer's opening line (`:END:` closes it). Names
+ * are `-`, `_` and characters with word syntax in an Org buffer.
+ */
+const DRAWER_RE = new RegExp(`^[ \\t]*:[-_${EMACS_WORD_BODY}]+:[ \\t]*$`, 'u');
 const DRAWER_END_RE = /^[ \t]*:END:[ \t]*$/iu;
 /**
  * A dynamic block (`#+BEGIN: name`), closed by `#+END:` or `#+END`. The name

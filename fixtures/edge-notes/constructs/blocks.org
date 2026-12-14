@@ -110,3 +110,20 @@ Drawer body [[https://blocks.example.com/drawer-body-kept]]
 #+end:
 #+begin:  [[https://blocks.example.com/dblock-line-separator-dropped]]
 #+end:
+
+* Drawer names use Org word syntax
+:é:
+#+begin_src text
+Combining mark in the drawer name [[https://blocks.example.com/combining-drawer-kept]]
+:END:
+#+end_src
+:a$b:
+#+begin_src text
+Dollar sign in the drawer name [[https://blocks.example.com/dollar-drawer-kept]]
+:END:
+#+end_src
+:aˇb:
+#+begin_src text
+U+02C7 is a letter but not a word character [[https://blocks.example.com/caron-drawer-dropped]]
+:END:
+#+end_src
