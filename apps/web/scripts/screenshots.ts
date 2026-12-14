@@ -406,6 +406,45 @@ async function checkSheetBackdrop(browser: Browser, base: string): Promise<void>
 }
 
 /**
+ * A touch that starts on the backdrop just above the sheet and ends just inside
+ * it must leave the sheet open, even though implicit pointer capture keeps the
+ * touch's events on the dialog element.
+ */
+async function checkSheetTouch(browser: Browser, base: string): Promise<void> {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+    hasTouch: true,
+  });
+  const page = await ctx.newPage();
+  await page.goto(base + '/stories.html');
+  await page.waitForSelector('[data-ready]');
+  await page.getByRole('button', { name: 'Open the sheet' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
+  await dialog.waitFor();
+  const top = await page.evaluate(
+    () => document.querySelector('dialog[open]')?.getBoundingClientRect().top ?? 0,
+  );
+  const cdp = await ctx.newCDPSession(page);
+  const x = 195;
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
+  await touch('touchStart', top - 4);
+  await touch('touchMove', top + 4);
+  await touch('touchEnd', top + 4);
+  await page.waitForTimeout(150);
+  const openAfterTouch = await page.locator('dialog[open]').count();
+  await ctx.close();
+  if (openAfterTouch !== 1) {
+    throw new Error(`sheet touch check failed: a touch from the backdrop into the sheet closed it`);
+  }
+  console.log('sheet touch ok: a touch from the backdrop into the sheet keeps it open');
+}
+
+/**
  * A sheet with tall content stays inside the viewport (story page, 390x844):
  * its top, heading and Close button are on screen, and only the content
  * scrolls (computed overflow-y auto or scroll), down to the last row with the
@@ -618,6 +657,7 @@ async function main(): Promise<void> {
     await checkTallSheet(browser, base);
     await checkSheetFocus(browser, base);
     await checkSheetBackdrop(browser, base);
+    await checkSheetTouch(browser, base);
     let touchFailures = 0;
     let touchMeasured = 0;
     for (const shot of SHOTS) {

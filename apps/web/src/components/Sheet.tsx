@@ -109,7 +109,14 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
         releasedBackdrop.current = false;
       }}
       onPointerUp={(e) => {
-        releasedBackdrop.current = e.target === e.currentTarget;
+        // A touch keeps its pointerdown target (implicit pointer capture), so
+        // ask where the pointer physically ended; the backdrop hit-tests as
+        // the dialog itself.
+        const ended =
+          (typeof document.elementFromPoint === 'function'
+            ? document.elementFromPoint(e.clientX, e.clientY)
+            : null) ?? e.target;
+        releasedBackdrop.current = ended === e.currentTarget;
       }}
       onClick={(e) => {
         const onBackdrop = pressedBackdrop.current && releasedBackdrop.current;

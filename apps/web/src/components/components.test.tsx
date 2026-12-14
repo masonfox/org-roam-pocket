@@ -299,6 +299,37 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('does not close when a touch from the backdrop ends on the panel (pointer capture)', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<Harness onClose={onClose} />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog');
+    const heading = within(dialog).getByRole('heading', { name: 'Link to MOC' });
+    // With implicit capture every event targets the dialog; only the hit test
+    // at pointerup knows the touch ended on the heading.
+    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+    let endedOn: Element = heading;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => endedOn,
+    });
+    try {
+      fireEvent.pointerDown(dialog);
+      fireEvent.pointerUp(dialog);
+      fireEvent.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+      endedOn = dialog;
+      fireEvent.pointerDown(dialog);
+      fireEvent.pointerUp(dialog);
+      fireEvent.click(dialog);
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      if (original) Object.defineProperty(document, 'elementFromPoint', original);
+      else delete (document as Partial<Document>).elementFromPoint;
+    }
+  });
+
   it('caps its height to the viewport and scrolls only the content', async () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
