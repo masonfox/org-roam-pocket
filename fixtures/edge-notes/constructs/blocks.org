@@ -75,3 +75,25 @@ Quote line after a bare star [[https://blocks.example.com/quote-star-kept]]
 :ID:       aaaaaaaa-0000-4000-8000-000000000043
 :END:
 Still owned by the node above [[https://blocks.example.com/tab-star-kept]]
+
+* Drawers and dynamic blocks bound a nested block
+#+begin_quote
+:LOGBOOK:
+#+begin_src text
+Closer is outside the drawer [[https://blocks.example.com/drawer-inner-kept]]
+:END:
+After the drawer [[https://blocks.example.com/drawer-after-kept]]
+#+end_src
+#+end_quote
+#+begin: clocktable :scope file [[https://blocks.example.com/dblock-opener-dropped]]
+#+begin_example
+Closer is outside the dynamic block [[https://blocks.example.com/dblock-inner-kept]]
+#+end:
+After the dynamic block [[https://blocks.example.com/dblock-after-kept]]
+#+end_example
+:Notes:
+#+begin_src
+Closed inside the drawer [[https://blocks.example.com/drawer-src-dropped]]
+#+end_src
+Drawer body [[https://blocks.example.com/drawer-body-kept]]
+:end:

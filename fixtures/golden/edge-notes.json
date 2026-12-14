@@ -276,6 +276,31 @@
    "type": "https"
   },
   {
+   "dest": "//blocks.example.com/dblock-after-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/dblock-inner-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/drawer-after-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/drawer-body-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
+   "dest": "//blocks.example.com/drawer-inner-kept",
+   "source": "aaaaaaaa-0000-4000-8000-000000000040",
+   "type": "https"
+  },
+  {
    "dest": "//blocks.example.com/inner-src-kept",
    "source": "aaaaaaaa-0000-4000-8000-000000000040",
    "type": "https"

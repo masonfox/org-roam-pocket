@@ -26,8 +26,10 @@
  *   `#+transclude` and `:ROAM_REFS:`). Skipped: src / example / export /
  *   comment blocks, fixed-width lines, comment lines, `=verbatim=` / `~code~`.
  *   A block needs a whole-line `#+end_NAME` (any case) inside its section and
- *   parent block, else its opener is a paragraph line; quote / center / special
- *   blocks parse nested elements, verse blocks parse objects only.
+ *   immediate parent block, drawer or dynamic block, else its opener is a
+ *   paragraph line (likewise a drawer's `:END:` and a dynamic block's
+ *   `#+end:`); quote / center / special blocks, drawers and dynamic blocks
+ *   parse nested elements, verse blocks parse objects only.
  *   `file+sys` / `file+emacs` are stored as `file`.
  *   `::search` options are stripped from the path. source = nearest enclosing
  *   node (heading chain, then the file node); links with no enclosing node are
@@ -99,6 +101,15 @@ const DRAWER_LINE_RE = new RegExp(`^[ \\t]*:${NS}+:(?:[ \\t]${DOT}*)?$`, 'u');
 const PLANNING_RE = /^[ \t]*(SCHEDULED|DEADLINE|CLOSED):/u;
 const BLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin_(${NS}+)`, 'iu');
 const BLOCK_END_RE = new RegExp(`^[ \\t]*#\\+end_(${NS}+)[ \\t]*$`, 'iu');
+/** `org-element-drawer-re`: a drawer's opening line (`:END:` closes it). */
+const DRAWER_RE = /^[ \t]*:[-\p{L}\p{N}_]+:[ \t]*$/u;
+const DRAWER_END_RE = /^[ \t]*:END:[ \t]*$/iu;
+/** A dynamic block (`#+BEGIN: name`), closed by `#+END:` or `#+END`. */
+const DBLOCK_BEGIN_RE = new RegExp(`^[ \\t]*#\\+begin:[ \\t]*${NS}`, 'iu');
+const DBLOCK_END_RE = /^[ \t]*#\+end:?[ \t]*$/iu;
+/** Closer keys for drawers and dynamic blocks (a space never occurs in a block name). */
+const DRAWER = ' drawer';
+const DBLOCK = ' dblock';
 const TAGS_RE = new RegExp(`[ \\t]+(:[${W_BODY}@#%:]+:)$`, 'u');
 const PRIORITY_RE = new RegExp(`^\\[#${DOT}\\][ \\t]*`, 'u');
 const COMMENT_LINE_RE = /^[ \t]*#( |$)/u;
@@ -240,7 +251,7 @@ function isHeadingLine(line: string): boolean {
   return HEADING_RE.test(line);
 }
 
-/** A block with a valid closer: its lower-cased name and the closer's line index. */
+/** A block, drawer or dynamic block with a valid closer: its name and the closer's line index. */
 interface OpenBlock {
   name: string;
   end: number;
@@ -290,9 +301,10 @@ export function indexFile(text: string, file: string): FileIndex {
     start = top.end;
   }
 
-  // Block closers by lower-cased name (ascending line indices), and the index of
-  // the next heading at or after each line: a block counts only when its first
-  // whole-line `#+end_NAME` lies inside the current section and parent block
+  // Block closers by lower-cased name (ascending line indices; drawers and
+  // dynamic blocks under DRAWER / DBLOCK), and the index of the next heading at
+  // or after each line: a block, drawer or dynamic block counts only when its
+  // first closer lies inside the current section and immediate parent element
   // (org-element); otherwise the opener is a paragraph line.
   const closers = new Map<string, number[]>();
   const nextHeading = new Array<number>(lines.length + 1).fill(lines.length);
@@ -302,8 +314,14 @@ export function indexFile(text: string, file: string): FileIndex {
   }
   lines.forEach((line, k) => {
     const em = BLOCK_END_RE.exec(line);
-    if (!em) return;
-    const name = (em[1] as string).toLowerCase();
+    const name = em
+      ? (em[1] as string).toLowerCase()
+      : DRAWER_END_RE.test(line)
+        ? DRAWER
+        : DBLOCK_END_RE.test(line)
+          ? DBLOCK
+          : null;
+    if (name === null) return;
     const at = closers.get(name);
     if (at) at.push(k);
     else closers.set(name, [k]);
@@ -311,8 +329,9 @@ export function indexFile(text: string, file: string): FileIndex {
 
   let current: Heading | null = null;
   const stack: Heading[] = [];
-  // Open blocks, innermost last. Quote, center and special blocks parse nested
-  // elements; verse parses objects only; raw blocks do not recurse.
+  // Open blocks, innermost last. Quote, center and special blocks, drawers and
+  // dynamic blocks parse nested elements; verse parses objects only; raw
+  // blocks do not recurse.
   const blocks: OpenBlock[] = [];
   i = start;
   while (i < lines.length) {
@@ -372,16 +391,26 @@ export function indexFile(text: string, file: string): FileIndex {
     }
     lineOwner[i] = current;
     const bm = BLOCK_BEGIN_RE.exec(line);
-    if (bm) {
-      const name = (bm[1] as string).toLowerCase();
+    const name = bm
+      ? (bm[1] as string).toLowerCase()
+      : DRAWER_RE.test(line)
+        ? DRAWER
+        : DBLOCK_BEGIN_RE.test(line)
+          ? DBLOCK
+          : null;
+    if (name !== null) {
       const limit = inner ? inner.end : (nextHeading[i] as number);
       const end = firstAfter(closers.get(name) ?? [], i);
       if (end !== undefined && end < limit) {
         blocks.push({ name, end });
         lineKind[i] = 'raw';
+        i++;
+        continue;
       }
-      i++;
-      continue;
+      if (bm) {
+        i++;
+        continue;
+      }
     }
     const km = KEYWORD_RE.exec(line);
     if (km) {

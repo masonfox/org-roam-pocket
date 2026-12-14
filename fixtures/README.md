@@ -17,8 +17,9 @@ Invented content only (see the repository README). IDs are synthetic
   - `constructs/blocks.org`: a source block and a comment inside a quote,
     closer case and trailing prose, an inner opener whose closer is outside
     its quote, a verse block, a heading inside a would-be block, an
-    opener with no closer followed by an ID heading, and bare `*` / `*<TAB>`
-    lines (not headings) inside and outside blocks.
+    opener with no closer followed by an ID heading, bare `*` / `*<TAB>`
+    lines (not headings) inside and outside blocks, and blocks inside
+    drawers and dynamic blocks whose closers lie outside them.
   - `constructs/drawers.org`: property drawers cut off by a heading, with prose
     or a blank line before `:END:`, and closed by a lowercase `:end:`.
   - `constructs/file-links.org`: `file+sys` / `file+emacs` in bracket, angle and

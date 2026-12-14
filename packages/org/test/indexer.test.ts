@@ -422,6 +422,38 @@ describe('link extraction', () => {
     expect(links(outside).map((l) => l.dest)).toEqual(['x1', 'x2']);
   });
 
+  it('bounds a nested block by its immediate drawer or dynamic block', () => {
+    for (const [open, close] of [
+      [':LOGBOOK:', ':END:'],
+      ['#+begin: clocktable', '#+end:'],
+    ]) {
+      const outside = org(
+        ...head,
+        '#+begin_quote',
+        open as string,
+        '#+begin_src text',
+        '[[id:x1]]',
+        close as string,
+        '[[id:x2]]',
+        '#+end_src',
+        '#+end_quote',
+      );
+      expect(links(outside).map((l) => l.dest)).toEqual(['x1', 'x2']);
+      const inside = org(
+        ...head,
+        open as string,
+        '#+begin_src',
+        '[[id:x1]]',
+        '#+end_src',
+        '[[id:x2]]',
+        close as string,
+      );
+      expect(links(inside).map((l) => l.dest)).toEqual(['x2']);
+    }
+    // A dynamic block's opening line is not a keyword: its links are dropped.
+    expect(links(org(...head, '#+begin: clocktable [[id:x1]]', '#+end:'))).toEqual([]);
+  });
+
   it('needs a space after the stars for a heading: a bare * or *<TAB> line is text', () => {
     for (const stars of ['*', '*\ttext']) {
       const inBlock = org(
