@@ -1,22 +1,19 @@
+import { searchQueryWords } from '@org-roam-pocket/org';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotesApi, SearchGroup } from '../api/client';
 
 /** Wait after the last keystroke before asking the server (decision record: about 200 ms). */
 export const DEBOUNCE_MS = 200;
 
-/** Full text needs at least this many letters or digits (search spec, "Full-text query handling"). */
-export const MIN_CHARS = 2;
-
-/** Letters and digits in the query: the server counts the same characters. */
-export function searchableLength(q: string): number {
-  return q.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
-}
-
 export type FullText =
   /** Off (Titles mode), empty query, or offline: nothing requested. */
   | { state: 'idle' }
-  /** Fewer than MIN_CHARS letters or digits. */
-  | { state: 'too-short' }
+  /**
+   * Fewer than two letters or digits after normalisation (the rule the server
+   * applies, shared from the org package); `query` is set when the server
+   * said so for that query.
+   */
+  | { state: 'too-short'; query?: string }
   | { state: 'loading' }
   | {
       state: 'ready';
@@ -46,7 +43,7 @@ export function useFullText(
   const [result, setResult] = useState<FullText>({ state: 'idle' });
   const [attempt, setAttempt] = useState(0);
   const q = query.trim();
-  const tooShort = searchableLength(q) < MIN_CHARS;
+  const tooShort = searchQueryWords(q).tooShort;
   const more = useRef<AbortController | null>(null);
 
   // Derived states are set during render (no cascading effect update).
@@ -60,6 +57,10 @@ export function useFullText(
       api.search(q, 0, ctl.signal).then(
         (res) => {
           if (ctl.signal.aborted) return;
+          if (res.tooShort) {
+            setResult({ state: 'too-short', query: q });
+            return;
+          }
           setResult({
             state: 'ready',
             query: q,
@@ -134,7 +135,7 @@ export function useFullText(
   const shown: FullText =
     wanted === 'loading' &&
     (result.state === 'idle' ||
-      result.state === 'too-short' ||
+      (result.state === 'too-short' && result.query !== q) ||
       (result.state === 'error' && result.query !== q))
       ? { state: 'loading' }
       : result;

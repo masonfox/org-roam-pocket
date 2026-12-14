@@ -481,6 +481,33 @@ describe('full text (AC18)', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
+  it('the two-letter minimum follows the server rule (NFKC, 200-character cut)', async () => {
+    const TOO_SHORT = 'Type at least two letters to search note text.';
+    const search = vi.fn<NotesApi['search']>((q, offset) =>
+      Promise.resolve(
+        q === 'zz'
+          ? { rev: 'r', query: q, total: 0, offset, groups: [], tooShort: true as const }
+          : { rev: 'r', query: q, total: 0, offset, groups: [] },
+      ),
+    );
+    renderFind({ ...fx.api, search });
+    fireEvent.click(screen.getByRole('radio', { name: 'Full text' }));
+    const type = (value: string) => fireEvent.change(field(), { target: { value } });
+    // U+FB03 (the ffi ligature) is one character but three letters after NFKC.
+    type('\uFB03');
+    await waitFor(() => expect(search.mock.calls.map(([q]) => q)).toEqual(['\uFB03']));
+    // The server only reads the first 200 characters: the b is past them.
+    type(`a${' '.repeat(200)}b`);
+    expect(await screen.findByText(TOO_SHORT, ON_SCREEN)).toBeTruthy();
+    await act(() => new Promise((r) => setTimeout(r, DEBOUNCE_MS * 2)));
+    expect(search).toHaveBeenCalledTimes(1);
+    // A server that still answers "too short" shows the minimum, not "no notes".
+    type('zz');
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(TOO_SHORT, ON_SCREEN)).toBeTruthy();
+    expect(screen.queryByText(/No notes mention/u, ON_SCREEN)).toBeNull();
+  });
+
   it('Show more does nothing for results of an earlier query', async () => {
     const all: SearchGroup[] = Array.from({ length: 60 }, (_, i) => ({
       id: `g${i}`,

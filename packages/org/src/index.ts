@@ -5,4 +5,5 @@ export { readElispString, splitStringAndUnquote } from './aliases';
 export { stringifyPyJson } from './pyjson';
 export { compareCodePoints } from './pycompat';
 export * from './render';
+export * from './search-query';
 export * from './title-search';
