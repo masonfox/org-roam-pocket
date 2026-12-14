@@ -250,11 +250,7 @@ function ResultList({
         <h2 className="type-label m-0 text-muted uppercase">{label}</h2>
         {aside && <span className="type-label text-muted">{aside}</span>}
       </div>
-      <ul
-        className={`m-0 list-none border-0 border-t border-solid border-border p-0 ${busy ? 'opacity-60' : ''}`}
-      >
-        {children}
-      </ul>
+      <ul className="m-0 list-none border-0 border-t border-solid border-border p-0">{children}</ul>
     </section>
   );
 }

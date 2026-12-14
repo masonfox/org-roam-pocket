@@ -331,6 +331,24 @@ describe('full text (AC18)', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: /^\d+ notes?$/u })).toBeTruthy();
   });
+
+  it('stale results stay at full opacity while the next query is pending', async () => {
+    const search = vi
+      .fn<NotesApi['search']>()
+      .mockImplementationOnce((q, offset, signal) => fx.api.search(q, offset, signal))
+      .mockImplementation(() => new Promise(() => undefined));
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'roadmap');
+    const heading = await screen.findByRole('heading', { name: '2 notes' });
+    await user.type(field(), 's');
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    const section = heading.closest('section')!;
+    expect(section.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('status').textContent).toBe('Searching…');
+    expect(section.querySelector('ul')!.className).not.toContain('opacity');
+    expect(groups()).toHaveLength(2);
+  });
 });
 
 describe('no results (AC19)', () => {
