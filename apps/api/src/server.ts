@@ -1,7 +1,7 @@
 /**
  * HTTP API (task 2.5).
  *
- *   GET  /healthz              200 when the clone is readable (last pull, unpushed count), else 503
+ *   GET  /healthz              200 when the clone is readable and indexed (last pull, unpushed count), else 503
  *   GET  /api/index            index snapshot (nodes with type, links) and the commit it was built from
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks
  *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
@@ -88,6 +88,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return reply
         .code(503)
         .send({ ok: false, error: 'notes clone not readable', writes: writesInfo });
+    }
+    if (index.rev === null) {
+      // The startup index build failed: the app would serve an empty index.
+      return reply.code(503).send({ ok: false, error: 'index not built', writes: writesInfo });
     }
     return {
       ok: true,

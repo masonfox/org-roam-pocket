@@ -91,6 +91,17 @@ describe('API with a fixture remote', () => {
     expect(res.json()).toMatchObject({ ok: false });
   });
 
+  it('GET /healthz is 503 when the clone is readable but the index was never built', async () => {
+    repo = new NotesRepo({ dir: r.appDir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
+    await repo.ensureClone();
+    index = new ServedIndex(repo.dir);
+    app = buildApp({ repo, index, writes: WRITES_ON });
+    await app.ready();
+    const res = await app.inject({ method: 'GET', url: '/healthz' });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'index not built' });
+  });
+
   it('GET /healthz reports read-only mode and why', async () => {
     await start(WRITES_OFF);
     const res = await app.inject({ method: 'GET', url: '/healthz' });

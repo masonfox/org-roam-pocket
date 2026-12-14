@@ -59,7 +59,7 @@ async function main(): Promise<void> {
       await refreshIndex(repo, index, true);
       log(`index built: ${index.snapshot().nodes.length} nodes in ${index.buildMs.toFixed(0)} ms`);
     } catch {
-      // Serve anyway: /healthz reports 503 while the checkout is unreadable.
+      // Serve anyway: /healthz reports 503 until a sync builds the index.
       log('index build failed: the notes checkout is not readable');
     }
   }
