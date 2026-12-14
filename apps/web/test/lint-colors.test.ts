@@ -187,6 +187,7 @@ describe('findColorLiterals', () => {
     ['shadow-[0_0_0_#fff]', ['#fff']],
     ['shadow-[#fff_0_0_0]', ['#fff']],
     ["[background:url('/img/[x].svg')_#fff]", ['#fff']],
+    ["[background:url('/img/a\\'b.svg')_#fff]", ['#fff']],
     ['md:[box-shadow:0_0_0_#abc]', ['#abc']],
     ['bg-[linear-gradient(#aabbcc_0%,_#112233_100%)]', ['#aabbcc', '#112233']],
     [

@@ -27,7 +27,8 @@ const FUNCTION_RE = new RegExp(`(?<![\\w-])(?:${FUNCTIONS.join('|')})\\(`, 'gi')
 
 /**
  * Index of the `]` that closes the `[` at `start`, counting nested brackets
- * and ignoring brackets inside quotes; -1 when there is none.
+ * and ignoring brackets inside quotes (a backslash escapes the next character
+ * there); -1 when there is none.
  */
 function closingBracket(text, start) {
   let depth = 0;
@@ -35,7 +36,8 @@ function closingBracket(text, start) {
   for (let i = start; i < text.length; i++) {
     const ch = text[i];
     if (quote) {
-      if (ch === quote) quote = null;
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = null;
     } else if (ch === "'" || ch === '"') {
       quote = ch;
     } else if (ch === '[') {
@@ -77,7 +79,8 @@ function arbitraryValuesSpaced(text) {
     for (let k = i; k < end; k++) {
       const ch = text[k];
       if (quote) {
-        if (ch === quote) quote = null;
+        if (ch === '\\') k += 1;
+        else if (ch === quote) quote = null;
       } else if (ch === "'" || ch === '"') {
         quote = ch;
       } else if (ch === '_') {
