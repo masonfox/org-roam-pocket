@@ -339,6 +339,41 @@
    "dest": "//drawers.example.com/lowercase-end",
    "source": "aaaaaaaa-0000-4000-8000-000000000055",
    "type": "https"
+  },
+  {
+   "dest": "docs/angle-emacs.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/angle-sys.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/bracket-emacs.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/bracket-sys.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/plain-emacs.org",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "docs/plain-sys.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "file"
+  },
+  {
+   "dest": "file+other:docs/unknown.txt",
+   "source": "aaaaaaaa-0000-4000-8000-000000000060",
+   "type": "fuzzy"
   }
  ],
  "nodes": [
@@ -672,6 +707,15 @@
    "olp": null,
    "tags": [],
    "title": "Drawer closed by a lowercase end"
+  },
+  {
+   "aliases": [],
+   "file": "constructs/file-links.org",
+   "id": "aaaaaaaa-0000-4000-8000-000000000060",
+   "level": 0,
+   "olp": null,
+   "tags": [],
+   "title": "File link variants"
   }
  ]
 }

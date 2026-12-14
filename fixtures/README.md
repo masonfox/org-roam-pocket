@@ -20,6 +20,8 @@ Invented content only (see the repository README). IDs are synthetic
     opener with no closer followed by an ID heading.
   - `constructs/drawers.org`: property drawers cut off by a heading, with prose
     or a blank line before `:END:`, and closed by a lowercase `:end:`.
+  - `constructs/file-links.org`: `file+sys` / `file+emacs` in bracket, angle and
+    plain form (stored as `file`), and an unknown `file+` prefix (fuzzy).
   - `.dotfile.org`: a hidden file, not indexed.
 - `golden/edge-notes.json`: the indexer's output for `edge-notes/`
   (`npm run golden` regenerates it after an oracle-checked change).

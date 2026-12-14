@@ -333,6 +333,21 @@ describe('link extraction', () => {
     ]);
   });
 
+  it('stores file+sys and file+emacs links as file in every link form', () => {
+    expect(
+      one(
+        '[[file+sys:a.txt]] [[file+emacs:b.org::*H][d]] <file+sys:c.txt> <file+emacs:d.org> file+sys:e.txt file+emacs:f.org [[file+other:g.txt]]',
+      ),
+    ).toEqual([
+      ...['a.txt', 'b.org', 'c.txt', 'd.org', 'e.txt', 'f.org'].map((dest) => ({
+        source: 'f1',
+        dest,
+        type: 'file',
+      })),
+      { source: 'f1', dest: 'file+other:g.txt', type: 'fuzzy' },
+    ]);
+  });
+
   it('parses elements inside a quote: nested raw blocks and comments hide links', () => {
     const text = org(
       ...head,

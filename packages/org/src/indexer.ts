@@ -28,6 +28,7 @@
  *   A block needs a whole-line `#+end_NAME` (any case) inside its section and
  *   parent block, else its opener is a paragraph line; quote / center / special
  *   blocks parse nested elements, verse blocks parse objects only.
+ *   `file+sys` / `file+emacs` are stored as `file`.
  *   `::search` options are stripped from the path. source = nearest enclosing
  *   node (heading chain, then the file node); links with no enclosing node are
  *   dropped (as org-roam does).
@@ -81,6 +82,11 @@ export const TODO_KEYWORDS: ReadonlySet<string> = new Set([
 export const TAGS_EXCLUDE_FROM_INHERITANCE: ReadonlySet<string> = new Set(['crypt']);
 /** Blocks whose contents org-element does not parse for objects. */
 const RAW_BLOCKS: ReadonlySet<string> = new Set(['src', 'example', 'export', 'comment']);
+/**
+ * `file` link variants that org-element-link-parser stores as type `file`
+ * (the variant becomes the link's `:application`).
+ */
+const FILE_LINK_VARIANTS: ReadonlySet<string> = new Set(['file+sys', 'file+emacs']);
 /** Blocks whose contents are objects only (no nested elements). */
 const OBJECT_BLOCKS: ReadonlySet<string> = new Set(['verse']);
 
@@ -473,6 +479,7 @@ export function indexFile(text: string, file: string): FileIndex {
         const pm = PLAIN_AT_START.exec(s) as RegExpExecArray;
         [type, path] = [pm[1] as string, pm[2] as string];
       }
+      if (FILE_LINK_VARIANTS.has(type)) type = 'file';
       const opt = SEARCH_OPTION_RE.exec(path); // org-roam strips ::search-option
       if (opt) path = path.slice(0, opt.index);
       if (source && path) {
