@@ -6,7 +6,7 @@ import { App } from '../App';
 import { AppShell } from './AppShell';
 import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
-import { NAV_ITEMS, parseRoute } from './nav';
+import { NAV_ITEMS, parseRoute, ROUTES, SCREEN_TITLES } from './nav';
 
 let mq: FakeDarkQuery;
 
@@ -136,6 +136,10 @@ describe('navigation shell', () => {
 describe('nav model', () => {
   it('every area is one entry that both the tab bar and the sidebar render', () => {
     expect(NAV_ITEMS.map((i) => i.route)).toEqual(['today', 'find', 'new', 'more']);
+    // Each route exactly once, with its screen title alongside.
+    expect(new Set(NAV_ITEMS.map((i) => i.route)).size).toBe(NAV_ITEMS.length);
+    expect([...NAV_ITEMS.map((i) => i.route)].sort()).toEqual([...ROUTES].sort());
+    expect(ROUTES.map((r) => SCREEN_TITLES[r])).toEqual(['Today', 'Find', 'New note', 'More']);
   });
 
   it('parses routes and falls back to Today', () => {

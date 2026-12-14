@@ -1,34 +1,45 @@
 import type { IconName } from '../components/icons';
 
 /**
- * Top-level areas. The tab bar (phones) and the sidebar (>= 1024px) both render
- * this list, so a later area (tasks, agenda) is one more entry here and needs no
- * change to existing screens (app-shell spec, "Add an area later").
+ * Top-level areas, in order. The tab bar (phones) and the sidebar (>= 1024px)
+ * both render NAV_ITEMS, derived from this tuple and ROUTE_META, so a later area
+ * (tasks, agenda) is one more route plus its metadata and needs no change to
+ * existing screens (app-shell spec, "Add an area later").
  */
 export const ROUTES = ['today', 'find', 'new', 'more'] as const;
 export type Route = (typeof ROUTES)[number];
 
-export interface NavItem {
-  route: Route;
+interface RouteMeta {
+  /** Tab bar label. */
   label: string;
   /** Sidebar wording when it differs from the tab label. */
   sidebarLabel?: string;
+  /** Screen title in the header. */
+  title: string;
   icon: IconName;
 }
 
-export const NAV_ITEMS: readonly NavItem[] = [
-  { route: 'today', label: 'Today', icon: 'today' },
-  { route: 'find', label: 'Find', icon: 'find' },
-  { route: 'new', label: 'New', sidebarLabel: 'New note', icon: 'new' },
-  { route: 'more', label: 'More', icon: 'more' },
-];
-
-export const SCREEN_TITLES: Record<Route, string> = {
-  today: 'Today',
-  find: 'Find',
-  new: 'New note',
-  more: 'More',
+/** Every route's metadata, keyed by route: a missing route fails to typecheck. */
+const ROUTE_META: Record<Route, RouteMeta> = {
+  today: { label: 'Today', title: 'Today', icon: 'today' },
+  find: { label: 'Find', title: 'Find', icon: 'find' },
+  new: { label: 'New', sidebarLabel: 'New note', title: 'New note', icon: 'new' },
+  more: { label: 'More', title: 'More', icon: 'more' },
 };
+
+export interface NavItem extends RouteMeta {
+  route: Route;
+}
+
+/** The nav entries, one per route, in ROUTES order. */
+export const NAV_ITEMS: readonly NavItem[] = ROUTES.map((route) => ({
+  route,
+  ...ROUTE_META[route],
+}));
+
+export const SCREEN_TITLES = Object.fromEntries(
+  ROUTES.map((route) => [route, ROUTE_META[route].title]),
+) as Record<Route, string>;
 
 export function parseRoute(hash: string): Route {
   const name = hash.replace(/^#\/?/, '').split(/[/?]/)[0];
