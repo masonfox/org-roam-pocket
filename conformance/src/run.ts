@@ -57,21 +57,17 @@ function fail(msg: string): never {
   throw new ConformanceError(msg);
 }
 
-/**
- * Docker image reference (distribution reference grammar, without IPv6 hosts):
- * [domain[:port]/]path[/path...][:tag][@digest]. Rejects option-shaped input.
- */
-const DOMAIN_COMPONENT = '(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9])';
-const PATH_COMPONENT = '[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*';
-const IMAGE_REF = new RegExp(
-  `^(?:${DOMAIN_COMPONENT}(?:\\.${DOMAIN_COMPONENT})*(?::[0-9]+)?/)?` +
-    `${PATH_COMPONENT}(?:/${PATH_COMPONENT})*` +
-    '(?::[\\w][\\w.-]{0,127})?' +
-    '(?:@[A-Za-z][A-Za-z0-9]*(?:[-_+.][A-Za-z][A-Za-z0-9]*)*:[0-9a-fA-F]{32,})?$',
-);
+/** An option-shaped (leading `-`), whitespace or control character. */
+const UNSAFE_IMAGE_ARG = /^-|[\s\p{Cc}]/u;
 
-export function isImageRef(image: string): boolean {
-  return image.length <= 255 && IMAGE_REF.test(image);
+/**
+ * Precheck for --image: rejects only empty, option-shaped (leading `-`) values
+ * and values holding whitespace or control characters. Docker validates the
+ * reference grammar itself (bracketed IPv6 registries included); `--` before
+ * the image keeps it out of option parsing either way.
+ */
+export function isImageArg(image: string): boolean {
+  return image !== '' && !UNSAFE_IMAGE_ARG.test(image);
 }
 
 function docker(
@@ -149,7 +145,10 @@ export function main(argv = process.argv.slice(2)): number {
   if (values.db !== undefined && !existsSync(values.db)) fail('--db file not found');
   if (values['no-oracle'] && values.db === undefined) fail('--no-oracle needs --db');
   const image = values.image ?? 'org-roam-pocket-oracle:local';
-  if (!isImageRef(image)) fail('--image is not a valid docker image reference');
+  if (!isImageArg(image))
+    fail(
+      '--image must be non-empty, not start with "-", and hold no whitespace or control characters',
+    );
   const opts = { details: values.details, examples: Number.parseInt(values.examples, 10) || 20 };
 
   const t0 = performance.now();

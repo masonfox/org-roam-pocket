@@ -1,20 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import { isImageRef } from './run';
+import { ConformanceError, isImageArg, main } from './run';
 
-describe('isImageRef', () => {
-  it('accepts docker image references', () => {
+describe('isImageArg', () => {
+  it('accepts docker image references, leaving their grammar to Docker', () => {
     for (const ref of [
       'org-roam-pocket-oracle:local',
       'debian',
       'library/debian:bookworm-slim',
       'registry.example.com:5000/team/image:v1.2',
       `debian@sha256:${'0'.repeat(64)}`,
+      '[::1]:5000/sample:tag',
+      'Upper/Case',
+      'image:',
     ])
-      expect(isImageRef(ref), ref).toBe(true);
+      expect(isImageArg(ref), ref).toBe(true);
   });
 
-  it('rejects option-shaped and malformed input', () => {
-    for (const ref of ['--privileged', '-v', '', 'Upper/Case', 'image:', 'a b', 'image\nx'])
-      expect(isImageRef(ref), ref).toBe(false);
+  it('rejects empty, option-shaped, whitespace and control-character input', () => {
+    for (const ref of [
+      '--privileged',
+      '-v',
+      '',
+      'a b',
+      'image\nx',
+      'image\tx',
+      'image\u0000x',
+      'x\u007f',
+    ])
+      expect(isImageArg(ref), ref).toBe(false);
+  });
+
+  it('fails a rejected --image with fixed text that does not echo the value', () => {
+    for (const image of ['--synthetic-secret', 'synthetic secret']) {
+      let err: unknown;
+      try {
+        main([`--image=${image}`]);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(ConformanceError);
+      expect((err as Error).message).not.toContain('synthetic');
+    }
   });
 });
