@@ -204,7 +204,7 @@ git.
 
 | AC   | Test or step                                                                                  |
 | ---- | --------------------------------------------------------------------------------------------- |
-| AC1  | `packages/org/test/title-search.test.ts` › "spec: prefix ranks first (sam)" (spec text verbatim) |
+| AC1  | `packages/org/test/title-search.test.ts` › "spec: Prefix ranks first — query `sam` ranks `Sample Note` above `Seeing Amazing Moments`" (spec example quoted verbatim) |
 | AC2  | `title-search.test.ts` › "tiers: exact > prefix > word-start > fuzzy", "alias tier and title preference", "stable ties" |
 | AC3  | `title-search.test.ts` › "case and diacritics", "no match excluded"                            |
 | AC4  | `title-search.test.ts` › "type filter and counts"; `apps/web/src/search/FindScreen.test.tsx` › "chips show counts and filter" |
@@ -247,3 +247,12 @@ git.
    entries), the offline and error sentences, relative-date format.
 10. **macOS** FTS5 availability is inferred from Node's official build (same SQLite config); to be
     confirmed by hand on a Mac.
+
+## Decision log
+
+| Date       | Who                   | Verdict | Notes |
+| ---------- | --------------------- | ------- | ----- |
+| 2026-12-14 | Implementer (Step A)  | Proceed | Plan, ACs and test plan above; no blocking product question. |
+| 2026-12-14 | Coordinator (dev bot) | Proceed | Reviewed revision 0588c2e. Requirements: keep the AC17 focus test ("field focused on open"); ranking test titles quote the spec example `sam` verbatim (AC1 test title updated). |
+
+Joint decision: **proceed** with Step B (implementation of 5.1 to 5.3), 2026-12-14.
