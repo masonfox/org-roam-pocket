@@ -5,6 +5,8 @@
 #+created: [2026-11-10 Tue 07:30]
 #+parent: [[id:bbbbbbbb-0000-4000-8000-000000000001][Sample Garden (MOC)]]
 
+Step one of the spring roadmap for the sample garden.
+
 1. Fill trays with damp mix.
 2. Sow two seeds per cell.
 3. Keep at room temperature until they sprout.

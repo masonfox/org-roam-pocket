@@ -1,7 +1,8 @@
 /**
  * The served index (task 2.5; `note-index` "Index freshness"): built in memory
  * from the clone's work tree with the pure indexer in packages/org, and rebuilt
- * after every pull and every write.
+ * after every pull and every write. When it holds a full-text store (task 5.2)
+ * that store is brought to the same commit from the same file texts.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,6 +19,7 @@ import {
   type RoamNode,
   type SourceFile,
 } from '@org-roam-pocket/org';
+import type { FtsStore, SyncResult } from './search/store';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
@@ -63,12 +65,19 @@ export class ServedIndex {
   rev: string | null = null;
   builtAt: Date | null = null;
   buildMs = 0;
+  /** What the last rebuild did to the full-text store (null without one). */
+  ftsResult: SyncResult | null = null;
 
-  constructor(private readonly root: string) {}
+  /** `fts`: the full-text store kept in step with this index (`/api/search` is 503 without one). */
+  constructor(
+    private readonly root: string,
+    readonly fts: FtsStore | null = null,
+  ) {}
 
   rebuild(rev: string | null, now = new Date()): void {
     const t0 = performance.now();
-    const index = indexCorpus(readNotes(this.root));
+    const files = readNotes(this.root);
+    const index = indexCorpus(files);
     this.index = index;
     this.types = nodeTypes(index);
     this.backlinks = computeBacklinks(index);
@@ -77,6 +86,8 @@ export class ServedIndex {
     this.rev = rev;
     this.builtAt = now;
     this.buildMs = performance.now() - t0;
+    // Same texts, same commit: the full-text index never describes another tree.
+    this.ftsResult = this.fts ? this.fts.sync(rev, files, index.nodes) : null;
   }
 
   snapshot(): IndexSnapshot {

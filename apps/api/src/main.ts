@@ -10,6 +10,7 @@ import { FileConflictStore } from './git/conflicts';
 import { sshCommand } from './git/exec';
 import { CAUSE_MESSAGES, GitError, NotesRepo } from './git/repo';
 import { ServedIndex } from './notes';
+import { FtsStore } from './search/store';
 import { buildApp, refreshIndex } from './server';
 
 const log = (msg: string) => console.log(`org-roam-pocket: ${msg}`);
@@ -43,7 +44,9 @@ async function main(): Promise<void> {
     conflicts: new FileConflictStore(config.conflictsDir),
     canPush: config.writes.enabled,
   });
-  const index = new ServedIndex(config.notesDir);
+  // Full-text index in $DATA_DIR/cache (derived, deletable), never inside the clone.
+  const fts = FtsStore.open(config.cacheDir, log);
+  const index = new ServedIndex(config.notesDir, fts);
 
   try {
     await repo.ensureClone();
@@ -58,6 +61,9 @@ async function main(): Promise<void> {
     try {
       await refreshIndex(repo, index, true);
       log(`index built: ${index.snapshot().nodes.length} nodes in ${index.buildMs.toFixed(0)} ms`);
+      if (index.ftsResult === 'rebuilt')
+        log(`search index rebuilt in ${fts.buildMs.toFixed(0)} ms`);
+      if (index.ftsResult === 'reused') log('search index reused from the cache');
     } catch {
       // Serve anyway: /healthz reports 503 until a sync builds the index.
       log('index build failed: the notes checkout is not readable');
@@ -71,7 +77,10 @@ async function main(): Promise<void> {
   );
 
   const stop = () => {
-    void app.close().then(() => process.exit(0));
+    void app.close().then(() => {
+      fts.close();
+      process.exit(0);
+    });
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

@@ -4,7 +4,8 @@
 # Checks: the image runs as a non-root user; it holds no `.org` files outside
 # fixtures and no `*.db` files; the container serves GET /healthz with HTTP 200
 # when started against a bare remote built from fixtures/edge-notes inside a
-# throwaway volume (no deploy key: read-only mode). Prints the image size.
+# throwaway volume (no deploy key: read-only mode), and GET /api/search (SQLite
+# FTS5 from node:sqlite) answers 200 with result groups. Prints the image size.
 # With SMOKE_SSH=1 it also connects to github.com with the image's ssh and
 # pinned known_hosts (no key): the host key must be accepted, so the only
 # failure allowed is "Permission denied (publickey)".
@@ -91,6 +92,13 @@ for _ in $(seq 1 60); do
         nodes="$(curl -fsS "http://127.0.0.1:$port/api/index" | grep -o '"id":' | wc -l | tr -d ' ')"
         echo "api/index: $nodes nodes"
         [ "$nodes" -gt 0 ] || { echo "smoke: FAIL empty index" >&2; docker logs "$name" >&2; exit 1; }
+        # Full text (FTS5 in the image's Node build): "idea" is in fixtures/edge-notes.
+        search="$(curl -fsS "http://127.0.0.1:$port/api/search?q=idea")" \
+          || { echo "smoke: FAIL /api/search did not return 200" >&2; docker logs "$name" >&2; exit 1; }
+        case "$search" in
+          *'"groups":[{'*) echo "api/search: $(printf '%s' "$search" | grep -o '"total":[0-9]*' | tr -d '"total:') notes match q=idea" ;;
+          *) echo "smoke: FAIL /api/search returned no groups: $search" >&2; exit 1 ;;
+        esac
         docker logs "$name" 2>&1 | grep -q 'ready on port 8080' \
           || { echo "smoke: FAIL no ready line in the logs" >&2; docker logs "$name" >&2; exit 1; }
         echo "smoke: /healthz ok"
