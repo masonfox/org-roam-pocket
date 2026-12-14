@@ -261,44 +261,55 @@ export class FtsStore {
   search(match: string, offset: number, limit: number): SearchPage {
     if (!this.db) throw new Error('search: FTS5 unavailable');
     const db = this.db;
-    const total = (
-      db
-        .prepare('SELECT count(DISTINCT file_id) AS n FROM sections WHERE sections MATCH ?')
-        .get(match) as { n: number }
-    ).n;
-    const files = db
+    // One pass over the matching sections: bm25() cannot sit inside an aggregate,
+    // so rank them once (materialised), pick the page's notes by their best
+    // section, then their top hits with a window function. The outer LEFT JOIN
+    // keeps the total on a page past the last result.
+    const rows = db
       .prepare(
-        // bm25() cannot sit inside an aggregate: rank the sections first (materialised).
         `WITH hits AS MATERIALIZED (
-           SELECT file_id, ${BM25} AS r FROM sections WHERE sections MATCH ?
+           SELECT rowid AS id, file_id, heading_ix, ${BM25} AS r
+           FROM sections WHERE sections MATCH ?
+         ),
+         page AS (
+           SELECT file_id, min(r) AS best FROM hits
+           GROUP BY file_id ORDER BY best, file_id LIMIT ? OFFSET ?
+         ),
+         ranked AS (
+           SELECT h.id, h.file_id, p.best,
+                  row_number() OVER (PARTITION BY h.file_id ORDER BY h.r, h.heading_ix) AS k
+           FROM hits h JOIN page p ON p.file_id = h.file_id
          )
-         SELECT file_id, min(r) AS best FROM hits
-         GROUP BY file_id ORDER BY best, file_id LIMIT ? OFFSET ?`,
+         SELECT t.total, x.id, x.file_id
+         FROM (SELECT count(DISTINCT file_id) AS total FROM hits) t
+         LEFT JOIN (SELECT * FROM ranked WHERE k <= ${HITS_PER_GROUP}) x ON 1
+         ORDER BY x.best, x.file_id, x.k`,
       )
-      .all(match, limit, offset) as { file_id: string }[];
-    const hitsOf = db.prepare(
+      .all(match, limit, offset) as { total: number; id: number | null; file_id: string | null }[];
+    const total = rows[0]?.total ?? 0;
+    // The snippet needs the MATCH context; the bound rowid keeps each lookup to one section.
+    // CAST: node:sqlite binds a JS number as REAL, which FTS5 ignores as a rowid constraint.
+    const hitOf = db.prepare(
       `SELECT node_id, heading_ix, title,
               snippet(sections, -1, '${MARK_START}', '${MARK_END}', '…', ${SNIPPET_TOKENS}) AS snip
-       FROM sections WHERE sections MATCH ? AND file_id = ?
-       ORDER BY ${BM25}, heading_ix LIMIT ${HITS_PER_GROUP}`,
+       FROM sections WHERE sections MATCH ? AND rowid = CAST(? AS INTEGER)`,
     );
-    const groups = files.map(({ file_id }) => ({
-      fileId: file_id,
-      hits: (
-        hitsOf.all(match, file_id) as {
-          node_id: string;
-          heading_ix: number;
-          title: string;
-          snip: string;
-        }[]
-      ).map((h) => ({
+    const groups = new Map<string, RawHit[]>();
+    for (const { id, file_id } of rows) {
+      if (id === null || file_id === null) continue;
+      const h = hitOf.get(match, id) as
+        { node_id: string; heading_ix: number; title: string; snip: string } | undefined;
+      if (!h) continue;
+      let hits = groups.get(file_id);
+      if (!hits) groups.set(file_id, (hits = []));
+      hits.push({
         nodeId: h.node_id,
         heading: h.heading_ix < 0 ? null : h.title,
         headingIx: h.heading_ix,
         snippet: splitSnippet(h.snip),
-      })),
-    }));
-    return { total, groups };
+      });
+    }
+    return { total, groups: [...groups].map(([fileId, hits]) => ({ fileId, hits })) };
   }
 
   close(): void {

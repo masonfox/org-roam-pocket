@@ -126,6 +126,35 @@ describe('FtsStore', () => {
     expect(total(store, 'orchards')).toBe(20);
   });
 
+  it('pages notes with their own top hits and keeps the total past the end', () => {
+    const { files, nodes } = corpus(5);
+    const store = open(null);
+    store.sync(REV_A, files, nodes);
+    const match = sanitizeQuery('mentions').match as string;
+    const all = store.search(match, 0, 50);
+    expect(all.total).toBe(5);
+    expect(all.groups).toHaveLength(5);
+    for (const g of all.groups) {
+      // Both heading sections of this note, each once, and no section of another note.
+      expect(g.hits.map((h) => h.headingIx).sort()).toEqual([0, 1]);
+      for (const h of g.hits) {
+        expect(nodes.find((n) => n.id === h.nodeId)?.file).toBe(
+          nodes.find((n) => n.id === g.fileId)?.file,
+        );
+        expect(h.snippet.some((s) => s.mark)).toBe(true);
+      }
+    }
+    const page = store.search(match, 2, 2);
+    expect(page.total).toBe(5);
+    expect(page.groups.map((g) => g.fileId)).toEqual(all.groups.slice(2, 4).map((g) => g.fileId));
+    expect(page.groups.map((g) => g.hits)).toEqual(all.groups.slice(2, 4).map((g) => g.hits));
+    expect(store.search(match, 10, 2)).toEqual({ total: 5, groups: [] });
+    expect(store.search(sanitizeQuery('zucchini').match as string, 0, 50)).toEqual({
+      total: 0,
+      groups: [],
+    });
+  });
+
   it('falls back to memory', () => {
     // The "cache directory" is a regular file, so nothing can be created under it.
     const blocked = join(dir, 'blocked');
