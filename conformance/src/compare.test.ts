@@ -87,4 +87,23 @@ describe('compare', () => {
     expect(text).not.toContain('n1');
     expect(text).not.toContain('a.org');
   });
+
+  it('prints only fixed link type labels without details', () => {
+    const cand = base();
+    const odd = 'secret\ntype';
+    const truth = base();
+    truth.links.push(
+      { source: 'n1', dest: 'n2', type: odd },
+      { source: 'n2', dest: 'n1', type: 'zzz' },
+    );
+    cand.links.push({ source: 'n1', dest: 'n2', type: odd });
+    const r = compare(truth, cand);
+    expect(r.mismatches).toBe(1);
+    const text = formatReport('t', r, { details: false, examples: 5 });
+    expect(text).not.toContain('secret');
+    expect(text).not.toContain('zzz');
+    expect(text).toMatch(/type=other\s+2\s+1\s+1\s+1\s+0/);
+    expect(text).toContain('type=https');
+    expect(formatReport('t', r, { details: true, examples: 5 })).toContain('type=zzz');
+  });
 });

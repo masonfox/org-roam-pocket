@@ -165,8 +165,61 @@ export function compare(truth: IndexData, cand: IndexData): Report {
 }
 
 /**
+ * Link types printed by name in counts-only output: org-roam's own types and
+ * Org's built-in link types. Any other type (an arbitrary string from a
+ * supplied database) is counted under `OTHER_LINK_TYPE`, never printed.
+ */
+export const KNOWN_LINK_TYPES: readonly string[] = [
+  'id',
+  'file',
+  'fuzzy',
+  'custom-id',
+  'roam',
+  'cite',
+  'http',
+  'https',
+  'ftp',
+  'mailto',
+  'news',
+  'doi',
+  'attachment',
+  'help',
+  'info',
+  'shell',
+  'elisp',
+];
+export const OTHER_LINK_TYPE = 'other';
+
+/** Per-type link rows for counts-only output: fixed labels, unknown types summed. */
+function countsOnlyLinkTypes(
+  byType: Map<string, SetDiff<IndexLink>>,
+): [string, SetDiff<unknown>][] {
+  const rows = new Map<string, SetDiff<unknown>>();
+  for (const [t, d] of byType) {
+    const label = KNOWN_LINK_TYPES.find((k) => k === t) ?? OTHER_LINK_TYPE;
+    const acc = rows.get(label);
+    rows.set(
+      label,
+      acc
+        ? {
+            truth: acc.truth + d.truth,
+            candidate: acc.candidate + d.candidate,
+            matched: acc.matched + d.matched,
+            missing: [...acc.missing, ...d.missing],
+            extra: [...acc.extra, ...d.extra],
+          }
+        : d,
+    );
+  }
+  const order = (l: string) =>
+    l === OTHER_LINK_TYPE ? KNOWN_LINK_TYPES.length : KNOWN_LINK_TYPES.indexOf(l);
+  return [...rows].sort(([a], [b]) => order(a) - order(b));
+}
+
+/**
  * Human-readable report. With `details` false it prints counts only: no ids,
- * titles, paths or link targets (safe for a private corpus).
+ * titles, paths, link targets or unrecognised link type strings (safe for a
+ * private corpus).
  */
 export function formatReport(
   name: string,
@@ -186,7 +239,8 @@ export function formatReport(
   lines.push(row('aliases', r.aliases));
   lines.push(row('tags', r.tags));
   lines.push(row('links', r.links));
-  for (const [t, d] of r.linksByType) lines.push(row(`  type=${t}`, d));
+  const byType = opts.details ? [...r.linksByType] : countsOnlyLinkTypes(r.linksByType);
+  for (const [t, d] of byType) lines.push(row(`  type=${t}`, d));
   const byField = NODE_FIELDS.map(
     (f) => `${f}=${r.fields.filter((d) => d.field === f).length}`,
   ).join(' ');
