@@ -58,10 +58,17 @@ describe('navigation shell', () => {
     expect(aside.querySelector('[data-status="saved"]')).not.toBeNull();
   });
 
-  it('opens Today by default with the Add to today action', () => {
+  it('opens Today by default with the Add to today action, disabled until the journal lands', () => {
     renderApp();
     expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /Add to today/ }).length).toBeGreaterThan(0);
+    const adds = screen.getAllByRole('button', { name: /Add to today/ });
+    expect(adds).toHaveLength(2);
+    for (const add of adds) {
+      expect((add as HTMLButtonElement).disabled).toBe(true);
+      // Disabled, it still keeps its touch target.
+      expect(add.className).toMatch(/min-h-1[14]/);
+    }
+    expect(screen.getByText("Adding to today's journal arrives in a later build.")).toBeTruthy();
   });
 
   it('switches screens from the tab bar and marks the current tab', async () => {

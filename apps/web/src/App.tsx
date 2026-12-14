@@ -14,9 +14,7 @@ export function App() {
   const [status] = useState<SyncStatus>({ kind: 'saved' });
   return (
     <AppShell route={route} onNavigate={navigate} status={status} recent={SAMPLE_RECENT}>
-      {route === 'today' && (
-        <TodayScreen now={new Date()} recent={SAMPLE_RECENT} onAdd={() => undefined} />
-      )}
+      {route === 'today' && <TodayScreen now={new Date()} recent={SAMPLE_RECENT} />}
       {route === 'find' && <FindScreen recent={SAMPLE_RECENT} />}
       {route === 'new' && <NewScreen />}
       {route === 'more' && <MoreScreen status={status} />}
