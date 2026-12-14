@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConformanceError, isImageArg, main } from './run';
 
@@ -31,15 +34,23 @@ describe('isImageArg', () => {
   });
 
   it('fails a rejected --image with fixed text that does not echo the value', () => {
-    for (const image of ['--synthetic-secret', 'synthetic secret']) {
-      let err: unknown;
-      try {
-        main([`--image=${image}`]);
-      } catch (e) {
-        err = e;
+    // A valid notes directory, so the run gets past notes-dir validation.
+    const notesDir = mkdtempSync(join(tmpdir(), 'conformance-image-'));
+    try {
+      for (const image of ['--synthetic-secret', 'synthetic secret']) {
+        let err: unknown;
+        try {
+          main([`--notes-dir=${notesDir}`, `--image=${image}`]);
+        } catch (e) {
+          err = e;
+        }
+        expect(err).toBeInstanceOf(ConformanceError);
+        expect((err as Error).message).toBe(
+          '--image must be non-empty, not start with "-", and hold no whitespace or control characters',
+        );
       }
-      expect(err).toBeInstanceOf(ConformanceError);
-      expect((err as Error).message).not.toContain('synthetic');
+    } finally {
+      rmSync(notesDir, { recursive: true, force: true });
     }
   });
 });
