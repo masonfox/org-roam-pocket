@@ -88,3 +88,15 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Motion used with `motion-safe:` only, so reduced motion shows no slide. */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

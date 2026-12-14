@@ -30,6 +30,8 @@ interface Shot {
   width: number;
   theme: Theme;
   fullPage?: boolean;
+  /** Device scale factor; defaults to 2 below 1024px and 1 above. */
+  scale?: number;
   shows: string;
 }
 
@@ -56,6 +58,16 @@ const SHOTS: Shot[] = [
       }`,
     })),
   ),
+  ...THEMES.map((theme): Shot => ({
+    task: '3.3',
+    file: `3.3-stories-${theme}.png`,
+    path: '/stories.html',
+    width: 820,
+    scale: 1,
+    theme,
+    fullPage: true,
+    shows: `Story page, full length, ${theme}: status and org syntax colours on each background (for 3.5), status indicator, org sample, buttons, Read/Edit toggle, search field, chips, list rows, backlink rows, empty state, toast, sheet`,
+  })),
 ];
 
 async function checkNoFlash(browser: Browser, base: string): Promise<void> {
@@ -119,7 +131,7 @@ function readme(shots: Shot[]): string {
     'These are **harness captures, not device captures**: Playwright Chromium (headless) against the',
     'built app served by `vite preview`, regenerated with `npm run screenshots` (script:',
     '`apps/web/scripts/screenshots.ts`). Viewports are 390×844 (phone), 820×1180 (iPad portrait) and',
-    '1280×800 (desktop); 390 and 820 are captured at device scale 2. The theme is set the way a user',
+    '1280×800 (desktop); 390 and 820 are captured at device scale 2 (story pages at 1). The theme is set the way a user',
     'sets it (the saved setting in localStorage), so the pre-paint script applies it. Reduced motion is',
     'on so nothing is captured mid-animation. Headless Chromium reports zero safe-area insets, so the',
     'notch and home-indicator padding is not visible here. All content is invented sample text.',
@@ -145,7 +157,7 @@ async function main(): Promise<void> {
     for (const shot of SHOTS) {
       const ctx = await browser.newContext({
         viewport: { width: shot.width, height: HEIGHTS[shot.width] ?? 800 },
-        deviceScaleFactor: shot.width < 1024 ? 2 : 1,
+        deviceScaleFactor: shot.scale ?? (shot.width < 1024 ? 2 : 1),
         reducedMotion: 'reduce',
         colorScheme: 'light',
       });
