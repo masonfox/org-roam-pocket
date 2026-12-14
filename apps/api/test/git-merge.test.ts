@@ -268,12 +268,23 @@ describe('three-way merge and conflict capture (bare remote)', () => {
       );
     });
 
-    it('saving A itself is a conflict and commits nothing', async () => {
-      const { app, emacsCommit } = await offlineConflictOnIdea();
-      const res = await app.save(IDEA, replaceLine(appText(IDEA), /^#\+title:/, '#+title: X'));
+    it('saving A itself captures the saved text as a conflict and commits nothing', async () => {
+      const { app, mine, emacsCommit } = await offlineConflictOnIdea();
+      const text = replaceLine(appText(IDEA), /^#\+title:/, '#+title: X');
+      const res = await app.save(IDEA, text, { device: 'iPhone' });
       const ids = await store.list();
-      expect(ids).toHaveLength(1);
-      expect(res).toEqual({ status: 'conflict', conflictId: ids[0], path: IDEA });
+      expect(ids).toHaveLength(2);
+      expect(res).toMatchObject({ status: 'conflict', path: IDEA });
+      if (res.status !== 'conflict') throw new Error('expected a conflict');
+      const earlier = ids.find((id) => id !== res.conflictId)!;
+      expect(res.otherConflictIds).toEqual([earlier]);
+      expect(await store.get(earlier)).toMatchObject({ path: IDEA, mine });
+      expect(await store.get(res.conflictId)).toMatchObject({
+        path: IDEA,
+        mine: text,
+        theirs: r.emacs.read(IDEA),
+        device: 'iPhone',
+      });
       expect(await remoteHead(r)).toBe(emacsCommit);
       expect(await app.head()).toBe(emacsCommit);
     });

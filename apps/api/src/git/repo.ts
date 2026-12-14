@@ -125,11 +125,23 @@ export interface SyncError {
 export type SaveResult =
   | ({ status: 'saved'; rev: string; changed: boolean } & OtherConflicts)
   | ({ status: 'not-synced'; rev: string; cause: FailureCause; message: string } & OtherConflicts)
-  | { status: 'conflict'; conflictId: string; path: string };
+  | ({ status: 'conflict'; conflictId: string; path: string } & OtherConflicts);
 
-/** Conflicts on other notes, captured by the pull that ran before the save (non-empty only). */
+/**
+ * Conflicts captured by the pull that ran before the save (non-empty only): on
+ * other notes, or an earlier capture of the saved note itself.
+ */
 export interface OtherConflicts {
   otherConflictIds?: string[];
+}
+
+/** A conflict captured while bringing the local branch on top of the remote. */
+interface PulledConflict {
+  id: string;
+  path: string;
+  /** Merge-base text and commit, for a later capture of the same note. */
+  base: string | null;
+  baseRev: string;
 }
 
 export type SyncResult =
@@ -406,7 +418,7 @@ export class NotesRepo {
    * remote, and the local branch ends on the remote commit, so nothing that
    * conflicts is pushed.
    */
-  private async rebaseOntoRemote(): Promise<{ conflicts: { id: string; path: string }[] }> {
+  private async rebaseOntoRemote(): Promise<{ conflicts: PulledConflict[] }> {
     const ahead = Number(
       (await this.gitOk(['rev-list', '--count', `${this.remoteRef}..HEAD`])).trim(),
     );
@@ -433,7 +445,7 @@ export class NotesRepo {
     const mineFiles = await changed(mineRev);
     const theirFiles = await changed(theirsRev);
 
-    const conflicts: { id: string; path: string }[] = [];
+    const conflicts: PulledConflict[] = [];
     // Texts to commit again on top of the remote: local-only changes and clean merges.
     const localOnly: { path: string; text: string | null }[] = [];
     for (const path of [...mineFiles].sort()) {
@@ -463,7 +475,7 @@ export class NotesRepo {
         theirsSubject: last.subject,
         theirsTime: last.time,
       });
-      conflicts.push({ id, path });
+      conflicts.push({ id, path, base: baseText, baseRev: base });
     }
 
     // The local commits leave the branch below, and the replayed texts are only
@@ -554,11 +566,11 @@ export class NotesRepo {
    */
   private async pushWithRetries(): Promise<{
     error: SyncError | null;
-    conflicts: { id: string; path: string }[];
+    conflicts: PulledConflict[];
   }> {
     // Defense in depth: read-only mode never pushes, whoever the caller is.
     if (!this.canPush) throw new Error('push refused: writes are disabled');
-    const conflicts: { id: string; path: string }[] = [];
+    const conflicts: PulledConflict[] = [];
     for (let attempt = 0; ; attempt++) {
       await this.hooks.beforePush?.(attempt);
       const r = await this.push();
@@ -700,14 +712,31 @@ export class NotesRepo {
     }
     // Offline is not fatal: the commit stays local and is pushed later.
     const fetchError = await this.fetch();
-    let pulled: { id: string; path: string }[] = [];
+    let pulled: PulledConflict[] = [];
     if (!fetchError) {
       pulled = (await this.rebaseOntoRemote()).conflicts;
       this.lastPullAt = this.now();
     }
-    // An unpushed edit to this very note conflicted upstream: report that, commit nothing.
+    // An unpushed edit to this very note conflicted upstream: commit nothing, and
+    // capture this save's text against the current one (the earlier capture
+    // holds only the older unpushed text).
     const own = pulled.find((c) => c.path === path);
-    if (own) return { status: 'conflict', conflictId: own.id, path };
+    if (own) {
+      const theirsRev = await this.head();
+      const last = await this.lastCommitTouching(theirsRev, path);
+      const conflictId = await this.conflicts.capture({
+        path,
+        base: opts.baseRev === undefined ? own.base : await this.readAt(opts.baseRev, path),
+        mine: text,
+        theirs: await this.readAt(theirsRev, path),
+        baseRev: opts.baseRev ?? own.baseRev,
+        theirsRev,
+        theirsSubject: last.subject,
+        theirsTime: last.time,
+        device: opts.device,
+      });
+      return { status: 'conflict', conflictId, path, otherConflictIds: pulled.map((c) => c.id) };
+    }
     const others: OtherConflicts =
       pulled.length > 0 ? { otherConflictIds: pulled.map((c) => c.id) } : {};
 
