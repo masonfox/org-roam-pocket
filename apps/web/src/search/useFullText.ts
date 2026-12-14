@@ -86,6 +86,9 @@ export function useFullText(
 
   const showMore = useCallback(() => {
     if (result.state !== 'ready' || result.more === 'loading') return;
+    // Results kept on screen for an earlier query: its cleanup already ran, so
+    // a page for it now would outlive the new query's request.
+    if (!enabled || result.query !== q) return;
     if (result.groups.length >= result.total) return;
     const ctl = new AbortController();
     more.current?.abort();
@@ -119,7 +122,7 @@ export function useFullText(
         setResult((r) => (current(r) ? { ...r, more: 'error' } : r));
       }
     })();
-  }, [api, result]);
+  }, [api, result, enabled, q]);
 
   const retry = useCallback(() => {
     setResult({ state: 'loading' });

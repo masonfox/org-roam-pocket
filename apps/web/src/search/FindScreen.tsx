@@ -320,15 +320,25 @@ function ResultList({
  * "Show more": stays focusable while its page loads (aria-disabled, so a
  * keyboard user keeps their place) and ignores activation meanwhile.
  */
-function ShowMore({ onClick, busy = false }: { onClick: () => void; busy?: boolean }) {
+function ShowMore({
+  onClick,
+  busy = false,
+  inactive = false,
+}: {
+  onClick: () => void;
+  busy?: boolean;
+  /** Not available now (results for an earlier query); not a page loading. */
+  inactive?: boolean;
+}) {
+  const off = busy || inactive;
   return (
     <div data-show-more className="mt-3 flex justify-center">
       <Button
         onClick={() => {
-          if (!busy) onClick();
+          if (!off) onClick();
         }}
-        aria-disabled={busy || undefined}
-        className={busy ? 'cursor-not-allowed opacity-50' : ''}
+        aria-disabled={off || undefined}
+        className={off ? 'cursor-not-allowed opacity-50' : ''}
       >
         {busy ? 'Loading…' : 'Show more'}
       </Button>
@@ -627,6 +637,7 @@ function TextResults({
             onMore();
           }}
           busy={more === 'loading'}
+          inactive={stale}
         />
       )}
     </>

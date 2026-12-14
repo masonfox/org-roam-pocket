@@ -481,6 +481,45 @@ describe('full text (AC18)', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
+  it('Show more does nothing for results of an earlier query', async () => {
+    const all: SearchGroup[] = Array.from({ length: 60 }, (_, i) => ({
+      id: `g${i}`,
+      title: `Tulip ${i}`,
+      type: 'note',
+      file: `notes/g${i}.org`,
+      hits: [
+        { nodeId: `g${i}`, heading: null, headingIx: -1, snippet: [{ text: 'tulip', mark: true }] },
+      ],
+    }));
+    // The new query's answer is held until released.
+    let release: () => void = () => undefined;
+    const search = vi.fn<NotesApi['search']>(async (q, offset) => {
+      if (q !== 'tulip') await new Promise<void>((r) => (release = r));
+      return { rev: 'r', query: q, total: 60, offset, groups: all.slice(offset, offset + 50) };
+    });
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'tulip');
+    await screen.findByRole('heading', { name: '60 notes' });
+    await user.type(field(), 's');
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+    // The tulip results stay on screen, marked busy; their Show more is inactive.
+    const more = screen.getByRole('button', { name: 'Show more' });
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    await user.click(more);
+    expect(search.mock.calls.map(([q, offset]) => [q, offset])).toEqual([
+      ['tulip', 0],
+      ['tulips', 0],
+    ]);
+    act(() => release());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Show more' }).getAttribute('aria-disabled'),
+      ).toBeNull(),
+    );
+    expect(groups()).toHaveLength(50);
+  });
+
   it('Show more after an index rebuild reloads page one instead of appending', async () => {
     const group = (n: number): SearchGroup => ({
       id: `g${n}`,
