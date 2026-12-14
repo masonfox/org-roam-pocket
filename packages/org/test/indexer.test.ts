@@ -346,3 +346,12 @@ describe('corpus', () => {
     expect(roam.links.map((l) => `${l.source}>${l.dest}`)).toEqual(['a>b', 'b>a', 'b>z']);
   });
 });
+
+describe('link offsets', () => {
+  it('keeps UTF-16 offsets after a verbatim span with an astral character', () => {
+    const line = 'a ~\u{1F600}~ [[id:t1][Target]] b';
+    const [l] = indexFile(org(':PROPERTIES:', ':ID: f1', ':END:', line), 'n.org').links;
+    expect(l?.start).toBe(line.indexOf('[['));
+    expect(line.slice(l!.start, l!.end)).toBe('[[id:t1][Target]]');
+  });
+});

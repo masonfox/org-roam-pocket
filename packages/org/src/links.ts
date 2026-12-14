@@ -1,4 +1,4 @@
-import { DOT, NS, W_BODY, WS, pyLen } from './pycompat';
+import { DOT, NS, W_BODY, WS } from './pycompat';
 
 /**
  * Link syntax as org 9.8 / org-roam 2.3 see it in a Doom Emacs session
@@ -119,7 +119,10 @@ export function classifyLink(rawPath: string): [type: string, path: string] {
   return ['fuzzy', raw];
 }
 
-/** Mask `=verbatim=` / `~code~` spans with spaces (one per code point). */
+/**
+ * Mask `=verbatim=` / `~code~` spans with spaces, one per UTF-16 unit, so
+ * link offsets in the masked line are offsets into the original line.
+ */
 export function maskVerbatim(line: string): string {
-  return line.replace(VERBATIM_RE_G, (m) => ' '.repeat(pyLen(m)));
+  return line.replace(VERBATIM_RE_G, (m) => ' '.repeat(m.length));
 }
