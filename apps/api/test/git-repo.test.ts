@@ -14,6 +14,7 @@ import {
   assertNotePath,
   classifyFailure,
   isRetryablePushFailure,
+  MemoryConflictSink,
   NotesRepo,
   PathError,
   type NotesRepoOptions,
@@ -416,6 +417,32 @@ describe('saves never write through a symlink from the remote', () => {
     await expect(app.save('permanent/escaped.org', 'x\n')).rejects.toBeInstanceOf(PathError);
     expect(readdirSync(outside)).toEqual([]);
     expect(await remoteHead(r)).toBe(before);
+  });
+
+  it('captures an unpushed note as a conflict when its directory became a symlink upstream', async () => {
+    const outside = join(r.root, 'outside');
+    mkdirSync(outside);
+    const conflicts = new MemoryConflictSink();
+    const app = await clonedApp({ conflicts });
+    // An offline save leaves a new note in permanent/ unpushed.
+    const NEW = 'permanent/offline_note.org';
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    expect((await app.save(NEW, '#+title: Offline\n')).status).toBe('not-synced');
+    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+    await pushSymlink('permanent', outside);
+    const remote = await remoteHead(r);
+
+    const res = await app.sync();
+    expect(res.status).toBe('conflict');
+    expect(conflicts.items.find((c) => c.path === NEW)).toMatchObject({
+      mine: '#+title: Offline\n',
+      theirs: null,
+      base: null,
+    });
+    expect(await app.head()).toBe(remote);
+    expect(await remoteHead(r)).toBe(remote);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+    expect(readdirSync(outside)).toEqual([]);
   });
 
   it.skipIf(process.platform === 'win32')(

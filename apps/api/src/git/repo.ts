@@ -478,6 +478,27 @@ export class NotesRepo {
       conflicts.push({ id, path, base: baseText, baseRev: base });
     }
 
+    // A text cannot go back where the remote now has a symlink, a directory or
+    // a file in place of one of its directories: writeWorktree would refuse it
+    // after the reset below and drop the rest. Capture it as a conflict instead.
+    for (const f of [...localOnly]) {
+      if (f.text === null || !(await this.blockedAt(theirsRev, f.path))) continue;
+      localOnly.splice(localOnly.indexOf(f), 1);
+      const last = await this.lastCommitTouching(theirsRev, f.path);
+      const baseText = await this.readAt(base, f.path);
+      const id = await this.conflicts.capture({
+        path: f.path,
+        base: baseText,
+        mine: (await this.readAt(mineRev, f.path)) ?? f.text,
+        theirs: null,
+        baseRev: base,
+        theirsRev,
+        theirsSubject: last.subject,
+        theirsTime: last.time,
+      });
+      conflicts.push({ id, path: f.path, base: baseText, baseRev: base });
+    }
+
     // The local commits leave the branch below, and the replayed texts are only
     // in memory until the new commit is made: keep them under a durable local
     // ref first (never pushed: pushes name an explicit refspec).
@@ -503,6 +524,29 @@ export class NotesRepo {
       );
     }
     return { conflicts };
+  }
+
+  /**
+   * True when `path` cannot be written as a regular file in the tree of `rev`:
+   * the path or one of its directories is a symlink there, the path is not a
+   * file, or a directory on the way is a file.
+   */
+  private async blockedAt(rev: string, path: string): Promise<boolean> {
+    const parts = path.split('/');
+    const prefixes = parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+    const out = await this.gitOk(['ls-tree', '-z', rev, '--', ...prefixes]);
+    const entries = new Map<string, { mode: string; type: string }>();
+    for (const line of out.split('\0').filter(Boolean)) {
+      const [meta = '', name = ''] = line.split('\t');
+      const [mode = '', type = ''] = meta.split(' ');
+      entries.set(name, { mode, type });
+    }
+    return prefixes.some((p, i) => {
+      const e = entries.get(p);
+      if (e === undefined) return false; // absent: created by the write
+      if (e.mode === '120000') return true;
+      return i < prefixes.length - 1 ? e.type !== 'tree' : e.type !== 'blob';
+    });
   }
 
   /**
