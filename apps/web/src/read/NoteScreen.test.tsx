@@ -124,6 +124,15 @@ describe('MOC Notes section', () => {
     expect(within(body).getByText('A related aside')).toBeTruthy();
     expect(within(body).queryByRole('link', { name: /Pond/u })).toBeNull();
   });
+
+  it('an ordered list split around an entry keeps numbering its other items', async () => {
+    await renderMoc(`* Notes\n1. First\n2. [[id:${NOTE.id}][Pond]]\n   - Nested\n3. Last\n`);
+    const body = document.querySelector('[data-note-body]') as HTMLElement;
+    const lists = Array.from(body.querySelectorAll('ol'));
+    expect(lists.map((ol) => ol.textContent)).toEqual(['First', 'Last']);
+    expect(lists.map((ol) => ol.start)).toEqual([1, 2]);
+    expect(within(body).getByText('Nested')).toBeTruthy();
+  });
 });
 
 describe('empty MOC', () => {

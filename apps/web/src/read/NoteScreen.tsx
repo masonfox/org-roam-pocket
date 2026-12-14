@@ -139,9 +139,13 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
         const entries = new Set(entryItems);
         const parts: ReactNode[] = [];
         let rest: ListItem[] = [];
+        let shown = 0;
         const flush = () => {
           if (rest.length > 0) {
-            parts.push(<OrgBlock key={parts.length} b={{ ...list, items: rest }} />);
+            parts.push(
+              <OrgBlock key={parts.length} b={{ ...list, items: rest }} start={shown + 1} />,
+            );
+            shown += rest.length;
           }
           rest = [];
         };

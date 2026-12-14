@@ -303,7 +303,8 @@ function Table({ b }: { b: Extract<Block, { t: 'table' }> }) {
 
 const PRE = 'my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink';
 
-export function OrgBlock({ b }: { b: Block }): ReactNode {
+/** `start`: the first number of an ordered list continued from an earlier part. */
+export function OrgBlock({ b, start }: { b: Block; start?: number }): ReactNode {
   switch (b.t) {
     case 'heading':
       return <Heading b={b} />;
@@ -316,7 +317,10 @@ export function OrgBlock({ b }: { b: Block }): ReactNode {
     case 'list': {
       const Tag = b.ordered ? 'ol' : 'ul';
       return (
-        <Tag className={`my-3 pl-6 ${b.ordered ? 'list-decimal' : 'list-disc'}`}>
+        <Tag
+          start={b.ordered && start !== undefined && start !== 1 ? start : undefined}
+          className={`my-3 pl-6 ${b.ordered ? 'list-decimal' : 'list-disc'}`}
+        >
           {b.items.map((it, i) => (
             <Item key={i} item={it} ordered={b.ordered} />
           ))}
