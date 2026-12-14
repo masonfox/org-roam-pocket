@@ -82,6 +82,13 @@ describe('headings', () => {
     expect(JSON.stringify(doc.blocks)).not.toContain(':ID:');
   });
 
+  it('gives every heading a unique anchor, even against suffixed titles', () => {
+    const doc = parseOrgDocument('* Topic\n* Topic\n* Topic-2\n* Topic\n');
+    const anchors = outlineOf(doc).map((h) => h.anchor);
+    expect(anchors).toEqual(['h-topic', 'h-topic-2', 'h-topic-2-2', 'h-topic-3']);
+    expect(new Set(anchors).size).toBe(anchors.length);
+  });
+
   it('a bare star or star-tab line is not a heading', () => {
     const doc = parseOrgDocument('*\n*\tx\n');
     expect(ofType(doc, 'heading')).toHaveLength(0);

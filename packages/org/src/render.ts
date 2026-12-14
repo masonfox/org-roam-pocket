@@ -461,7 +461,10 @@ function startsBlock(lines: readonly string[], i: number, top: boolean): boolean
 
 interface ParseState {
   hidden: HiddenRange[];
-  anchors: Map<string, number>;
+  /** Every anchor emitted so far. */
+  anchors: Set<string>;
+  /** Per base anchor, the last suffix tried (so repeats stay linear). */
+  anchorSuffix: Map<string, number>;
   /** Header keywords are only lifted out of the top level before the first heading. */
   headerOpen: boolean;
   header: {
@@ -479,9 +482,15 @@ function anchorFor(state: ParseState, text: string): string {
       .normalize('NFKD')
       .replace(/[^\p{L}\p{N}]+/gu, '-')
       .replace(/^-+|-+$/gu, '')}`.replace(/-$/u, '') || 'h';
-  const n = state.anchors.get(base) ?? 0;
-  state.anchors.set(base, n + 1);
-  return n === 0 ? base : `${base}-${n + 1}`;
+  let n = state.anchorSuffix.get(base) ?? 1;
+  let anchor = n === 1 ? base : `${base}-${n}`;
+  while (state.anchors.has(anchor)) {
+    n += 1;
+    anchor = `${base}-${n}`;
+  }
+  state.anchorSuffix.set(base, n);
+  state.anchors.add(anchor);
+  return anchor;
 }
 
 /** Parse list items starting at `i` (all at the indentation of the first bullet). */
@@ -801,7 +810,8 @@ export function parseOrgDocument(text: string): OrgDoc {
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
   const state: ParseState = {
     hidden: [],
-    anchors: new Map(),
+    anchors: new Set(),
+    anchorSuffix: new Map(),
     headerOpen: true,
     header: { title: [], created: null, fileTags: [], parent: null },
   };
