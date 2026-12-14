@@ -491,11 +491,16 @@ interface LineIndex {
   blockEnds: Map<string, number[]>;
 }
 
-function lineIndex(lines: readonly string[]): LineIndex {
+/**
+ * `dedented`: the lines were indented in the source, so none is a heading
+ * there (a `*` at column 0 is a bullet) and none bounds a closer search.
+ */
+function lineIndex(lines: readonly string[], dedented: boolean): LineIndex {
   const nextHeading = new Int32Array(lines.length + 1);
   nextHeading[lines.length] = lines.length;
   for (let j = lines.length - 1; j >= 0; j--) {
-    nextHeading[j] = HEADING_RE.test(lines[j] as string) ? j : (nextHeading[j + 1] as number);
+    nextHeading[j] =
+      !dedented && HEADING_RE.test(lines[j] as string) ? j : (nextHeading[j + 1] as number);
   }
   const drawerEnds: number[] = [];
   const dblockEnds: number[] = [];
@@ -668,7 +673,7 @@ function parseList(
     // The first paragraph: the bullet line plus following paragraph lines.
     let p = 0;
     const para = [rest];
-    const bodyIdx = lineIndex(bodyLines);
+    const bodyIdx = lineIndex(bodyLines, true);
     while (p < bodyLines.length && !startsBlock(bodyIdx, p, false, true)) {
       para.push(bodyLines[p] as string);
       p += 1;
@@ -715,7 +720,7 @@ function parseBlocks(
   dedented = false,
 ): Block[] {
   const out: Block[] = [];
-  const idx = lineIndex(lines);
+  const idx = lineIndex(lines, dedented);
   let i = 0;
   const at = (n: number) => offset + n;
   while (i < lines.length) {

@@ -542,6 +542,15 @@ describe('large and adversarial input', () => {
     expect(foldKey('QUOTE')).toBe(foldKey('quote'));
   });
 
+  it('keeps a block in a list item around a dedented star bullet', () => {
+    const doc = parseOrgDocument('- Parent\n  #+begin_quote\n  * child\n  #+end_quote\n');
+    const item = (doc.blocks[0] as Extract<Block, { t: 'list' }>).items[0]!;
+    expect(inlineText(item.c)).toBe('Parent');
+    expect(item.children.map((b) => b.t)).toEqual(['quote']);
+    const quote = item.children[0] as Extract<Block, { t: 'quote' | 'center' }>;
+    expect(quote.c.map((b) => b.t)).toEqual(['list']);
+  });
+
   it('matches block closers case-insensitively and stops at headings, as before', () => {
     const doc = parseOrgDocument('#+begin_Quote\nq\n#+END_QUOTE\n#+begin_src\nx\n* H\n#+end_src\n');
     expect(doc.blocks.map((b) => b.t)).toEqual(['quote', 'paragraph', 'heading', 'paragraph']);
