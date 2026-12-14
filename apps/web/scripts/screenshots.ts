@@ -10,8 +10,7 @@
  *
  * Needs Chromium for Playwright once: `npx playwright install chromium`.
  */
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -325,14 +324,37 @@ function readme(shots: Shot[]): string {
   ].join('\n');
 }
 
+/**
+ * Swaps the staged set into OUT_DIR: the current set moves aside to `backup`,
+ * staging is renamed into place, and the backup is deleted only after that
+ * succeeds; if the rename fails, the backup is restored.
+ */
+function publish(staging: string, backup: string): void {
+  rmSync(backup, { recursive: true, force: true });
+  const hadOutput = existsSync(OUT_DIR);
+  if (hadOutput) renameSync(OUT_DIR, backup);
+  try {
+    renameSync(staging, OUT_DIR);
+  } catch (err) {
+    if (hadOutput) renameSync(backup, OUT_DIR);
+    throw err;
+  }
+  rmSync(backup, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
   const server = await preview({ root: WEB_ROOT, preview: { port: 4179, strictPort: false } });
   const base = server.resolvedUrls?.local[0]?.replace(/\/$/, '');
   if (!base) throw new Error('vite preview did not report a URL');
   const browser = await chromium.launch();
-  // Capture into a staging directory; the committed set is replaced only after
-  // every capture and check has passed, so a failed run leaves it intact.
-  const staging = mkdtempSync(join(tmpdir(), 'orp-screenshots-'));
+  // Capture into a staging directory beside OUT_DIR (same volume, so it can be
+  // renamed into place); the committed set is replaced only after every capture
+  // and check has passed, so a failed run leaves it intact. Staging and backup
+  // directories are removed in `finally` and git-ignored.
+  const staging = join(dirname(OUT_DIR), `.batch3-staging-${process.pid}`);
+  const backup = join(dirname(OUT_DIR), `.batch3-backup-${process.pid}`);
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
   try {
     await checkNoFlash(browser, base);
     await checkBreakpoint(browser, base);
@@ -374,12 +396,11 @@ async function main(): Promise<void> {
       `touch targets ok: ${touchMeasured} visible controls measured, all at least 44x44 px`,
     );
     writeFileSync(join(staging, 'README.md'), await format(readme(SHOTS), options));
-    rmSync(OUT_DIR, { recursive: true, force: true });
-    mkdirSync(OUT_DIR, { recursive: true });
-    cpSync(staging, OUT_DIR, { recursive: true });
+    publish(staging, backup);
     console.log(`wrote ${SHOTS.length} screenshots and README.md to ${OUT_DIR}`);
   } finally {
     rmSync(staging, { recursive: true, force: true });
+    rmSync(backup, { recursive: true, force: true });
     await browser.close();
     await new Promise<void>((resolve) => server.httpServer.close(() => resolve()));
   }
