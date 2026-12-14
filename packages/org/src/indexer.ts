@@ -378,7 +378,7 @@ export function indexFile(text: string, file: string): FileIndex {
     nodes.push({
       id,
       title: linkDisplayFormat(h.title),
-      aliases: splitStringAndUnquote(h.props.get('ROAM_ALIASES') ?? ''),
+      aliases: [], // DELIBERATELY BROKEN (task 1.7 red-run proof): heading aliases dropped
       file,
       level: h.level,
       olp: olp.length ? olp : null,
