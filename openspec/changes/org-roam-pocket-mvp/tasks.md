@@ -13,7 +13,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 - [x] 1.7 Wire the `conformance` job: build the sidecar with layer caching, run oracle and TS indexer over `fixtures/edge-notes`, compare, fail on any mismatch. Verify: the job is green, and a deliberately broken indexer commit (kept out of the PR) makes it red.
 - [x] 1.8 Add fixture cases for every construct listed in `note-index` that `edge-notes` does not yet cover, each checked against the oracle. Verify: conformance still reports 0 mismatches over the larger fixture set.
 - [x] 1.9 Add a local script `conformance/run-local.sh <notes-dir>` that runs the oracle and indexer over a real checkout and prints counts only (no titles, no paths in logs). Verify: run on the fixtures; real-corpus runs are the maintainer's, never committed.
-- [ ] 1.10 After the first green run, add the seven check names as required status checks on `main` (admin action). Verify: `gh api repos/masonfox/org-roam-pocket/rulesets` (or branch protection) lists them.
+- [x] 1.10 After the first green run, add the seven check names as required status checks on `main` (admin action). Verify: `gh api repos/masonfox/org-roam-pocket/rulesets` (or branch protection) lists them.
 
 ## 2. Batch 2: notes access, writes and the API skeleton
 
