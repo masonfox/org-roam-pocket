@@ -7,6 +7,7 @@ import {
   cursorLineBoundaryForward,
   cursorLineEnd,
   deleteCharBackward,
+  defaultKeymap,
   deleteCharForward,
   insertNewlineAndIndent,
   selectAll,
@@ -243,5 +244,76 @@ describe('CRLF endings stay whole', () => {
       false,
       true,
     ]);
+  });
+});
+
+describe('line moves, line copies and transpose keep CRLF endings whole', () => {
+  /** Presses `k` with modifiers through the app's keymap; returns the text and selection. */
+  function press(doc: string, anchor: number, k: string, mods: KeyboardEventInit, head = anchor) {
+    const v = makeView(doc);
+    v.dispatch({ selection: { anchor, head } });
+    expect(runScopeHandlers(v, new KeyboardEvent('keydown', { key: k, ...mods }), 'editor')).toBe(
+      true,
+    );
+    const { anchor: a, head: h } = v.state.selection.main;
+    return [text(v), a, h];
+  }
+  const up = { altKey: true };
+  const copy = { altKey: true, shiftKey: true };
+  const CRLF = 'abc\r\ndef\r\nghi';
+
+  it('Alt-Up / Alt-Down on a CRLF file, the last line included', () => {
+    expect(press(CRLF, 6, 'ArrowUp', up)).toEqual(['def\r\nabc\r\nghi', 1, 1]);
+    expect(press(CRLF, 11, 'ArrowUp', up)).toEqual(['abc\r\nghi\r\ndef', 6, 6]);
+    expect(press(CRLF, 1, 'ArrowDown', up)).toEqual(['def\r\nabc\r\nghi', 6, 6]);
+    expect(press(CRLF, 6, 'ArrowDown', up)).toEqual(['abc\r\nghi\r\ndef', 11, 11]);
+    // A selection of the whole first line, ending included.
+    expect(press(CRLF, 0, 'ArrowDown', up, 5)).toEqual(['def\r\nabc\r\nghi', 5, 10]);
+    // At the edges: nothing to move past, as CodeMirror does.
+    const edge = makeView(CRLF, 1);
+    expect(
+      runScopeHandlers(edge, new KeyboardEvent('keydown', { key: 'ArrowUp', ...up }), 'editor'),
+    ).toBe(false);
+    expect(text(edge)).toBe(CRLF);
+  });
+
+  it('Alt-Up / Alt-Down on a mixed file: each line keeps its ending, the last line has none', () => {
+    const mixed = 'abc\ndef\r\nghi\n';
+    expect(press(mixed, 5, 'ArrowUp', up)).toEqual(['def\r\nabc\nghi\n', 1, 1]);
+    expect(press(mixed, 5, 'ArrowDown', up)).toEqual(['abc\nghi\ndef\r\n', 9, 9]);
+    expect(press('a\r\nb\nc', 6, 'ArrowUp', up)).toEqual(['a\r\nc\nb', 4, 4]);
+    expect(press('a\nb\r\nc', 3, 'ArrowDown', up)).toEqual(['a\nc\r\nb', 6, 6]);
+    expect(press('a\nb\r\nc', 5, 'ArrowUp', up)).toEqual(['a\nc\r\nb', 2, 2]);
+  });
+
+  it('Shift-Alt-Up / Shift-Alt-Down copy whole lines with their endings', () => {
+    expect(press(CRLF, 3, 'ArrowUp', copy)).toEqual(['abc\r\nabc\r\ndef\r\nghi', 3, 3]);
+    expect(press(CRLF, 3, 'ArrowDown', copy)).toEqual(['abc\r\nabc\r\ndef\r\nghi', 8, 8]);
+    // The last line: its copy takes the ending of the line before it.
+    expect(press(CRLF, 12, 'ArrowUp', copy)).toEqual(['abc\r\ndef\r\nghi\r\nghi', 12, 12]);
+    expect(press(CRLF, 12, 'ArrowDown', copy)).toEqual(['abc\r\ndef\r\nghi\r\nghi', 17, 17]);
+    expect(press('a\r\nb\nc', 6, 'ArrowDown', copy)).toEqual(['a\r\nb\nc\nc', 8, 8]);
+    expect(press('a\nb\r\nc', 2, 'ArrowUp', copy)).toEqual(['a\nb\r\nb\r\nc', 2, 2]);
+  });
+
+  it('Ctrl-T (macOS) never splits an ending', () => {
+    const binding = crlfKeymap(defaultKeymap).find((b) => b.mac === 'Ctrl-t');
+    const ctrlT = (doc: string, at: number) => {
+      const v = makeView(doc);
+      v.dispatch({ selection: { anchor: at } });
+      const handled = binding!.run!(v);
+      return [text(v), head(v), handled];
+    };
+    // At the end of a CRLF line: the two characters before the cursor swap.
+    expect(ctrlT(CRLF, 3)).toEqual(['acb\r\ndef\r\nghi', 3, true]);
+    // At the start of a line after a CRLF ending: its first character goes before the ending.
+    expect(ctrlT(CRLF, 5)).toEqual(['abcd\r\nef\r\nghi', 6, true]);
+    // Nothing to swap on that line: the key is taken, nothing changes.
+    expect(ctrlT('a\r\nb', 1)).toEqual(['a\r\nb', 1, true]);
+    expect(ctrlT('a\r\n\r\nb', 3)).toEqual(['a\r\n\r\nb', 3, true]);
+    // Elsewhere, and on LF lines, as CodeMirror does.
+    expect(ctrlT(CRLF, 1)).toEqual(['bac\r\ndef\r\nghi', 2, true]);
+    expect(ctrlT('abc\ndef', 3)).toEqual(['ab\ncdef', 4, true]);
+    expect(ctrlT('abc\ndef', 4)).toEqual(['abcd\nef', 5, true]);
   });
 });

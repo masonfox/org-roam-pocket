@@ -12,7 +12,8 @@
  * - Backspace from a split point deletes the character before the `\r`;
  * - a deletion that removes only the `\r` or only the `\n` of an ending
  *   removes both (the lines are joined); a replaced range that ends at a split
- *   point keeps the ending.
+ *   point keeps the ending;
+ * - line moves, line copies and Ctrl-T (`crlfKeymap`) work on whole endings.
  *
  * `REMOTE` transactions (server text) are untouched. An adjusted transaction
  * is built again with filtering on, so the ID lock still applies to it.
@@ -27,13 +28,19 @@ import {
 } from '@codemirror/state';
 import type { ChangeSpec, Extension, Text, Transaction, TransactionSpec } from '@codemirror/state';
 import {
+  copyLineDown,
+  copyLineUp,
   cursorLineBoundaryForward,
   cursorLineBoundaryRight,
   cursorLineEnd,
+  moveLineDown,
+  moveLineUp,
   selectLineBoundaryForward,
   selectLineBoundaryRight,
   selectLineEnd,
+  transposeChars,
 } from '@codemirror/commands';
+import type { Line, SelectionRange, StateCommand } from '@codemirror/state';
 import type { Command, KeyBinding } from '@codemirror/view';
 import { REMOTE } from './id-lock';
 
@@ -69,15 +76,227 @@ function lineEndMove(command: Command): Command {
   };
 }
 
+// --- line and character moves on whole line endings ---------------------------
+
+/** A line as content plus its ending (`\r\n`, `\n`, or none for the last line). */
+interface WholeLine {
+  from: number;
+  /** End of the content: before the `\r` of a CRLF ending. */
+  contentEnd: number;
+  /** After the ending (the next line's start), or the document end. */
+  end: number;
+}
+
+function wholeLine(doc: Text, line: Line): WholeLine {
+  const last = line.to === doc.length;
+  const crlf = !last && line.to > line.from && doc.sliceString(line.to - 1, line.to) === '\r';
+  return {
+    from: line.from,
+    contentEnd: crlf ? line.to - 1 : line.to,
+    end: last ? line.to : line.to + 1,
+  };
+}
+
+/** The ending a copy or move of the (unterminated) last line takes: the one before it. */
+function lastEnding(doc: Text): string {
+  const last = doc.line(doc.lines);
+  if (last.from === 0) return '\n';
+  const prev = wholeLine(doc, doc.lineAt(last.from - 1));
+  return doc.sliceString(prev.contentEnd, prev.end);
+}
+
+/** The selected lines, adjacent ones merged (as CodeMirror's own line commands do). */
+function lineBlocks(state: EditorState) {
+  const doc = state.doc;
+  const blocks: { first: WholeLine; last: WholeLine; ranges: SelectionRange[] }[] = [];
+  let upto = -1;
+  for (const range of state.selection.ranges) {
+    const startLine = doc.lineAt(range.from);
+    let endLine = doc.lineAt(range.to);
+    if (!range.empty && range.to === endLine.from) endLine = doc.lineAt(range.to - 1);
+    const prev = blocks[blocks.length - 1];
+    if (prev && upto >= startLine.number) {
+      prev.last = wholeLine(doc, endLine);
+      prev.ranges.push(range);
+    } else {
+      blocks.push({
+        first: wholeLine(doc, startLine),
+        last: wholeLine(doc, endLine),
+        ranges: [range],
+      });
+    }
+    upto = endLine.number + 1;
+  }
+  return blocks;
+}
+
+/**
+ * Alt-Up / Alt-Down: the selected lines swap with the line above or below,
+ * each line keeping its own ending; only the document's last line, which has
+ * none, swaps endings with the line that takes its place. No change touches a
+ * position between a `\r` and its `\n`.
+ */
+function moveLines(forward: boolean): StateCommand {
+  return ({ state, dispatch }) => {
+    if (state.readOnly) return false;
+    const doc = state.doc;
+    const changes: ChangeSpec[] = [];
+    const ranges: SelectionRange[] = [];
+    for (const { first, last, ranges: rs } of lineBlocks(state)) {
+      if (forward ? last.end === doc.length : first.from === 0) continue;
+      let shift: number;
+      let clampTo = Infinity;
+      if (forward) {
+        const next = wholeLine(doc, doc.lineAt(last.end));
+        if (next.end > next.contentEnd) {
+          const moved = doc.sliceString(next.from, next.end);
+          changes.push({ from: first.from, insert: moved }, { from: next.from, to: next.end });
+          shift = moved.length;
+        } else {
+          // The next line is the last: it takes this block's last ending.
+          const insert =
+            doc.sliceString(next.from, next.end) + doc.sliceString(last.contentEnd, last.end);
+          changes.push({ from: first.from, insert }, { from: last.contentEnd, to: next.end });
+          shift = insert.length;
+          clampTo = last.contentEnd;
+        }
+      } else {
+        const prev = wholeLine(doc, doc.lineAt(first.from - 1));
+        const moved = doc.sliceString(prev.from, prev.end);
+        changes.push({ from: prev.from, to: prev.end });
+        if (last.end > last.contentEnd) changes.push({ from: last.end, insert: moved });
+        else {
+          // This block holds the last line: the moved line becomes the last.
+          const ending = doc.sliceString(prev.contentEnd, prev.end);
+          changes.push({
+            from: last.end,
+            insert: ending + doc.sliceString(prev.from, prev.contentEnd),
+          });
+        }
+        shift = -moved.length;
+      }
+      const at = (pos: number) => Math.min(pos, clampTo) + shift;
+      for (const r of rs) ranges.push(EditorSelection.range(at(r.anchor), at(r.head)));
+    }
+    if (changes.length === 0) return false;
+    dispatch(
+      state.update({
+        changes,
+        selection: EditorSelection.create(ranges, state.selection.mainIndex),
+        scrollIntoView: true,
+        userEvent: 'move.line',
+      }),
+    );
+    return true;
+  };
+}
+
+/**
+ * Shift-Alt-Up / Shift-Alt-Down: a copy of the selected lines with their own
+ * endings, the selection in the top copy (up) or the bottom one (down). A
+ * copy of the last line gets the ending of the line before it.
+ */
+function copyLines(forward: boolean): StateCommand {
+  return ({ state, dispatch }) => {
+    if (state.readOnly) return false;
+    const doc = state.doc;
+    const changes: ChangeSpec[] = lineBlocks(state).map(({ first, last }) => {
+      const lines = doc.sliceString(first.from, last.end);
+      if (last.end > last.contentEnd) {
+        return forward ? { from: first.from, insert: lines } : { from: last.end, insert: lines };
+      }
+      const ending = lastEnding(doc);
+      return forward
+        ? { from: first.from, insert: lines + ending }
+        : { from: last.end, insert: ending + lines };
+    });
+    const set = state.changes(changes);
+    dispatch(
+      state.update({
+        changes: set,
+        selection: state.selection.map(set, forward ? 1 : -1),
+        scrollIntoView: true,
+        userEvent: 'input.copyline',
+      }),
+    );
+    return true;
+  };
+}
+
+/**
+ * Ctrl-T (macOS): as CodeMirror's, with a CRLF ending as one character. At
+ * the end of a CRLF line the two characters before the cursor swap (nothing
+ * happens with fewer); at the start of a line after a CRLF ending, the first
+ * character moves before the whole ending.
+ */
+const crlfTransposeChars: StateCommand = ({ state, dispatch }) => {
+  if (state.readOnly) return false;
+  const doc = state.doc;
+  // A key taken at a CRLF ending with nothing to swap: no browser fallback.
+  let consumed = false;
+  const changes = state.changeByRange((range) => {
+    if (!range.empty || range.from === 0 || range.from === doc.length) return { range };
+    const pos = range.from;
+    const line = doc.lineAt(pos);
+    const whole = wholeLine(doc, line);
+    const cluster = (at: number, forward: boolean) =>
+      line.from + findClusterBreak(line.text, at - line.from, forward);
+    if (pos === whole.contentEnd && whole.end - whole.contentEnd === 2) {
+      const a = pos === line.from ? pos : cluster(pos, false);
+      if (a === line.from) {
+        consumed = true;
+        return { range };
+      }
+      const b = cluster(a, false);
+      return {
+        changes: { from: b, to: pos, insert: doc.sliceString(a, pos) + doc.sliceString(b, a) },
+        range: EditorSelection.cursor(pos),
+      };
+    }
+    if (pos === line.from && isSplitPoint(doc, pos - 1)) {
+      const to = cluster(pos, true);
+      return {
+        changes: { from: pos - 2, to, insert: doc.sliceString(pos, to) + '\r\n' },
+        range: EditorSelection.cursor(to),
+      };
+    }
+    // CodeMirror's own transposition.
+    const from = pos === line.from ? pos - 1 : cluster(pos, false);
+    const to = pos === line.to ? pos + 1 : cluster(pos, true);
+    return {
+      changes: { from, to, insert: doc.sliceString(pos, to) + doc.sliceString(from, pos) },
+      range: EditorSelection.cursor(to),
+    };
+  });
+  if (changes.changes.empty) return consumed;
+  dispatch(state.update(changes, { scrollIntoView: true, userEvent: 'move.character' }));
+  return true;
+};
+
+/** CodeMirror's commands that would split a CRLF ending, and what runs instead. */
+const CRLF_COMMANDS = new Map<Command, Command>([
+  [moveLineUp, moveLines(false)],
+  [moveLineDown, moveLines(true)],
+  [copyLineUp, copyLines(false)],
+  [copyLineDown, copyLines(true)],
+  [transposeChars, crlfTransposeChars],
+]);
+
+function crlfCommand(command: Command): Command {
+  return lineEndMove(CRLF_COMMANDS.get(command) ?? command);
+}
+
 /**
  * `bindings` (for example `defaultKeymap`) with the move-to-line-end commands
- * marked, so End at the end of a CRLF line does not go on to the next line.
+ * marked, so End at the end of a CRLF line does not go on to the next line,
+ * and the line move, line copy and transpose commands replaced by ones that
+ * keep CRLF endings whole.
  */
 export function crlfKeymap(bindings: readonly KeyBinding[]): KeyBinding[] {
   return bindings.map((b) => ({
     ...b,
-    ...(b.run ? { run: lineEndMove(b.run) } : {}),
-    ...(b.shift ? { shift: lineEndMove(b.shift) } : {}),
+    ...(b.run ? { run: crlfCommand(b.run) } : {}),
+    ...(b.shift ? { shift: crlfCommand(b.shift) } : {}),
   }));
 }
 
