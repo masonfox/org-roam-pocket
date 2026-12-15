@@ -8,6 +8,12 @@ interface SheetPanelProps {
   onClose?: () => void;
   /** From the `md` breakpoint up, drawn as a dialog: no grab handle, all corners rounded. */
   adaptive?: boolean;
+  /**
+   * The content is a flex column, so a child with `min-h-0` and its own
+   * `overflow-y-auto` shrinks and scrolls by itself while the rest stays put
+   * (the link picker keeps its field in view this way).
+   */
+  ownScroll?: boolean;
   children: ReactNode;
 }
 
@@ -21,6 +27,7 @@ export function SheetPanel({
   titleId,
   onClose,
   adaptive = false,
+  ownScroll = false,
   children,
 }: SheetPanelProps) {
   return (
@@ -53,7 +60,9 @@ export function SheetPanel({
       </div>
       <div
         data-sheet-content
-        className="min-h-0 overflow-y-auto px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]"
+        className={`min-h-0 overflow-y-auto px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))] ${
+          ownScroll ? 'flex flex-col' : ''
+        }`}
       >
         {children}
       </div>
@@ -84,6 +93,8 @@ interface SheetProps {
    * viewport (from `visualViewport`): the bottom sheet sits on top of it.
    */
   keyboardInset?: number;
+  /** See `SheetPanel`: a child scrolls by itself. */
+  ownScroll?: boolean;
   children: ReactNode;
 }
 
@@ -148,6 +159,7 @@ export function Sheet({
   adaptive = false,
   anchor = null,
   keyboardInset = 0,
+  ownScroll = false,
   children,
 }: SheetProps) {
   const titleId = useId();
@@ -224,7 +236,13 @@ export function Sheet({
       }
       className={`${SHEET_CLASSES} ${adaptive ? (anchor ? POPOVER_CLASSES : DIALOG_CLASSES) : ''}`}
     >
-      <SheetPanel title={title} titleId={titleId} onClose={onClose} adaptive={adaptive}>
+      <SheetPanel
+        title={title}
+        titleId={titleId}
+        onClose={onClose}
+        adaptive={adaptive}
+        ownScroll={ownScroll}
+      >
         {children}
       </SheetPanel>
     </dialog>,

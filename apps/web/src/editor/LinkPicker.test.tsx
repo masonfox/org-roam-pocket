@@ -6,7 +6,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { popoverPlacement } from '../components/Sheet';
 import { installDialogPolyfill } from '../test-utils';
 import { CREATE_ARRIVES, CREATE_NEEDS_CONNECTION, type CreateNoteHandler } from './create-note';
@@ -184,19 +184,102 @@ describe('link picker sheet (task 7.1)', () => {
     expect(onPick).toHaveBeenCalledWith({ id: picked.id, description: picked.title });
   });
 
-  it('keyboard navigation scrolls the active row into view', async () => {
+  /**
+   * jsdom has no layout: give each option a 56px box at its list position, and
+   * the results container room for two rows.
+   */
+  function fakeLayout() {
+    const row = 56;
+    const props = ['offsetTop', 'offsetHeight', 'clientHeight'] as const;
+    // jsdom keeps clientHeight on Element.prototype: own descriptors are restored, others removed.
+    const saved = props.map((k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)]);
+    const indexOf = (el: HTMLElement) =>
+      el.getAttribute('role') === 'option' ? [...el.parentElement!.children].indexOf(el) : -1;
+    Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return Math.max(0, indexOf(this)) * row;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return indexOf(this) >= 0 ? row : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-picker-results') ? 2 * row : 0;
+      },
+    });
+    onTestFinished(() => {
+      for (const [k, d] of saved) {
+        if (d) Object.defineProperty(HTMLElement.prototype, k as string, d);
+        else Reflect.deleteProperty(HTMLElement.prototype, k as string);
+      }
+    });
+    return row;
+  }
+
+  it('the results scroll by themselves: the field and chips stay outside that scroll', () => {
+    const { field } = open();
+    const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
+    expect(results.className).toContain('overflow-y-auto');
+    expect(results.className).toContain('min-h-0');
+    expect(results.contains(screen.getByRole('listbox'))).toBe(true);
+    expect(results.contains(field)).toBe(false);
+    expect(results.contains(screen.getByRole('group', { name: 'Note type' }))).toBe(false);
+    // The sheet lays its content out as a column so the results can shrink.
+    const content = screen.getByRole('dialog').querySelector('[data-sheet-content]')!;
+    expect(content.className).toMatch(/(^|\s)flex-col(\s|$)/);
+  });
+
+  it('keyboard navigation scrolls only the results to the active row, wrapping too', async () => {
+    const row = fakeLayout();
     const scroll = vi.fn();
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = scroll;
-    try {
-      const { field } = open();
-      await userEvent.type(field, 'o');
-      fireEvent.keyDown(field, { key: 'ArrowDown' });
-      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
-      expect(scroll.mock.contexts.at(-1)).toBe(options()[1]);
-    } finally {
+    onTestFinished(() => {
       Element.prototype.scrollIntoView = original;
-    }
+    });
+    const { field } = open();
+    await userEvent.type(field, 'o');
+    const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
+    const n = options().length;
+    expect(n).toBeGreaterThan(3);
+    // ArrowUp from the first row wraps to the last: the results scroll to its bottom.
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(options()[n - 1]!.getAttribute('aria-selected')).toBe('true');
+    expect(results.scrollTop).toBe(n * row - 2 * row);
+    // Back to the first row: the results scroll to the top.
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(results.scrollTop).toBe(0);
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(results.scrollTop).toBe(row);
+    // Nothing else is scrolled: no scrollIntoView, which would move the sheet too.
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it('a new query or type shows the new first (active) row: the results return to the top', async () => {
+    fakeLayout();
+    const { field } = open();
+    await userEvent.type(field, 'o');
+    const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(results.scrollTop).toBeGreaterThan(0);
+    await userEvent.type(field, 'r');
+    expect(results.scrollTop).toBe(0);
+    expect(field.getAttribute('aria-activedescendant')).toBe(options()[0]!.id);
+    await userEvent.type(field, '{Backspace}');
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(results.scrollTop).toBeGreaterThan(0);
+    const chip = within(screen.getByRole('group', { name: 'Note type' })).getAllByRole(
+      'button',
+    )[1]!;
+    await userEvent.click(chip);
+    expect(results.scrollTop).toBe(0);
   });
 
   it('Enter and arrows during an IME composition are left to the composition', async () => {

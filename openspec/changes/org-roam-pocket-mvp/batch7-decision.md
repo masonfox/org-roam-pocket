@@ -148,6 +148,12 @@ Review fixes (multi-review b7r1, one `fix(review):` commit each):
   remote if API start-up fails.
 - New open items 13 (empty-query chips list the whole type) and 14 (failure wording).
 
+Re-review fixes (multi-review b7r2): the picker results are their own scroll container
+(`Sheet ownScroll`), so arrow keys (wrapping too) scroll only the results and the field and chips
+stay in view; a new query or type returns the results to the top, where the active first row is.
+Re-running the picker harness changed no layout; only `7-picker-moc-desktop-1280-light.png` was
+replaced (the committed one had been captured before the MOCs chip showed as selected).
+
 Bundle (`vite build`, apps/web): `main` 75.99 kB (gzip 26.42); the lazy `EditorScreen` chunk,
 which now carries the picker, 340.73 kB (gzip 112.13) (batch 6 record: 320.51 kB / gzip 105.52).
 The read view's first paint does not load the picker.

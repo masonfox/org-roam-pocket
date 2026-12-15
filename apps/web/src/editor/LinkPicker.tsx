@@ -1,5 +1,13 @@
 import { SEARCH_FILTERS, type NoteType, type SearchFilter } from '@org-roam-pocket/org';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import type { IndexNode } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
@@ -86,6 +94,7 @@ export function LinkPicker({
       adaptive
       anchor={anchor}
       keyboardInset={keyboard}
+      ownScroll
     >
       {/* Remounted on each open so the field starts from the initial query. */}
       {open && (
@@ -101,6 +110,14 @@ export function LinkPicker({
       )}
     </Sheet>
   );
+}
+
+/** Scroll `list` (the row's offset parent) just enough to show `row`. */
+function revealRow(list: HTMLElement, row: HTMLElement): void {
+  const top = row.offsetTop;
+  const bottom = top + row.offsetHeight;
+  if (top < list.scrollTop) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
 }
 
 type CreateState =
@@ -134,6 +151,8 @@ function PickerBody({
     };
   }, []);
   const input = useRef<HTMLInputElement>(null);
+  /** The results' own scroll container: the field and chips above it never scroll away. */
+  const results = useRef<HTMLDivElement>(null);
   const q = query.trim();
   const key = `${filter}\u0000${q}`;
 
@@ -215,12 +234,19 @@ function PickerBody({
   };
 
   const optionId = (i: number) => `${id}-opt-${i}`;
-  // Keyboard navigation keeps the highlighted row visible in the scrolling sheet.
+  // Keyboard navigation keeps the highlighted row visible, scrolling the
+  // results only (never the field above them).
   useEffect(() => {
     if (!revealActive.current) return;
     revealActive.current = false;
-    document.getElementById(`${id}-opt-${activeIx}`)?.scrollIntoView?.({ block: 'nearest' });
+    const list = results.current;
+    const row = document.getElementById(`${id}-opt-${activeIx}`);
+    if (list && row) revealRow(list, row);
   }, [activeIx, id]);
+  // A new query or type starts at the top, where the active (first) row is.
+  useLayoutEffect(() => {
+    if (results.current) results.current.scrollTop = 0;
+  }, [key]);
   const listId = `${id}-list`;
   const announce = !nodes
     ? indexError
@@ -235,8 +261,8 @@ function PickerBody({
         : label;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="relative flex items-center">
+    <div className="flex min-h-0 flex-col gap-2">
+      <div className="relative flex shrink-0 items-center">
         <label htmlFor={`${id}-q`} className="sr-only">
           Search titles and aliases
         </label>
@@ -279,7 +305,11 @@ function PickerBody({
           </button>
         )}
       </div>
-      <div role="group" aria-label="Note type" className="-mx-1 flex gap-0.5 overflow-x-auto">
+      <div
+        role="group"
+        aria-label="Note type"
+        className="-mx-1 flex shrink-0 gap-0.5 overflow-x-auto"
+      >
         {SEARCH_FILTERS.map((f) => (
           <Chip
             key={f}
@@ -319,92 +349,94 @@ function PickerBody({
       ) : !nodes ? (
         <p className="type-ui m-0 py-2 text-muted">{LOADING_NOTES}</p>
       ) : (
-        <section aria-labelledby={`${id}-label`}>
-          <h3 id={`${id}-label`} className="type-label m-0 mb-1 text-muted uppercase">
+        <section aria-labelledby={`${id}-label`} className="flex min-h-0 flex-col">
+          <h3 id={`${id}-label`} className="type-label m-0 mb-1 shrink-0 text-muted uppercase">
             {noMatch ? 'No match' : label}
           </h3>
-          {rows.length > 0 && (
-            <ul
-              id={listId}
-              role="listbox"
-              aria-labelledby={`${id}-label`}
-              className="m-0 list-none border-0 border-t border-solid border-border p-0"
-            >
-              {rows.map((row, i) => {
-                const detail = row.alias
-                  ? `alias: ${row.alias}`
-                  : row.node.level > 0
-                    ? `in ${fileTitles.get(row.node.file) ?? row.node.file}`
-                    : null;
-                return (
-                  <li
-                    key={row.node.id}
-                    id={optionId(i)}
-                    role="option"
-                    aria-selected={i === activeIx}
-                    data-reason={row.reason}
-                    onClick={() => pick(row)}
-                    className={`flex min-h-14 cursor-pointer items-center gap-3 border-0 border-b border-solid border-border px-2 py-2 hover:bg-sunken ${
-                      i === activeIx ? 'bg-sunken' : ''
-                    }`}
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <TypeLabel type={row.node.type} />
-                      <span className="truncate font-reading text-[17px] leading-snug text-ink">
-                        {row.node.title || 'Untitled'}
+          <div ref={results} data-picker-results className="relative min-h-0 overflow-y-auto">
+            {rows.length > 0 && (
+              <ul
+                id={listId}
+                role="listbox"
+                aria-labelledby={`${id}-label`}
+                className="m-0 list-none border-0 border-t border-solid border-border p-0"
+              >
+                {rows.map((row, i) => {
+                  const detail = row.alias
+                    ? `alias: ${row.alias}`
+                    : row.node.level > 0
+                      ? `in ${fileTitles.get(row.node.file) ?? row.node.file}`
+                      : null;
+                  return (
+                    <li
+                      key={row.node.id}
+                      id={optionId(i)}
+                      role="option"
+                      aria-selected={i === activeIx}
+                      data-reason={row.reason}
+                      onClick={() => pick(row)}
+                      className={`flex min-h-14 cursor-pointer items-center gap-3 border-0 border-b border-solid border-border px-2 py-2 hover:bg-sunken ${
+                        i === activeIx ? 'bg-sunken' : ''
+                      }`}
+                    >
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <TypeLabel type={row.node.type} />
+                        <span className="truncate font-reading text-[17px] leading-snug text-ink">
+                          {row.node.title || 'Untitled'}
+                        </span>
+                        {detail && <span className="truncate type-ui text-muted">{detail}</span>}
                       </span>
-                      {detail && <span className="truncate type-ui text-muted">{detail}</span>}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {more && (
-            <button
-              type="button"
-              onClick={() => setShown({ key, n: rows.length + PICKER_PAGE })}
-              className="mt-1 flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent type-ui text-accent hover:bg-sunken"
-            >
-              Show more
-            </button>
-          )}
-          {showRelated && rows.length === 0 && (
-            <p className="type-ui m-0 py-2 text-muted">{NO_RELATED}</p>
-          )}
-          {!showRelated && q === '' && rows.length === 0 && type && (
-            <p className="type-ui m-0 py-2 text-muted">No {NOUNS[type][1]} yet.</p>
-          )}
-          {noMatch && (
-            <div className="flex flex-col gap-1 pt-1">
-              <p data-no-match className="type-ui m-0 text-muted">
-                No titles or aliases match “{q}”
-                {filter !== 'All' && result.allCount > 0
-                  ? `. Other types have ${counted(result.allCount, ['match', 'matches'])}: choose All.`
-                  : ''}
-              </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {more && (
               <button
                 type="button"
-                disabled={!canCreate}
-                aria-describedby={!online ? `${id}-offline` : undefined}
-                onClick={startCreate}
-                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left type-ui text-accent hover:bg-sunken disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent"
+                onClick={() => setShown({ key, n: rows.length + PICKER_PAGE })}
+                className="mt-1 flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent type-ui text-accent hover:bg-sunken"
               >
-                <Icon name="new" size={18} />
-                {create.state === 'pending' ? 'Creating…' : `Create note “${q}”`}
+                Show more
               </button>
-              {!online && (
-                <p id={`${id}-offline`} className="type-ui m-0 px-2 text-muted">
-                  {CREATE_NEEDS_CONNECTION}
+            )}
+            {showRelated && rows.length === 0 && (
+              <p className="type-ui m-0 py-2 text-muted">{NO_RELATED}</p>
+            )}
+            {!showRelated && q === '' && rows.length === 0 && type && (
+              <p className="type-ui m-0 py-2 text-muted">No {NOUNS[type][1]} yet.</p>
+            )}
+            {noMatch && (
+              <div className="flex flex-col gap-1 pt-1">
+                <p data-no-match className="type-ui m-0 text-muted">
+                  No titles or aliases match “{q}”
+                  {filter !== 'All' && result.allCount > 0
+                    ? `. Other types have ${counted(result.allCount, ['match', 'matches'])}: choose All.`
+                    : ''}
                 </p>
-              )}
-              {online && create.state === 'message' && create.for === q && (
-                <p role="alert" className="type-ui m-0 px-2 text-muted">
-                  {create.text}
-                </p>
-              )}
-            </div>
-          )}
+                <button
+                  type="button"
+                  disabled={!canCreate}
+                  aria-describedby={!online ? `${id}-offline` : undefined}
+                  onClick={startCreate}
+                  className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left type-ui text-accent hover:bg-sunken disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent"
+                >
+                  <Icon name="new" size={18} />
+                  {create.state === 'pending' ? 'Creating…' : `Create note “${q}”`}
+                </button>
+                {!online && (
+                  <p id={`${id}-offline`} className="type-ui m-0 px-2 text-muted">
+                    {CREATE_NEEDS_CONNECTION}
+                  </p>
+                )}
+                {online && create.state === 'message' && create.for === q && (
+                  <p role="alert" className="type-ui m-0 px-2 text-muted">
+                    {create.text}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </section>
       )}
     </div>
