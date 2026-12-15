@@ -18,6 +18,7 @@ import {
   createDraftWriter,
   defaultStorage,
   deleteDraft,
+  readDraft,
   type Draft,
   type DraftRestore,
   type DraftStorage,
@@ -138,6 +139,8 @@ export class SaveController {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<void> | null = null;
   private queued = false;
+  /** The last draft this controller wrote (or restored): what it may delete. */
+  private ownDraft: Draft | null = null;
   private state: SaveFlowState = INITIAL;
   private readonly listeners = new Set<() => void>();
 
@@ -155,6 +158,9 @@ export class SaveController {
       noteId: opts.note.id,
       ...(opts.draftIntervalMs === undefined ? {} : { intervalMs: opts.draftIntervalMs }),
       onError: () => this.storageFailed(),
+      onWritten: (draft) => {
+        this.ownDraft = draft;
+      },
     });
   }
 
@@ -354,9 +360,30 @@ export class SaveController {
     this.set({ status: { kind: 'saved' }, message: null });
     if (this.deps.getText() === this.savedText) {
       this.writer.cancel();
-      deleteDraft(this.storage, this.note.id);
+      this.deleteOwnDraft();
     } else {
       this.persistNow();
+    }
+  }
+
+  /**
+   * Deletes the stored draft only when it is absent or still the one this
+   * controller last wrote: another tab, or the note reopened, may have stored
+   * a newer draft meanwhile (text alone does not tell; base and conflict too).
+   */
+  private deleteOwnDraft(): void {
+    const stored = readDraft(this.storage, this.note.id);
+    const own = this.ownDraft;
+    if (
+      stored === null ||
+      (own !== null &&
+        stored.text === own.text &&
+        stored.baseRev === own.baseRev &&
+        stored.baseText === own.baseText &&
+        stored.conflictId === own.conflictId)
+    ) {
+      deleteDraft(this.storage, this.note.id);
+      this.ownDraft = null;
     }
   }
 
@@ -370,6 +397,7 @@ export class SaveController {
     const found = classifyDraft(this.storage, note);
     if (found.kind !== 'restore') return found;
     const { draft } = found;
+    this.ownDraft = draft;
     this.base = { rev: draft.baseRev, text: draft.baseText };
     this.savedText = draft.baseText;
     this.restoredIdle = true;
