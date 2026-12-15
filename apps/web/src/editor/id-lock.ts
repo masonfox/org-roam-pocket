@@ -24,8 +24,9 @@
  * change the locked lines is refused as a whole.
  *
  * Transactions annotated with `REMOTE` (server text folded in, task 6.4)
- * bypass the lock. Lines may end in `\r\n`: the editor splits lines on `\n`
- * only, so a trailing `\r` is part of the line text and is accepted here.
+ * bypass the lock. Lines end as the indexer ends them: at `\r\n`, a lone `\r`
+ * or `\n`. The editor itself splits lines on `\n` only (so bytes survive), so
+ * the lock splits each editor line again and keeps the original offsets.
  */
 import { findFileIdDrawer } from '@org-roam-pocket/org';
 import { redo, redoSelection, undo, undoSelection } from '@codemirror/commands';
@@ -44,31 +45,63 @@ export interface LockedLine {
 /** Marks a transaction as server text folded into the editor: the ID lock lets it through. */
 export const REMOTE = Annotation.define<boolean>();
 
+/** A locked line with the end of its text (before its line break). */
+interface Locked extends LockedLine {
+  textTo: number;
+}
+
+/** A line as the indexer sees it: its text, its start, the end of its text and its end after the break. */
+interface OrgLine {
+  text: string;
+  from: number;
+  textTo: number;
+  to: number;
+}
+
 const HEADING_LINE_RE = /^\*+ /u;
+
+/**
+ * The lines of a document given as its `\n`-separated pieces, split the way
+ * the indexer splits a file (`\r\n`, a lone `\r` and `\n` each end a line),
+ * with offsets into the original text.
+ */
+function* orgLines(pieces: Iterable<string>, docLength: number): Generator<OrgLine> {
+  let start = 0;
+  for (const piece of pieces) {
+    const lf = start + piece.length < docLength; // a `\n` follows this piece
+    let a = 0;
+    for (let k = piece.indexOf('\r'); k !== -1; k = piece.indexOf('\r', a)) {
+      if (lf && k === piece.length - 1) break; // the `\r` of a `\r\n`
+      yield { text: piece.slice(a, k), from: start + a, textTo: start + k, to: start + k + 1 };
+      a = k + 1;
+    }
+    const textEnd = lf && piece.endsWith('\r') ? piece.length - 1 : piece.length;
+    yield {
+      text: piece.slice(a, textEnd),
+      from: start + a,
+      textTo: start + textEnd,
+      to: start + piece.length + (lf ? 1 : 0),
+    };
+    start += piece.length + 1;
+  }
+}
 
 /**
  * Locked lines from the document's leading lines (stopping at the first
  * heading: a file-level drawer always comes before it).
  */
-function lockFromLines(lines: Iterable<string>, docLength: number): LockedLine[] {
-  const texts: string[] = [];
-  const starts: number[] = [];
-  let pos = 0;
+function lockFromLines(lines: Iterable<OrgLine>): Locked[] {
+  const collected: OrgLine[] = [];
   for (const line of lines) {
-    if (HEADING_LINE_RE.test(line)) break;
-    starts.push(pos);
-    texts.push(line.endsWith('\r') ? line.slice(0, -1) : line);
-    pos += line.length + 1;
+    if (HEADING_LINE_RE.test(line.text)) break;
+    collected.push(line);
   }
-  const drawer = findFileIdDrawer(texts);
+  const drawer = findFileIdDrawer(collected.map((l) => l.text));
   if (!drawer) return [];
-  const lineRange = (i: number, kind: LockedLine['kind']): LockedLine => {
-    const from = starts[i] as number;
-    const next = starts[i + 1];
-    return { from, to: next ?? Math.min(docLength, pos), kind };
+  const lineRange = (i: number, kind: LockedLine['kind']): Locked => {
+    const { from, textTo, to } = collected[i] as OrgLine;
+    return { from, to, kind, textTo };
   };
-  // After the last collected line, `pos` is the next line's start (a heading) or
-  // the document length + 1 (no line break after the last line).
   return [
     lineRange(drawer.start, 'properties'),
     ...drawer.idLines.map((i) => lineRange(i, 'id')),
@@ -76,23 +109,46 @@ function lockFromLines(lines: Iterable<string>, docLength: number): LockedLine[]
   ];
 }
 
+function* splitLf(doc: string): Generator<string> {
+  let a = 0;
+  for (let k = doc.indexOf('\n'); k !== -1; k = doc.indexOf('\n', a)) {
+    yield doc.slice(a, k);
+    a = k + 1;
+  }
+  yield doc.slice(a);
+}
+
 /** The file-level `:PROPERTIES:`, `:ID:` and `:END:` lines of `doc` (empty when the file has no file-level ID). */
 export function fileIdLockRanges(doc: string): LockedLine[] {
-  return lockFromLines(doc.split('\n'), doc.length);
+  return lockFromLines(orgLines(splitLf(doc), doc.length)).map(({ from, to, kind }) => ({
+    from,
+    to,
+    kind,
+  }));
 }
 
 function* textLines(doc: Text): Generator<string> {
   for (const it = doc.iterLines(); !it.next().done;) yield it.value;
 }
 
-function lockedLinesOf(doc: Text): LockedLine[] {
-  return lockFromLines(textLines(doc), doc.length);
+function lockedLinesOf(doc: Text): Locked[] {
+  return lockFromLines(orgLines(textLines(doc), doc.length));
 }
 
-/** A line's text without its line break. */
-function lineText(doc: Text, l: LockedLine): string {
-  const to = l.to > l.from && doc.sliceString(l.to - 1, l.to) === '\n' ? l.to - 1 : l.to;
+/**
+ * What must not change in a locked line: its text and its `\r` if it has one
+ * (a trailing `\n` alone may come or go, as when text is added after an
+ * `:END:` that ends the file).
+ */
+function lineText(doc: Text, l: Locked): string {
+  const to = l.to > l.textTo && doc.sliceString(l.to - 1, l.to) === '\n' ? l.to - 1 : l.to;
   return doc.sliceString(l.from, to);
+}
+
+/** Whether the character before `pos` ends a line (`\n`, or `\r` as a lone CR or in `\r\n`). */
+function afterBreak(doc: Text, pos: number): boolean {
+  const ch = doc.sliceString(pos - 1, pos);
+  return ch === '\n' || ch === '\r';
 }
 
 /**
@@ -126,14 +182,14 @@ function flatRanges(blocks: readonly [number, number][]): number[] {
   return out;
 }
 
-function sameLock(before: Text, locked: readonly LockedLine[], after: Text): boolean {
+function sameLock(before: Text, locked: readonly Locked[], after: Text): boolean {
   const now = lockedLinesOf(after);
   return (
     now.length === locked.length &&
     now.every(
       (l, i) =>
-        l.kind === (locked[i] as LockedLine).kind &&
-        lineText(after, l) === lineText(before, locked[i] as LockedLine),
+        l.kind === (locked[i] as Locked).kind &&
+        lineText(after, l) === lineText(before, locked[i] as Locked),
     )
   );
 }
@@ -156,7 +212,7 @@ const lockFilter = EditorState.changeFilter.of((tr) => {
     blocks.forEach((block, i) => {
       if (extended[i] || block[0] === 0) return;
       const pos = kept.mapPos(block[0], 1);
-      if (after.sliceString(pos - 1, pos) !== '\n') {
+      if (!afterBreak(after, pos)) {
         block[0] -= 1;
         extended[i] = true;
         retry = true;
@@ -240,11 +296,18 @@ const idLineMark = Decoration.line({ class: 'cm-org-id-locked' });
 const idLabel = Decoration.widget({ widget: new IdLockedWidget(), side: 1 });
 
 function lockDecorations(doc: Text): DecorationSet {
+  // The label goes at the end of the ID's text (before its `\r` or `\r\n`); the
+  // mark on the editor line that holds it (one editor line can hold several
+  // lines split by a lone `\r`).
+  const marked = new Set<number>();
   const ranges = lockedLinesOf(doc)
     .filter((l) => l.kind === 'id')
     .flatMap((l) => {
-      const line = doc.lineAt(l.from);
-      return [idLineMark.range(line.from), idLabel.range(line.to)];
+      const lineFrom = doc.lineAt(l.from).from;
+      const label = idLabel.range(l.textTo);
+      if (marked.has(lineFrom)) return [label];
+      marked.add(lineFrom);
+      return [idLineMark.range(lineFrom), label];
     });
   return Decoration.set(ranges, true);
 }

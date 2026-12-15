@@ -7,6 +7,7 @@ import { EditorView } from '@codemirror/view';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { findFileIdDrawer } from '@org-roam-pocket/org';
 import { REMOTE, fileIdLockRanges, idLock } from './id-lock';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
@@ -85,6 +86,45 @@ describe('fileIdLockRanges', () => {
       `${ID}\r\n`,
       ':END:\r\n',
     ]);
+  });
+
+  it('splits lines on a lone \\r and mixed endings, like the indexer', () => {
+    const cr = ':PROPERTIES:\r:ID: a\r:END:\rbody';
+    expect(fileIdLockRanges(cr).map((l) => [l.kind, cr.slice(l.from, l.to)])).toEqual([
+      ['properties', ':PROPERTIES:\r'],
+      ['id', ':ID: a\r'],
+      ['end', ':END:\r'],
+    ]);
+    const mixed = `# c\r:PROPERTIES:\r\n${ID}\r${ALIASES}\n:END:\r\nbody\r* H\n`;
+    expect(fileIdLockRanges(mixed).map((l) => mixed.slice(l.from, l.to))).toEqual([
+      ':PROPERTIES:\r\n',
+      `${ID}\r`,
+      ':END:\r\n',
+    ]);
+    // :END: at the very end after a lone \r line, and a trailing lone \r.
+    const tail = `:PROPERTIES:\r${ID}\r:END:\r`;
+    expect(fileIdLockRanges(tail).map((l) => tail.slice(l.from, l.to))).toEqual([
+      ':PROPERTIES:\r',
+      `${ID}\r`,
+      ':END:\r',
+    ]);
+    // Same answer as the indexer's own rules on every variant.
+    const docs = [
+      cr,
+      mixed,
+      tail,
+      `:PROPERTIES:\r\r${ID}\n:END:\n`, // a blank line inside: no drawer
+      `Prose\r${DRAWER}`, // prose before the drawer
+      `\r\n\r# c\n${DRAWER}`,
+      `:PROPERTIES:\n${ID}\r:END:`,
+    ];
+    for (const doc of docs) {
+      const lines = doc.replace(/\r\n?/gu, '\n').split('\n');
+      const drawer = findFileIdDrawer(lines);
+      const want = drawer ? [drawer.start, ...drawer.idLines, drawer.end].map((i) => lines[i]) : [];
+      const got = fileIdLockRanges(doc).map((l) => doc.slice(l.from, l.to).replace(/\r?\n?$/u, ''));
+      expect(got).toEqual(want);
+    }
   });
 
   it('ends at the document end when :END: is the last line', () => {
@@ -267,6 +307,36 @@ describe('ID lock', () => {
 
     const noDrawer = '#+title: Plain\n* Heading\n';
     expect(fileIdLockRanges(noDrawer)).toEqual([]);
+  });
+
+  it('locks the drawer of a lone-CR file and of a mixed file; other bytes stay exact', () => {
+    for (const doc of [
+      DOC.replace(/\n/gu, '\r'),
+      `:PROPERTIES:\r\n${ID}\r${ALIASES}\n:END:\r#+title: T\r\nBody.\rMore.\n`,
+    ]) {
+      const v = makeView(doc);
+      expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(1);
+      const value = doc.indexOf('cccccccc');
+      type(v, value + 3, 'x');
+      type(v, value + ID.length - ':ID:       '.length, 'x'); // between the value and its \r
+      at(v, value + 3, deleteCharBackward);
+      paste(v, value + 2, value + 6, 'P');
+      expect(text(v)).toBe(doc);
+      // Text after the drawer stays editable, byte for byte.
+      const body = doc.indexOf('Body');
+      type(v, body, 'Z');
+      expect(text(v)).toBe(`${doc.slice(0, body)}Z${doc.slice(body)}`);
+      // Select all and delete keeps the locked lines with their own separators.
+      selectAll(v);
+      deleteCharBackward(v);
+      const kept = fileIdLockRanges(doc)
+        .map((l) => doc.slice(l.from, l.to))
+        .join('');
+      expect(text(v)).toBe(kept);
+      // Backspace at the start of :PROPERTIES:'s next line cannot glue it on.
+      at(v, kept.indexOf(':ID:'), deleteCharBackward);
+      expect(text(v)).toBe(kept);
+    }
   });
 
   it('locks the drawer of a CRLF file (lines end in \\r)', () => {
