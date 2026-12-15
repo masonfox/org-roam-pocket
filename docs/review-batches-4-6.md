@@ -175,7 +175,7 @@ Simulator, tap into the text so the on-screen keyboard opens.
         example at the end of the last line of text, not on the empty line after it) still merge
         as in "Disjoint change". Turn throttling off afterwards.
 - [ ] **Not synced survives a reload** (review fix C07): a save committed on the server but not
-      pushed keeps its draft. Open **Raised bed layout** in Edit and type something. In a second
+      pushed keeps its draft. Open **Pat Sample** in Edit and type something. In a second
       terminal move the temporary remote away: `mv <temp root>/notes.git <temp root>/notes.git.away`
       (PowerShell: `Rename-Item <temp root>\notes.git notes.git.away`). Press `⌘/Ctrl-S`: the
       status shows **Not synced** with the server's sentence. Reload the page: the note opens in
