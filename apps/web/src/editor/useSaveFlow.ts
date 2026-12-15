@@ -63,14 +63,21 @@ export interface FoldResult {
 
 /**
  * The lines of `doc` (1-based, first and last) each change of `set` touches.
- * An insertion touches the line it is inserted in; a change ending just after
- * a line break does not touch the line after it.
+ * An insertion touches the line it is inserted in. A change of whole lines
+ * (from one line start to another) does not touch the line after it; any other
+ * change ending just after a line break joins that line, so it touches it.
  */
 function touchedLines(set: ChangeSet, doc: Text): [number, number][] {
   const lines: [number, number][] = [];
+  const atLineStart = (pos: number) => doc.lineAt(pos).from === pos;
   set.iterChangedRanges((fromA, toA) => {
     const first = doc.lineAt(fromA).number;
-    lines.push([first, toA > fromA ? doc.lineAt(toA - 1).number : first]);
+    let last = first;
+    if (toA > fromA) {
+      const wholeLines = atLineStart(fromA) && atLineStart(toA);
+      last = doc.lineAt(wholeLines ? toA - 1 : toA).number;
+    }
+    lines.push([first, last]);
   });
   return lines;
 }

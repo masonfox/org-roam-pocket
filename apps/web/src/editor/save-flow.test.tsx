@@ -859,4 +859,20 @@ describe('foldRemote', () => {
   it('C03: a server insertion inside a line deleted locally is a conflict', () => {
     expect(foldRemote(sent, 'alpha\nbeta and more\ngamma\n', 'alpha\ngamma\n')).toBeNull();
   });
+
+  it('C03: joining two lines upstream and editing the second line locally is a conflict', () => {
+    expect(foldRemote('public\nSECRET', 'publicSECRET', 'public\nPRIVATE')).toBeNull();
+  });
+
+  it('C03: joining two lines locally and editing the second line upstream is a conflict', () => {
+    expect(foldRemote('public\nSECRET', 'public\nPRIVATE', 'publicSECRET')).toBeNull();
+  });
+
+  it('C03: deleting a whole line next to an edit of the following line still merges', () => {
+    const server = 'alpha\nbeta\ngamma (upstream)\n';
+    expect(fold(sent, server, 'alpha\ngamma\n').text).toBe('alpha\ngamma (upstream)\n');
+    expect(fold(sent, 'alpha\ngamma\n', 'alpha\nbeta\ngamma (typed)\n').text).toBe(
+      'alpha\ngamma (typed)\n',
+    );
+  });
 });
