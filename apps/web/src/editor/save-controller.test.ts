@@ -165,6 +165,72 @@ describe('a finished save and drafts written by others', () => {
     });
   });
 
+  it("keeps another controller's draft that differs only by notSynced (its save went offline)", async () => {
+    const storage = memoryStorage();
+    const TEXT_B = 'alpha\nbeta (B)\ngamma\n';
+    const a = editor(storage);
+    a.type(TEXT_B);
+    const doneA = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    // A's refresh is held while B saves the same text on the same base: offline.
+    const b = editor(storage);
+    b.type(TEXT_B);
+    const doneB = b.ctl.saveNow();
+    b.saves[0]!.answer.resolve({ kind: 'offline' });
+    await doneB;
+    const stored = readDraft(storage, NOTE.id);
+    expect(stored).toMatchObject({ baseRev: NOTE.rev, text: TEXT_B, notSynced: true });
+    expect(stored?.unverified).toBeUndefined();
+    a.gets[0]!.resolve(a.fresh('r2', TEXT_B));
+    await doneA;
+    expect(readDraft(storage, NOTE.id)).toEqual(stored);
+  });
+
+  it.each([
+    ['another sent text', { rev: 'r2', sent: 'alpha\nother\ngamma\n' }],
+    ['another revision', { rev: 'r7', sent: 'alpha\nbeta (P)\ngamma\n' }],
+  ])(
+    'keeps a draft with the same notSynced but other unverified metadata (%s)',
+    async (_name, unverified) => {
+      const storage = memoryStorage();
+      const TEXT_P = 'alpha\nbeta (P)\ngamma\n';
+      const pending = {
+        v: 1 as const,
+        noteId: NOTE.id,
+        file: NOTE.file,
+        baseRev: NOTE.rev,
+        baseText: NOTE.text,
+        text: TEXT_P,
+        updatedAt: 1,
+        notSynced: true as const,
+        unverified: { rev: 'r2', sent: TEXT_P },
+      };
+      // A adopts a pending draft with an unverified commit and saves it.
+      const a = editor(storage);
+      a.ctl.adoptDraft(pending);
+      a.ed.text = TEXT_P;
+      const doneA = a.ctl.saveNow();
+      expect(readDraft(storage, NOTE.id)).toMatchObject({
+        notSynced: true,
+        unverified: pending.unverified,
+      });
+      // The refresh first (verify), then the save itself.
+      a.gets[0]!.resolve(a.fresh('r2', TEXT_P));
+      await tick();
+      a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r3', changed: true });
+      await tick();
+      // While A's last refresh is held, another editor stores the same draft
+      // with other unverified metadata.
+      const other = { ...readDraft(storage, NOTE.id)!, unverified };
+      writeDraft(storage, other);
+      a.gets[1]!.resolve(a.fresh('r3', TEXT_P));
+      await doneA;
+      expect(a.ctl.getState().status.kind).toBe('saved');
+      expect(readDraft(storage, NOTE.id)).toEqual(other);
+    },
+  );
+
   it('deletes its own draft after the save', async () => {
     const storage = memoryStorage();
     const a = editor(storage);
