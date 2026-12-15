@@ -44,7 +44,7 @@ export function escapeLinkPath(path: string): string {
   let out = '';
   let i = 0;
   while (i < path.length) {
-    const c = path[i]!;
+    const c = path.charAt(i);
     if (c === '[' || c === ']') {
       out += `\\${c}`;
       i++;
