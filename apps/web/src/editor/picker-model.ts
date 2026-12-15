@@ -10,6 +10,7 @@
 import {
   FILTER_TYPES,
   indexFile,
+  parseOrgDocument,
   titleSearch,
   type NoteType,
   type SearchFilter,
@@ -64,11 +65,15 @@ export function linksOfText(
   text: string,
   file: string,
 ): { parent: string | null; links: string[] } {
+  // The parent as the read view finds it (NoteHeader `parentOf`): the first
+  // link of the file's `#+parent` keyword, when it is an id link. The
+  // parser only reads `#+parent` where org would (not inside a block).
   let parent: string | null = null;
-  const parentLine = /^[ \t]*#\+parent:[ \t]*(.*)$/imu.exec(text);
-  if (parentLine) {
-    const m = /\[\[id:([^\]\\]+)\]/u.exec(parentLine[1] ?? '');
-    parent = m?.[1] ?? null;
+  try {
+    const link = parseOrgDocument(text).parent?.find((n) => n.t === 'link');
+    if (link?.t === 'link' && link.linkType === 'id') parent = link.target;
+  } catch {
+    parent = null;
   }
   // A Set keeps insertion order: first appearance, each target once.
   const links = new Set<string>();

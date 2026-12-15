@@ -81,6 +81,22 @@ describe('Recent and related', () => {
     expect(yesterdayId(new Date(2026, 2, 1))).toBe('2026-02-28');
   });
 
+  it('a #+parent line inside a source block is not the parent', () => {
+    const text = [
+      ':PROPERTIES:',
+      ':ID: t-2',
+      ':END:',
+      '#+title: T',
+      '#+begin_src org',
+      '#+parent: [[id:in-block][Not the parent]]',
+      '#+end_src',
+      '',
+    ].join('\n');
+    expect(linksOfText(text, 'x.org').parent).toBeNull();
+    // A roam: parent is not an id link: no parent row.
+    expect(linksOfText('#+parent: [[roam:Somewhere]]\n', 'x.org').parent).toBeNull();
+  });
+
   it('links in the text are found with the indexer rules (not in code or comments)', () => {
     const text = [
       ':PROPERTIES:',
