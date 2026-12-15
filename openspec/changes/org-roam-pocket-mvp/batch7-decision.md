@@ -161,9 +161,9 @@ The read view's first paint does not load the picker.
 Review kit: the picker is client-side (index snapshot already loaded with GET), so **no new write
 route and no proxy change**; `npm run review` saves inserted links through the existing save path,
 `npm run dev:fixtures` shows the picker read-only (saves are refused as before). The checklist is
-section 4b of `docs/review-batches-4-6.md`, questions 49 to 62.
+section 4b of `docs/review-batches-4-6.md`, questions 49 to 63.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 62)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 63)
 
 1. What "recently opened" counts (now: any note opened in the app, the Recent store; edited note
    left out).
@@ -183,6 +183,10 @@ section 4b of `docs/review-batches-4-6.md`, questions 49 to 62.
     than filtering the at most 12 "Recent and related" rows to that type (review finding spec-4).
 14. Picker wording when the note list failed to load: Find's "Could not load the note list." /
     "Check the connection and try again." with Retry (review finding correctness-3).
+15. Line breaks in a picked alias or title: each run of CR/LF is replaced by one space, so the link
+    stays on one line (a quoted `ROAM_ALIASES` entry can decode `\n`); the description then
+    differs from the alias as written. Test: "a quoted alias with escaped newlines is written on
+    one line" in `apps/web/src/editor/link-insert.test.ts` (re-review finding spec-1).
 
 ## Decision log
 

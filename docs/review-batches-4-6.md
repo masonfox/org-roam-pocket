@@ -244,6 +244,9 @@ each, so there is something recent.
       connection". Picking existing notes still works.
 - [ ] **ID line**: put the cursor inside the `:ID:` value and insert a link: nothing is inserted
       (the ID lock), the picker closes. See question 55.
+- [ ] **Alias with a line break** (not in the fixtures, so not by hand): an alias whose quoted
+      `ROAM_ALIASES` entry decodes to several lines is written on one line, each line break
+      replaced by one space. See question 63.
 - [ ] **Saved like typing**: after inserting, the link is saved by the usual idle save / Done
       (one `#pocket: UPDATE` commit), and a CRLF note keeps its line endings (check with
       `git -C <temp root>/notes.git show main`).
@@ -485,3 +488,9 @@ the decision records; nothing here is decided yet.
     the search field). Same wording for the picker, or something about linking? _Look:_ hard to
     reach by hand (the note itself loads from the same server); see the test "a failed index shows
     the failure and Retry in the picker" in `apps/web/src/editor/EditorScreen.test.tsx`.
+63. **Line breaks in an alias or title.** A quoted alias such as `"Garden\n* New heading"`
+    decodes to several lines. A link must stay on one line (a line starting `*` would become a
+    heading), so each run of line breaks becomes one space: the description is
+    `Garden * New heading`, not the alias exactly as written. OK, or something else (drop the
+    rest after the first line, or refuse the pick)? _Look:_ the test "a quoted alias with escaped
+    newlines is written on one line" in `apps/web/src/editor/link-insert.test.ts`.
