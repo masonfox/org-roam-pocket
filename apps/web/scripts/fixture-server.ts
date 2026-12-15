@@ -84,6 +84,8 @@ export interface FixtureServer {
   webPort: number;
   /** Host the web server listens on ('127.0.0.1' or '0.0.0.0'). */
   webHost: string;
+  /** The addresses the sockets are actually bound to (from server.address()). */
+  bound: { web: string; api: string };
   /** The API's origin (always 127.0.0.1). */
   apiUrl: string;
   apiHost: string;
@@ -137,10 +139,16 @@ function removeRoot(root: string): void {
   liveRoots.delete(root);
 }
 
-/** `http://<ip>:<port>` for each non-internal IPv4 address of this machine. */
-export function lanUrls(port: number): string[] {
+/**
+ * `http://<ip>:<port>` for each non-internal IPv4 address of this machine
+ * (`interfaces`: injectable for tests).
+ */
+export function lanUrls(
+  port: number,
+  interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces(),
+): string[] {
   const urls: string[] = [];
-  for (const list of Object.values(networkInterfaces())) {
+  for (const list of Object.values(interfaces)) {
     for (const a of list ?? []) {
       if (a.family === 'IPv4' && !a.internal) urls.push(`http://${a.address}:${port}`);
     }
@@ -297,7 +305,8 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     }
     const apiHost = '127.0.0.1';
     await api.listen({ host: apiHost, port: 0 });
-    const apiUrl = `http://${apiHost}:${(api.server.address() as AddressInfo).port}`;
+    const apiAddress = api.server.address() as AddressInfo;
+    const apiUrl = `http://${apiHost}:${apiAddress.port}`;
 
     const webHost = lan ? '0.0.0.0' : '127.0.0.1';
     const listen = { host: webHost, port: options.webPort, strictPort: false };
@@ -346,6 +355,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       lanUrls: lan ? lanUrls(webPort) : [],
       webPort,
       webHost,
+      bound: { web: address.address, api: apiAddress.address },
       apiUrl,
       apiHost,
       paths: {

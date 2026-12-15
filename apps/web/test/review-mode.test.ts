@@ -14,7 +14,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -23,6 +23,7 @@ import { makeRemote } from '../../api/test/bare-remote';
 import {
   EMACS_ALIAS,
   FIXTURES,
+  lanUrls,
   liveRootsSnapshot,
   makeRegisteredRemote,
   startFixtureServer,
@@ -175,6 +176,8 @@ describe('review mode', () => {
   });
 
   it('default binds 127.0.0.1', () => {
+    // The addresses the sockets are bound to, not the options passed in.
+    expect(server.bound).toEqual({ web: '127.0.0.1', api: '127.0.0.1' });
     expect(server.webHost).toBe('127.0.0.1');
     expect(server.apiHost).toBe('127.0.0.1');
     expect(server.lanUrls).toEqual([]);
@@ -451,24 +454,42 @@ it('review sources read no env or argv beyond PORT and --lan', () => {
   expect(FIXTURES.replace(/\\/g, '/')).toMatch(/fixtures\/read-view$/);
 });
 
-it('--lan binds web to all interfaces and API to loopback, prints URL and warning', async () => {
+it('--lan binds the web socket to 0.0.0.0 and the API socket to 127.0.0.1', async () => {
   const s = await startFixtureServer({ writable: true, lan: true, webPort: 0, logLevel: 'silent' });
   try {
-    expect(s.webHost).toBe('0.0.0.0');
-    expect(s.apiHost).toBe('127.0.0.1');
+    // From server.address(), whatever network adapters this machine has.
+    expect(s.bound).toEqual({ web: '0.0.0.0', api: '127.0.0.1' });
     expect(new URL(s.apiUrl).hostname).toBe('127.0.0.1');
-    // The web server answers on every interface; the API only on loopback.
-    expect((await fetch(`${s.webUrl}/api/index`)).status).toBe(200);
+    const probe = (url: string) => fetch(url, { signal: AbortSignal.timeout(3000) });
+    expect((await probe(`${s.webUrl}/api/index`)).status).toBe(200);
     for (const u of s.lanUrls) {
       expect(u).toMatch(new RegExp(`^http://\\d+\\.\\d+\\.\\d+\\.\\d+:${s.webPort}$`));
-      expect((await fetch(`${u}/api/index`)).status).toBe(200);
+    }
+    // Optional live probe over the first LAN address, when there is one; bounded.
+    const first = s.lanUrls[0];
+    if (first) {
+      const host = new URL(first).hostname;
       const apiPort = new URL(s.apiUrl).port;
-      const host = new URL(u).hostname;
-      await expect(fetch(`http://${host}:${apiPort}/api/index`)).rejects.toThrow();
+      await expect(probe(`http://${host}:${apiPort}/api/index`)).rejects.toThrow();
     }
   } finally {
     await s.stop();
   }
+});
+
+it('lanUrls lists non-internal IPv4 addresses of the given interfaces', () => {
+  const nic = (address: string, family: 'IPv4' | 'IPv6', internal: boolean) =>
+    ({ address, family, internal, netmask: '', mac: '', cidr: null }) as NetworkInterfaceInfo;
+  expect(lanUrls(5173, {})).toEqual([]);
+  expect(lanUrls(5173, { lo: [nic('127.0.0.1', 'IPv4', true)] })).toEqual([]);
+  expect(
+    lanUrls(5174, {
+      lo: [nic('127.0.0.1', 'IPv4', true), nic('::1', 'IPv6', true)],
+      wifi: [nic('fe80::1', 'IPv6', false), nic('192.168.1.20', 'IPv4', false)],
+      vEthernet: [nic('172.20.0.1', 'IPv4', false)],
+      empty: undefined,
+    }),
+  ).toEqual(['http://192.168.1.20:5174', 'http://172.20.0.1:5174']);
 });
 
 it('review.ts prints the LAN URL and exactly one warning line, and refuses other arguments', async () => {
