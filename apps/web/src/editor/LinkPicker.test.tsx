@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { popoverPlacement } from '../components/Sheet';
 import { installDialogPolyfill } from '../test-utils';
 import { CREATE_ARRIVES, CREATE_NEEDS_CONNECTION, type CreateNoteHandler } from './create-note';
 import { LinkPicker, RECENT_AND_RELATED, type LinkPickerProps } from './LinkPicker';
@@ -83,6 +84,32 @@ describe('link picker sheet (task 7.1)', () => {
     expect(dialog.dataset.presentation).toBe('popover');
     expect(dialog.style.getPropertyValue('--pop-left')).toBe('200px');
     expect(dialog.style.getPropertyValue('--pop-top')).toBe('328px');
+  });
+
+  it('popover placement: below the cursor, or above it when the room is there', () => {
+    expect(popoverPlacement({ left: 900, top: 100, bottom: 120 }, 1280, 800)).toEqual({
+      '--pop-left': '816px',
+      '--pop-top': '128px',
+      '--pop-max': '560px',
+    });
+    expect(popoverPlacement({ left: 10, top: 600, bottom: 620 }, 1280, 800)).toEqual({
+      '--pop-left': '16px',
+      '--pop-bottom': '208px',
+      '--pop-max': '560px',
+    });
+  });
+
+  it('phones: the sheet sits on the on-screen keyboard (visualViewport)', () => {
+    const vv = Object.assign(new EventTarget(), { height: 500, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+    try {
+      open();
+      const dialog = screen.getByRole('dialog', { name: 'Insert link' });
+      expect(dialog.style.getPropertyValue('--kb')).toBe('344px');
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true });
+    }
   });
 
   it('spec: Empty query: "Recent and related", each row with a type label and title', () => {

@@ -6,6 +6,7 @@ import { Chip } from '../components/Chip';
 import { Icon } from '../components/icons';
 import { Sheet, type SheetAnchor } from '../components/Sheet';
 import { TypeLabel } from '../components/TypeLabel';
+import { useBarBottom } from './AccessoryBar';
 import {
   CREATE_FAILED,
   CREATE_NEEDS_CONNECTION,
@@ -65,8 +66,17 @@ export function LinkPicker({
   onPick,
   onClose,
 }: LinkPickerProps) {
+  // On a phone the field's keyboard covers the page bottom: the sheet sits on it.
+  const keyboard = useBarBottom();
   return (
-    <Sheet open={open} onClose={onClose} title="Insert link" adaptive anchor={anchor}>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Insert link"
+      adaptive
+      anchor={anchor}
+      keyboardInset={keyboard}
+    >
       {/* Remounted on each open so the field starts from the initial query. */}
       {open && (
         <PickerBody

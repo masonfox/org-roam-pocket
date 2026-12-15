@@ -334,7 +334,11 @@ describe('Sheet', () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     const dialog = screen.getByRole('dialog');
-    expect(dialog.className).toContain('max-h-[calc(100dvh-env(safe-area-inset-top)-24px)]');
+    // Less any on-screen keyboard height (--kb, set by the link picker).
+    expect(dialog.className).toContain(
+      'max-h-[calc(100dvh-env(safe-area-inset-top)-24px-var(--kb,0px))]',
+    );
+    expect(dialog.className).toContain('bottom-[var(--kb,0px)]');
     const content = dialog.querySelector('[data-sheet-content]')!;
     expect(content.className).toContain('overflow-y-auto');
     expect(content.className).toContain('min-h-0');

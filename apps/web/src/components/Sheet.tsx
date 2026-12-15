@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons';
 
@@ -79,6 +79,11 @@ interface SheetProps {
    */
   adaptive?: boolean;
   anchor?: SheetAnchor | null;
+  /**
+   * Height of an on-screen keyboard covering the bottom of the layout
+   * viewport (from `visualViewport`): the bottom sheet sits on top of it.
+   */
+  keyboardInset?: number;
   children: ReactNode;
 }
 
@@ -89,7 +94,10 @@ const EDGE = 16;
 const POPOVER_MAX = 560;
 const POPOVER_MIN_ROOM = 360;
 
-/** CSS variables placing the popover under (or above) the anchor, inside the viewport. */
+/**
+ * CSS variables placing the popover under the anchor (`--pop-top`), or above it
+ * (`--pop-bottom`) when there is more room there, inside the viewport.
+ */
 export function popoverPlacement(
   anchor: SheetAnchor,
   vw: number = window.innerWidth,
@@ -109,19 +117,20 @@ export function popoverPlacement(
   const height = Math.min(POPOVER_MAX, above);
   return {
     '--pop-left': `${left}px`,
-    '--pop-top': `${Math.max(EDGE, anchor.top - 8 - height)}px`,
+    // Its bottom edge just above the cursor's line, however tall the content is.
+    '--pop-bottom': `${vh - (anchor.top - 8)}px`,
     '--pop-max': `${height}px`,
   };
 }
 
 const SHEET_CLASSES =
-  'inset-x-0 top-auto bottom-0 mx-auto my-0 max-h-[calc(100dvh-env(safe-area-inset-top)-24px)] w-auto max-w-xl flex-col overflow-visible border-0 bg-transparent py-0 pr-safe pl-safe text-ink open:flex backdrop:bg-ink/40 motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] motion-safe:backdrop:animate-[fade-in_200ms_ease-out]';
+  'inset-x-0 top-auto bottom-[var(--kb,0px)] mx-auto my-0 max-h-[calc(100dvh-env(safe-area-inset-top)-24px-var(--kb,0px))] w-auto max-w-xl flex-col overflow-visible border-0 bg-transparent py-0 pr-safe pl-safe text-ink open:flex backdrop:bg-ink/40 motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] motion-safe:backdrop:animate-[fade-in_200ms_ease-out]';
 /** md and up, no anchor: a dialog near the top, centred. */
 const DIALOG_CLASSES =
   'md:top-[12vh] md:bottom-auto md:max-h-[76vh] md:w-[28rem] md:px-0 md:motion-safe:animate-[fade-in_120ms_ease-out]';
 /** md and up, anchored: a popover at the cursor, page left visible. */
 const POPOVER_CLASSES =
-  'md:top-(--pop-top) md:right-auto md:bottom-auto md:left-(--pop-left) md:mx-0 md:max-h-(--pop-max) md:w-[28rem] md:px-0 md:backdrop:bg-ink/10 md:motion-safe:animate-[fade-in_120ms_ease-out]';
+  'md:top-(--pop-top,auto) md:right-auto md:bottom-(--pop-bottom,auto) md:left-(--pop-left) md:mx-0 md:max-h-(--pop-max) md:w-[28rem] md:px-0 md:backdrop:bg-ink/10 md:motion-safe:animate-[fade-in_120ms_ease-out]';
 
 /**
  * A modal bottom sheet (link picker, missing link, MOC chooser) on the native
@@ -138,6 +147,7 @@ export function Sheet({
   title,
   adaptive = false,
   anchor = null,
+  keyboardInset = 0,
   children,
 }: SheetProps) {
   const titleId = useId();
@@ -206,7 +216,12 @@ export function Sheet({
         if (onBackdrop && e.target === e.currentTarget) onClose();
       }}
       data-presentation={adaptive ? (anchor ? 'popover' : 'dialog') : 'sheet'}
-      style={adaptive && anchor ? popoverPlacement(anchor) : undefined}
+      style={
+        {
+          ...(adaptive && anchor ? popoverPlacement(anchor) : {}),
+          ...(keyboardInset > 0 ? { '--kb': `${keyboardInset}px` } : {}),
+        } as CSSProperties
+      }
       className={`${SHEET_CLASSES} ${adaptive ? (anchor ? POPOVER_CLASSES : DIALOG_CLASSES) : ''}`}
     >
       <SheetPanel title={title} titleId={titleId} onClose={onClose} adaptive={adaptive}>
