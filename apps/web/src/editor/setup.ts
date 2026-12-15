@@ -54,13 +54,15 @@ const editorTheme = EditorView.theme({
  * the line separator is `\n` only, so CRLF and lone-LF lines, trailing
  * whitespace and a missing final newline survive byte for byte.
  */
+const noop = (): void => undefined;
+
 export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
-  const onLink = opts.onLink ?? (() => {});
+  const onLink = opts.onLink ?? noop;
   return [
     EditorState.lineSeparator.of('\n'),
     highlightSpecialChars({ render: renderSpecial, addSpecialChars: /\r/ }),
     history(),
-    editorKeymap({ onLink: () => onLink(''), onSave: opts.onSave ?? (() => {}) }),
+    editorKeymap({ onLink: () => onLink(''), onSave: opts.onSave ?? noop }),
     keymap.of([...defaultKeymap, ...historyKeymap]),
     orgLanguage(),
     idLock(),

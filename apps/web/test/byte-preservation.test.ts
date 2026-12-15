@@ -38,7 +38,10 @@ const FILES = orgFiles(FIXTURES);
 /** Lines split on `\n` only, so a `\r` stays at the end of its line. */
 const lines = (s: string) => s.split('\n');
 
-type Variant = { name: string; make: (s: string) => string };
+interface Variant {
+  name: string;
+  make: (s: string) => string;
+}
 const toLf = (s: string) => s.replace(/\r\n/g, '\n');
 const VARIANTS: Variant[] = [
   { name: 'as stored', make: (s) => s },
