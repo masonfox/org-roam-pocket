@@ -339,40 +339,55 @@ describe('byte preservation end to end through the API (6.5)', () => {
     for (const c of cleanups) c();
   });
 
-  it('every file node: GET returns the source bytes, and the committed blob is the source with one character spliced in', async () => {
-    expect(runs).toHaveLength(2 * API_VARIANTS.length);
-    for (const { set, variant, source, fx } of runs) {
-      const index = await fx.api.getIndex();
-      const nodes = index.nodes.filter((n) => n.level === 0);
-      const where = `${set} (${variant})`;
-      expect(nodes.map((n) => n.file).sort(), where).toEqual(SAVEABLE[set]);
-      for (const node of nodes) {
-        const at = `${where} ${node.file}`;
-        const src = readFileSync(join(source, ...node.file.split('/')));
-        const note = await fx.api.getNote(node.id);
-        // GET serves the file's exact bytes (no newline, CR or whitespace changes).
-        expect(Buffer.from(note.text, 'utf8').equals(src), at).toBe(true);
-        const text = src.toString('utf8');
-        const t = target(text);
-        expect(t, at).not.toBeNull();
-        if (!t) continue;
-        // The expected file, spliced independently of the editor.
-        const want = Buffer.concat([
-          src.subarray(0, Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
-          Buffer.from(TYPED, 'utf8'),
-          src.subarray(Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
-        ]);
-        const edited = typeAt(note.text, t.pos);
-        expect(Buffer.from(edited, 'utf8').equals(want), at).toBe(true);
-        const res = await fx.app.inject({
-          method: 'POST',
-          url: `/api/notes/${encodeURIComponent(node.id)}/save`,
-          payload: { text: edited, baseRev: note.rev, device: 'Browser' },
-        });
-        expect(res.statusCode, at).toBe(200);
-        const blob = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
-        expect(blob.equals(want), at).toBe(true);
+  // One test per remote (fixture set × variant): each saves every file node of
+  // its own remote with a real git commit and push, so the time limit covers
+  // one remote's saves, not all six (one test for all ran past its limit in
+  // full parallel runs on Windows).
+  const CASES = [EDGE_NOTES, READ_VIEW].flatMap((dir) =>
+    API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
+  );
+  it.for(CASES)(
+    'every file node of $set ($variant): GET returns the source bytes, and the committed blob is the source with one character spliced in',
+    { timeout: 120_000 },
+    async (c) => {
+      expect(runs).toHaveLength(CASES.length);
+      const run = runs.find((r) => r.set === c.set && r.variant === c.variant);
+      expect(run, `${c.set} (${c.variant})`).toBeDefined();
+      if (!run) return;
+      {
+        const { set, variant, source, fx } = run;
+        const index = await fx.api.getIndex();
+        const nodes = index.nodes.filter((n) => n.level === 0);
+        const where = `${set} (${variant})`;
+        expect(nodes.map((n) => n.file).sort(), where).toEqual(SAVEABLE[set]);
+        for (const node of nodes) {
+          const at = `${where} ${node.file}`;
+          const src = readFileSync(join(source, ...node.file.split('/')));
+          const note = await fx.api.getNote(node.id);
+          // GET serves the file's exact bytes (no newline, CR or whitespace changes).
+          expect(Buffer.from(note.text, 'utf8').equals(src), at).toBe(true);
+          const text = src.toString('utf8');
+          const t = target(text);
+          expect(t, at).not.toBeNull();
+          if (!t) continue;
+          // The expected file, spliced independently of the editor.
+          const want = Buffer.concat([
+            src.subarray(0, Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
+            Buffer.from(TYPED, 'utf8'),
+            src.subarray(Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
+          ]);
+          const edited = typeAt(note.text, t.pos);
+          expect(Buffer.from(edited, 'utf8').equals(want), at).toBe(true);
+          const res = await fx.app.inject({
+            method: 'POST',
+            url: `/api/notes/${encodeURIComponent(node.id)}/save`,
+            payload: { text: edited, baseRev: note.rev, device: 'Browser' },
+          });
+          expect(res.statusCode, at).toBe(200);
+          const blob = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
+          expect(blob.equals(want), at).toBe(true);
+        }
       }
-    }
-  }, 120_000);
+    },
+  );
 });
