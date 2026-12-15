@@ -243,6 +243,33 @@ describe('create from the picker (task 7.3)', () => {
     expect(onPick).not.toHaveBeenCalled();
   });
 
+  it('a creation that ends after the picker closed, or after a new picker opened, inserts nothing', async () => {
+    let finish: (r: Awaited<ReturnType<CreateNoteHandler>>) => void = () => undefined;
+    const createNote = vi.fn<CreateNoteHandler>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const onPick = vi.fn();
+    const onClose = vi.fn();
+    const props = { nodes: PICKER_NODES, related, createNote, onPick, onClose };
+    const { rerender } = render(<LinkPicker open {...props} />);
+    const field = screen.getByRole('combobox', { name: 'Search titles and aliases' });
+    await userEvent.type(field, 'zzqx{Enter}');
+    expect(createNote).toHaveBeenCalledOnce();
+    // Escape: the parent closes the picker; then a new `[[` picker opens.
+    rerender(<LinkPicker open={false} {...props} />);
+    rerender(<LinkPicker open initialQuery="" {...props} />);
+    await act(async () => {
+      finish({ kind: 'created', id: 'late-1', title: 'Late note' });
+      await Promise.resolve();
+    });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Insert link' })).toBeTruthy();
+  });
+
   it('spec: Offline creation: disabled with "Creating notes needs a connection"', async () => {
     setOnline(false);
     const createNote = vi.fn<CreateNoteHandler>();

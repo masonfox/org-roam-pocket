@@ -1,5 +1,5 @@
 import { SEARCH_FILTERS, type NoteType, type SearchFilter } from '@org-roam-pocket/org';
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { IndexNode } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Chip } from '../components/Chip';
@@ -109,6 +109,14 @@ function PickerBody({
   const [create, setCreate] = useState<CreateState>({ state: 'idle' });
   const online = useOnline();
   const id = useId();
+  /** This picker session is still open (the body unmounts when the picker closes). */
+  const alive = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const input = useRef<HTMLInputElement>(null);
   const q = query.trim();
   const key = `${filter}\u0000${q}`;
@@ -151,6 +159,9 @@ function PickerBody({
     setCreate({ state: 'pending' });
     createNote(title).then(
       (r) => {
+        // This picker was dismissed (or replaced by a new one) meanwhile: a
+        // late result must not insert into, or close, anything.
+        if (!alive.current) return;
         if (r.kind === 'created') {
           onPick({ id: r.id, description: r.title });
           return;
@@ -163,6 +174,7 @@ function PickerBody({
         input.current?.focus();
       },
       () => {
+        if (!alive.current) return;
         setCreate({ state: 'message', text: CREATE_FAILED, for: title });
         input.current?.focus();
       },
