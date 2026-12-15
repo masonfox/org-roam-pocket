@@ -16,7 +16,7 @@ Commands run from the repository root. Any shell works (bash, zsh, PowerShell).
    npm ci
    ```
 
-3. Only if you want to regenerate screenshots (step 5): install Chromium for Playwright once:
+3. Only if you want to regenerate screenshots (section 7): install Chromium for Playwright once:
 
    ```sh
    npx playwright install chromium
@@ -200,10 +200,19 @@ mini and open `http://127.0.0.1:5173/` in Safari inside the Simulator.
    ```
 
    This builds `apps/web`, runs the batch 3 harness, the batch 4 harness
-   (`apps/web/scripts/screenshots-read.ts`) and the batch 5 harness
+   (`apps/web/scripts/screenshots-read.ts`), the batch 5 harness
    (`apps/web/scripts/screenshots-find.ts`, Find at 390 and 1280px in Light and Dark into
    `docs/screenshots/batch5/`, checking that the field is focused on open, the chips sit in one
-   row, full text sends one debounced GET and controls are at least 44px). The batch 4 harness starts its own API over a
+   row, full text sends one debounced GET and controls are at least 44px) and the batch 6 harness
+   (`apps/web/scripts/screenshots-edit.ts`, the editor on "Compost basics" in Light and Dark into
+   `docs/screenshots/batch6/`: 390px with an **emulated** on-screen keyboard, where
+   `visualViewport` reports a 336px shorter height and a grey block marks the keyboard, 820px
+   with a hardware keyboard and 1280px). The batch 6 harness starts the API with writes enabled
+   over its own temporary remote and serves the build through the review-mode proxy; it checks that
+   the accessory bar sits on the emulated keyboard with the cursor line above it, that controls are
+   at least 44px, and that the one character it types and its Done send exactly one save, which
+   lands in the temporary remote as one `#pocket:` commit, and only then replaces
+   `docs/screenshots/batch6/` (images and README). The batch 4 harness starts its own API over a
    temporary fixture remote, serves the build with `vite preview`, checks the layout at 390, 1023,
    1024 and 1280px, checks that only GET requests reach `/api` and that controls are at least 44px,
    and only then replaces `docs/screenshots/batch4/` (images and README).
@@ -211,8 +220,9 @@ mini and open `http://127.0.0.1:5173/` in Safari inside the Simulator.
    The batch 3 harness runs first with no API behind it, so it logs
    `http proxy error: /api/index ... ECONNREFUSED 127.0.0.1:8080`; that is expected. It also
    rewrites `docs/screenshots/batch3/`, whose PNGs can come out with different bytes; restore
-   them with `git checkout -- docs/screenshots/batch3` if you only meant to refresh batch 4 or 5.
+   them with `git checkout -- docs/screenshots/batch3` if you only meant to refresh batch 4, 5 or 6.
 
 3. Review the result with `git status` and `git diff --stat docs/screenshots/`. What each image
-   shows is listed in [`docs/screenshots/batch4/README.md`](screenshots/batch4/README.md) and
-   [`docs/screenshots/batch5/README.md`](screenshots/batch5/README.md).
+   shows is listed in [`docs/screenshots/batch4/README.md`](screenshots/batch4/README.md),
+   [`docs/screenshots/batch5/README.md`](screenshots/batch5/README.md) and
+   [`docs/screenshots/batch6/README.md`](screenshots/batch6/README.md).
