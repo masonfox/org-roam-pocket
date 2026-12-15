@@ -264,6 +264,10 @@ describe('link picker sheet (task 7.1)', () => {
     const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
     expect(results.className).toContain('overflow-y-auto');
     expect(results.className).toContain('min-h-0');
+    // Positioned, so it is the options' offsetParent: revealRow measures a row's
+    // offsetTop against the results' own scrollTop (jsdom has no offsetParent; the
+    // real-browser check is recorded in the r3-correctness-2 commit).
+    expect(results.className).toMatch(/(^|\s)relative(\s|$)/);
     expect(results.contains(screen.getByRole('listbox'))).toBe(true);
     expect(results.contains(field)).toBe(false);
     expect(results.contains(screen.getByRole('group', { name: 'Note type' }))).toBe(false);
