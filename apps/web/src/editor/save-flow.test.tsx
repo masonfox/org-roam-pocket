@@ -998,6 +998,12 @@ describe('foldRemote', () => {
     expect(foldRemote('public\nSECRET', 'public\nPRIVATE', 'publicSECRET')).toBeNull();
   });
 
+  it('r2-correctness-2: replacing a whole line by text without a line break joins the next line: a conflict', () => {
+    expect(foldRemote('x\nPRIVATE', 'x\nPRIVATEx', 'PUBLICPRIVATE')).toBeNull();
+    expect(foldRemote('x\r\nPRIVATE', 'x\r\nPRIVATEx', 'PUBLICPRIVATE')).toBeNull();
+    expect(foldRemote('x\nPRIVATE', 'PUBLICPRIVATE', 'x\nPRIVATEx')).toBeNull();
+  });
+
   it('C03: deleting a whole line next to an edit of the following line still merges', () => {
     const server = 'alpha\nbeta\ngamma (upstream)\n';
     expect(fold(sent, server, 'alpha\ngamma\n').text).toBe('alpha\ngamma (upstream)\n');
