@@ -28,7 +28,8 @@ temporary folder it prints; nothing else can be written. The start banner prints
 - the path of a temporary "Emacs" clone and a one-line git command,
   `git -C <temp root>/emacs desktop-edit permanent/compost_basics.org`, that appends the comment
   line `# edited in the Emacs clone` to the end of that note, commits it as `#desktop: UPDATE …` and
-  pushes it to the temporary remote (used in "Change made elsewhere" below).
+  pushes it to the temporary bare remote, ignoring your git configuration; it accepts one tracked
+  fixture file only (used in "Change made elsewhere" below).
 
 Press **Ctrl+C** to stop. The temporary folder is deleted; check that the printed folder is gone.
 On Windows npm then asks `Terminate batch job (Y/N)?`: answer `Y` (the servers have already

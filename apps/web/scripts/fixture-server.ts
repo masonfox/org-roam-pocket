@@ -17,9 +17,11 @@
  * and before serving the app clone is checked to have exactly one remote,
  * `origin`, whose url is the bare path, with no pushurl, the bare path inside
  * the root and the root inside the OS temp directory. Otherwise start-up stops
- * and the root is deleted.
+ * and the root is deleted. The "Emacs" clone's `desktop-edit` alias runs
+ * scripts/desktop-edit.ts, which refuses anything but one tracked fixture file
+ * and runs its git without inherited configuration, against the bare path.
  */
-import { realpathSync, rmSync } from 'node:fs';
+import { realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -170,28 +172,34 @@ export async function assertConfined(remote: Remote, appDir: string): Promise<vo
   }
 }
 
+/** The checked-in helper behind the {@link EMACS_ALIAS} alias. */
+export const DESKTOP_EDIT = join(WEB_ROOT, 'scripts', 'desktop-edit.ts');
+
+/** Single quotes for the POSIX shell git runs `!` aliases with; `/` separators. */
+const shq = (s: string) => `'${s.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`;
+
 /**
- * A git alias in the "Emacs" clone: appends an org comment line to the given
- * note file, commits it as `#desktop: UPDATE <file>` and pushes to the
- * temporary remote, for the stale-base check by hand. Local config only.
+ * A git alias in the "Emacs" clone that runs scripts/desktop-edit.ts: appends
+ * an org comment line to ONE tracked fixture file, commits it as
+ * `#desktop: UPDATE <file>` and pushes to the temporary bare remote, for the
+ * stale-base check by hand. The node binary, the helper, the clone, the bare
+ * remote and an empty stand-in for the global git config are baked in as
+ * absolute paths; the helper validates the file before writing and runs every
+ * nested git without inherited git configuration (see desktop-edit.ts).
  */
-async function installEmacsAlias(dir: string): Promise<void> {
+async function installEmacsAlias(remote: Remote): Promise<void> {
+  const dir = remote.emacs.dir;
   await git(dir, ['config', '--local', 'user.name', EMACS_AUTHOR.name]);
   await git(dir, ['config', '--local', 'user.email', EMACS_AUTHOR.email]);
   await git(dir, ['config', '--local', 'commit.gpgSign', 'false']);
   await git(dir, ['config', '--local', 'core.autocrlf', 'false']);
   await git(dir, ['config', '--local', 'core.hooksPath', '.git/no-hooks']);
-  const script = [
-    '!f() {',
-    `git pull -q --rebase origin ${BRANCH} &&`,
-    `printf '\\n# edited in the Emacs clone\\n' >> "$1" &&`,
-    'git add -- "$1" &&',
-    'git commit -q -m "#desktop: UPDATE $1" &&',
-    `git push -q origin ${BRANCH} &&`,
-    'git log --oneline -1;',
-    '}; f',
-  ].join(' ');
-  await git(dir, ['config', '--local', `alias.${EMACS_ALIAS}`, script]);
+  const emptyConfig = join(remote.root, 'empty.gitconfig');
+  writeFileSync(emptyConfig, '');
+  const command = [process.execPath, DESKTOP_EDIT, dir, remote.bare, emptyConfig]
+    .map(shq)
+    .join(' ');
+  await git(dir, ['config', '--local', `alias.${EMACS_ALIAS}`, `!${command}`]);
 }
 
 export async function startFixtureServer(options: FixtureServerOptions): Promise<FixtureServer> {
@@ -228,7 +236,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     if (writable) {
       await localOnly(remote.appDir);
       await localOnly(remote.emacs.dir);
-      await installEmacsAlias(remote.emacs.dir);
+      await installEmacsAlias(remote);
       await assertConfined(remote, remote.appDir);
     }
     await refreshIndex(repo, index, true);

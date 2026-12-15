@@ -4,12 +4,26 @@
  * remote, on ephemeral ports.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runGit } from '../../api/src/git/exec';
-import { FIXTURES, startFixtureServer, type FixtureServer } from '../scripts/fixture-server';
+import {
+  EMACS_ALIAS,
+  FIXTURES,
+  startFixtureServer,
+  type FixtureServer,
+} from '../scripts/fixture-server';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
 const SCRIPTS = join(import.meta.dirname, '..', 'scripts');
@@ -162,6 +176,79 @@ describe('review mode', () => {
     expect(server.lanUrls).toEqual([]);
   });
 
+  it('desktop-edit commits and pushes one fixture file to the temp bare remote', async () => {
+    const note = server.notes.find((n) => n.title === 'Compost basics')!;
+    const head = await remoteHead();
+    const r = await desktopEdit(server, [note.file]);
+    expect(r.code, r.err).toBe(0);
+    const log = await git(server.paths.bare, ['log', '--format=%s', `${head}..main`]);
+    expect(log).toBe(`#desktop: UPDATE ${note.file}`);
+    expect(await git(server.paths.bare, ['show', `main:${note.file}`])).toMatch(
+      /# edited in the Emacs clone$/,
+    );
+  });
+
+  it('desktop-edit refuses paths outside the clone before writing anything', async () => {
+    const sentinel = join(server.paths.root, 'outside.org');
+    writeFileSync(sentinel, 'sentinel\n');
+    try {
+      const head = await remoteHead();
+      const emacsHead = await git(server.paths.emacsDir, ['rev-parse', 'HEAD']);
+      const bad = [
+        ['../outside.org'],
+        [sentinel],
+        [sentinel.replace(/\\/g, '/')],
+        ['permanent\\compost_basics.org'],
+        [':(top)permanent/compost_basics.org'],
+        ['permanent/../../outside.org'],
+        ['permanent/*.org'],
+        ['not-tracked.org'],
+        [],
+        [server.notes[0]!.file, server.notes[1]!.file],
+      ];
+      for (const args of bad) {
+        const r = await desktopEdit(server, args);
+        expect(r.code, `${JSON.stringify(args)}: ${r.out}`).not.toBe(0);
+        expect(r.err).toMatch(/desktop-edit: /);
+      }
+      expect(readFileSync(sentinel, 'utf8')).toBe('sentinel\n');
+      expect(existsSync(join(server.paths.emacsDir, 'not-tracked.org'))).toBe(false);
+      expect(await git(server.paths.emacsDir, ['status', '--porcelain'])).toBe('');
+      expect(await git(server.paths.emacsDir, ['rev-parse', 'HEAD'])).toBe(emacsHead);
+      expect(await remoteHead()).toBe(head);
+    } finally {
+      rmSync(sentinel, { force: true });
+    }
+  });
+
+  it('desktop-edit ignores inherited git config that redirects the push', async () => {
+    const other = mkdtempSync(join(tmpdir(), 'orp-sentinel-'));
+    try {
+      const sentinelBare = join(other, 'sentinel.git');
+      await git(other, ['init', '--quiet', '--bare', '--initial-branch', 'main', sentinelBare]);
+      const refsBefore = await git(sentinelBare, ['for-each-ref']);
+      const note = server.notes.find((n) => n.title === 'Compost basics')!;
+      const head = await remoteHead();
+      const r = await desktopEdit(server, [note.file], {
+        GIT_CONFIG_COUNT: '3',
+        GIT_CONFIG_KEY_0: 'remote.origin.pushurl',
+        GIT_CONFIG_VALUE_0: sentinelBare,
+        GIT_CONFIG_KEY_1: `url.${sentinelBare}.insteadOf`,
+        GIT_CONFIG_VALUE_1: server.paths.bare,
+        GIT_CONFIG_KEY_2: `url.${sentinelBare}.pushInsteadOf`,
+        GIT_CONFIG_VALUE_2: server.paths.bare,
+        GIT_CONFIG_PARAMETERS: `'remote.origin.pushurl'='${sentinelBare.replace(/\\/g, '/')}'`,
+      });
+      expect(r.code, r.err).toBe(0);
+      const log = await git(server.paths.bare, ['log', '--format=%s', `${head}..main`]);
+      expect(log).toBe(`#desktop: UPDATE ${note.file}`);
+      expect(await git(sentinelBare, ['for-each-ref'])).toBe(refsBefore);
+      expect(refsBefore).toBe('');
+    } finally {
+      rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  });
+
   it('checkout and fixtures unchanged', async () => {
     expect(await checkoutState()).toEqual(before);
     expect(server.paths.root.startsWith(REPO_ROOT)).toBe(false);
@@ -302,6 +389,30 @@ function runReview(
     child.stderr.on('data', (d: Buffer) => (err += d.toString()));
     child.on('error', reject);
     child.on('exit', (code) => resolve({ code, out, err }));
+  });
+}
+
+/**
+ * Runs `git desktop-edit <args>` in the Emacs clone the way a person would:
+ * the host git with the test's environment plus `extraEnv` (not runGit, which
+ * would sanitise exactly what this checks).
+ */
+function desktopEdit(
+  s: FixtureServer,
+  args: string[],
+  extraEnv: Record<string, string> = {},
+): Promise<{ code: number | null; out: string; err: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', ['-C', s.paths.emacsDir, EMACS_ALIAS, ...args], {
+      env: { ...process.env, ...extraEnv },
+      windowsHide: true,
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+    child.stderr.on('data', (d: Buffer) => (err += d.toString()));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, out, err }));
   });
 }
 
