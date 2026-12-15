@@ -241,13 +241,40 @@ function readme(shots: Shot[]): string {
 
 async function main(): Promise<void> {
   const api = await startApi();
+  // Everything after the temporary remote exists runs under the cleanup below,
+  // so a failed preview or browser launch still deletes it.
+  let server: Awaited<ReturnType<typeof preview>> | undefined;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await capture(
+      api,
+      (s) => (server = s),
+      (b) => (browser = b),
+    );
+  } finally {
+    await browser?.close();
+    if (server) {
+      const http = server.httpServer;
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    }
+    await api.close();
+  }
+}
+
+async function capture(
+  api: Awaited<ReturnType<typeof startApi>>,
+  setServer: (s: Awaited<ReturnType<typeof preview>>) => void,
+  setBrowser: (b: Awaited<ReturnType<typeof chromium.launch>>) => void,
+): Promise<void> {
   const server = await preview({
     root: WEB_ROOT,
     preview: { port: 4192, strictPort: false, proxy: { '/api': apiProxy(api.url) } },
   });
   const base = server.resolvedUrls?.local[0]?.replace(/\/$/, '');
+  setServer(server);
   if (!base) throw new Error('vite preview did not report a URL');
   const browser = await chromium.launch();
+  setBrowser(browser);
   const staging = join(dirname(OUT_DIR), `.batch7-staging-${process.pid}`);
   const backup = join(dirname(OUT_DIR), `.batch7-backup-${process.pid}`);
   rmSync(staging, { recursive: true, force: true });
@@ -329,9 +356,6 @@ async function main(): Promise<void> {
     console.log(`wrote ${SHOTS.length} screenshots and README.md to ${OUT_DIR}`);
   } finally {
     rmSync(staging, { recursive: true, force: true });
-    await browser.close();
-    await new Promise<void>((resolve) => server.httpServer.close(() => resolve()));
-    await api.close();
   }
 }
 
