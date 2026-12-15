@@ -160,7 +160,11 @@ export default function EditorScreen({
         onLink: (q) => {
           if (!flowRef.current.current().readOnly) setLinkQuery(q);
         },
-        onSave: () => void flowRef.current.saveNow(),
+        onSave: () => {
+          // A save trigger: the restored draft is being sent, no longer offered.
+          setBanner(null);
+          void flowRef.current.saveNow();
+        },
         extra: editable.current.of(editableExt(!flowRef.current.readOnly)),
       }),
       dispatchTransactions(trs, ed) {
@@ -209,6 +213,7 @@ export default function EditorScreen({
   // draft when it could not be sent), but stay on a conflict so it is seen.
   const exit = useCallback(() => {
     const flow = flowRef.current;
+    setBanner(null);
     if (flow.current().status.kind === 'conflict') {
       onExit(getText(), Promise.resolve());
       return;
@@ -289,7 +294,9 @@ export default function EditorScreen({
             {flow.message}
           </p>
         )}
-        {banner && (
+        {/* Save and Discard never apply to a read-only (conflicted) flow: its
+            draft stays until the conflict view (batch 10). */}
+        {banner && !flow.readOnly && !conflict && (
           <div
             role="region"
             aria-label="Unsaved changes"
@@ -310,6 +317,9 @@ export default function EditorScreen({
               variant="quiet"
               onClick={() => {
                 setBanner(null);
+                // The live state: a save may have just ended in a conflict.
+                const live = flowRef.current.current();
+                if (live.readOnly || live.conflictId !== null) return;
                 flowRef.current.discardDraft();
                 const v = view.current;
                 if (v) {

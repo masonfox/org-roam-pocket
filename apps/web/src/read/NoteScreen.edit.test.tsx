@@ -236,6 +236,46 @@ describe('a stored conflict draft', () => {
   }
 });
 
+describe('a restored ordinary draft that conflicts', () => {
+  const triggers = {
+    Done: () => userEvent.click(screen.getByRole('button', { name: 'Done' })),
+    'the Read toggle': () => userEvent.click(screen.getByRole('radio', { name: 'Read' })),
+    'Mod-s': async () => {
+      fireEvent.keyDown((await editorView()).contentDOM, { key: 's', ctrlKey: true });
+    },
+  };
+  for (const [name, trigger] of Object.entries(triggers)) {
+    it(`${name} -> 409: no Save or Discard; the text and the conflict draft survive Back to Read`, async () => {
+      const text = `${NOTE.text}\nDraft line.`;
+      writeDraft(localStorage, {
+        v: 1,
+        noteId: NOTE.id,
+        file: NOTE.file,
+        baseRev: NOTE.rev,
+        baseText: `${NOTE.text}\nOlder base.`,
+        text,
+        updatedAt: Date.now(),
+      });
+      const mem = memoryApi();
+      mem.state.answer = { kind: 'conflict', conflictId: 'c-1' };
+      render(<NoteScreen id="note-1" api={mem.api} lookup={lookup} onOpen={() => undefined} />);
+      expect(await screen.findByRole('region', { name: 'Unsaved changes' })).toBeTruthy();
+      await trigger();
+      expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+      expect(mem.saves).toHaveLength(1);
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+      expect((await editorView()).state.doc.toString()).toBe(text);
+      await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+      const draft = readDraft(localStorage, NOTE.id);
+      expect(draft?.text).toBe(text);
+      expect(draft?.conflictId).toBe('c-1');
+      expect(mem.saves).toHaveLength(1);
+    });
+  }
+});
+
 describe('a conflict while a sheet is open', () => {
   it('closes the tag prompt; a late pick, shortcuts and Mod-k change nothing', async () => {
     const mem = memoryApi();
