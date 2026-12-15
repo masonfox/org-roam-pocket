@@ -37,9 +37,11 @@ beforeEach(() => {
   fx.calls.length = 0;
   fx.setOffline(false);
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   vi.useRealTimers();
+  // A save started by an unmount finishes before the next test (shared remote).
+  await fx.settled();
 });
 
 const posts = (calls = fx.calls) => calls.filter((c) => c.method === 'POST');

@@ -74,8 +74,13 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
   restoreDialog = installDialogPolyfill();
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // An editor left with unsaved text saves on unmount (a microtask later): let
+  // that save and its refresh finish here, so their git commit and push on the
+  // shared remote never overlap the next test (they delayed its save past the
+  // wait limit, or raced its Emacs-clone push).
+  await fx.settled();
   restoreDialog();
   window.location.hash = '';
 });
