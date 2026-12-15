@@ -103,7 +103,8 @@ Simulator, tap into the text so the on-screen keyboard opens.
       dates, drawers in muted colours).
 - [ ] **ID lock**: the `:ID:` line near the top is muted with an "ID locked" label. Try to type in
       it, select all and delete (everything except the `:PROPERTIES:`, `:ID:` and `:END:` lines goes),
-      and paste over a selection that includes it: the ID line never changes. Undo afterwards.
+      and paste over a selection that includes it: the ID line never changes. Undo and redo
+      afterwards: they never change it either.
       Also try pressing Enter inside the drawer (refused: a blank line would end the drawer and
       the file would lose its ID; see question 34).
 - [ ] **Accessory bar with the keyboard open** (iPhone / Simulator): a bar sits directly on top of
@@ -124,7 +125,7 @@ Simulator, tap into the text so the on-screen keyboard opens.
       stays visible above the bar.
 - [ ] **Idle save**: type a few words and stop. The status goes **Saving** then **Saved** (a dot
       only, no toast) after about 5 seconds. In a second terminal,
-      `git -C <temp root>/notes.git log --oneline -3` shows a new `#pocket: UPDATE …` commit.
+      `git -C <temp root>/notes.git log --oneline -3 main` shows a new `#pocket: UPDATE …` commit.
 - [ ] **Done**: type, then tap **Done**: it saves at once and returns to Read showing your text.
       Switching the toggle to **Read** does the same.
 - [ ] **Leave**: type, then tap Back (or switch to another app on the phone): one more commit
@@ -141,9 +142,12 @@ Simulator, tap into the text so the on-screen keyboard opens.
         editor shows the server's text again, no commit appears, and
         `git -C <temp root>/notes.git show main:permanent/compost_basics.org` does not contain what
         you typed.
-- [ ] **Offline**: dev tools → Offline (or airplane mode with `--lan`) while editing: the status
-      shows **Not synced** and the draft is kept; back online, it saves. Opening Edit while offline
-      shows "Editing needs a connection".
+- [ ] **Offline**: dev tools → Offline (or airplane mode with `--lan`) while editing: the editor
+      stays open with your text and you can keep typing. A save (the idle save or `⌘/Ctrl-S`)
+      shows **Not synced** with "No connection. Your text is kept on this device." and the draft is
+      kept; back online, it saves once. Opening Edit while offline shows "Editing needs a
+      connection", unless this device holds an unsaved draft of the note: then the editor opens
+      with that draft.
 - [ ] **Change made elsewhere (stale base)**: open **Compost basics** in Edit, then run the
       "Emacs" clone command printed at start (it appends a comment line to the end of that note in
       the temp remote):
@@ -154,8 +158,9 @@ Simulator, tap into the text so the on-screen keyboard opens.
         end of the note (for example add a word to the last line) and tap **Done**: the status
         shows **Conflict**, the editor stays open with the placeholder "This note changed elsewhere
         while you were editing. The conflict view arrives in a later build. …" and becomes
-        read-only; **Back to Read** leaves it. Reopening the note shows the same placeholder (the
-        draft is kept until the batch 10 conflict view).
+        read-only; keyboard focus moves to that explanation, and **Back to Read** leaves it.
+        Reopening the note, or switching to Edit again, shows the same read-only placeholder with
+        no **Save** or **Discard** (the draft is kept until the batch 10 conflict view).
 - [ ] **Wide layout** (1024 px or wider, Mac/PC browser or iPad landscape with a hardware
       keyboard): an inline toolbar with the seven actions above the editor, **Outline** (tap a
       heading: the cursor moves there) and **Linked from** beside it. A narrower desktop window

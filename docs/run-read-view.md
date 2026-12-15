@@ -148,12 +148,15 @@ and accepts no option except `--lan`.
    - a link to every fixture note;
    - the commands to see what a save committed, for example
      `git -C "<temp root>/notes.git" log --oneline main` and `... log --stat -3 main`: every save
-     shows up there as a `#pocket: UPDATE <file> - <date>` commit, and nowhere else;
+     shows up there as a `#pocket: UPDATE <file> - <date>` commit, and nowhere else (the log
+     also holds `#desktop:` commits: the seed from the fixtures and each desktop-edit run below);
    - the stale-base check: `git -C "<temp root>/emacs" desktop-edit <file.org>` appends a comment
      line to that note in the "Emacs" clone, commits `#desktop: UPDATE <file>` and pushes it to
      the temporary bare remote. It takes exactly one tracked fixture file (a relative path with
      `/`; anything else is refused before a byte is written) and ignores your git configuration
-     (global, system, `git -c` and `GIT_CONFIG_*`), so the push cannot go anywhere else
+     (global, system, `git -c` and every `GIT_*` variable), refuses a clone whose own config has
+     a `pushurl` or `url.*` rewrite and pushes to the bare path itself, so the push cannot go
+     anywhere else
      (`apps/web/scripts/desktop-edit.ts`). Run it while the note is open in Edit, then change a
      line away from the end of the note (for example the first paragraph; the comment line goes at
      the end) and press `⌘/Ctrl-S` or tap **Done**. A clean editor sends nothing, and the **Save**
