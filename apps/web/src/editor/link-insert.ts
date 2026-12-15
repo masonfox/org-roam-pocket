@@ -1,0 +1,122 @@
+/**
+ * Task 7.2: inserting an org-roam link from the picker (specs/link-picker
+ * "Insert a link", "Cancel leaves text untouched", "Link targets a stable ID").
+ *
+ * The link is always `[[id:<ID>][<description>]]`: by ID, never by title, so a
+ * title renamed in Emacs does not break it. A journal day's ID is its date, so
+ * its link is `[[id:2026-12-09][<journal title>]]` with no special case.
+ *
+ * The text is built as Emacs's `org-link-make-string` builds it (org-roam's
+ * `org-roam-node-insert` calls it): the description is trimmed, a `]` that
+ * would end it early gets a zero-width space after it, and `[`, `]` and the
+ * backslashes before them in the link part are escaped with a backslash.
+ *
+ * Insertion is one ordinary editor transaction, so the ID lock (task 6.2) still
+ * applies and nothing outside the replaced range changes: no line break is
+ * written, so CRLF and every other byte around the link stay as they were.
+ */
+import { EditorSelection, type EditorState, type TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
+
+/** What the picker chose: the note's ID and the description to write. */
+export interface LinkTarget {
+  id: string;
+  /** The note's title, or the alias the query matched (spec "Insert by alias"). */
+  description: string;
+}
+
+/**
+ * Where the picker was opened by typing `[[`: `from` is the first `[`, `to` the
+ * cursor when it opened (after any query text one input typed with the
+ * brackets). Kept mapped through later changes by the caller.
+ */
+export interface LinkTrigger {
+  from: number;
+  to: number;
+}
+
+const ZWSP = '​';
+
+/** `org-link-escape`: backslash-escape brackets, and the backslashes before a bracket or at the end. */
+export function escapeLinkPath(path: string): string {
+  return path.replace(/(\\*)([[\]]|$)/gu, (_m, slashes: string, end: string) =>
+    slashes.length === 0 && end === '' ? '' : `${slashes}${slashes}${end ? `\\${end}` : ''}`,
+  );
+}
+
+/**
+ * The description as `org-link-make-string` writes it: trimmed; no two
+ * consecutive `]` and no trailing `]` (a zero-width space is put between /
+ * after them). Empty after trimming: no description.
+ */
+export function cleanDescription(description: string): string {
+  const trimmed = description.trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/\]$/u, `]${ZWSP}`).replace(/\](?=\])/gu, `]${ZWSP}`);
+}
+
+/** `[[id:<ID>][<description>]]`, or `[[id:<ID>]]` when the description is empty. */
+export function orgIdLink(target: LinkTarget): string {
+  const path = escapeLinkPath(`id:${target.id}`);
+  const desc = cleanDescription(target.description);
+  return desc ? `[[${path}][${desc}]]` : `[[${path}]]`;
+}
+
+/**
+ * Whether the trigger range still holds the typed `[[` and query: it starts
+ * with `[[`, stays on one line and does not run past the document.
+ */
+function validTrigger(state: EditorState, trigger: LinkTrigger): boolean {
+  const { from, to } = trigger;
+  if (from < 0 || to < from + 2 || to > state.doc.length) return false;
+  const text = state.doc.sliceString(from, to);
+  return text.startsWith('[[') && !text.includes('\n') && !text.slice(2).includes(']]');
+}
+
+/**
+ * The transaction that inserts the link. With a valid trigger it replaces the
+ * typed `[[` and query (spec "Picker opened by double brackets"); otherwise it
+ * inserts at the cursor: at the end of a selection, which is kept as text
+ * (nothing the user wrote is removed). The cursor ends after the link.
+ */
+export function linkInsertion(
+  state: EditorState,
+  target: LinkTarget,
+  trigger: LinkTrigger | null = null,
+): TransactionSpec & { insert: string; from: number } {
+  const insert = orgIdLink(target);
+  let from: number;
+  let to: number;
+  if (trigger && validTrigger(state, trigger)) {
+    ({ from, to } = trigger);
+  } else {
+    from = to = state.selection.main.to;
+  }
+  return {
+    changes: { from, to, insert },
+    selection: EditorSelection.cursor(from + insert.length),
+    userEvent: 'input.link',
+    scrollIntoView: true,
+    insert,
+    from,
+  };
+}
+
+/**
+ * Inserts the link into the editor. Returns false (document unchanged) when
+ * the editor is read-only or the ID lock refused the change, for example a
+ * cursor inside the locked `:ID:` line.
+ */
+export function insertLink(
+  view: EditorView,
+  target: LinkTarget,
+  trigger: LinkTrigger | null = null,
+): boolean {
+  if (view.state.readOnly) return false;
+  const { insert, from, ...spec } = linkInsertion(view.state, target, trigger);
+  const before = view.state.doc;
+  view.dispatch(spec);
+  const after = view.state.doc;
+  if (after === before) return false;
+  return after.sliceString(from, from + insert.length) === insert;
+}

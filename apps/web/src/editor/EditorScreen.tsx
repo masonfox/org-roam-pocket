@@ -18,8 +18,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { NoteResponse, NotesApi } from '../api/client';
+import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
+import type { SheetAnchor } from '../components/Sheet';
+import type { Viewed } from '../read/recent';
 import { relativeTime } from '../search/relative-time';
 import type { SyncStatus } from '../sync/status';
 import { Outline } from '../read/Sections';
@@ -28,13 +30,25 @@ import { addTag, runAction, runTransform, type ActionId } from './commands';
 import type { Draft } from './drafts';
 import { REMOTE } from './id-lock';
 import { InlineToolbar } from './InlineToolbar';
-import { LinkPlaceholder } from './LinkPlaceholder';
+import type { CreateNoteHandler } from './create-note';
+import { insertLink, type LinkTarget, type LinkTrigger } from './link-insert';
+import { LinkPicker } from './LinkPicker';
+import { recentAndRelated, type PickerRow } from './picker-model';
 import { createEditorState } from './setup';
 import { TagPrompt } from './TagPrompt';
 import { useSaveFlow } from './useSaveFlow';
 
 export const CONFLICT_PLACEHOLDER =
   'This note changed elsewhere while you were editing. The conflict view arrives in a later build. Your text is kept on this device and on the server.';
+
+/** The open link picker: its initial query, where it sits, and its "Recent and related" rows. */
+interface PickerOpen {
+  query: string;
+  anchor: SheetAnchor | null;
+  related: PickerRow[];
+}
+
+const NO_VIEWED: readonly Viewed[] = [];
 
 const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -80,6 +94,14 @@ export interface EditorScreenProps {
    */
   onExit: (text: string, saved: Promise<void>) => void;
   onStatus?: (status: SyncStatus, message: string | null) => void;
+  /** The index snapshot (link picker search); null while it loads. */
+  index?: IndexSnapshot | null;
+  /** Notes opened on this device, newest first (the picker's recent rows). */
+  viewed?: readonly Viewed[];
+  /** Note creation from the picker (batch 8); defaults to the batch 7 stub. */
+  createNote?: CreateNoteHandler;
+  /** Device-local now (yesterday's journal day); injectable for tests. */
+  now?: () => Date;
 }
 
 /**
@@ -98,11 +120,23 @@ export default function EditorScreen({
   backlinks,
   onExit,
   onStatus,
+  index = null,
+  viewed = NO_VIEWED,
+  createNote,
+  now = () => new Date(),
 }: EditorScreenProps) {
   const host = useRef<HTMLDivElement>(null);
   const editable = useRef(new Compartment());
   const view = useRef<EditorView | null>(null);
-  const [linkQuery, setLinkQuery] = useState<string | null>(null);
+  const [picker, setPicker] = useState<PickerOpen | null>(null);
+  /** The typed `[[` and query a pick replaces, mapped through later changes. */
+  const trigger = useRef<LinkTrigger | null>(null);
+  /** Give the editor focus back once the picker has closed. */
+  const refocus = useRef(false);
+  const pickerInputs = useRef({ index, viewed, now, noteId: note.id, file: note.file });
+  useLayoutEffect(() => {
+    pickerInputs.current = { index, viewed, now, noteId: note.id, file: note.file };
+  });
   const [tagOpen, setTagOpen] = useState(false);
   /** Focus is in the editor text or in the accessory bar (C22). */
   const [focused, setFocused] = useState(false);
@@ -157,6 +191,54 @@ export default function EditorScreen({
     flowRef.current = flow;
   });
 
+  /**
+   * Opens the link picker (Link button, `Mod-k`, `[[`). The editor keeps its
+   * selection; focus moves to the picker's field. On wide screens the picker
+   * sits at the cursor.
+   */
+  const openPicker = useCallback((query: string, at: LinkTrigger | null) => {
+    const v = view.current;
+    if (!v || flowRef.current.current().readOnly) return;
+    const inputs = pickerInputs.current;
+    trigger.current = at;
+    let anchor: SheetAnchor | null = null;
+    try {
+      const c = v.coordsAtPos(v.state.selection.main.head);
+      if (c) anchor = { left: c.left, top: c.top, bottom: c.bottom };
+    } catch {
+      anchor = null;
+    }
+    const related = recentAndRelated({
+      nodes: inputs.index?.nodes ?? [],
+      viewed: inputs.viewed,
+      noteId: inputs.noteId,
+      file: inputs.file,
+      text: v.state.doc.toString(),
+      now: inputs.now(),
+    });
+    setPicker({ query, anchor, related });
+  }, []);
+  const closePicker = useCallback(() => {
+    trigger.current = null;
+    refocus.current = true;
+    setPicker(null);
+  }, []);
+  const pickLink = useCallback(
+    (target: LinkTarget) => {
+      const v = view.current;
+      // The flow may have turned read-only since the picker opened.
+      if (v && !flowRef.current.current().readOnly) insertLink(v, target, trigger.current);
+      closePicker();
+    },
+    [closePicker],
+  );
+  // After the picker's sheet has handed focus back (its cleanup runs first).
+  useEffect(() => {
+    if (picker !== null || !refocus.current) return;
+    refocus.current = false;
+    view.current?.focus();
+  }, [picker]);
+
   // The status as this editor opens; later changes are reported by the save
   // flow itself, also once the editor is gone (a save started by Back, C21).
   useEffect(() => {
@@ -179,9 +261,7 @@ export default function EditorScreen({
     const v = new EditorView({
       parent: host.current,
       state: createEditorState(restored?.text ?? note.text, {
-        onLink: (q) => {
-          if (!flowRef.current.current().readOnly) setLinkQuery(q);
-        },
+        onLink: (q, at) => openPicker(q, at),
         onSave: () => {
           // A save trigger: the restored draft is being sent, no longer offered.
           setBanner(null);
@@ -192,6 +272,14 @@ export default function EditorScreen({
       dispatchTransactions(trs, ed) {
         ed.update(trs);
         if (!trs.some((t) => t.docChanged)) return;
+        // Server text folded in while the picker is open moves the typed `[[`.
+        const at = trigger.current;
+        if (at) {
+          for (const t of trs) {
+            at.from = t.changes.mapPos(at.from, 1);
+            at.to = t.changes.mapPos(at.to, -1);
+          }
+        }
         lastDoc.current = ed.state.doc;
         // Server text folded in is not the user's edit: no draft, no idle timer.
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) {
@@ -230,11 +318,14 @@ export default function EditorScreen({
     v.dispatch({ effects: editable.current.reconfigure(editableExt(!flow.readOnly)) });
   }, [flow.readOnly]);
 
-  const onAction = useCallback((id: ActionId) => {
-    const v = view.current;
-    if (!v || flowRef.current.current().readOnly) return;
-    runAction(v, id, { onLink: () => setLinkQuery(''), onTag: () => setTagOpen(true) });
-  }, []);
+  const onAction = useCallback(
+    (id: ActionId) => {
+      const v = view.current;
+      if (!v || flowRef.current.current().readOnly) return;
+      runAction(v, id, { onLink: () => openPicker('', null), onTag: () => setTagOpen(true) });
+    },
+    [openPicker],
+  );
 
   // Done and the toggle: save now; back to Read once saved (or kept as a
   // draft when it could not be sent), but stay on a conflict so it is seen.
@@ -431,13 +522,15 @@ export default function EditorScreen({
         {backlinks}
       </aside>
       {/* Both sheets close when the editor turns read-only (a conflict). */}
-      <LinkPlaceholder
-        open={linkQuery !== null && !flow.readOnly}
-        query={linkQuery ?? ''}
-        onClose={() => {
-          setLinkQuery(null);
-          view.current?.focus();
-        }}
+      <LinkPicker
+        open={picker !== null && !flow.readOnly}
+        initialQuery={picker?.query ?? ''}
+        anchor={picker?.anchor ?? null}
+        nodes={index?.nodes ?? null}
+        related={picker?.related ?? []}
+        {...(createNote ? { createNote } : {})}
+        onPick={pickLink}
+        onClose={closePicker}
       />
       <TagPrompt
         open={tagOpen && !flow.readOnly}

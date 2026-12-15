@@ -10,7 +10,9 @@
  * case seeds each fixture set as stored, as CRLF and with mixed endings (one
  * remote each), checks that the exact set of file nodes is served, that GET
  * returns the source bytes, and that saving one typed character commits the
- * source with that character spliced in.
+ * source with that character spliced in. Batch 7: a link inserted from the
+ * picker (at the cursor, and replacing a typed `[[` and query) changes only
+ * the bytes of the link.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,6 +22,7 @@ import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@cod
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fileIdLockRanges } from '../src/editor/id-lock';
+import { insertLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
 import { EditorState } from '@codemirror/state';
 import { EDGE_NOTES, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
@@ -238,6 +241,28 @@ describe('byte preservation (6.5)', () => {
         expectOnlyLineChanged(text, edited, t.index);
         expect(edited.slice(0, t.pos)).toBe(text.slice(0, t.pos));
         expect(edited.slice(t.pos + TYPED.length)).toBe(text.slice(t.pos));
+      });
+
+      it(`${name} (${v.name}): a picked link (task 7.2), by cursor and by \`[[\`, changes only that line`, () => {
+        const text = v.make(readFileSync(file, 'utf8'));
+        const t = target(text);
+        if (!t) return;
+        const link = '[[id:2026-12-09][December, 09 2026 (Wed)]]';
+        const want = text.slice(0, t.pos) + link + text.slice(t.pos);
+        // At the cursor.
+        withView(text, t.pos, (view) => {
+          expect(
+            insertLink(view, { id: '2026-12-09', description: 'December, 09 2026 (Wed)' }),
+          ).toBe(true);
+          expect(docOf(view)).toBe(want);
+        });
+        // Replacing a typed \`[[\` and query.
+        const typed = text.slice(0, t.pos) + '[[dec' + text.slice(t.pos);
+        withView(typed, t.pos + 5, (view) => {
+          const trigger = { from: t.pos, to: t.pos + 5 };
+          insertLink(view, { id: '2026-12-09', description: 'December, 09 2026 (Wed)' }, trigger);
+          expect(docOf(view)).toBe(want);
+        });
       });
 
       it(`${name} (${v.name}): End, typing, Backspace, Delete, paste and undo keep every other byte`, () => {

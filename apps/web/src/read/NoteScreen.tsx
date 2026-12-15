@@ -16,16 +16,18 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { NoteResponse, NotesApi } from '../api/client';
+import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { ApiError } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
+import type { CreateNoteHandler } from '../editor/create-note';
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
 import type { SyncStatus } from '../sync/status';
 import type { NoteLookup } from './lookup';
+import type { Viewed } from './recent';
 import { MissingLinkSheet } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
@@ -65,6 +67,12 @@ interface NoteScreenProps {
   tags?: readonly string[];
   /** The editor's save status (Saving, Saved, Not synced, Conflict). */
   onStatus?: (status: SyncStatus, message: string | null) => void;
+  /** The index snapshot, searched by the editor's link picker (batch 7). */
+  index?: IndexSnapshot | null;
+  /** Notes opened on this device, newest first (the link picker's recent rows). */
+  viewed?: readonly Viewed[];
+  /** Note creation from the link picker (batch 8; a stub until then). */
+  createNote?: CreateNoteHandler;
 }
 
 const NO_TAGS: readonly string[] = [];
@@ -87,6 +95,9 @@ export function NoteScreen({
   onFocused,
   tags = NO_TAGS,
   onStatus,
+  index = null,
+  viewed,
+  createNote,
 }: NoteScreenProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -371,6 +382,9 @@ export function NoteScreen({
             backlinks={<Backlinks rows={note.backlinks} onOpen={onOpen} />}
             onExit={exitEditor}
             {...(onStatus ? { onStatus } : {})}
+            index={index}
+            {...(viewed ? { viewed } : {})}
+            {...(createNote ? { createNote } : {})}
           />
         </Suspense>
       ) : (

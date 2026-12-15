@@ -356,7 +356,7 @@ describe('a conflict while a sheet is open', () => {
     fireEvent.keyDown(view.contentDOM, { key: 'Enter', ctrlKey: true });
     fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
     expect(view.state.doc.toString()).toBe(typed);
-    expect(screen.queryByText('Link picker arrives in batch 7')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Insert link' })).toBeNull();
     const draft = readDraft(localStorage, NOTE.id);
     expect(draft?.text).toBe(typed);
     expect(draft?.conflictId).toBe('c-1');

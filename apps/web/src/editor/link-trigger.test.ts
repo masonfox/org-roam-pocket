@@ -42,7 +42,7 @@ describe('link trigger', () => {
     type(v, '[');
     expect(trigger).not.toHaveBeenCalled();
     type(v, '[');
-    expect(trigger).toHaveBeenCalledExactlyOnceWith('');
+    expect(trigger).toHaveBeenCalledExactlyOnceWith('', { from: 13, to: 15 });
     expect(v.state.doc.toString()).toBe('* Topic\r\nsee [[');
     expect(v.state.selection.main.head).toBe(v.state.doc.length);
     // Typing on after the trigger does not open it again.
@@ -54,7 +54,7 @@ describe('link trigger', () => {
     const trigger = vi.fn();
     const v = mount('x ', trigger);
     type(v, '[[comp');
-    expect(trigger).toHaveBeenCalledExactlyOnceWith('comp');
+    expect(trigger).toHaveBeenCalledExactlyOnceWith('comp', { from: 2, to: 8 });
   });
 
   it('pure rule', () => {

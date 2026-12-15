@@ -105,6 +105,22 @@ function typeAt(view: EditorView, pos: number, text: string) {
 
 const posts = () => fx.calls.filter((c) => c.method === 'POST');
 
+/** Typed input through the inputHandler facet (as CodeMirror delivers it), so `[[` triggers. */
+function typeWithTrigger(view: EditorView, at: number, text: string) {
+  act(() => {
+    const insert = () =>
+      view.state.update({
+        changes: { from: at, insert: text },
+        selection: { anchor: at + text.length },
+        userEvent: 'input.type',
+      });
+    const handled = view.state
+      .facet(EditorView.inputHandler)
+      .some((h) => h(view, at, at, text, insert));
+    if (!handled) view.dispatch(insert());
+  });
+}
+
 describe('editor screen', () => {
   it('shows raw tags and drawers', async () => {
     const view = await openEditor('Compost basics');
@@ -149,7 +165,7 @@ describe('editor screen', () => {
     expect(line.text).toContain(first.textContent ?? '');
   });
 
-  it('shortcuts: Mod-k opens the link placeholder; Alt-ArrowRight demotes a heading', async () => {
+  it('shortcuts: Mod-k opens the link picker; Alt-ArrowRight demotes a heading', async () => {
     const view = await openEditor('Compost basics');
     const heading = view.state.doc.toString().indexOf('\n* ') + 1;
     act(() => {
@@ -158,33 +174,59 @@ describe('editor screen', () => {
     fireEvent.keyDown(view.contentDOM, { key: 'ArrowRight', altKey: true });
     expect(view.state.doc.lineAt(heading).text.startsWith('** ')).toBe(true);
     fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
-    expect(await screen.findByText('Link picker arrives in batch 7')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Insert link' })).toBeTruthy();
   });
 
-  it('link button opens placeholder', async () => {
-    await openEditor('Compost basics');
+  it('spec: Open from the accessory bar: link button opens the picker, focus in its field, selection kept', async () => {
+    const view = await openEditor('Compost basics');
+    const pos = view.state.doc.toString().indexOf('\n* ') + 4;
+    act(() => {
+      view.dispatch({ selection: { anchor: pos } });
+    });
+    const before = view.state.doc.toString();
     await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
-    expect(await screen.findByText('Link picker arrives in batch 7')).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    const field = within(dialog).getByRole('combobox', { name: 'Search titles and aliases' });
+    expect(document.activeElement).toBe(field);
+    expect(view.state.selection.main.head).toBe(pos);
+    // "Recent and related": the note's parent MOC and the notes it links to.
+    expect(within(dialog).getByRole('heading', { name: 'Recent and related' })).toBeTruthy();
+    expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(0);
+    // Pick through an alias: the link goes in at the kept cursor, cursor after it.
+    await userEvent.type(field, 'Pat S.');
+    const row = within(dialog).getAllByRole('option')[0]!;
+    expect(row.textContent).toContain('alias: Pat S.');
+    await userEvent.click(row);
+    const link = `[[id:${fx.idOf('Pat Sample')}][Pat S.]]`;
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(before.slice(0, pos) + link + before.slice(pos));
+    expect(view.state.selection.main.head).toBe(pos + link.length);
+    await waitFor(() => expect(document.activeElement).toBe(view.contentDOM));
   });
 
-  it('typing [[ opens placeholder with query', async () => {
+  it('typing [[ opens the picker with the query; a pick replaces [[ and the query', async () => {
     const view = await openEditor('Compost basics');
     const at = view.state.doc.length;
-    act(() => {
-      const insert = () =>
-        view.state.update({
-          changes: { from: at, insert: '[[comp' },
-          selection: { anchor: at + 6 },
-          userEvent: 'input.type',
-        });
-      const handled = view.state
-        .facet(EditorView.inputHandler)
-        .some((h) => h(view, at, at, '[[comp', insert));
-      if (!handled) view.dispatch(insert());
-    });
-    expect(await screen.findByText('Link picker arrives in batch 7')).toBeTruthy();
-    expect(screen.getByTestId('link-query').textContent).toBe('comp');
-    expect(view.state.doc.toString().endsWith('[[comp')).toBe(true);
+    typeWithTrigger(view, at, '[[seed');
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    const field = within(dialog).getByRole('combobox', { name: 'Search titles and aliases' });
+    expect(field).toHaveProperty('value', 'seed');
+    expect(view.state.doc.toString().endsWith('[[seed')).toBe(true);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const doc = view.state.doc.toString();
+    expect(doc.slice(at)).toBe(`[[id:${fx.idOf('Seed starting indoors')}][Seed starting indoors]]`);
+  });
+
+  it('spec: Dismiss after typing brackets: the typed [[ stays', async () => {
+    const view = await openEditor('Compost basics');
+    const at = view.state.doc.length;
+    typeWithTrigger(view, at, '[[');
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString().slice(at)).toBe('[[');
+    expect(view.state.selection.main.head).toBe(at + 2);
   });
 
   it('tag prompt suggests existing tags and appends the pick to the heading', async () => {

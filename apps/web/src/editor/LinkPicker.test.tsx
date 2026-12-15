@@ -1,0 +1,240 @@
+/** @vitest-environment jsdom */
+/**
+ * Tasks 7.1 and 7.3: the link picker component (specs/link-picker "Picker
+ * sheet", "Default results", "Fuzzy search", "Type filters", "No match offers
+ * creation"), with invented index nodes and a stub create handler.
+ */
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installDialogPolyfill } from '../test-utils';
+import { CREATE_ARRIVES, CREATE_NEEDS_CONNECTION, type CreateNoteHandler } from './create-note';
+import { LinkPicker, RECENT_AND_RELATED, type LinkPickerProps } from './LinkPicker';
+import { EDITED_TEXT, NOW, PICKER_NODES } from './picker-fixture';
+import { recentAndRelated } from './picker-model';
+
+let restoreDialog: () => void;
+beforeEach(() => {
+  restoreDialog = installDialogPolyfill();
+  setOnline(true);
+});
+afterEach(() => {
+  cleanup();
+  restoreDialog();
+  setOnline(true);
+});
+
+function setOnline(on: boolean) {
+  Object.defineProperty(navigator, 'onLine', { value: on, configurable: true });
+  window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+}
+
+const related = recentAndRelated({
+  nodes: PICKER_NODES,
+  viewed: [{ id: 'n-person', at: 1 }],
+  noteId: 'n-edit',
+  file: 'permanent/raised_bed_notes.org',
+  text: EDITED_TEXT,
+  now: NOW,
+});
+
+function open(props: Partial<LinkPickerProps> = {}) {
+  const onPick = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <LinkPicker
+      open
+      nodes={PICKER_NODES}
+      related={related}
+      onPick={onPick}
+      onClose={onClose}
+      {...props}
+    />,
+  );
+  const field = screen.getByRole('combobox', { name: 'Search titles and aliases' });
+  return { onPick, onClose, field };
+}
+
+const options = () => screen.queryAllByRole('option');
+const titlesOf = () => options().map((o) => o.querySelector('.font-reading')?.textContent ?? '');
+
+describe('link picker sheet (task 7.1)', () => {
+  it('spec: Open from the accessory bar: focus in the search field, sheet with grab handle', () => {
+    const { field } = open();
+    expect(document.activeElement).toBe(field);
+    const dialog = screen.getByRole('dialog', { name: 'Insert link' });
+    expect(dialog.dataset.presentation).toBe('dialog');
+    expect(dialog.querySelector('[data-grab-handle]')).not.toBeNull();
+    // Chips in spec order.
+    const chips = within(screen.getByRole('group', { name: 'Note type' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual([
+      'All',
+      'People',
+      'MOCs',
+      'Notes',
+      'Books',
+      'Journal',
+    ]);
+  });
+
+  it('wide screens with an anchor: a popover at the cursor', () => {
+    open({ anchor: { left: 200, top: 300, bottom: 320 } });
+    const dialog = screen.getByRole('dialog', { name: 'Insert link' });
+    expect(dialog.dataset.presentation).toBe('popover');
+    expect(dialog.style.getPropertyValue('--pop-left')).toBe('200px');
+    expect(dialog.style.getPropertyValue('--pop-top')).toBe('328px');
+  });
+
+  it('spec: Empty query: "Recent and related", each row with a type label and title', () => {
+    open();
+    expect(screen.getByRole('heading', { name: RECENT_AND_RELATED })).toBeTruthy();
+    expect(titlesOf()).toEqual([
+      'Robin Placeholder',
+      'Kitchen Garden (MOC)',
+      'Soil testing',
+      'Watering schedule',
+      'December, 14 2026 (Mon)',
+    ]);
+    for (const o of options()) expect(o.querySelector('[data-type-label]')).not.toBeNull();
+    expect(options().length).toBeLessThanOrEqual(12);
+    // A heading node says which note it is in.
+    expect(options()[3]!.textContent).toContain('in Soil testing');
+  });
+
+  it('starts from the query typed after [[', () => {
+    const { field } = open({ initialQuery: 'soil' });
+    expect(field).toHaveProperty('value', 'soil');
+    expect(titlesOf()[0]).toBe('Soil testing');
+  });
+
+  it('spec: Match through an alias: title with "alias: <alias>" beneath', async () => {
+    const { field, onPick } = open();
+    await userEvent.type(field, 'SN');
+    const row = options()[0]!;
+    expect(row.textContent).toContain('Sample Note');
+    expect(row.textContent).toContain('alias: SN');
+    await userEvent.click(row);
+    expect(onPick).toHaveBeenCalledWith({ id: 'n-sample', description: 'SN' });
+  });
+
+  it('picking a title match describes the link with the title', async () => {
+    const { field, onPick } = open();
+    await userEvent.type(field, 'Sample');
+    await userEvent.click(options()[0]!);
+    expect(onPick).toHaveBeenCalledWith({ id: 'n-sample', description: 'Sample Note' });
+  });
+
+  it('spec: MOC filter: only moc notes are listed', async () => {
+    const { field } = open();
+    await userEvent.click(screen.getByRole('button', { name: 'MOCs' }));
+    expect(titlesOf()).toEqual(['Kitchen Garden (MOC)', 'Pantry Shelf (MOC)']);
+    await userEvent.type(field, 'a');
+    expect(options().length).toBeGreaterThan(0);
+    expect(options().every((o) => o.textContent?.includes('MOC'))).toBe(true);
+    expect(titlesOf().every((t) => t.endsWith('(MOC)'))).toBe(true);
+  });
+
+  it('Journal chip: picking a day hands over its date ID', async () => {
+    const { onPick } = open();
+    await userEvent.click(screen.getByRole('button', { name: 'Journal' }));
+    await userEvent.click(options().find((o) => o.textContent?.includes('09 2026'))!);
+    expect(onPick).toHaveBeenCalledWith({
+      id: '2026-12-09',
+      description: 'December, 09 2026 (Wed)',
+    });
+  });
+
+  it('arrow keys move through the rows and Enter picks', async () => {
+    const { field, onPick } = open();
+    await userEvent.type(field, 'o');
+    expect(field.getAttribute('aria-activedescendant')).toBe(options()[0]!.id);
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(options()[1]!.getAttribute('aria-selected')).toBe('true');
+    expect(field.getAttribute('aria-activedescendant')).toBe(options()[1]!.id);
+    const second = titlesOf()[1];
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const picked = PICKER_NODES.find((n) => n.title === second)!;
+    expect(onPick).toHaveBeenCalledWith({ id: picked.id, description: picked.title });
+  });
+
+  it('Escape cancels without picking', async () => {
+    const { onPick, onClose } = open();
+    const dialog = screen.getByRole('dialog', { name: 'Insert link' });
+    act(() => {
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('while the index loads it says so', () => {
+    open({ nodes: null, related: [] });
+    expect(screen.getAllByText('Loading notes…').length).toBeGreaterThan(0);
+  });
+});
+
+describe('create from the picker (task 7.3)', () => {
+  it('offers "Create note “<query>”" when nothing matches', async () => {
+    const { field } = open();
+    await userEvent.type(field, 'zzqx');
+    expect(options()).toHaveLength(0);
+    expect(document.querySelector('[data-no-match]')?.textContent).toBe(
+      'No titles or aliases match “zzqx”',
+    );
+    expect(screen.getByRole('button', { name: 'Create note “zzqx”' })).toBeTruthy();
+  });
+
+  it('the default stub says creation arrives in batch 8 and inserts nothing', async () => {
+    const { field, onPick } = open();
+    await userEvent.type(field, 'zzqx');
+    await userEvent.click(screen.getByRole('button', { name: 'Create note “zzqx”' }));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', CREATE_ARRIVES);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('spec: Create from the picker: the new note is handed over as an id link', async () => {
+    const createNote = vi.fn<CreateNoteHandler>(() =>
+      Promise.resolve({ kind: 'created', id: 'new-1', title: 'Mulch depth' }),
+    );
+    const { field, onPick } = open({ createNote });
+    await userEvent.type(field, 'Mulch depth');
+    await userEvent.click(screen.getByRole('button', { name: 'Create note “Mulch depth”' }));
+    expect(createNote).toHaveBeenCalledWith('Mulch depth');
+    await vi.waitFor(() =>
+      expect(onPick).toHaveBeenCalledWith({ id: 'new-1', description: 'Mulch depth' }),
+    );
+  });
+
+  it('a cancelled creation keeps the picker open and inserts nothing', async () => {
+    const createNote = vi.fn<CreateNoteHandler>(() => Promise.resolve({ kind: 'cancelled' }));
+    const { field, onPick } = open({ createNote });
+    await userEvent.type(field, 'zzqx{Enter}');
+    expect(createNote).toHaveBeenCalledWith('zzqx');
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Create note “zzqx”' })).toBeTruthy(),
+    );
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('spec: Offline creation: disabled with "Creating notes needs a connection"', async () => {
+    setOnline(false);
+    const createNote = vi.fn<CreateNoteHandler>();
+    const { field } = open({ createNote });
+    await userEvent.type(field, 'zzqx');
+    const button = screen.getByRole('button', { name: 'Create note “zzqx”' });
+    expect(button).toHaveProperty('disabled', true);
+    expect(screen.getByText(CREATE_NEEDS_CONNECTION)).toBeTruthy();
+    expect(button.getAttribute('aria-describedby')).toBe(
+      screen.getByText(CREATE_NEEDS_CONNECTION).id,
+    );
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(createNote).not.toHaveBeenCalled();
+  });
+
+  it('with a chip, other types’ matches are pointed out', async () => {
+    const { field } = open();
+    await userEvent.click(screen.getByRole('button', { name: 'Books' }));
+    await userEvent.type(field, 'Soil');
+    expect(screen.getByText(/Other types have 1 match: choose All\./)).toBeTruthy();
+  });
+});
