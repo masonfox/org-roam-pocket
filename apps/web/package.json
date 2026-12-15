@@ -11,7 +11,7 @@
     "dev:fixtures": "tsx scripts/dev-fixtures.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts",
-    "review": "tsx scripts/review.ts"
+    "review": "node --import tsx scripts/review.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
