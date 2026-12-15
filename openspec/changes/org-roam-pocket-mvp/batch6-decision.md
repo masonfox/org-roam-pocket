@@ -582,3 +582,13 @@ verified, must survive a reload:
   whose old repro tests ran (and added load) in local full runs.
 - Review doc: step 4 has "Overlap while a save is under way" and "Not synced survives a
   reload"; questions 24 and 41 updated; new questions 45 to 48.
+- Multi-review of these fixes (3 rounds, codex reviewers and verifier, claude fixer): 14 findings
+  fixed (pending state stored on the 202 itself; leave and storage-failure retries keyed to the
+  edits actually sent; draft ownership compares every field; a line join counts on both lines;
+  StrictMode effect replay sends nothing; Discard retired once a save starts; test hardening). One
+  refuted (a 200 whose refresh failed needs no pending draft: it was pushed, and a reload reads a
+  fresh rev and text).
+- Open (design, not decided here): two editors of one note in two tabs share one draft key, so a
+  response write of one (now including the pending state stored on a 202) can overwrite the other
+  tab's newer draft. This predates these fixes (any Not synced write did it); a per-tab draft or
+  ownership token is a design choice for batch 10/11.
