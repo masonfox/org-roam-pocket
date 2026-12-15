@@ -161,11 +161,7 @@ function PickerBody({
   // Every change of query or type (back to an earlier one, or clearing the
   // field, too) makes the first row active again, as the results scroll back
   // to the top below: Enter never picks a row scrolled out of sight.
-  const [activeFor, setActiveFor] = useState(key);
-  if (activeFor !== key) {
-    setActiveFor(key);
-    setActive({ key, i: 0 });
-  }
+  if (active.key !== key) setActive({ key, i: 0 });
 
   const result = useMemo(
     () => (nodes ? pickerResults(nodes, q, filter) : { rows: [], allCount: 0 }),
@@ -187,7 +183,7 @@ function PickerBody({
     rows = result.rows.slice(0, n);
     more = rows.length < result.rows.length;
   }
-  const activeIx = active.key === key ? Math.min(active.i, Math.max(0, rows.length - 1)) : 0;
+  const activeIx = Math.min(active.i, Math.max(0, rows.length - 1));
   const noMatch = nodes !== null && q !== '' && rows.length === 0;
 
   let label: string;
