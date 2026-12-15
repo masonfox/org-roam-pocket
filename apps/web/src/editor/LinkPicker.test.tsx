@@ -261,13 +261,18 @@ describe('create from the picker (task 7.3)', () => {
 
   it('a cancelled creation keeps the picker open and inserts nothing', async () => {
     const createNote = vi.fn<CreateNoteHandler>(() => Promise.resolve({ kind: 'cancelled' }));
-    const { field, onPick } = open({ createNote });
-    await userEvent.type(field, 'zzqx{Enter}');
+    const { field, onPick, onClose } = open({ createNote });
+    await userEvent.type(field, 'zzqx');
+    // Tapped: focus leaves the field for the button while creation runs.
+    await userEvent.click(screen.getByRole('button', { name: 'Create note “zzqx”' }));
     expect(createNote).toHaveBeenCalledWith('zzqx');
     await vi.waitFor(() =>
       expect(screen.getByRole('button', { name: 'Create note “zzqx”' })).toBeTruthy(),
     );
     expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Insert link' })).toBeTruthy();
+    expect(document.activeElement).toBe(field);
   });
 
   it('a creation that ends after the picker closed, or after a new picker opened, inserts nothing', async () => {
