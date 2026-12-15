@@ -236,6 +236,29 @@ describe('editor screen', () => {
     await waitFor(() => expect(document.activeElement).toBe(view.contentDOM));
   });
 
+  it('a failed index shows the failure and Retry in the picker; Retry loads it', async () => {
+    let fail = true;
+    const api: NotesApi = {
+      ...fx.api,
+      getIndex: (signal) => (fail ? Promise.reject(new Error('offline')) : fx.api.getIndex(signal)),
+    };
+    await openEditor('Compost basics', api);
+    await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    expect(
+      await within(dialog).findByText(
+        'Could not load the note list.',
+        { selector: 'p:not([role="status"])' },
+        WAIT,
+      ),
+    ).toBeTruthy();
+    fail = false;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    expect(
+      await within(dialog).findByRole('option', { name: /Sample Garden \(MOC\)/u }, WAIT),
+    ).toBeTruthy();
+  });
+
   it('Recent and related is worked out again when the index arrives after the picker opened', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

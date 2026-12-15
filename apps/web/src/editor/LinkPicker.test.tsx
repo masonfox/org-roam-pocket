@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { popoverPlacement } from '../components/Sheet';
 import { installDialogPolyfill } from '../test-utils';
 import { CREATE_ARRIVES, CREATE_NEEDS_CONNECTION, type CreateNoteHandler } from './create-note';
-import { LinkPicker, RECENT_AND_RELATED, type LinkPickerProps } from './LinkPicker';
+import { INDEX_FAILED, LinkPicker, RECENT_AND_RELATED, type LinkPickerProps } from './LinkPicker';
 import { EDITED_TEXT, NOW, PICKER_NODES } from './picker-fixture';
 import { recentAndRelated } from './picker-model';
 
@@ -219,6 +219,17 @@ describe('link picker sheet (task 7.1)', () => {
     });
     expect(onClose).toHaveBeenCalledOnce();
     expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('when the index failed it says so and offers Retry (as Find does)', async () => {
+    const onRetryIndex = vi.fn();
+    const { field } = open({ nodes: null, related: [], indexError: true, onRetryIndex });
+    expect(screen.getByText(INDEX_FAILED, { selector: 'p:not([role="status"])' })).toBeTruthy();
+    expect(screen.getByText('Check the connection and try again.')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(INDEX_FAILED);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryIndex).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(field);
   });
 
   it('while the index loads it says so', () => {

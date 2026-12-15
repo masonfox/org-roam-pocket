@@ -131,6 +131,8 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
           tags={tags}
           onStatus={onStatus}
           index={index}
+          indexError={indexLoad.state === 'error'}
+          onRetryIndex={retryIndex}
           viewed={viewed}
           onFocused={focused}
         />

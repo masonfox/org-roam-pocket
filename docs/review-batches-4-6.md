@@ -480,3 +480,8 @@ the decision records; nothing here is decided yet.
     lists **every** note of that type A–Z (in pages of 50, as Find does), not the "Recent and
     related" rows narrowed to that type (which would be at most 12). Which do you want? _Look:_
     step 4b "Chips", MOCs with an empty search.
+62. **Note list failed to load, in the picker.** It now says Find's sentences, "Could not load the
+    note list." and "Check the connection and try again.", with a **Retry** button (focus stays in
+    the search field). Same wording for the picker, or something about linking? _Look:_ hard to
+    reach by hand (the note itself loads from the same server); see the test "a failed index shows
+    the failure and Retry in the picker" in `apps/web/src/editor/EditorScreen.test.tsx`.

@@ -103,6 +103,9 @@ export interface EditorScreenProps {
   onStatus?: (status: SyncStatus, message: string | null) => void;
   /** The index snapshot (link picker search); null while it loads. */
   index?: IndexSnapshot | null;
+  /** The snapshot request failed (and none is loaded): the picker offers Retry. */
+  indexError?: boolean;
+  onRetryIndex?: () => void;
   /** Notes opened on this device, newest first (the picker's recent rows). */
   viewed?: readonly Viewed[];
   /** Note creation from the picker (batch 8); defaults to the batch 7 stub. */
@@ -128,6 +131,8 @@ export default function EditorScreen({
   onExit,
   onStatus,
   index = null,
+  indexError = false,
+  onRetryIndex,
   viewed = NO_VIEWED,
   createNote,
   now = () => new Date(),
@@ -547,6 +552,8 @@ export default function EditorScreen({
         initialQuery={picker?.query ?? ''}
         anchor={picker?.anchor ?? null}
         nodes={indexNodes}
+        indexError={indexError}
+        {...(onRetryIndex ? { onRetryIndex } : {})}
         related={related}
         {...(createNote ? { createNote } : {})}
         onPick={pickLink}

@@ -69,6 +69,9 @@ interface NoteScreenProps {
   onStatus?: (status: SyncStatus, message: string | null) => void;
   /** The index snapshot, searched by the editor's link picker (batch 7). */
   index?: IndexSnapshot | null;
+  /** The snapshot request failed (and none is loaded): the link picker offers Retry. */
+  indexError?: boolean;
+  onRetryIndex?: () => void;
   /** Notes opened on this device, newest first (the link picker's recent rows). */
   viewed?: readonly Viewed[];
   /** Note creation from the link picker (batch 8; a stub until then). */
@@ -96,6 +99,8 @@ export function NoteScreen({
   tags = NO_TAGS,
   onStatus,
   index = null,
+  indexError = false,
+  onRetryIndex,
   viewed,
   createNote,
 }: NoteScreenProps) {
@@ -383,6 +388,8 @@ export function NoteScreen({
             onExit={exitEditor}
             {...(onStatus ? { onStatus } : {})}
             index={index}
+            indexError={indexError}
+            {...(onRetryIndex ? { onRetryIndex } : {})}
             {...(viewed ? { viewed } : {})}
             {...(createNote ? { createNote } : {})}
           />

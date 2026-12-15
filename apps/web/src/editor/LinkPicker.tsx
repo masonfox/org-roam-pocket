@@ -2,7 +2,9 @@ import { SEARCH_FILTERS, type NoteType, type SearchFilter } from '@org-roam-pock
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { IndexNode } from '../api/client';
 import { useOnline } from '../api/useOnline';
+import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
 import { Sheet, type SheetAnchor } from '../components/Sheet';
 import { TypeLabel } from '../components/TypeLabel';
@@ -18,6 +20,9 @@ import { chipType, PICKER_PAGE, pickerResults, type PickerRow } from './picker-m
 
 export const RECENT_AND_RELATED = 'Recent and related';
 export const LOADING_NOTES = 'Loading notes…';
+/** Find's wording for a failed note list (FindScreen TitlesBody). */
+export const INDEX_FAILED = 'Could not load the note list.';
+export const INDEX_FAILED_DETAIL = 'Check the connection and try again.';
 export const NO_RELATED = 'Nothing recent or related yet. Type to search titles and aliases.';
 
 /** Plural nouns for a chip's A–Z header and empty state. */
@@ -37,8 +42,11 @@ export interface LinkPickerProps {
   initialQuery?: string;
   /** Wide screens: the cursor's line box, so the popover sits at the cursor. */
   anchor?: SheetAnchor | null;
-  /** The index snapshot's nodes; null while it loads. */
+  /** The index snapshot's nodes; null while it loads (or after it failed). */
   nodes: readonly IndexNode[] | null;
+  /** The snapshot request failed: say so and offer Retry (as Find does). */
+  indexError?: boolean;
+  onRetryIndex?: () => void;
   /** "Recent and related" rows, worked out when the picker opened. */
   related: readonly PickerRow[];
   /** Note creation (batch 8); the default stub says it arrives in batch 8. */
@@ -61,6 +69,8 @@ export function LinkPicker({
   initialQuery = '',
   anchor = null,
   nodes,
+  indexError = false,
+  onRetryIndex,
   related,
   createNote = createNoteStub,
   onPick,
@@ -82,6 +92,8 @@ export function LinkPicker({
         <PickerBody
           initialQuery={initialQuery}
           nodes={nodes}
+          indexError={indexError}
+          {...(onRetryIndex ? { onRetryIndex } : {})}
           related={related}
           createNote={createNote}
           onPick={onPick}
@@ -97,11 +109,13 @@ type CreateState =
 function PickerBody({
   initialQuery,
   nodes,
+  indexError = false,
+  onRetryIndex,
   related,
   createNote,
   onPick,
 }: Required<Pick<LinkPickerProps, 'initialQuery' | 'related' | 'createNote' | 'onPick'>> &
-  Pick<LinkPickerProps, 'nodes'>) {
+  Pick<LinkPickerProps, 'nodes' | 'indexError' | 'onRetryIndex'>) {
   const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<SearchFilter>('All');
   const [active, setActive] = useState({ key: '', i: 0 });
@@ -209,7 +223,9 @@ function PickerBody({
   }, [activeIx, id]);
   const listId = `${id}-list`;
   const announce = !nodes
-    ? LOADING_NOTES
+    ? indexError
+      ? INDEX_FAILED
+      : LOADING_NOTES
     : noMatch
       ? `No titles or aliases match “${q}”`
       : showRelated
@@ -280,7 +296,27 @@ function PickerBody({
       <p role="status" className="sr-only">
         {announce}
       </p>
-      {!nodes ? (
+      {!nodes && indexError ? (
+        <EmptyState
+          message={INDEX_FAILED}
+          detail={INDEX_FAILED_DETAIL}
+          {...(onRetryIndex
+            ? {
+                action: (
+                  <Button
+                    onClick={() => {
+                      onRetryIndex();
+                      // The button goes away while the list loads: keep focus in the field.
+                      input.current?.focus();
+                    }}
+                  >
+                    Retry
+                  </Button>
+                ),
+              }
+            : {})}
+        />
+      ) : !nodes ? (
         <p className="type-ui m-0 py-2 text-muted">{LOADING_NOTES}</p>
       ) : (
         <section aria-labelledby={`${id}-label`}>
