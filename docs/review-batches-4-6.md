@@ -227,8 +227,8 @@ each, so there is something recent.
       it: the note gets `[[id:bbbbbbbb-…-000000000002][Pat S.]]` (the alias is the description).
 - [ ] **Title pick**: pick a row found by its title: `[[id:…][<title>]]`, cursor right after
       `]]`, keyboard still up (phone).
-- [ ] **Chips**: tap **MOCs**: only maps (A–Z with an empty search). Try People, Notes, Books and
-      Journal too.
+- [ ] **Chips**: tap **MOCs**: only maps (A–Z with an empty search: the whole type, not the
+      recent rows; see question 61). Try People, Notes, Books and Journal too.
 - [ ] **Journal day**: Journal chip, pick **December, 10 2026 (Thu)**: the link is
       `[[id:2026-12-10][December, 10 2026 (Thu)]]` (linked by its date ID).
 - [ ] **`[[` replaces, not duplicates**: type `see [[`, then `compost` in the picker and pick:
@@ -476,3 +476,7 @@ the decision records; nothing here is decided yet.
 60. **Brackets in titles.** A title ending in `]` or containing `]]` is written the way Emacs'
     `org-link-make-string` writes it (an invisible zero-width space after the `]`), so the link
     stays valid. OK to match Emacs here? _Look:_ unit tests in `apps/web/src/editor/link-insert.test.ts`.
+61. **A chip with an empty search.** Tapping People, MOCs, Notes, Books or Journal before typing
+    lists **every** note of that type A–Z (in pages of 50, as Find does), not the "Recent and
+    related" rows narrowed to that type (which would be at most 12). Which do you want? _Look:_
+    step 4b "Chips", MOCs with an empty search.

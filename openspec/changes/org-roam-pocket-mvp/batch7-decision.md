@@ -139,7 +139,7 @@ route and no proxy change**; `npm run review` saves inserted links through the e
 `npm run dev:fixtures` shows the picker read-only (saves are refused as before). The checklist is
 section 4b of `docs/review-batches-4-6.md`, questions 49 to 60.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 60)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 61)
 
 1. What "recently opened" counts (now: any note opened in the app, the Recent store; edited note
    left out).
@@ -155,6 +155,8 @@ section 4b of `docs/review-batches-4-6.md`, questions 49 to 60.
 10. Dialog/popover from 768 px (spec's desktop layout is 1024 px).
 11. Wording (title, headers, empty and error sentences; `alias:` vs Find's `aka`).
 12. Bracket escaping as Emacs' `org-link-make-string` (zero-width space in descriptions).
+13. A chip with an empty query lists the whole type A–Z (uncapped, pages of 50, as Find) rather
+    than filtering the at most 12 "Recent and related" rows to that type (review finding spec-4).
 
 ## Decision log
 
