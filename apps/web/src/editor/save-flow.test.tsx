@@ -609,7 +609,8 @@ describe('a pending save across reload (C07)', () => {
    * on the server's clone, not pushed), then "reloads": the editor unmounts
    * (its leave runs, still unreachable) and the note is opened again. Returns
    * the new editor, its restore result, the remote head before the save
-   * (`head`), and a function that brings the remote back.
+   * (`head`), the API calls the new editor starts (`apiCalls`), and a
+   * function that brings the remote back.
    */
   async function reloadAfter202(title: string, api: NotesApi = fx.api) {
     const first = await open(title, api);
@@ -628,14 +629,26 @@ describe('a pending save across reload (C07)', () => {
       expect(first.flow().status.kind).toBe('not-synced');
       cleanup();
       fx.calls.length = 0;
-      const again = await open(title);
+      const apiCalls: string[] = [];
+      const recording: NotesApi = {
+        ...fx.api,
+        getNote(...a) {
+          apiCalls.push('GET');
+          return fx.api.getNote(...a);
+        },
+        saveNote(...a) {
+          apiCalls.push('POST');
+          return fx.api.saveNote(...a);
+        },
+      };
+      const again = await open(title, recording);
       // The server serves its own unpushed commit: the same text as the draft.
       expect(again.note.text).toBe(typed);
       let found!: ReturnType<SaveFlow['restoreDraft']>;
       act(() => {
         found = again.flow().restoreDraft(again.note);
       });
-      return { ...again, found, typed, head, unpark, note: first.note };
+      return { ...again, found, typed, head, apiCalls, unpark, note: first.note };
     } catch (e) {
       unpark();
       throw e;
@@ -656,6 +669,7 @@ describe('a pending save across reload (C07)', () => {
       r.unpark();
       await act(() => vi.advanceTimersByTime(20_000));
       await act(() => window.dispatchEvent(new Event('online')));
+      expect(r.apiCalls).toEqual([]);
       expect(posts()).toHaveLength(0);
       expect(await fx.remoteHead()).toBe(r.head);
       // An explicit Save pushes it.
@@ -699,6 +713,7 @@ describe('a pending save across reload (C07)', () => {
       r.unpark();
       await act(() => vi.advanceTimersByTime(20_000));
       await act(() => window.dispatchEvent(new Event('online')));
+      expect(r.apiCalls).toEqual([]);
       expect(posts()).toHaveLength(0);
       expect(await fx.remoteHead()).toBe(r.head);
       expect(readDraft(localStorage, r.note.id)?.unverified).toBeDefined();
