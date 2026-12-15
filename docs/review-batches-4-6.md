@@ -274,9 +274,14 @@ the decision records; nothing here is decided yet.
 27. **Drafts in localStorage** (survives a reload; written synchronously before iOS suspends the
     page) rather than IndexedDB as design D7 names for the offline queue. OK?
     _Look:_ dev tools → Application → Local Storage → `orp-draft:<id>`.
-28. **Large notes on leave.** A save when leaving a note with more than 60 KB of text relies on the
-    draft (the browser's keepalive limit) and finishes next time. OK? _Look:_ not reachable with
-    the fixtures; code in `apps/web/src/editor/useSaveFlow.ts`.
+28. **Large notes on leave.** Leaving a note writes the draft, then starts a save. When the save
+    request (the note text as JSON with its base revision and device name, counted in UTF-8 bytes,
+    so accented letters and emoji count more than once) is over 60 KiB, it cannot use `keepalive`
+    (the browser's 64 KiB limit) and is sent as an ordinary request, which the browser may cut off
+    as the page goes away. If it is cut off, the text is not lost: the next time the note opens it
+    comes back as a restored draft, which is saved only by **Save** or by typing (question 41),
+    never on its own. OK? _Look:_ not reachable with the fixtures; code in
+    `apps/web/src/editor/useSaveFlow.ts` (`leave`, `KEEPALIVE_MAX_BYTES`).
 29. **Wording.** The conflict placeholder, "Unsaved changes from …", "This draft was started from a
     version the server no longer has.", the storage-full message, "ID locked", "Link picker
     arrives in batch 7". _Look:_ Edit and the steps above.
