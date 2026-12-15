@@ -464,6 +464,47 @@ describe('a pending save across reload (C07)', () => {
     expect(b.saves[0]?.body).toEqual({ text: TEXT_A, baseRev: 'r2', device: 'Browser' });
   });
 
+  it('200 with a failed refresh, an undo, Done failing to verify, reopen, Save: the undo is sent on that commit', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage);
+    a.type(TEXT_A);
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    a.gets[0]!.reject(new TypeError('Failed to fetch'));
+    await done;
+    // Undo the saved change and add a paragraph; Done cannot verify r2.
+    const undone = NOTE.text + 'new paragraph\n';
+    a.type(undone);
+    const again = a.ctl.saveNow();
+    await tick();
+    a.gets[1]!.reject(new TypeError('Failed to fetch'));
+    await again;
+    expect(a.saves).toHaveLength(1);
+    a.ctl.dispose();
+    expect(readDraft(storage, NOTE.id)).toMatchObject({
+      text: undone,
+      baseRev: 'r1',
+      unverified: { rev: 'r2', sent: TEXT_A },
+    });
+    // Reopen: the server has r2 (TEXT_A). Save refreshes first, so the undo
+    // is sent on r2 (never merged on r1, which would bring TEXT_A back).
+    const b = editor(storage, { ...NOTE, rev: 'r2', text: TEXT_A });
+    expect(b.ctl.restoreDraft().kind).toBe('restore');
+    b.ed.text = undone;
+    const save = b.ctl.saveNow();
+    await tick();
+    b.gets[0]!.resolve(b.fresh('r2', TEXT_A));
+    await tick();
+    expect(b.saves[0]?.body).toEqual({ text: undone, baseRev: 'r2', device: 'Browser' });
+    b.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r3', changed: true });
+    await tick();
+    b.gets[1]!.resolve(b.fresh('r3', undone));
+    await save;
+    expect(b.ed.text).toBe(undone);
+    expect(readDraft(storage, NOTE.id)).toBeNull();
+  });
+
   it('an ordinary untouched restored draft is still not sent on leaving', async () => {
     const storage = memoryStorage();
     writeDraft(storage, {
