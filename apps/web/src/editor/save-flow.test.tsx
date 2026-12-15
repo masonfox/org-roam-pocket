@@ -16,6 +16,7 @@ import { readDraft, writeDraft } from './drafts';
 import {
   foldRemote,
   OFFLINE_MESSAGE,
+  PENDING_MESSAGE,
   UNKNOWN_BASE_MESSAGE,
   useSaveFlow,
   type SaveFlow,
@@ -598,6 +599,114 @@ describe('failures keep the draft (AC16)', () => {
     } finally {
       cleanup();
       await ro.close();
+    }
+  });
+});
+
+describe('a pending save across reload (C07)', () => {
+  /**
+   * Saves an edit of `title` while the remote is unreachable (202: committed
+   * on the server's clone, not pushed), then "reloads": the editor unmounts
+   * (its leave runs, still unreachable) and the note is opened again. Returns
+   * the new editor, its restore result, and a function that brings the
+   * remote back.
+   */
+  async function reloadAfter202(title: string, api: NotesApi = fx.api) {
+    const first = await open(title, api);
+    await first.type(first.ed.text.replace('no-dig', 'no-dig (leaf mould)'));
+    const typed = first.ed.text;
+    const parked = `${fx.remote.bare}.away`;
+    renameSync(fx.remote.bare, parked);
+    let back = false;
+    const unpark = () => {
+      if (!back) renameSync(parked, fx.remote.bare);
+      back = true;
+    };
+    try {
+      await act(() => first.flow().saveNow());
+      expect(first.flow().status.kind).toBe('not-synced');
+      cleanup();
+      fx.calls.length = 0;
+      const again = await open(title);
+      // The server serves its own unpushed commit: the same text as the draft.
+      expect(again.note.text).toBe(typed);
+      let found!: ReturnType<SaveFlow['restoreDraft']>;
+      act(() => {
+        found = again.flow().restoreDraft(again.note);
+      });
+      return { ...again, found, typed, unpark, note: first.note };
+    } catch (e) {
+      unpark();
+      throw e;
+    }
+  }
+
+  it('after a 202: restored as Not synced, not deleted, not retried silently; Save pushes it', async () => {
+    const r = await reloadAfter202('Raised bed layout');
+    try {
+      expect(r.found.kind).toBe('restore');
+      if (r.found.kind !== 'restore') return;
+      r.ed.text = r.found.draft.text;
+      expect(r.ed.text).toBe(r.typed);
+      expect(r.flow().status.kind).toBe('not-synced');
+      expect(r.flow().message).toBe(PENDING_MESSAGE);
+      expect(readDraft(localStorage, r.note.id)).toMatchObject({ text: r.typed, notSynced: true });
+      // No silent retry: no idle save, none on online.
+      r.unpark();
+      await act(() => vi.advanceTimersByTime(20_000));
+      await act(() => window.dispatchEvent(new Event('online')));
+      expect(posts()).toHaveLength(0);
+      expect(await remoteText(r.note.file)).not.toContain('leaf mould');
+      // An explicit Save pushes it.
+      await act(() => r.flow().saveNow());
+      expect(posts()).toHaveLength(1);
+      expect(r.flow().status.kind).toBe('saved');
+      expect(await remoteText(r.note.file)).toBe(r.typed.trimEnd());
+      expect(readDraft(localStorage, r.note.id)).toBeNull();
+    } finally {
+      r.unpark();
+    }
+  });
+
+  it('after a 202 whose commit could not be verified: the same', async () => {
+    let failGet = false;
+    const api: NotesApi = {
+      ...fx.api,
+      async getNote(...a) {
+        if (failGet) {
+          failGet = false;
+          throw new TypeError('Failed to fetch');
+        }
+        return fx.api.getNote(...a);
+      },
+    };
+    const wrapped: NotesApi = {
+      ...api,
+      async saveNote(...a) {
+        const res = await fx.api.saveNote(...a);
+        failGet = true; // the refresh after this save fails
+        return res;
+      },
+    };
+    const r = await reloadAfter202('Raised bed layout', wrapped);
+    try {
+      expect(r.found.kind).toBe('restore');
+      if (r.found.kind !== 'restore') return;
+      expect(r.found.draft.unverified?.sent).toBe(r.typed);
+      r.ed.text = r.found.draft.text;
+      expect(r.flow().status.kind).toBe('not-synced');
+      r.unpark();
+      await act(() => vi.advanceTimersByTime(20_000));
+      await act(() => window.dispatchEvent(new Event('online')));
+      expect(posts()).toHaveLength(0);
+      expect(readDraft(localStorage, r.note.id)?.unverified).toBeDefined();
+      await act(() => r.flow().saveNow());
+      expect(posts()).toHaveLength(1);
+      expect(r.flow().status.kind).toBe('saved');
+      expect(await remoteText(r.note.file)).toBe(r.typed.trimEnd());
+      expect(readDraft(localStorage, r.note.id)).toBeNull();
+    } finally {
+      r.unpark();
     }
   });
 });

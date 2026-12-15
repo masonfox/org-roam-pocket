@@ -8,7 +8,7 @@ import { Text } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { NoteResponse, SaveRequest, SaveResult } from '../api/client';
 import { readDraft, writeDraft, type DraftStorage } from './drafts';
-import { SaveController, type SaveFlowNote } from './useSaveFlow';
+import { PENDING_MESSAGE, SaveController, type SaveFlowNote } from './useSaveFlow';
 
 const NOTE: SaveFlowNote = {
   id: 'note-1',
@@ -389,5 +389,128 @@ describe('overlapping edits during a save (C03)', () => {
     expect(a.ed.text).toBe('A (typed)\nblue\nz (typed)\n');
     expect(a.ctl.getState().status.kind).toBe('saved');
     expect(readDraft(storage, NOTE.id)).toMatchObject({ baseRev: 'r2', text: a.ed.text });
+  });
+});
+
+describe('a pending save across reload (C07)', () => {
+  /** Saves one change answered 202 (`rev` r2); `refresh` answers its refresh. */
+  async function pending202(
+    storage: DraftStorage,
+    refresh: (a: ReturnType<typeof editor>) => void,
+  ) {
+    const a = editor(storage);
+    a.type('alpha\nbeta (A)\ngamma\n');
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'not-synced', rev: 'r2', message: 'not pushed' });
+    await tick();
+    refresh(a);
+    await done;
+    expect(a.ctl.getState().status.kind).toBe('not-synced');
+    a.ctl.dispose();
+    return a;
+  }
+  const TEXT_A = 'alpha\nbeta (A)\ngamma\n';
+
+  it('202, unverified commit (its refresh failed): reopened as Not synced, nothing sent until Save, which refreshes first', async () => {
+    const storage = memoryStorage();
+    await pending202(storage, (a) => a.gets[0]!.reject(new TypeError('Failed to fetch')));
+    expect(readDraft(storage, NOTE.id)).toMatchObject({
+      text: TEXT_A,
+      baseRev: 'r1',
+      notSynced: true,
+      unverified: { rev: 'r2', sent: TEXT_A },
+    });
+    // Reload: the server serves its own unpushed commit, same text as the draft.
+    const b = editor(storage, { ...NOTE, rev: 'r2', text: TEXT_A });
+    const found = b.ctl.restoreDraft();
+    expect(found.kind).toBe('restore');
+    b.ed.text = TEXT_A;
+    expect(b.ctl.getState()).toMatchObject({
+      status: { kind: 'not-synced' },
+      message: PENDING_MESSAGE,
+      readOnly: false,
+    });
+    b.ctl.onOnline();
+    await tick();
+    expect(b.saves).toHaveLength(0);
+    expect(b.gets).toHaveLength(0);
+    expect(readDraft(storage, NOTE.id)?.notSynced).toBe(true);
+    // An explicit Save: refresh first (the commit is verified), then sent on it.
+    const save = b.ctl.saveNow();
+    await tick();
+    expect(b.gets).toHaveLength(1);
+    b.gets[0]!.resolve(b.fresh('r2', TEXT_A));
+    await tick();
+    expect(b.saves[0]?.body).toEqual({ text: TEXT_A, baseRev: 'r2', device: 'Browser' });
+    b.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: false });
+    await tick();
+    b.gets[1]!.resolve(b.fresh('r2', TEXT_A));
+    await save;
+    expect(b.ctl.getState().status.kind).toBe('saved');
+    expect(readDraft(storage, NOTE.id)).toBeNull();
+  });
+
+  it('202, verified commit: reopened as Not synced; leaving (a normal trigger) retries it', async () => {
+    const storage = memoryStorage();
+    await pending202(storage, (a) => a.gets[0]!.resolve(a.fresh('r2', TEXT_A)));
+    expect(readDraft(storage, NOTE.id)).toMatchObject({ baseRev: 'r2', notSynced: true });
+    expect(readDraft(storage, NOTE.id)?.unverified).toBeUndefined();
+    const b = editor(storage, { ...NOTE, rev: 'r2', text: TEXT_A });
+    expect(b.ctl.restoreDraft().kind).toBe('restore');
+    b.ed.text = TEXT_A;
+    expect(b.ctl.getState().status.kind).toBe('not-synced');
+    void b.ctl.leave();
+    await tick();
+    expect(b.saves[0]?.body).toEqual({ text: TEXT_A, baseRev: 'r2', device: 'Browser' });
+  });
+
+  it('an ordinary untouched restored draft is still not sent on leaving', async () => {
+    const storage = memoryStorage();
+    writeDraft(storage, {
+      v: 1,
+      noteId: NOTE.id,
+      file: NOTE.file,
+      baseRev: 'r1',
+      baseText: NOTE.text,
+      text: TEXT_A,
+      updatedAt: 0,
+    });
+    const b = editor(storage);
+    expect(b.ctl.restoreDraft().kind).toBe('restore');
+    b.ed.text = TEXT_A;
+    expect(b.ctl.getState().status.kind).toBe('saved');
+    await b.ctl.leave();
+    expect(b.saves).toHaveLength(0);
+  });
+});
+
+describe('leaving after a failed save (C18)', () => {
+  it('does not send the same save again; typing since makes leaving save', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage);
+    a.type('alpha\nbeta (A)\ngamma\n');
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'offline' });
+    await done;
+    expect(a.ctl.getState().status.kind).toBe('not-synced');
+    // Done went to Read; the unmount leaves.
+    await a.ctl.leave();
+    expect(a.saves).toHaveLength(1);
+    expect(readDraft(storage, NOTE.id)).toMatchObject({ text: a.ed.text, notSynced: true });
+    a.type('alpha\nbeta (B)\ngamma\n');
+    void a.ctl.leave();
+    await tick();
+    expect(a.saves).toHaveLength(2);
+  });
+
+  it('online still retries it', async () => {
+    const a = editor(memoryStorage());
+    a.type('alpha\nbeta (A)\ngamma\n');
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'offline' });
+    await done;
+    a.ctl.onOnline();
+    await tick();
+    expect(a.saves).toHaveLength(2);
   });
 });

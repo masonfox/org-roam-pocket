@@ -23,6 +23,18 @@ export interface Draft {
   updatedAt: number;
   /** Set when a save of this draft came back as a conflict. */
   conflictId?: string;
+  /**
+   * Set while a save is owed that did not reach the remote (Not synced: 202
+   * committed but not pushed, offline, refused). Such a draft is never deleted
+   * as identical on opening (review decision C07).
+   */
+  notSynced?: true;
+  /**
+   * A commit a save made (`rev`, from the text `sent`) that no refresh has
+   * served yet: the next save refreshes first and is never sent on an older
+   * base. Kept on opening like `notSynced`.
+   */
+  unverified?: { rev: string; sent: string };
 }
 
 /** The part of `Storage` drafts need (injectable for tests). */
@@ -41,6 +53,12 @@ export function defaultStorage(): DraftStorage | null {
   }
 }
 
+function isUnverified(v: unknown): v is { rev: string; sent: string } {
+  if (!v || typeof v !== 'object') return false;
+  const u = v as Record<string, unknown>;
+  return typeof u.rev === 'string' && typeof u.sent === 'string';
+}
+
 function isDraft(v: unknown, noteId: string): v is Draft {
   if (!v || typeof v !== 'object') return false;
   const d = v as Record<string, unknown>;
@@ -52,7 +70,9 @@ function isDraft(v: unknown, noteId: string): v is Draft {
     typeof d.baseText === 'string' &&
     typeof d.text === 'string' &&
     typeof d.updatedAt === 'number' &&
-    (d.conflictId === undefined || typeof d.conflictId === 'string')
+    (d.conflictId === undefined || typeof d.conflictId === 'string') &&
+    (d.notSynced === undefined || d.notSynced === true) &&
+    (d.unverified === undefined || isUnverified(d.unverified))
   );
 }
 
@@ -168,10 +188,17 @@ export type DraftRestore =
   | { kind: 'identical' }
   | { kind: 'restore'; draft: Draft };
 
+/** True when the draft carries a save not yet known to have reached the remote. */
+export function isPending(draft: Draft): boolean {
+  return draft.notSynced === true || draft.unverified !== undefined;
+}
+
 /**
  * On opening a note: a draft whose text equals the server text is deleted
- * silently; any other draft is offered for restoring (whatever its base, so
- * the server's three-way merge decides on save).
+ * silently, unless its save is still pending (`isPending`: after a 202 the
+ * server serves its own unpushed commit, so equal text proves nothing);
+ * any other draft is offered for restoring (whatever its base, so the
+ * server's three-way merge decides on save).
  */
 export function classifyDraft(
   storage: DraftStorage | null,
@@ -179,7 +206,7 @@ export function classifyDraft(
 ): DraftRestore {
   const draft = readDraft(storage, note.id);
   if (!draft) return { kind: 'none' };
-  if (draft.text === note.text && draft.conflictId === undefined) {
+  if (draft.text === note.text && draft.conflictId === undefined && !isPending(draft)) {
     deleteDraft(storage, note.id);
     return { kind: 'identical' };
   }

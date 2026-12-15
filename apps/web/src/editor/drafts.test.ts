@@ -78,6 +78,27 @@ describe('draft storage', () => {
     writeDraft(localStorage, draft('two\n'));
     expect(classifyDraft(localStorage, NOTE)).toEqual({ kind: 'restore', draft: draft('two\n') });
   });
+
+  it('C07: a draft whose save is pending is kept even when it equals the server text', () => {
+    const notSynced = draft(NOTE.text, { notSynced: true });
+    writeDraft(localStorage, notSynced);
+    expect(readDraft(localStorage, NOTE.id)).toEqual(notSynced);
+    expect(classifyDraft(localStorage, NOTE)).toEqual({ kind: 'restore', draft: notSynced });
+    const unverified = draft(NOTE.text, { unverified: { rev: 'b'.repeat(40), sent: NOTE.text } });
+    writeDraft(localStorage, unverified);
+    expect(classifyDraft(localStorage, NOTE)).toEqual({ kind: 'restore', draft: unverified });
+    expect(readDraft(localStorage, NOTE.id)).toEqual(unverified);
+  });
+
+  it('C07: malformed pending fields make the draft unreadable', () => {
+    localStorage.setItem(draftKey(NOTE.id), JSON.stringify({ ...draft('x'), notSynced: 'yes' }));
+    expect(readDraft(localStorage, NOTE.id)).toBeNull();
+    localStorage.setItem(
+      draftKey(NOTE.id),
+      JSON.stringify({ ...draft('x'), unverified: { rev: 1 } }),
+    );
+    expect(readDraft(localStorage, NOTE.id)).toBeNull();
+  });
 });
 
 describe('draft writer', () => {

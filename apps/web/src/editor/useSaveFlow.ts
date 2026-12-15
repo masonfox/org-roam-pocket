@@ -18,6 +18,7 @@ import {
   createDraftWriter,
   defaultStorage,
   deleteDraft,
+  isPending,
   readDraft,
   type Draft,
   type DraftRestore,
@@ -35,6 +36,8 @@ export const OFFLINE_MESSAGE = 'No connection. Your text is kept on this device.
 export const UNKNOWN_BASE_MESSAGE =
   'This draft was started from a version the server no longer has.';
 export const STORAGE_MESSAGE = 'This device could not keep a draft copy. Saving now.';
+/** A restored draft whose save had not reached the remote (C07). */
+export const PENDING_MESSAGE = 'This change has not synced yet. Save sends it again.';
 
 // --- folding server text back in -------------------------------------------
 
@@ -173,6 +176,19 @@ export class SaveController {
   private needsRetry = false;
   /** A restored draft waits for typing or an explicit save. */
   private restoredIdle = false;
+  /**
+   * The restored draft carries a save still owed (C07): leaving retries it,
+   * unlike an ordinary untouched restored draft; idle and `online` do not.
+   */
+  private restoredPending = false;
+  /** Document changes so far (`onChange`). */
+  private edits = 0;
+  /**
+   * `edits` when the last save ended Not synced; null after a success. Leaving
+   * does not repeat that save while nothing was typed since (C18: Done ending
+   * in 202, 403 or offline, then the unmount, sent it twice).
+   */
+  private failedAt: number | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<void> | null = null;
   private queued = false;
@@ -243,6 +259,8 @@ export class SaveController {
       text,
       updatedAt: this.now(),
       ...(conflictId === null ? {} : { conflictId }),
+      ...(this.needsRetry ? { notSynced: true as const } : {}),
+      ...(this.unverified ? { unverified: { ...this.unverified } } : {}),
     };
   };
 
@@ -267,6 +285,7 @@ export class SaveController {
   /** Every document change (not the ones `applyRemote` makes). */
   onChange(): void {
     if (this.state.readOnly) return;
+    this.edits++;
     this.restoredIdle = false;
     this.writer.schedule(this.buildDraft);
     this.clearIdle();
@@ -287,12 +306,16 @@ export class SaveController {
   /**
    * Leaving the note (route change, Back, Read, unmount, page hidden): flush
    * the draft synchronously and start a save, with `keepalive` when the body
-   * is small enough. A restored draft nobody touched stays a draft.
+   * is small enough. A restored draft nobody touched stays a draft (unless
+   * its save is still owed, C07), and a save that just ended Not synced is
+   * not repeated while nothing was typed since (C18).
    */
   leave(): Promise<void> {
     this.clearIdle();
     if (this.writer.pending || this.dirty) this.persistNow();
-    if (this.restoredIdle || this.state.conflictId !== null || !this.dirty) {
+    const untouched = this.restoredIdle && !this.restoredPending;
+    const justFailed = this.failedAt === this.edits;
+    if (untouched || justFailed || this.state.conflictId !== null || !this.dirty) {
       return this.inFlight ?? Promise.resolve();
     }
     const body = JSON.stringify({
@@ -396,6 +419,7 @@ export class SaveController {
 
   private notSynced(message: string): void {
     this.needsRetry = true;
+    this.failedAt = this.edits;
     this.set({ status: { kind: 'not-synced' }, message });
     this.persistNow();
   }
@@ -480,6 +504,7 @@ export class SaveController {
 
   private markSaved(): void {
     this.needsRetry = false;
+    this.failedAt = null;
     this.set({ status: { kind: 'saved' }, message: null });
     if (this.deps.getText() === this.savedText) {
       this.writer.cancel();
@@ -511,10 +536,10 @@ export class SaveController {
   }
 
   /**
-   * On opening the note: an identical draft is deleted silently; any other
-   * draft becomes the base of this flow (its original `baseRev`, so the
-   * server's three-way merge decides) and waits for typing or `saveNow`.
-   * The caller then shows `draft.text` in the editor.
+   * On opening the note: an identical draft is deleted silently (unless its
+   * save is pending); any other draft becomes the base of this flow (its
+   * original `baseRev`, so the server's three-way merge decides) and waits
+   * for typing or `saveNow`. The caller then shows `draft.text` in the editor.
    */
   restoreDraft(note: { id: string; text: string } = this.note): DraftRestore {
     const found = classifyDraft(this.storage, note);
@@ -538,6 +563,14 @@ export class SaveController {
         readOnly: true,
         conflictId: draft.conflictId,
       });
+    } else if (isPending(draft)) {
+      // C07: a save that had not reached the remote is owed again (even with
+      // the same text), after a refresh first when its commit is unverified.
+      // Not sent until Save, Done, typing (idle) or leaving.
+      this.needsRetry = true;
+      this.unverified = draft.unverified ? { ...draft.unverified } : null;
+      this.restoredPending = true;
+      this.set({ status: { kind: 'not-synced' }, message: PENDING_MESSAGE });
     }
   }
 
@@ -554,7 +587,10 @@ export class SaveController {
     this.base = { rev: server.rev, text: server.text };
     this.savedText = server.text;
     this.needsRetry = false;
+    this.failedAt = null;
+    this.unverified = null;
     this.restoredIdle = false;
+    this.restoredPending = false;
     this.set(INITIAL);
   }
 
