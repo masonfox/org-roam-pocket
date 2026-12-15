@@ -11,7 +11,7 @@ import { REMOTE, fileIdLockRanges, idLock } from './id-lock';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
 
-const ID = ':ID:       cccccccc-0000-4000-8000-000000000001';
+const ID = ':ID:       cccccccc-0000-4000-8000-0000000001';
 const ALIASES = ':ROAM_ALIASES: "Sample alias"';
 const DRAWER = `:PROPERTIES:\n${ID}\n${ALIASES}\n:END:\n`;
 const DOC =
@@ -21,7 +21,7 @@ const DOC =
   'Body line with words.\n' +
   '* Heading\n' +
   ':PROPERTIES:\n' +
-  ':ID:       cccccccc-0000-4000-8000-000000000002\n' +
+  ':ID:       cccccccc-0000-4000-8000-0000000002\n' +
   ':END:\n' +
   'Heading body.\n';
 
@@ -190,7 +190,7 @@ describe('ID lock', () => {
 
   it('heading-level IDs are not locked', () => {
     const v = makeView(DOC);
-    const headingId = DOC.indexOf('cccccccc-0000-4000-8000-000000000002');
+    const headingId = DOC.indexOf('cccccccc-0000-4000-8000-0000000002');
     type(v, headingId, 'x');
     expect(text(v)).toBe(DOC.slice(0, headingId) + 'x' + DOC.slice(headingId));
   });
@@ -244,7 +244,7 @@ describe('ID lock', () => {
       annotations: REMOTE.of(true),
     });
     expect(text(v)).toBe(
-      DOC.replace('cccccccc-0000-4000-8000-000000000001', 'dddddddd-0000-4000-8000-000000000001'),
+      DOC.replace('cccccccc-0000-4000-8000-0000000001', 'dddddddd-0000-4000-8000-0000000001'),
     );
     // The label follows the new text.
     expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(1);

@@ -25,7 +25,7 @@ function labels(line: string, state: OrgLineState = initialOrgLineState()): stri
 const FIXTURE_LINES: [string, string[][]][] = [
   // headings.org
   [':PROPERTIES:', [[':PROPERTIES:', 'drawer']]],
-  [':ID:       aaaaaaaa-0000-4000-8000-000000000030', [[':ID:', 'property']]],
+  [':ID:       aaaaaaaa-0000-4000-8000-0000000030', [[':ID:', 'property']]],
   [':END:', [[':END:', 'drawer']]],
   ['#+title: Heading edge cases', [['#+title:', 'keyword']]],
   ['#+filetags: :alpha:', [['#+filetags:', 'keyword']]],
@@ -99,10 +99,10 @@ const FIXTURE_LINES: [string, string[][]][] = [
     ],
   ],
   [
-    'Two links [[id:aaaaaaaa-0000-4000-8000-000000000020]] and [[id:aaaaaaaa-0000-4000-8000-000000000020]] on one line.',
+    'Two links [[id:aaaaaaaa-0000-4000-8000-0000000020]] and [[id:aaaaaaaa-0000-4000-8000-0000000020]] on one line.',
     [
-      ['[[id:aaaaaaaa-0000-4000-8000-000000000020]]', 'link'],
-      ['[[id:aaaaaaaa-0000-4000-8000-000000000020]]', 'link'],
+      ['[[id:aaaaaaaa-0000-4000-8000-0000000020]]', 'link'],
+      ['[[id:aaaaaaaa-0000-4000-8000-0000000020]]', 'link'],
     ],
   ],
   // drawers.org
@@ -127,10 +127,10 @@ const FIXTURE_LINES: [string, string[][]][] = [
     ],
   ],
   [
-    '#+parent: [[id:bbbbbbbb-0000-4000-8000-000000000001][Sample Garden (MOC)]]',
+    '#+parent: [[id:bbbbbbbb-0000-4000-8000-0000000001][Sample Garden (MOC)]]',
     [
       ['#+parent:', 'keyword'],
-      ['[[id:bbbbbbbb-0000-4000-8000-000000000001][Sample Garden (MOC)]]', 'link'],
+      ['[[id:bbbbbbbb-0000-4000-8000-0000000001][Sample Garden (MOC)]]', 'link'],
     ],
   ],
   [
