@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { commitInfo, git } from '../../../api/test/bare-remote';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
 import type { NoteResponse, NotesApi, SaveResult } from '../api/client';
-import { readDraft, writeDraft } from './drafts';
+import { readDraft, writeDraft, type Draft } from './drafts';
 import {
   foldRemote,
   OFFLINE_MESSAGE,
@@ -778,6 +778,66 @@ describe('a pending save across reload (C07)', () => {
     expect(sent).toEqual([]);
     await act(() => Promise.resolve());
     expect(sent).toEqual(['B\n']);
+  });
+
+  it('r2-correctness-1: StrictMode replay sends nothing when storage fails; leave rules still apply', async () => {
+    const note = { id: 'strict-full', file: 'strict.org', rev: 'r1', text: 'A\n' };
+    const sent: string[] = [];
+    const api: Pick<NotesApi, 'saveNote' | 'getNote'> = {
+      saveNote: (_id, body) => {
+        sent.push(body.text);
+        return new Promise<SaveResult>(() => undefined);
+      },
+      getNote: () => new Promise<NoteResponse>(() => undefined),
+    };
+    // Reads work, every write fails (quota).
+    const storage = {
+      getItem: (k: string) => localStorage.getItem(k),
+      setItem: () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      },
+      removeItem: (k: string) => localStorage.removeItem(k),
+    };
+    const mount = (draft: Draft) =>
+      renderHook(
+        () => {
+          const flow = useSaveFlow({
+            api,
+            note,
+            getText: () => draft.text,
+            applyRemote: () => undefined,
+            storage,
+            device: 'Browser',
+          });
+          // eslint-disable-next-line react-hooks/exhaustive-deps
+          useEffect(() => flow.adoptDraft(draft), []);
+          return flow;
+        },
+        { wrapper: StrictMode },
+      );
+    const base = {
+      v: 1 as const,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      updatedAt: 42,
+    };
+    // A pending draft: nothing sent on mount, the real unmount sends it.
+    const pending = mount({ ...base, text: 'B\n', notSynced: true });
+    await act(() => Promise.resolve());
+    expect(sent).toEqual([]);
+    pending.unmount();
+    await act(() => Promise.resolve());
+    expect(sent).toEqual(['B\n']);
+    // An ordinary untouched restored draft: never sent, not even on unmount.
+    sent.length = 0;
+    const plain = mount({ ...base, text: 'C\n' });
+    await act(() => Promise.resolve());
+    expect(sent).toEqual([]);
+    plain.unmount();
+    await act(() => Promise.resolve());
+    expect(sent).toEqual([]);
   });
 });
 

@@ -224,6 +224,8 @@ export class SaveController {
   private queued = false;
   /** The last draft this controller wrote (or restored): what it may delete. */
   private ownDraft: Draft | null = null;
+  /** True during `flushDraft`: a storage failure then starts no save. */
+  private quietFlush = false;
   private state: SaveFlowState = INITIAL;
   private readonly listeners = new Set<() => void>();
 
@@ -313,7 +315,9 @@ export class SaveController {
   private storageFailed(): void {
     // The draft stays in memory (the writer keeps it pending); save at once,
     // unless that save has just failed with nothing typed since (C18).
-    if (this.inFlight || this.state.conflictId !== null) return;
+    // Not from `flushDraft` (unmount cleanup, StrictMode replay): the
+    // deferred `leave` decides whether to send (V6).
+    if (this.quietFlush || this.inFlight || this.state.conflictId !== null) return;
     if (this.failedAt === this.edits) return;
     this.set({ status: { kind: 'not-synced' }, message: STORAGE_MESSAGE });
     void this.save();
@@ -368,10 +372,19 @@ export class SaveController {
     return this.save({ keepalive });
   }
 
-  /** Stops the idle timer and writes the draft now, sending nothing. */
+  /**
+   * Stops the idle timer and writes the draft now, sending nothing, also when
+   * storage fails: the caller (`leave`) decides whether to send.
+   */
   flushDraft(): void {
     this.clearIdle();
-    if (this.writer.pending || this.dirty) this.persistNow();
+    if (!this.writer.pending && !this.dirty) return;
+    this.quietFlush = true;
+    try {
+      this.persistNow();
+    } finally {
+      this.quietFlush = false;
+    }
   }
 
   /** Back online: retry a save that did not get through. */
