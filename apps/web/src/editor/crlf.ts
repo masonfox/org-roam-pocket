@@ -162,7 +162,8 @@ function moveLines(forward: boolean): StateCommand {
     const changes: ChangeSpec[] = [];
     const ranges: SelectionRange[] = [];
     for (const { first, last, ranges: rs } of lineBlocks(state)) {
-      if (forward ? last.end === doc.length : first.from === 0) continue;
+      // Nothing past the last line (a final empty line still counts as a line).
+      if (forward ? last.contentEnd === doc.length : first.from === 0) continue;
       let shift: number;
       let clampTo = Infinity;
       if (forward) {
@@ -216,14 +217,14 @@ function copyLines(forward: boolean): StateCommand {
     if (state.readOnly) return false;
     const doc = state.doc;
     const changes: ChangeSpec[] = lineBlocks(state).map(({ first, last }) => {
-      const lines = doc.sliceString(first.from, last.end);
-      if (last.end > last.contentEnd) {
-        return forward ? { from: first.from, insert: lines } : { from: last.end, insert: lines };
-      }
-      const ending = lastEnding(doc);
+      // Where CodeMirror puts it: before the block (down) or after its last
+      // line's content, before the ending (up), so the selection maps the same.
+      const content = doc.sliceString(first.from, last.contentEnd);
+      const ending =
+        last.end > last.contentEnd ? doc.sliceString(last.contentEnd, last.end) : lastEnding(doc);
       return forward
-        ? { from: first.from, insert: lines + ending }
-        : { from: last.end, insert: ending + lines };
+        ? { from: first.from, insert: content + ending }
+        : { from: last.contentEnd, insert: ending + content };
     });
     const set = state.changes(changes);
     return dispatchWhole(state, dispatch, set, {

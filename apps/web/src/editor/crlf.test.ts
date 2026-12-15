@@ -19,7 +19,7 @@ import {
   transposeChars,
   undo,
 } from '@codemirror/commands';
-import { EditorState, Transaction, type Extension } from '@codemirror/state';
+import { EditorSelection, EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
 import type { Command } from '@codemirror/view';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -383,4 +383,81 @@ describe('line moves, line copies and transpose are all or nothing under the ID 
       }
     });
   }
+});
+
+describe('line moves past a final empty line, and LF files exactly as CodeMirror', () => {
+  const COMMANDS = { moveLineUp, moveLineDown, copyLineUp, copyLineDown, transposeChars };
+  type Name = keyof typeof COMMANDS;
+  type Sel = { anchor: number; head?: number }[];
+  /** Runs `command` without the lock; returns whether it was handled, the text and the selection. */
+  function run(command: Command, doc: string, ranges: Sel) {
+    const state = EditorState.create({
+      doc,
+      selection: EditorSelection.create(
+        ranges.map((r) => EditorSelection.range(r.anchor, r.head ?? r.anchor)),
+      ),
+      extensions: [
+        EditorState.lineSeparator.of('\n'),
+        EditorState.allowMultipleSelections.of(true),
+        crlfLineBreaks(),
+      ],
+    });
+    let out = state;
+    const target = { state, dispatch: (tr: Transaction) => (out = tr.state) };
+    const handled = command(target as unknown as EditorView);
+    return [handled, out.doc.toString(), out.selection.ranges.map((r) => [r.anchor, r.head])];
+  }
+  const ours = (name: Name) => crlfKeymap([{ run: COMMANDS[name] }])[0]!.run as Command;
+
+  it('Alt-Down moves the last content line past a final empty line; Alt-Up moves it back', () => {
+    expect(run(ours('moveLineDown'), 'Body\n', [{ anchor: 2 }])).toEqual([
+      true,
+      '\nBody',
+      [[3, 3]],
+    ]);
+    expect(run(ours('moveLineDown'), 'Body\r\n', [{ anchor: 2 }])).toEqual([
+      true,
+      '\r\nBody',
+      [[4, 4]],
+    ]);
+    expect(run(ours('moveLineUp'), 'Body\n', [{ anchor: 5 }])).toEqual([true, '\nBody', [[0, 0]]]);
+    expect(run(ours('moveLineUp'), 'Body\r\n', [{ anchor: 6 }])).toEqual([
+      true,
+      '\r\nBody',
+      [[0, 0]],
+    ]);
+    // With a drawer above, and on the final empty line itself.
+    const lf = ':PROPERTIES:\n:ID: abc-1\n:END:\nBody\n';
+    expect(run(ours('moveLineDown'), lf, [{ anchor: lf.indexOf('Body') }])[1]).toBe(
+      ':PROPERTIES:\n:ID: abc-1\n:END:\n\nBody',
+    );
+    const crlf = lf.replace(/\n/g, '\r\n');
+    expect(run(ours('moveLineDown'), crlf, [{ anchor: crlf.indexOf('Body') }])[1]).toBe(
+      ':PROPERTIES:\r\n:ID: abc-1\r\n:END:\r\n\r\nBody',
+    );
+    expect(run(ours('moveLineDown'), 'Body\r\n', [{ anchor: 6 }])).toEqual([
+      false,
+      'Body\r\n',
+      [[6, 6]],
+    ]);
+  });
+
+  it('on LF files every command does exactly what CodeMirror does', () => {
+    const docs = ['', 'a', 'abc\ndef\nghi', 'abc\ndef\n', '\n', '\n\n', 'a\n\nb\n', 'é\nxy\n\n'];
+    for (const doc of docs) {
+      const sels: Sel[] = [];
+      for (let p = 0; p <= doc.length; p++) {
+        sels.push([{ anchor: p }]);
+        for (let q = p + 1; q <= doc.length; q++) sels.push([{ anchor: p, head: q }]);
+      }
+      if (doc.length >= 4) sels.push([{ anchor: 0 }, { anchor: doc.length }]);
+      for (const sel of sels) {
+        for (const name of Object.keys(COMMANDS) as Name[]) {
+          expect(run(ours(name), doc, sel), `${name} ${JSON.stringify([doc, sel])}`).toEqual(
+            run(COMMANDS[name] as Command, doc, sel),
+          );
+        }
+      }
+    }
+  });
 });
