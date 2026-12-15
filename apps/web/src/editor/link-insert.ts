@@ -39,9 +39,28 @@ const ZWSP = '​';
 
 /** `org-link-escape`: backslash-escape brackets, and the backslashes before a bracket or at the end. */
 export function escapeLinkPath(path: string): string {
-  return path.replace(/(\\*)([[\]]|$)/gu, (_m, slashes: string, end: string) =>
-    slashes.length === 0 && end === '' ? '' : `${slashes}${slashes}${end ? `\\${end}` : ''}`,
-  );
+  // One pass: each backslash run is read once, then doubled only when a
+  // bracket or the end of the path follows it (linear in the path length).
+  let out = '';
+  let i = 0;
+  while (i < path.length) {
+    const c = path[i]!;
+    if (c === '[' || c === ']') {
+      out += `\\${c}`;
+      i++;
+    } else if (c === '\\') {
+      let j = i;
+      while (j < path.length && path[j] === '\\') j++;
+      const run = path.slice(i, j);
+      const next = path[j];
+      out += next === undefined || next === '[' || next === ']' ? run + run : run;
+      i = j;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
 }
 
 /**
