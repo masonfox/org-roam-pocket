@@ -5,7 +5,7 @@
  * In-memory API; the editor is the real lazy-loaded EditorScreen.
  */
 import { EditorView } from '@codemirror/view';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
@@ -38,8 +38,8 @@ function memoryApi(initial: NoteResponse = NOTE) {
   let n = 1;
   const state: {
     offline: boolean;
-    /** Answer saves with this instead of accepting them. */
-    answer: SaveResult | null;
+    /** Answer saves with this instead of accepting them (a promise: when it settles). */
+    answer: SaveResult | Promise<SaveResult> | null;
     /** Hold refreshes (GETs) until released. */
     hold: boolean;
   } = { offline: false, answer: null, hold: false };
@@ -234,4 +234,56 @@ describe('a stored conflict draft', () => {
       expect(mem.saves).toHaveLength(0);
     });
   }
+});
+
+describe('a conflict while a sheet is open', () => {
+  it('closes the tag prompt; a late pick, shortcuts and Mod-k change nothing', async () => {
+    const mem = memoryApi();
+    let answer!: (r: SaveResult) => void;
+    mem.state.answer = new Promise<SaveResult>((r) => (answer = r));
+    render(
+      <NoteScreen
+        id="note-1"
+        api={mem.api}
+        lookup={lookup}
+        onOpen={() => undefined}
+        tags={['pond']}
+      />,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    const view = await editorView();
+    const heading = view.state.doc.toString().indexOf('* Plants');
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nTyped here.' },
+        selection: { anchor: heading + 3 },
+        userEvent: 'input.type',
+      });
+    });
+    const typed = view.state.doc.toString();
+    // A save in flight, then the tag prompt opens.
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(mem.saves).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    const dialog = await screen.findByRole('dialog');
+    const pick = within(dialog).getByRole('button', { name: /pond/u });
+    // The save comes back as a conflict: the prompt closes.
+    await act(async () => {
+      answer({ kind: 'conflict', conflictId: 'c-1' });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A pick that still lands, the heading shortcuts and Mod-k: nothing changes.
+    fireEvent.click(pick);
+    fireEvent.keyDown(view.contentDOM, { key: 'ArrowRight', altKey: true });
+    fireEvent.keyDown(view.contentDOM, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    expect(view.state.doc.toString()).toBe(typed);
+    expect(screen.queryByText('Link picker arrives in batch 7')).toBeNull();
+    const draft = readDraft(localStorage, NOTE.id);
+    expect(draft?.text).toBe(typed);
+    expect(draft?.conflictId).toBe('c-1');
+  });
 });

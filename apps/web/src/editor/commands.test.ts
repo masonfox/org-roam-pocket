@@ -258,6 +258,19 @@ describe('CodeMirror wrappers', () => {
     expect(v.state.doc.toString()).toBe('** A\n');
   });
 
+  it('runTransform and the heading shortcuts do nothing on a read-only editor', () => {
+    const v = mount('** A\n', 4, [
+      EditorState.readOnly.of(true) as never,
+      editorKeymap({ onLink: () => undefined, onSave: () => undefined }) as never,
+    ]);
+    expect(runTransform(v, headingUp)).toBe(true);
+    expect(runAction(v, 'todo', { onLink: () => undefined })).toBe(true);
+    v.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }),
+    );
+    expect(v.state.doc.toString()).toBe('** A\n');
+  });
+
   it('keymap: shortcuts run commands and handlers', () => {
     const onLink = vi.fn();
     const onSave = vi.fn();

@@ -491,10 +491,12 @@ export const TRANSFORMS: Partial<Record<ActionId, Transform>> = {
 /**
  * Runs a transform on the editor's main selection and dispatches the result
  * as a `userEvent: 'input'` transaction (so change filters such as the ID lock
- * apply). Always returns true, so a key bound to it never falls through to the
- * browser (Alt-ArrowLeft would otherwise go Back).
+ * apply). Does nothing on a read-only editor (after a conflict). Always returns
+ * true, so a key bound to it never falls through to the browser (Alt-ArrowLeft
+ * would otherwise go Back).
  */
 export function runTransform(view: EditorView, fn: Transform): boolean {
+  if (view.state.readOnly) return true;
   const { main } = view.state.selection;
   const result = fn(view.state.doc.toString(), { anchor: main.anchor, head: main.head });
   if (result.changes.length === 0) return true;

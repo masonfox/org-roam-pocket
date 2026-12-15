@@ -157,7 +157,9 @@ export default function EditorScreen({
     const v = new EditorView({
       parent: host.current,
       state: createEditorState(restored?.text ?? note.text, {
-        onLink: (q) => setLinkQuery(q),
+        onLink: (q) => {
+          if (!flowRef.current.current().readOnly) setLinkQuery(q);
+        },
         onSave: () => void flowRef.current.saveNow(),
         extra: editable.current.of(editableExt(!flowRef.current.readOnly)),
       }),
@@ -199,7 +201,7 @@ export default function EditorScreen({
 
   const onAction = useCallback((id: ActionId) => {
     const v = view.current;
-    if (!v || flowRef.current.readOnly) return;
+    if (!v || flowRef.current.current().readOnly) return;
     runAction(v, id, { onLink: () => setLinkQuery(''), onTag: () => setTagOpen(true) });
   }, []);
 
@@ -320,8 +322,9 @@ export default function EditorScreen({
         {backlinks}
       </aside>
       {showBar && <AccessoryBar onAction={onAction} />}
+      {/* Both sheets close when the editor turns read-only (a conflict). */}
       <LinkPlaceholder
-        open={linkQuery !== null}
+        open={linkQuery !== null && !flow.readOnly}
         query={linkQuery ?? ''}
         onClose={() => {
           setLinkQuery(null);
@@ -329,12 +332,13 @@ export default function EditorScreen({
         }}
       />
       <TagPrompt
-        open={tagOpen}
+        open={tagOpen && !flow.readOnly}
         tags={tags}
         onPick={(tag) => {
           setTagOpen(false);
           const v = view.current;
-          if (v) {
+          // The flow may have turned read-only since the prompt opened.
+          if (v && !flowRef.current.current().readOnly) {
             runTransform(v, addTag(tag));
             v.focus();
           }
