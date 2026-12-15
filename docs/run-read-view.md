@@ -154,8 +154,12 @@ and accepts no option except `--lan`.
      the temporary bare remote. It takes exactly one tracked fixture file (a relative path with
      `/`; anything else is refused before a byte is written) and ignores your git configuration
      (global, system, `git -c` and `GIT_CONFIG_*`), so the push cannot go anywhere else
-     (`apps/web/scripts/desktop-edit.ts`). Run it while the note is open in Edit, then keep typing
-     or press Save in the app.
+     (`apps/web/scripts/desktop-edit.ts`). Run it while the note is open in Edit, then change a
+     line away from the end of the note (for example the first paragraph; the comment line goes at
+     the end) and press `⌘/Ctrl-S` or tap **Done**. A clean editor sends nothing, and the **Save**
+     button appears only beside a restored draft. `⌘/Ctrl-S` keeps you in the editor, where the
+     merged text shows: your change and `# edited in the Emacs clone` at the end. **Done** goes
+     back to Read. Either way, reload the page: Read shows both changes.
 3. Only the editor's save is allowed through the dev proxy: `GET`/`HEAD` on `/api` and
    `POST /api/notes/<id>/save` with a JSON body. Everything else (including `POST /api/sync`, so
    there is no pull or sync in review mode) gets `405` from the proxy and never reaches the API.
