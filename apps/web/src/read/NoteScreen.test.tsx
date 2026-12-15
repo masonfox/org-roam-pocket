@@ -73,6 +73,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       getIndex: () => Promise.reject(new Error('unused')),
       getNote,
       search: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
     };
     render(<NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />);
     expect(await screen.findByText(NOTE_NOT_FOUND)).toBeTruthy();
@@ -227,6 +228,7 @@ describe('MOC Notes section', () => {
     const mocApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
       search: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-1" api={mocApi} lookup={mocLookup} onOpen={() => undefined} />);
@@ -281,6 +283,7 @@ describe('empty MOC', () => {
     const mapApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
       search: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-2" api={mapApi} lookup={lookup} onOpen={() => undefined} />);

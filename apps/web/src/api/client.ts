@@ -1,9 +1,9 @@
 import type { NoteType } from '@org-roam-pocket/org';
 
 /**
- * The read-only part of the API the read view and Find use (task 2.5 and 5.2
- * endpoints). Both only ever issue GET requests: they never save, normalise
- * or send note text back (read-view is strictly read-only).
+ * The API client: the reads the read view and Find use (task 2.5 and 5.2
+ * endpoints, GET only: they never save, normalise or send note text back), and
+ * the editor's one write, `saveNote` (POST `/api/notes/:id/save`, batch 6).
  */
 
 /** A node in the index snapshot (`GET /api/index`). */
@@ -91,14 +91,92 @@ export class ApiError extends Error {
   }
 }
 
+/** The body of `POST /api/notes/:id/save`. */
+export interface SaveRequest {
+  /** The whole file text, byte for byte. */
+  text: string;
+  /** The commit the edit started from (the server merges three-way against it). */
+  baseRev: string;
+  /** Side label: `iPhone`, `iPad` or `Browser`. */
+  device: string;
+}
+
+export interface SaveRequestOptions {
+  /** Let the request outlive the page (unload-time saves). */
+  keepalive?: boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * What a save came back with. Mirrors the server's `SaveResult` (apps/api
+ * `git/repo.ts`) by HTTP status: 200 saved, 202 committed but not pushed,
+ * 409 conflict; 400/403/404/5xx refused (with the server's message); no
+ * response at all is `offline`.
+ */
+export type SaveResult =
+  | { kind: 'saved'; rev: string; changed: boolean; otherConflictIds?: string[] }
+  | { kind: 'not-synced'; rev?: string; cause?: string; message: string }
+  | { kind: 'conflict'; conflictId: string; path?: string; otherConflictIds?: string[] }
+  | { kind: 'refused'; status: number; message: string }
+  | { kind: 'offline' };
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
   /** Full-text search: up to 50 notes from `offset` (counted in notes). */
   search(q: string, offset: number, signal?: AbortSignal): Promise<SearchResponse>;
+  /** Saves a note's whole text. Never throws for an HTTP or network failure. */
+  saveNote(id: string, body: SaveRequest, opts?: SaveRequestOptions): Promise<SaveResult>;
 }
 
-/** The HTTP client: same-origin `/api`, GET only. `fetchImpl` is injectable for tests. */
+/** Reads a JSON object body, or null when there is none. */
+async function jsonOrNull(res: Response): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await res.json();
+    return body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const strings = (v: unknown): string[] | undefined =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : undefined;
+
+/** Maps a save response to a `SaveResult`. */
+export async function readSaveResponse(res: Response): Promise<SaveResult> {
+  const body = await jsonOrNull(res);
+  const others = strings(body?.otherConflictIds);
+  const withOthers = others ? { otherConflictIds: others } : {};
+  const rev = str(body?.rev);
+  if (res.status === 200 && rev) {
+    return { kind: 'saved', rev, changed: body?.changed === true, ...withOthers };
+  }
+  if (res.status === 202) {
+    const cause = str(body?.cause);
+    return {
+      kind: 'not-synced',
+      ...(rev ? { rev } : {}),
+      ...(cause ? { cause } : {}),
+      message: str(body?.message) ?? 'Saved on the server but not pushed yet.',
+    };
+  }
+  const conflictId = str(body?.conflictId);
+  if (res.status === 409 && conflictId) {
+    const path = str(body?.path);
+    return { kind: 'conflict', conflictId, ...(path ? { path } : {}), ...withOthers };
+  }
+  return {
+    kind: 'refused',
+    status: res.status,
+    message: str(body?.message) ?? str(body?.error) ?? `Save failed with ${res.status}`,
+  };
+}
+
+/**
+ * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` is the only
+ * POST. `fetchImpl` is injectable for tests.
+ */
 export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...a)): NotesApi {
   async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     const res = await fetchImpl(`${base}${path}`, {
@@ -117,5 +195,21 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         `/api/search?${new URLSearchParams({ q, offset: String(offset) }).toString()}`,
         signal,
       ),
+    async saveNote(id, body, opts = {}) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/notes/${encodeURIComponent(id)}/save`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          ...(opts.keepalive ? { keepalive: true } : {}),
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        });
+      } catch (err) {
+        if (opts.signal?.aborted) throw err;
+        return { kind: 'offline' };
+      }
+      return readSaveResponse(res);
+    },
   };
 }

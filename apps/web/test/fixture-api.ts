@@ -7,6 +7,7 @@
  */
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import type { WriteAccess } from '../../api/src/config';
 import { NotesRepo } from '../../api/src/git/repo';
 import { ServedIndex } from '../../api/src/notes';
 import { FtsStore } from '../../api/src/search/store';
@@ -29,6 +30,10 @@ export interface RecordedRequest {
   method: string;
   url: string;
   body: unknown;
+  /** Request headers as sent (lower-case names). */
+  headers: Record<string, string>;
+  /** `keepalive` as requested. */
+  keepalive: boolean;
 }
 
 export interface FixtureApi {
@@ -40,10 +45,20 @@ export interface FixtureApi {
   /** The id of the file node with this title. */
   idOf(title: string): string;
   remoteHead(): Promise<string>;
+  /** While true, every request fails like a dropped connection (fetch rejects). */
+  setOffline(offline: boolean): void;
   close(): Promise<void>;
 }
 
-export async function startFixtureApi(fixtures: string): Promise<FixtureApi> {
+export interface FixtureApiOptions {
+  /** Write access the API is built with (default: enabled). */
+  writes?: WriteAccess;
+}
+
+export async function startFixtureApi(
+  fixtures: string,
+  opts: FixtureApiOptions = {},
+): Promise<FixtureApi> {
   const remote = await makeRemote(fixtures);
   const repo = new NotesRepo({
     dir: remote.appDir,
@@ -60,17 +75,23 @@ export async function startFixtureApi(fixtures: string): Promise<FixtureApi> {
   const app = buildApp({
     repo,
     index,
-    writes: { enabled: true, keyFile: '/run/secrets/notes_deploy_key' },
+    writes: opts.writes ?? { enabled: true, keyFile: '/run/secrets/notes_deploy_key' },
   });
   await app.ready();
   const calls: RecordedRequest[] = [];
+  let offline = false;
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
-    calls.push({ method, url, body: init?.body ?? null });
+    const headers = Object.fromEntries(
+      [...new Headers(init?.headers).entries()].map(([k, v]) => [k.toLowerCase(), v]),
+    );
+    calls.push({ method, url, body: init?.body ?? null, headers, keepalive: !!init?.keepalive });
+    if (offline) throw new TypeError('Failed to fetch');
     const res = await app.inject({
       method: method as 'GET',
       url,
+      headers,
       ...(init?.body ? { payload: init.body as string } : {}),
     });
     return new Response(res.statusCode === 204 ? null : res.body, {
@@ -90,6 +111,9 @@ export async function startFixtureApi(fixtures: string): Promise<FixtureApi> {
       return node.id;
     },
     remoteHead: () => remoteHead(remote),
+    setOffline(next) {
+      offline = next;
+    },
     async close() {
       await app.close();
       fts.close();
