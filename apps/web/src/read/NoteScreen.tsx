@@ -93,6 +93,8 @@ export function NoteScreen({
   const [missingTitle, setMissingTitle] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [restored, setRestored] = useState<Draft | null>(null);
+  /** The editor is mounted (set while rendering; see `editing` below). */
+  const [editorOpen, setEditorOpen] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -276,9 +278,12 @@ export function NoteScreen({
       actions={actions}
     />
   );
-  // Edit needs a connection (offline edits arrive with the queue, batch 11),
-  // except to look at a draft this device already holds.
-  const editing = mode === 'edit' && (online || restored !== null);
+  // Entering Edit needs a connection (offline edits arrive with the queue,
+  // batch 11), except to look at a draft this device already holds. Once the
+  // editor is open it stays open through connectivity changes, so its text,
+  // focus, status and retry-on-online survive a dropped connection.
+  const editing = mode === 'edit' && (editorOpen || online || restored !== null);
+  if (editing !== editorOpen) setEditorOpen(editing);
 
   return (
     <OrgProvider
