@@ -153,38 +153,53 @@ const SHOTS: Shot[] = STATES.flatMap((state) =>
 
 async function startApi() {
   const remote = await makeRemote(FIXTURES);
-  const repo = new NotesRepo({
-    dir: remote.appDir,
-    remote: remote.bare,
-    branch: BRANCH,
-    author: APP_AUTHOR,
-    canPush: false,
-  });
-  const fts = FtsStore.open(null);
-  const index = new ServedIndex(repo.dir, fts);
-  await repo.ensureClone();
-  await refreshIndex(repo, index, true);
-  const app = buildApp({
-    repo,
-    index,
-    writes: { enabled: false, reason: 'no deploy key', message: 'Writes disabled: no deploy key' },
-  });
-  await app.listen({ host: '127.0.0.1', port: 0 });
-  const { port } = app.server.address() as AddressInfo;
-  const idOf = (title: string) => {
-    const id = index.snapshot().nodes.find((n) => n.level === 0 && n.title === title)?.id;
-    if (!id) throw new Error(`fixture note "${title}" not in the index`);
-    return id;
-  };
-  return {
-    url: `http://127.0.0.1:${port}`,
-    idOf,
-    close: async () => {
-      await app.close();
-      fts.close();
-      remote.cleanup();
-    },
-  };
+  // Everything acquired after the temporary remote is released if start-up fails.
+  let fts: ReturnType<typeof FtsStore.open> | undefined;
+  let app: ReturnType<typeof buildApp> | undefined;
+  try {
+    const repo = new NotesRepo({
+      dir: remote.appDir,
+      remote: remote.bare,
+      branch: BRANCH,
+      author: APP_AUTHOR,
+      canPush: false,
+    });
+    fts = FtsStore.open(null);
+    const index = new ServedIndex(repo.dir, fts);
+    await repo.ensureClone();
+    await refreshIndex(repo, index, true);
+    app = buildApp({
+      repo,
+      index,
+      writes: {
+        enabled: false,
+        reason: 'no deploy key',
+        message: 'Writes disabled: no deploy key',
+      },
+    });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    const idOf = (title: string) => {
+      const id = index.snapshot().nodes.find((n) => n.level === 0 && n.title === title)?.id;
+      if (!id) throw new Error(`fixture note "${title}" not in the index`);
+      return id;
+    };
+    const started = { app, fts };
+    return {
+      url: `http://127.0.0.1:${port}`,
+      idOf,
+      close: async () => {
+        await started.app.close();
+        started.fts.close();
+        remote.cleanup();
+      },
+    };
+  } catch (err) {
+    await app?.close().catch(() => undefined);
+    fts?.close();
+    remote.cleanup();
+    throw err;
+  }
 }
 
 /** As in screenshots-edit.ts: a shorter visualViewport and a grey block where the keyboard sits. */
