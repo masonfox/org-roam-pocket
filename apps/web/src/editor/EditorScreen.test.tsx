@@ -6,7 +6,17 @@
 import { EditorView } from '@codemirror/view';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { commitInfo } from '../../../api/test/bare-remote';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
 import { App } from '../App';
@@ -175,6 +185,28 @@ describe('editor screen', () => {
     expect(view.state.doc.lineAt(heading).text.startsWith('** ')).toBe(true);
     fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
     expect(await screen.findByRole('dialog', { name: 'Insert link' })).toBeTruthy();
+  });
+
+  it('spec: Insert link by shortcut: Mod-k on a wide screen opens a popover anchored to the cursor', async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    onTestFinished(() => {
+      Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+    });
+    const view = await openEditor('Compost basics');
+    const head = view.state.doc.toString().indexOf('\n* ') + 4;
+    act(() => {
+      view.dispatch({ selection: { anchor: head } });
+    });
+    const coords = vi
+      .spyOn(view, 'coordsAtPos')
+      .mockReturnValue({ left: 300, right: 300, top: 200, bottom: 220 });
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    expect(coords).toHaveBeenCalledWith(head);
+    expect(dialog.dataset.presentation).toBe('popover');
+    expect(dialog.style.getPropertyValue('--pop-left')).toBe('300px');
+    expect(dialog.style.getPropertyValue('--pop-top')).toBe('228px');
   });
 
   it('spec: Open from the accessory bar: link button opens the picker, focus in its field, selection kept', async () => {
