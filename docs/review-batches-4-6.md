@@ -25,10 +25,14 @@ temporary folder it prints; nothing else can be written. The start banner prints
 - the temporary root folder, and the command that shows what your saves committed:
   `git -C <temp root>/notes.git log --oneline` (run it in a second terminal after a save; each save
   is one `#pocket: UPDATE …` commit);
-- the path of a temporary "Emacs" clone and a one-line git command to commit a change from it
-  (used in step 4.10 to make a note change "elsewhere" while you edit it).
+- the path of a temporary "Emacs" clone and a one-line git command,
+  `git -C <temp root>/emacs desktop-edit permanent/compost_basics.org`, that appends the comment
+  line `# edited in the Emacs clone` to the end of that note, commits it as `#desktop: UPDATE …` and
+  pushes it to the temporary remote (used in "Change made elsewhere" below).
 
 Press **Ctrl+C** to stop. The temporary folder is deleted; check that the printed folder is gone.
+On Windows npm then asks `Terminate batch job (Y/N)?`: answer `Y` (the servers have already
+stopped and the folder is already gone).
 If the terminal is closed or the process is killed hard instead, an `orp-remote-*` folder can be
 left in the system temp folder; it only holds fixture data and can be deleted by hand.
 
@@ -48,7 +52,9 @@ for this checklist.)
       npm run review -- --lan
       ```
 
-      It prints one `http://192.168.x.y:5173/` line per network interface and the warning
+      It prints one `http://<address>:5173/` line per network interface (use the
+      `192.168.x.y` one; `169.254.x.y` and virtual-adapter addresses such as `172.x.y.z` from
+      WSL or Hyper-V are listed too but are not reachable from the phone) and the warning
       `Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.`
       Only the web server listens on the network; the API stays on the machine. On first run allow
       the firewall prompt (macOS: "Accept incoming connections"; Windows Defender: "Private
@@ -86,8 +92,9 @@ Open **Find** (tab bar, sidebar, or `#/find`).
 
 ## 4. Edit (batch 6)
 
-Open **Compost basics** and tap **Edit** in the header. On the iPhone or Simulator, tap into the
-text so the on-screen keyboard opens.
+Open **Compost basics** and tap **Edit** in the header (the first time, "Loading editor…" shows
+for a moment while the editor loads). **Done** sits next to the Read/Edit toggle. On the iPhone or
+Simulator, tap into the text so the on-screen keyboard opens.
 
 - [ ] **Raw text**: Edit shows the org text as written (tags as `:garden:soil:`, drawers and
       `#+` lines visible), in a monospace font, with syntax colours (TODO, DONE, tags, links,
@@ -95,6 +102,8 @@ text so the on-screen keyboard opens.
 - [ ] **ID lock**: the `:ID:` line near the top is muted with an "ID locked" label. Try to type in
       it, select all and delete (everything except the `:PROPERTIES:`, `:ID:` and `:END:` lines goes),
       and paste over a selection that includes it: the ID line never changes. Undo afterwards.
+      Also try pressing Enter inside the drawer (refused: a blank line would end the drawer and
+      the file would lose its ID; see question 34).
 - [ ] **Accessory bar with the keyboard open** (iPhone / Simulator): a bar sits directly on top of
       the keyboard and moves with it. Try **every** button, each on a suitable line:
   - [ ] **Link**: opens "Link picker arrives in batch 7" (placeholder).
@@ -115,6 +124,7 @@ text so the on-screen keyboard opens.
       only, no toast) after about 5 seconds. In a second terminal,
       `git -C <temp root>/notes.git log --oneline -3` shows a new `#pocket: UPDATE …` commit.
 - [ ] **Done**: type, then tap **Done**: it saves at once and returns to Read showing your text.
+      Switching the toggle to **Read** does the same.
 - [ ] **Leave**: type, then tap Back (or switch to another app on the phone): one more commit
       appears.
 - [ ] **Reload restore**: type something and reload the page within 5 seconds. The note opens in
@@ -122,21 +132,28 @@ text so the on-screen keyboard opens.
 - [ ] **Offline**: dev tools → Offline (or airplane mode with `--lan`) while editing: the status
       shows **Not synced** and the draft is kept; back online, it saves. Opening Edit while offline
       shows "Editing needs a connection".
-- [ ] **Change made elsewhere (stale base)**: open a note in Edit, then run the "Emacs" clone
-      command printed at start (it commits a change to that note in the temp remote):
-  - a change to a **different** part of the note merges silently: after the next save the Emacs
-    line appears in your editor;
-  - a change to the **same** line you are editing shows **Conflict** and the placeholder "This note
-    changed elsewhere while you were editing. The conflict view arrives in a later build. …"; the
-    editor becomes read-only for that note.
+- [ ] **Change made elsewhere (stale base)**: open **Compost basics** in Edit, then run the
+      "Emacs" clone command printed at start (it appends a comment line to the end of that note in
+      the temp remote):
+  - [ ] **Disjoint change**: edit a line near the top and wait for the idle save (or tap Done):
+        it merges silently, and the line `# edited in the Emacs clone` appears at the end of your
+        editor (or of the Read view).
+  - [ ] **Overlapping change**: run the Emacs command again, then in the editor change the very
+        end of the note (for example add a word to the last line) and tap **Done**: the status
+        shows **Conflict**, the editor stays open with the placeholder "This note changed elsewhere
+        while you were editing. The conflict view arrives in a later build. …" and becomes
+        read-only; **Back to Read** leaves it. Reopening the note shows the same placeholder (the
+        draft is kept until the batch 10 conflict view).
 - [ ] **Wide layout** (1024 px or wider, Mac/PC browser or iPad landscape with a hardware
-      keyboard): an inline toolbar with the seven actions above the editor, **Outline** and
-      **Linked from** beside it. Shortcuts: `⌘/Ctrl-K` link placeholder, `Alt-←` / `Alt-→` heading
+      keyboard): an inline toolbar with the seven actions above the editor, **Outline** (tap a
+      heading: the cursor moves there) and **Linked from** beside it. A narrower desktop window
+      also shows the inline toolbar, without the side column. Shortcuts: `⌘/Ctrl-K` link placeholder, `Alt-←` / `Alt-→` heading
       up/down, `⌘/Ctrl-Enter` new sibling heading, `⌘/Ctrl-Alt-T` TODO, `⌘/Ctrl-S` save now.
 - [ ] **iPad with the on-screen keyboard**: the accessory bar is used instead of the toolbar.
 - [ ] **Check where saves went**: `git -C <temp root>/notes.git log --stat -5` lists only your
       `#pocket:` commits in the temporary remote. `git status` in this repository is clean.
-- [ ] **Stop**: Ctrl+C, and the printed temporary folder no longer exists.
+- [ ] **Stop**: Ctrl+C (answer `Y` on Windows), and the printed temporary folder no longer
+      exists.
 
 ## 5. Still placeholders (expected, not bugs)
 
@@ -252,3 +269,33 @@ the decision records; nothing here is decided yet.
     _Look:_ iPhone with `--lan`.
 33. **Bundle size.** CodeMirror is loaded only when Edit is first opened (separate chunk); the PR
     reports its size. Acceptable? _Look:_ the PR description.
+34. **Editing inside the file's property drawer.** Enter on a line inside the top `:PROPERTIES:`
+    drawer is refused, as is a partial edit that would make a drawer line invalid (a blank or
+    malformed line ends the drawer, so the file would lose its ID); a new property has to be typed
+    or pasted in one go. Acceptable? _Look:_ Edit, cursor on `:ID:`'s neighbour lines, Enter.
+35. **Select all, then paste.** With the drawer at the top of the file, select all then paste
+    keeps only the three locked lines and drops the pasted text (the editor drops a replacement
+    that starts inside the protected lines). Should the paste go below the drawer instead?
+    _Look:_ Edit, ⌘/Ctrl-A, paste.
+36. **An empty `:ID:`** locks nothing until a value is typed into it, then that line locks. OK?
+    _Look:_ a note whose drawer has `:ID:` with no value (none in the review fixtures).
+37. **`-` on a heading line** inserts `- ` on a new line below the heading (instead of turning
+    the heading into a list item); a numbered item counts up (`1.` → `2.`) and a checkbox item
+    gets a new `[ ] `. Right? _Look:_ Edit, `-` on a heading, a numbered line, a checkbox line.
+38. **H+ / H− on an indented line** replaces the indentation with the stars. OK?
+    _Look:_ Edit, an indented body line, H+.
+39. **`#+filetags:` placement** when the note has no `#+title:`: after the file drawer, else at
+    the top. OK? _Look:_ `:#:` in the preamble of a note without a title (none in the review
+    fixtures).
+40. **TODO on a bare `*`** gives `* TODO`; DONE is removed with one following space; a tag that
+    is already on the heading is not added again. OK? _Look:_ Edit, TODO and `:#:`.
+41. **A restored draft nobody touched** is not saved by leaving or going offline/online either,
+    only by typing or Save; it stays a draft. OK? _Look:_ step 4 "Reload restore", then Back.
+42. **New wording**: "No connection. Your text is kept on this device." (offline save) and "This
+    device could not keep a draft copy. Saving now." (storage full), and "Loading editor…".
+    _Look:_ Edit offline.
+43. **LAN address list** includes link-local (`169.254.x.y`) and virtual-adapter addresses. Filter
+    them out? _Look:_ the `--lan` banner.
+44. **Inline toolbar on narrow desktop windows.** Without an on-screen keyboard the inline toolbar
+    shows at every width (the decision record placed it at 1024 px and wider), so a narrow desktop
+    window has the actions too. OK? _Look:_ a desktop browser narrower than 1024 px, Edit.

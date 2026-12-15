@@ -68,8 +68,10 @@ opened one.
    - "old note" in the last paragraph points to an `id:` that is in no note: tapping it shows the toast
      "This note could not be found. It may be deleted or not synced yet."
 
-The Read/Edit toggle sits in the note header and starts on Read. Edit shows a placeholder until
-batch 6 ("Editing arrives in a later build.", with a Back to Read button).
+The Read/Edit toggle sits in the note header and starts on Read. Edit opens the batch 6 editor;
+here (`npm run dev:fixtures`) a save never reaches the API (the dev proxy answers 405 to
+anything but GET and HEAD), so the status shows Not synced and the text stays a draft in the
+browser. To edit and save, use review mode (section 6).
 
 ## 4. The missing-link sheet and the wide layout
 

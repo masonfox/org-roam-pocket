@@ -447,6 +447,51 @@ temp root).
     only; offline full text; create-from-search stub; static "Sort: name"; wording choices
     (A–Z nouns, offline and error sentences, relative dates); macOS FTS5 check.
 
+## Step B: what was built, and where it differs from the plan
+
+Implemented 2026-12-14 on `batch6-editor`, with Orca workers for 6.1/6.2, 6.3, 6.4 (library
+level) and R1/R2 in child worktrees, merged here; the editor screen, 6.5, the screenshot harness
+and R3 were done in this worktree. Every AC above has its named test (test names in the PR).
+
+Deviations and decisions taken while building (none changes a spec requirement):
+
+1. **Done and the toggle wait for the save.** Done (and switching to Read) saves at once and goes
+   to Read when the save settles; on a 409 the editor stays open with the conflict placeholder and
+   read-only, so the conflict is seen. Offline or 202 still goes to Read with the draft kept.
+2. **Done sits in the header** beside the Read/Edit toggle.
+3. **Inline toolbar without an on-screen keyboard at every width** (not only 1024 px and wider);
+   the side column (Outline, Linked from) is still 1024 px and wider (R3 question 44).
+4. **Cursor above the bar.** CodeMirror measures scroll margins from the layout viewport, so the
+   bottom margin is the bar plus the keyboard height, and while the bar shows the editor has room
+   below its last line equal to keyboard + bar; the cursor is scrolled back into view when the bar
+   appears. Found by the screenshot harness's check.
+5. **ID lock is stricter than ranges alone**: after filtering, the file drawer must still be a
+   valid drawer with the same locked lines, else the transaction is refused (Enter inside the
+   drawer, prose typed above it). Select-all-then-paste with the drawer at the top keeps only the
+   locked lines (R3 questions 34 to 36).
+6. **`node --import tsx` for `npm run review`**: under npm on Windows the tsx CLI hard-kills its
+   child on a console signal, which could skip cleanup; one process now handles Ctrl+C. Verified by
+   hand with a real Ctrl+C (default and `--lan`): servers stop and the temporary root is deleted.
+   `npm run dev:fixtures` is unchanged (read-only, same output).
+7. **Review mode turns Vite's CORS middleware off** so `OPTIONS` reaches the proxy and gets 405.
+8. **6.5 edits the first editable line outside the file property drawer** (a partial edit inside
+   it is refused by design, see 5).
+9. **Draft restore without connection**: a note with a draft opens in Edit even offline (to look
+   at the draft); without a draft, offline Edit keeps "Editing needs a connection".
+10. `useSaveFlow` exposes `current()` (the state now, not the rendered one) for Done.
+
+New open items (product questions, also in `docs/review-batches-4-6.md` as questions 34 to 44):
+Enter / partial edits inside the file drawer refused; select-all-then-paste drops the paste; an
+empty `:ID:` locks once filled; `-` on a heading line, numbered and checkbox items; indentation
+replaced by stars on H+/H−; `#+filetags:` placement without `#+title:`; TODO on a bare `*` and
+duplicate tags; an untouched restored draft is never auto-saved; new wording (offline save,
+storage full, "Loading editor…"); link-local and virtual addresses in the LAN list; the inline
+toolbar on narrow desktop windows.
+
+Bundle (vite build, apps/web): `main` 63.40 kB (gzip 21.78) before, 69.70 kB (gzip 24.19) after
+(save client, drafts, lazy-load glue); CodeMirror and the editor are a separate
+`EditorScreen` chunk of 320.51 kB (gzip 105.52) loaded only when Edit is first opened.
+
 ## Worktrees and images
 
 No child worktrees or Docker images are planned. If workers are used in Step B they get their own
