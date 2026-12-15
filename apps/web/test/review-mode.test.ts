@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runGit } from '../../api/src/git/exec';
@@ -497,31 +497,79 @@ it('review.ts prints the LAN URL and exactly one warning line, and refuses other
   expect(bad.code).toBe(2);
   expect(bad.err).toMatch(/unknown argument --remote x/);
 
-  const ok = await runReview(['--lan'], (out) => /Ctrl\+C to stop/.test(out));
-  const warnings = ok.out.split(/\r?\n/).filter((l) => l.startsWith('Warning:'));
-  expect(warnings).toEqual([
-    'Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.',
-  ]);
-  expect(ok.out).toMatch(/Web app on this network \(0\.0\.0\.0\):/);
-  expect(ok.out).toMatch(/API \(127\.0\.0\.1 only, writes enabled\): http:\/\/127\.0\.0\.1:\d+/);
-  expect(ok.out).toMatch(/git -C ".*notes\.git" log --oneline main/);
-  const root = /Temp root: +(.+)/.exec(ok.out)![1]!.trim();
-  if (process.platform === 'win32') {
+  let root: string | null = null;
+  try {
+    const ok = await runReview(['--lan'], (out) => /Ctrl\+C to stop/.test(out));
+    root = ownedRoot(ok.out);
+    expect(ok.ready, `no banner within ${READY_DEADLINE_MS} ms:\n${ok.out}\n${ok.err}`).toBe(true);
+    const warnings = ok.out.split(/\r?\n/).filter((l) => l.startsWith('Warning:'));
+    expect(warnings).toEqual([
+      'Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.',
+    ]);
+    expect(ok.out).toMatch(/Web app on this network \(0\.0\.0\.0\):/);
+    expect(ok.out).toMatch(/API \(127\.0\.0\.1 only, writes enabled\): http:\/\/127\.0\.0\.1:\d+/);
+    expect(ok.out).toMatch(/git -C ".*notes\.git" log --oneline main/);
+    expect(root).not.toBeNull();
     // Windows cannot signal another process: kill() is a hard kill, so the root is
-    // left behind (the caveat the banner prints). Clean it up here.
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  } else {
-    expect(ok.code).toBe(0);
+    // left behind there (the caveat the banner prints) and removed in finally.
+    if (process.platform !== 'win32') {
+      expect(ok.code).toBe(0);
+      expect(existsSync(root!)).toBe(false);
+    }
+  } finally {
+    if (root !== null)
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
-  expect(existsSync(root)).toBe(false);
+  expect(root !== null && existsSync(root)).toBe(false);
 });
 
-/** Runs review.ts with PORT=0, waits for `ready(stdout)`, then stops it and waits for exit. */
+it('a review.ts run whose readiness never comes is stopped at the deadline and its root removed', async () => {
+  let root: string | null = null;
+  const started = Date.now();
+  try {
+    // Never "ready": the deadline stops it. Long enough for the banner (and its
+    // Temp root line) to print, so the root can be found and removed on Windows.
+    const r = await runReview(['--lan'], () => false, 15_000);
+    root = ownedRoot(r.out);
+    expect(r.ready).toBe(false);
+    expect(Date.now() - started).toBeLessThan(15_000 + KILL_GRACE_MS + 5_000);
+    expect(root, r.out + r.err).not.toBeNull();
+  } finally {
+    if (root !== null)
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  expect(root !== null && existsSync(root)).toBe(false);
+});
+
+/** Well under the 60 s test timeout: the child is stopped by then whatever it printed. */
+const READY_DEADLINE_MS = 30_000;
+/** How long SIGTERM gets before SIGKILL. */
+const KILL_GRACE_MS = 5_000;
+
+/**
+ * The temp root review.ts printed, only when it is an `orp-remote-*` folder
+ * directly inside the OS temp directory (so the test never deletes anything else).
+ */
+function ownedRoot(out: string): string | null {
+  const printed = /Temp root: +(.+)/.exec(out)?.[1]?.trim();
+  if (!printed) return null;
+  // tmpdir() may be a short (8.3) or symlinked form of the real temp path.
+  const temps = [tmpdir(), realpathSync.native(tmpdir())];
+  const owned = temps.includes(dirname(printed)) && basename(printed).startsWith('orp-remote-');
+  return owned ? printed : null;
+}
+
+/**
+ * Runs review.ts with PORT=0 until `ready(stdout)` or {@link READY_DEADLINE_MS},
+ * then sends SIGTERM, escalates to SIGKILL after {@link KILL_GRACE_MS}, and
+ * resolves only once the child has closed.
+ */
 function runReview(
   args: string[],
   ready: (out: string) => boolean,
-): Promise<{ code: number | null; out: string; err: string }> {
-  return new Promise((resolve, reject) => {
+  deadlineMs = READY_DEADLINE_MS,
+): Promise<{ code: number | null; out: string; err: string; ready: boolean }> {
+  return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       ['--import', 'tsx', join(SCRIPTS, 'review.ts'), ...args],
@@ -529,20 +577,31 @@ function runReview(
     );
     let out = '';
     let err = '';
-    let asked = false;
-    const check = () => {
-      if (!asked && ready(out)) {
-        asked = true;
-        child.kill('SIGTERM');
-      }
+    let seen = false;
+    let killTimer: NodeJS.Timeout | undefined;
+    const stop = () => {
+      if (killTimer) return;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
     };
+    const deadline = setTimeout(stop, deadlineMs);
     child.stdout.on('data', (d: Buffer) => {
       out += d.toString();
-      check();
+      if (!seen && ready(out)) {
+        seen = true;
+        stop();
+      }
     });
     child.stderr.on('data', (d: Buffer) => (err += d.toString()));
-    child.on('error', reject);
-    child.on('exit', (code) => resolve({ code, out, err }));
+    child.on('error', (e) => {
+      err += String(e);
+      stop();
+    });
+    child.on('close', (code) => {
+      clearTimeout(deadline);
+      clearTimeout(killTimer);
+      resolve({ code, out, err, ready: seen });
+    });
   });
 }
 
