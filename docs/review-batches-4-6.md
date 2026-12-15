@@ -1,0 +1,254 @@
+# Hands-on review checklist: batches 4 to 6 (read, search, edit)
+
+A plain checklist for trying the read view (batch 4), Find (batch 5) and the editor with its save
+flow (batch 6) by hand, on the Mac mini or the PC, in a desktop browser, the iOS Simulator or an
+iPhone. Everything runs against **invented fixture notes** (`fixtures/read-view/`) in a temporary
+git remote that is deleted when you stop it. Your real notes are never touched.
+
+Tick the boxes as you go and note anything that feels wrong next to it. The open questions at the
+end are product decisions only you can make: each says what the app does today and where to see it.
+
+## 1. Start it
+
+You need Node 24 or newer and git. From the repository root:
+
+```sh
+npm ci
+npm run review
+```
+
+`npm run review` starts the real API and the web app over a temporary copy of the fixture notes
+with **saving turned on**. Saves commit and push only to the temporary bare remote inside the
+temporary folder it prints; nothing else can be written. The start banner prints:
+
+- the web URL (normally `http://127.0.0.1:5173/`) and a direct link to every fixture note;
+- the temporary root folder, and the command that shows what your saves committed:
+  `git -C <temp root>/notes.git log --oneline` (run it in a second terminal after a save; each save
+  is one `#pocket: UPDATE …` commit);
+- the path of a temporary "Emacs" clone and a one-line git command to commit a change from it
+  (used in step 4.10 to make a note change "elsewhere" while you edit it).
+
+Press **Ctrl+C** to stop. The temporary folder is deleted; check that the printed folder is gone.
+If the terminal is closed or the process is killed hard instead, an `orp-remote-*` folder can be
+left in the system temp folder; it only holds fixture data and can be deleted by hand.
+
+(`npm run dev:fixtures` still exists and is read-only: Edit there cannot save. Use `npm run review`
+for this checklist.)
+
+### Where to open it
+
+- [ ] **Desktop browser** on the same machine: open the printed `http://127.0.0.1:5173/`.
+- [ ] **iOS Simulator on the Mac mini**: the Simulator shares the Mac's network, so plain
+      `npm run review` is enough. Open Safari in the Simulator and go to `http://127.0.0.1:5173/`.
+      Toggle the software keyboard with **I/O → Keyboard → Toggle Software Keyboard** (⌘K) so the
+      accessory bar can be checked.
+- [ ] **iPhone on home Wi-Fi**: on the Mac mini (or PC) run
+
+      ```sh
+      npm run review -- --lan
+      ```
+
+      It prints one `http://192.168.x.y:5173/` line per network interface and the warning
+      `Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.`
+      Only the web server listens on the network; the API stays on the machine. On first run allow
+      the firewall prompt (macOS: "Accept incoming connections"; Windows Defender: "Private
+      networks"). Open the printed address in Safari on the iPhone. Over plain `http` on a LAN
+      address the service worker does not register; nothing in batches 4 to 6 needs it.
+
+## 2. Read (batch 4)
+
+- [ ] **Person note "Pat Sample"**: header `Person · in Sample Garden (MOC)`, title, `aka Pat S.,
+    Pat · created Nov 5, 2026 · linked from 5`, a `:person:` chip. The ID is never shown.
+      Checklist under "Shared projects", mailto link under "Contact", "soil test kit" is a missing
+      link (dashed underline). "Linked from" journal rows show a snippet.
+- [ ] **MOC "Sample Garden (MOC)"**: "Notes · 5" rows with type labels; "Add a note to this map"
+      is disabled with its reason.
+- [ ] **"Compost basics"**: table, `TODO` heading with `:weekly:` chip and `SCHEDULED:` date,
+      checklist, `DONE` heading, quote, external link (new tab). Missing links "leaf mould" and
+      "Worm Bin" open the missing-link sheet (create actions disabled; Cancel / Escape closes).
+      "old note" shows the toast "This note could not be found…".
+- [ ] **Back** returns to the previous note; a deep link's Back goes to Today.
+- [ ] **Wide layout** (window 1024 px or wider, or iPad landscape): Outline and Linked from in a
+      right column, sidebar instead of the tab bar. Narrow: outline hidden, Linked from below.
+- [ ] **Offline** (Safari/Chrome dev tools → Network → Offline): reading a loaded note still works.
+
+## 3. Find (batch 5)
+
+Open **Find** (tab bar, sidebar, or `#/find`).
+
+- [ ] Empty field: "Recent" list (notes you opened here first), chips All, People, MOCs, Notes,
+      Books, Journal with counts; MOCs alone shows `1 map · A–Z` and `Sort: name`.
+- [ ] Titles: `sample`, `pat s.` (alias hint), `cmpst` (fuzzy), `worm bin` (no match → "Search
+      full text for …" and a disabled Create).
+- [ ] Full text: `roadmap` (2 notes, tap a snippet → opens at that heading), `sieve`, `no-dig`,
+      `r` (too short), `qqzx` (no results), `filetags` (finds nothing).
+- [ ] Offline: Titles show `From cache · updated …`; Full text says it needs a connection.
+
+## 4. Edit (batch 6)
+
+Open **Compost basics** and tap **Edit** in the header. On the iPhone or Simulator, tap into the
+text so the on-screen keyboard opens.
+
+- [ ] **Raw text**: Edit shows the org text as written (tags as `:garden:soil:`, drawers and
+      `#+` lines visible), in a monospace font, with syntax colours (TODO, DONE, tags, links,
+      dates, drawers in muted colours).
+- [ ] **ID lock**: the `:ID:` line near the top is muted with an "ID locked" label. Try to type in
+      it, select all and delete (everything except the `:PROPERTIES:`, `:ID:` and `:END:` lines goes),
+      and paste over a selection that includes it: the ID line never changes. Undo afterwards.
+- [ ] **Accessory bar with the keyboard open** (iPhone / Simulator): a bar sits directly on top of
+      the keyboard and moves with it. Try **every** button, each on a suitable line:
+  - [ ] **Link**: opens "Link picker arrives in batch 7" (placeholder).
+  - [ ] **H−**: on `** …` (or any heading) adds a star (deeper level).
+  - [ ] **H+**: removes a star (`** Topic` → `* Topic`); at level 1 nothing happens.
+  - [ ] **`*`**: inserts a new sibling heading after the current heading's subtree, cursor after
+        the stars.
+  - [ ] **`-`**: on an empty line inserts `- `; on a list item adds the next item.
+  - [ ] **TODO**: cycles the heading `* Task` → `* TODO Task` → `* DONE Task` → `* Task`.
+  - [ ] **`:#:`**: opens a tag prompt suggesting existing tags; the pick is appended to the
+        heading as `:tag:` (in the preamble it goes into `#+filetags:`).
+  - [ ] Every button is easy to hit (44 px) and tapping it does not close the keyboard.
+- [ ] **Typing `[[`** opens the same "Link picker arrives in batch 7" placeholder, showing what
+      you typed after `[[` as the would-be search.
+- [ ] **Cursor above the bar**: go to the last line of a long note (Pat Sample) and type; the line
+      stays visible above the bar.
+- [ ] **Idle save**: type a few words and stop. The status goes **Saving** then **Saved** (a dot
+      only, no toast) after about 5 seconds. In a second terminal, `git -C <temp root>/notes.git
+    log --oneline -3` shows a new `#pocket: UPDATE …` commit.
+- [ ] **Done**: type, then tap **Done**: it saves at once and returns to Read showing your text.
+- [ ] **Leave**: type, then tap Back (or switch to another app on the phone): one more commit
+      appears.
+- [ ] **Reload restore**: type something and reload the page within 5 seconds. The note opens in
+      Edit with "Unsaved changes from …" and **Save** / **Discard**. Try both.
+- [ ] **Offline**: dev tools → Offline (or airplane mode with `--lan`) while editing: the status
+      shows **Not synced** and the draft is kept; back online, it saves. Opening Edit while offline
+      shows "Editing needs a connection".
+- [ ] **Change made elsewhere (stale base)**: open a note in Edit, then run the "Emacs" clone
+      command printed at start (it commits a change to that note in the temp remote):
+  - a change to a **different** part of the note merges silently: after the next save the Emacs
+    line appears in your editor;
+  - a change to the **same** line you are editing shows **Conflict** and the placeholder "This note
+    changed elsewhere while you were editing. The conflict view arrives in a later build. …"; the
+    editor becomes read-only for that note.
+- [ ] **Wide layout** (1024 px or wider, Mac/PC browser or iPad landscape with a hardware
+      keyboard): an inline toolbar with the seven actions above the editor, **Outline** and
+      **Linked from** beside it. Shortcuts: `⌘/Ctrl-K` link placeholder, `Alt-←` / `Alt-→` heading
+      up/down, `⌘/Ctrl-Enter` new sibling heading, `⌘/Ctrl-Alt-T` TODO, `⌘/Ctrl-S` save now.
+- [ ] **iPad with the on-screen keyboard**: the accessory bar is used instead of the toolbar.
+- [ ] **Check where saves went**: `git -C <temp root>/notes.git log --stat -5` lists only your
+      `#pocket:` commits in the temporary remote. `git status` in this repository is clean.
+- [ ] **Stop**: Ctrl+C, and the printed temporary folder no longer exists.
+
+## 5. Still placeholders (expected, not bugs)
+
+- Link picker (batch 7): the Link button, `⌘K` and `[[` show a placeholder.
+- Creating notes: from a missing link, from search, New note templates (batch 8).
+- Adding to today's journal, including "Add to today's journal instead" when offline (batches 9 and 11).
+- The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
+- Sync / pull UI and Sync now (batch 10); review mode blocks `POST /api/sync`.
+- "Add a note to this map" on a MOC (batch 12).
+- Emacs-style tag column alignment (tags are appended with one space).
+- The offline queue and cached full text (batch 11).
+
+## 6. What was NOT verified by an agent
+
+The automated tests and screenshot harness use desktop Chromium with an emulated keyboard height.
+These need your eyes and hands:
+
+- How typing feels with the real iPhone keyboard (autocorrect, autocapitalise, the bar's spacing,
+  scroll jumps).
+- `visualViewport` behaviour on real iOS Safari: whether the bar stays glued to the keyboard while
+  it opens, closes, and when the QuickType row appears.
+- Reaching `--lan` from a real phone on your Wi-Fi (firewall prompts, the printed address).
+- The iOS Simulator route on the Mac mini.
+- macOS in general (agents ran on Windows and Linux CI), including SQLite FTS5 on a Mac.
+
+## 7. Open product questions (batches 4 to 6)
+
+Each is a question for you, with what the app does now and where to look. Answers go back into
+the decision records; nothing here is decided yet.
+
+### From batch 4 (read view)
+
+1. **Header date format.** Is `created Nov 5, 2026` the format you want?
+   _Now:_ `Mon D, YYYY`. _Look:_ any note header, e.g. Pat Sample.
+2. **"linked from N" in the header.** Keep the wording, and keep the count in the header at all
+   when the Linked from section shows it too?
+   _Now:_ `· linked from 5` in the header and `Linked from · 5` as the section title.
+   _Look:_ Pat Sample header and bottom of the note.
+3. **Duplicate MOC rows.** A map that lists the same note twice: show both rows or one?
+   _Now:_ both rows are shown. _Look:_ Sample Garden (MOC), "Notes" rows.
+4. **Hidden property drawers.** Should file properties such as `ROAM_REFS` be visible in Read?
+   _Now:_ every property drawer is hidden in Read (visible in Edit). _Look:_ any note in Read vs
+   Edit.
+5. **Comment lines.** Should `# …` comment lines show in Read?
+   _Now:_ shown as muted text (org export would hide them). _Look:_ a note with a `# ` line in
+   Edit, then Read.
+6. **Meaning of Recent.** "Recently opened on this device" or "recently edited (git)"?
+   _Now:_ opened on this device, then other notes in index order (no date). _Look:_ sidebar /
+   Today Recent and Find's empty state.
+7. **Empty MOC wording.** Is "This map has no notes yet." right?
+   _Now:_ that sentence with a disabled add action. _Look:_ a MOC without a `* Notes` heading
+   (story page `apps/web/stories.html` or by deleting the heading in Edit and switching to Read).
+
+### From batch 5 (Find)
+
+8. **Chip counts.** Should a chip's count follow the current query or always be the total?
+   _Now:_ follows the query (totals when empty). _Look:_ Find, type `sample`.
+9. **Heading nodes in results.** Should headings with their own ID be listed as results?
+   _Now:_ yes, beside file notes (as org-roam does); full text groups by file. _Look:_ Find titles.
+10. **Full-text chip counts.** Counts cover only loaded result groups; should the server count
+    every match per type? _Now:_ loaded groups only. _Look:_ Full text with many results.
+11. **Prefix matching.** Only the last word of a full-text query matches as a prefix; others must
+    match whole. Right? _Now:_ as described. _Look:_ Full text `compo` vs `compo heap`.
+12. **Offline full text.** Until the cached full text (batch 11), Full text offline just says it
+    needs a connection. Acceptable interim? _Look:_ Find → Full text, offline.
+13. **Create from search** is a disabled stub until batch 8. _Look:_ Find `worm bin`.
+14. **"Sort: name"** is a static label with no other sort. Want other sorts? _Look:_ Find → MOCs
+    chip with an empty field.
+15. **Wording choices** in Find: type nouns in the A–Z header (people, maps, notes, books, journal
+    entries), the offline and error sentences, relative dates (`Today`, `Yesterday`, weekday,
+    date). _Look:_ Find, each chip with an empty field; offline.
+16. **macOS FTS5.** Full text on the Mac mini is inferred to work from Node's build; please confirm
+    `roadmap` returns 2 notes there.
+
+### From batch 6 (editor and save flow)
+
+17. **H+ / H− on a non-heading line.** Turn it into a heading one level below its section, or do
+    nothing? _Now:_ turns it into a heading. _Look:_ Edit, cursor on body text, tap H+.
+18. **New sibling heading position.** After the current heading's whole subtree (children stay
+    with their parent), or directly below the heading's own body as the spec words it?
+    _Now:_ after the subtree. _Look:_ Edit Compost basics, cursor on a heading with children, `*`.
+19. **List item button rules.** Empty line → `- `; list line → next item with the same indent and
+    bullet; other text → prefixed with `- `. Right? _Look:_ Edit, `-` on each kind of line.
+20. **TODO keywords.** Only `TODO`/`DONE` cycle; custom `#+TODO:` sequences are ignored. Enough?
+    _Look:_ Edit, TODO button.
+21. **Tags.** Appended with one space, no Emacs column alignment; in the preamble they go into
+    `#+filetags:`. Right? _Look:_ Edit, `:#:` on a heading and in the preamble.
+22. **Heading-level IDs.** Only the file-level `:ID:` is locked; IDs inside heading drawers are
+    editable. Lock those too? _Look:_ Edit a note with a heading `:ID:`.
+23. **Shortcuts.** `⌘/Ctrl-K`, `Alt-←/→`, `⌘/Ctrl-Enter`, `⌘/Ctrl-Alt-T`, `⌘/Ctrl-S`: keep or
+    change? _Look:_ wide layout, toolbar tooltips.
+24. **Restored draft.** A draft restored after reload waits for Save or typing before it saves
+    (spec: "offered for saving"). Should it save on its own? _Look:_ step 4 "Reload restore".
+25. **Upstream text merged silently.** When a change from elsewhere merges into the open editor it
+    appears with no notice. Add a notice? _Look:_ step 4 "Change made elsewhere".
+26. **After a conflict** the editor is read-only for that note until the conflict view (batch 10).
+    Acceptable? _Look:_ step 4 stale base, same line.
+27. **Drafts in localStorage** (survives a reload; written synchronously before iOS suspends the
+    page) rather than IndexedDB as design D7 names for the offline queue. OK?
+    _Look:_ dev tools → Application → Local Storage → `orp-draft:<id>`.
+28. **Large notes on leave.** A save when leaving a note with more than 60 KB of text relies on the
+    draft (the browser's keepalive limit) and finishes next time. OK? _Look:_ not reachable with
+    the fixtures; code in `apps/web/src/editor/useSaveFlow.ts`.
+29. **Wording.** The conflict placeholder, "Unsaved changes from …", "This draft was started from a
+    version the server no longer has.", the storage-full message, "ID locked", "Link picker
+    arrives in batch 7". _Look:_ Edit and the steps above.
+30. **Linked from while editing on a phone.** Hidden below 1024 px while editing. Show it?
+    _Look:_ Edit at phone width vs wide.
+31. **Review mode limits.** Review mode blocks `POST /api/sync` (no pull UI until batch 10), and a
+    hard-killed review leaves its temp folder behind. Acceptable for review? _Look:_ step 1.
+32. **No service worker over `--lan`.** Plain http on a LAN address cannot register the service
+    worker, so offline behaviour on the iPhone is not representative. Acceptable for review?
+    _Look:_ iPhone with `--lan`.
+33. **Bundle size.** CodeMirror is loaded only when Edit is first opened (separate chunk); the PR
+    reports its size. Acceptable? _Look:_ the PR description.
