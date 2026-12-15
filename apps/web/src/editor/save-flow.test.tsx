@@ -345,6 +345,61 @@ describe('the base after a save (revision and text kept together)', () => {
   });
 });
 
+describe('typing while the refresh after a save is pending', () => {
+  it('Done and pagehide queue one follow-up: merged bytes on the refreshed base', async () => {
+    let releaseGet: (() => void) | null = null;
+    let hold = false;
+    const api: NotesApi = {
+      ...fx.api,
+      async getNote(...a) {
+        if (hold) {
+          hold = false;
+          await new Promise<void>((r) => (releaseGet = r));
+        }
+        return fx.api.getNote(...a);
+      },
+    };
+    const { note, ed, flow, type } = await open('Pat Sample', api);
+    // Emacs edits another line after the editor opened.
+    await fx.remote.emacs.commit(
+      note.file,
+      note.text.replace('Prefers email:', 'Prefers email or a note:'),
+    );
+    await type(ed.text.replace('two doors down', 'three doors down'));
+    hold = true;
+    let first!: Promise<void>;
+    act(() => {
+      first = flow().saveNow();
+    });
+    // The save is in and merged; its refresh waits.
+    await vi.waitFor(() => expect(releaseGet).not.toBeNull(), WAIT);
+    const merged = await fx.remoteHead();
+    expect(posts()).toHaveLength(1);
+    // Typing (through onChange), then Done and pagehide, all before the refresh.
+    await type(ed.text.replace('the borrowed sieve', 'the borrowed sieve and rake'));
+    await act(() => {
+      void flow().saveNow();
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(posts()).toHaveLength(1);
+    await act(async () => {
+      releaseGet!();
+      await first;
+    });
+    // Exactly one follow-up, based on the refreshed (merged) commit.
+    expect(posts()).toHaveLength(2);
+    const second = JSON.parse(posts()[1]!.body as string) as { baseRev: string; text: string };
+    expect(second.baseRev).toBe(merged);
+    expect(second.text).toBe(ed.text);
+    for (const part of ['Prefers email or a note:', 'three doors down', 'sieve and rake']) {
+      expect(second.text).toContain(part);
+    }
+    expect(flow().status.kind).toBe('saved');
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+});
+
 describe('failures keep the draft (AC16)', () => {
   it('202 → Not synced, draft kept', async () => {
     const { note, ed, flow, type } = await open('Raised bed layout');
