@@ -5,13 +5,17 @@
  * fixture is covered without touching this test), opened in the real editor
  * with the app's full extension set, edited on one line, and compared with
  * the original: only that line may differ. Each file is also tried with CRLF,
- * mixed line endings, no final newline and trailing whitespace. A second case
- * saves one edited line of every indexed fixture through the real API and
- * compares the committed blob.
+ * mixed line endings, no final newline and trailing whitespace, and edited
+ * with real commands (End, typing, Backspace, Delete, paste, undo). The API
+ * case seeds each fixture set as stored, as CRLF and with mixed endings (one
+ * remote each), checks that the exact set of file nodes is served, that GET
+ * returns the source bytes, and that saving one typed character commits the
+ * source with that character spliced in.
  */
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, relative } from 'node:path';
 import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -245,36 +249,105 @@ describe('byte preservation (6.5)', () => {
   }
 });
 
+/**
+ * Every fixture file the API serves as a file node, by fixture set: the API
+ * case below must save each of them (no silent skips). A fixture added with a
+ * file-level ID must be listed here.
+ */
+const SAVEABLE: Record<string, readonly string[]> = {
+  'edge-notes': [
+    'aliases.org',
+    'constructs/blocks.org',
+    'constructs/drawers.org',
+    'constructs/file-links.org',
+    'constructs/headings.org',
+    'journal/2026-12-13.org',
+    'literature/sample_novel.org',
+    'maps/sample_topic.org',
+    'parent.org',
+    'people/sample_person.org',
+    'permanent/sample_idea.org',
+    'permanent/tagged_map.org',
+    'sub/notitle.org',
+  ],
+  'read-view': [
+    'journal/2026-12-10.org',
+    'journal/2026-12-12.org',
+    'literature/garden_book.org',
+    'maps/garden_sample.org',
+    'people/pat_sample.org',
+    'permanent/compost_basics.org',
+    'permanent/raised_beds.org',
+    'permanent/seed_starting.org',
+  ],
+};
+
+/** The API variants: each is seeded into its own remote, so IDs never repeat within one. */
+const API_VARIANTS = VARIANTS.filter((v) =>
+  ['as stored', 'CRLF', 'mixed CRLF and LF'].includes(v.name),
+);
+
+/** A copy of fixture set `dir` with every `.org` file rewritten by `make`, in a temp directory. */
+function variantCopy(dir: string, make: (s: string) => string): { dir: string; cleanup(): void } {
+  const root = mkdtempSync(join(tmpdir(), 'orp-bytes-'));
+  const out = join(root, basename(dir));
+  cpSync(dir, out, { recursive: true });
+  for (const file of orgFiles(out)) writeFileSync(file, make(readFileSync(file, 'utf8')));
+  return { dir: out, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
 describe('byte preservation end to end through the API (6.5)', () => {
-  const apis: FixtureApi[] = [];
+  const runs: { set: string; variant: string; source: string; fx: FixtureApi }[] = [];
+  const cleanups: (() => void)[] = [];
   beforeAll(async () => {
-    apis.push(await startFixtureApi(EDGE_NOTES), await startFixtureApi(READ_VIEW));
-  });
+    for (const set of [EDGE_NOTES, READ_VIEW]) {
+      for (const v of API_VARIANTS) {
+        const copy = variantCopy(set, v.make);
+        cleanups.push(copy.cleanup);
+        const fx = await startFixtureApi(copy.dir);
+        runs.push({ set: basename(set), variant: v.name, source: copy.dir, fx });
+      }
+    }
+  }, 120_000);
   afterAll(async () => {
-    for (const a of apis) await a.close();
+    for (const r of runs) await r.fx.close();
+    for (const c of cleanups) c();
   });
 
-  it('end to end through the API: the committed blob differs only on the edited line', async () => {
-    let saved = 0;
-    for (const fx of apis) {
+  it('every file node: GET returns the source bytes, and the committed blob is the source with one character spliced in', async () => {
+    expect(runs).toHaveLength(2 * API_VARIANTS.length);
+    for (const { set, variant, source, fx } of runs) {
       const index = await fx.api.getIndex();
-      for (const node of index.nodes.filter((n) => n.level === 0)) {
+      const nodes = index.nodes.filter((n) => n.level === 0);
+      const where = `${set} (${variant})`;
+      expect(nodes.map((n) => n.file).sort(), where).toEqual(SAVEABLE[set]);
+      for (const node of nodes) {
+        const at = `${where} ${node.file}`;
+        const src = readFileSync(join(source, ...node.file.split('/')));
         const note = await fx.api.getNote(node.id);
-        const t = target(note.text);
+        // GET serves the file's exact bytes (no newline, CR or whitespace changes).
+        expect(Buffer.from(note.text, 'utf8').equals(src), at).toBe(true);
+        const text = src.toString('utf8');
+        const t = target(text);
+        expect(t, at).not.toBeNull();
         if (!t) continue;
+        // The expected file, spliced independently of the editor.
+        const want = Buffer.concat([
+          src.subarray(0, Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
+          Buffer.from(TYPED, 'utf8'),
+          src.subarray(Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
+        ]);
         const edited = typeAt(note.text, t.pos);
-        expectOnlyLineChanged(note.text, edited, t.index);
+        expect(Buffer.from(edited, 'utf8').equals(want), at).toBe(true);
         const res = await fx.app.inject({
           method: 'POST',
           url: `/api/notes/${encodeURIComponent(node.id)}/save`,
           payload: { text: edited, baseRev: note.rev, device: 'Browser' },
         });
-        expect(res.statusCode, node.file).toBe(200);
+        expect(res.statusCode, at).toBe(200);
         const blob = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
-        expect(blob.equals(Buffer.from(edited, 'utf8')), node.file).toBe(true);
-        saved++;
+        expect(blob.equals(want), at).toBe(true);
       }
     }
-    expect(saved).toBeGreaterThanOrEqual(15);
-  });
+  }, 120_000);
 });
