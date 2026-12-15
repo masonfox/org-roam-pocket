@@ -544,21 +544,33 @@ it('review.ts prints the LAN URL and exactly one warning line, and refuses other
 });
 
 it('a review.ts run whose readiness never comes is stopped at the deadline and its root removed', async () => {
-  let root: string | null = null;
-  const started = Date.now();
+  // Loopback only (no --lan), and a temp parent this test owns: the child's
+  // root is made in it, so removing the parent cleans up even when the child
+  // was hard-killed (Windows) before printing its Temp root line.
+  const parent = mkdtempSync(join(tmpdir(), 'orp-review-test-'));
   try {
-    // Never "ready": the deadline stops it. Long enough for the banner (and its
-    // Temp root line) to print, so the root can be found and removed on Windows.
-    const r = await runReview(['--lan'], () => false, 15_000);
-    root = ownedRoot(r.out);
+    // Never "ready": a short deadline that starts once start-up is over (the
+    // banner's Temp root line), so slow start-up does not count against it.
+    const DEADLINE_MS = 2_000;
+    let handshake = 0;
+    const r = await runReview([], () => false, {
+      deadlineMs: DEADLINE_MS,
+      after: (out) => {
+        const seen = /Temp root: /.test(out);
+        if (seen && handshake === 0) handshake = Date.now();
+        return seen;
+      },
+      tmp: parent,
+    });
+    expect(handshake, `no banner within ${READY_DEADLINE_MS} ms:\n${r.out}\n${r.err}`).not.toBe(0);
     expect(r.ready).toBe(false);
-    expect(Date.now() - started).toBeLessThan(15_000 + KILL_GRACE_MS + 5_000);
-    expect(root, r.out + r.err).not.toBeNull();
+    expect(Date.now() - handshake).toBeLessThan(DEADLINE_MS + KILL_GRACE_MS + 5_000);
+    expect(r.out).not.toMatch(/Web app on this network/);
+    expect(ownedRoot(r.out, parent), r.out + r.err).not.toBeNull();
   } finally {
-    if (root !== null)
-      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
-  expect(root !== null && existsSync(root)).toBe(false);
+  expect(existsSync(parent)).toBe(false);
 });
 
 /** Well under the 60 s test timeout: the child is stopped by then whatever it printed. */
@@ -570,11 +582,11 @@ const KILL_GRACE_MS = 5_000;
  * The temp root review.ts printed, only when it is an `orp-remote-*` folder
  * directly inside the OS temp directory (so the test never deletes anything else).
  */
-function ownedRoot(out: string): string | null {
+function ownedRoot(out: string, parent = tmpdir()): string | null {
   const printed = /Temp root: +(.+)/.exec(out)?.[1]?.trim();
   if (!printed) return null;
-  // tmpdir() may be a short (8.3) or symlinked form of the real temp path.
-  const temps = [tmpdir(), realpathSync.native(tmpdir())];
+  // The temp directory may be given in a short (8.3) or symlinked form.
+  const temps = [parent, realpathSync.native(parent)];
   const owned = temps.includes(dirname(printed)) && basename(printed).startsWith('orp-remote-');
   return owned ? printed : null;
 }
@@ -582,18 +594,22 @@ function ownedRoot(out: string): string | null {
 /**
  * Runs review.ts with PORT=0 until `ready(stdout)` or {@link READY_DEADLINE_MS},
  * then sends SIGTERM, escalates to SIGKILL after {@link KILL_GRACE_MS}, and
- * resolves only once the child has closed.
+ * resolves only once the child has closed. With `after`, a further
+ * `deadlineMs` starts once `after(stdout)` holds (the start-up handshake);
+ * with `tmp`, the child's temp directory (TMPDIR, TEMP, TMP) is `tmp`.
  */
 function runReview(
   args: string[],
   ready: (out: string) => boolean,
-  deadlineMs = READY_DEADLINE_MS,
+  opts: { deadlineMs?: number; after?: (out: string) => boolean; tmp?: string } = {},
 ): Promise<{ code: number | null; out: string; err: string; ready: boolean }> {
+  const { tmp } = opts;
+  const env = { ...process.env, PORT: '0', ...(tmp ? { TMPDIR: tmp, TEMP: tmp, TMP: tmp } : {}) };
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       ['--import', 'tsx', join(SCRIPTS, 'review.ts'), ...args],
-      { cwd: join(import.meta.dirname, '..'), env: { ...process.env, PORT: '0' } },
+      { cwd: join(import.meta.dirname, '..'), env },
     );
     let out = '';
     let err = '';
@@ -604,9 +620,13 @@ function runReview(
       child.kill('SIGTERM');
       killTimer = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
     };
-    const deadline = setTimeout(stop, deadlineMs);
+    const deadline = setTimeout(stop, READY_DEADLINE_MS);
+    let after: NodeJS.Timeout | undefined;
     child.stdout.on('data', (d: Buffer) => {
       out += d.toString();
+      if (opts.after && after === undefined && opts.after(out)) {
+        after = setTimeout(stop, opts.deadlineMs ?? READY_DEADLINE_MS);
+      }
       if (!seen && ready(out)) {
         seen = true;
         stop();
@@ -619,6 +639,7 @@ function runReview(
     });
     child.on('close', (code) => {
       clearTimeout(deadline);
+      clearTimeout(after);
       clearTimeout(killTimer);
       resolve({ code, out, err, ready: seen });
     });
