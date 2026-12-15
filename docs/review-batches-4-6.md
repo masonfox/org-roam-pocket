@@ -271,8 +271,10 @@ the decision records; nothing here is decided yet.
 23. **Shortcuts.** `⌘/Ctrl-K`, `Alt-←/→`, `⌘/Ctrl-Enter`, `⌘/Ctrl-Alt-T`, `⌘/Ctrl-S`: keep or
     change? _Look:_ wide layout, toolbar tooltips.
 24. **Restored draft.** A draft restored after reload is sent only by an explicit save (**Save**,
-    **Done**, the Read toggle or `⌘/Ctrl-S`) or by typing; leaving the note and going
-    offline/online do not send it (spec: "offered for saving"). Should it save on its own?
+    **Done**, the Read toggle or `⌘/Ctrl-S`) or by an edit (any change to the text, typed or
+    made with the toolbar, starts autosave); leaving the note and going offline/online do not send
+    it (spec: "offered for saving"). One exception: if this device cannot store the draft (storage
+    full or refused), the app saves at once instead. Should it save on its own?
     _Look:_ step 4 "Reload restore".
 25. **Upstream text merged silently.** When a change from elsewhere merges into the open editor it
     appears with no notice. Add a notice? _Look:_ step 4 "Change made elsewhere".
@@ -287,8 +289,9 @@ the decision records; nothing here is decided yet.
     (the browser's 64 KiB limit) and is sent as an ordinary request, which the browser may cut off
     as the page goes away. If it is cut off, the text is not lost: the next time the note opens it
     comes back as a restored draft, which is saved only by an explicit save (**Save**, **Done**,
-    the Read toggle or `⌘/Ctrl-S`) or by typing (question 41), never by leaving or going
-    offline/online. OK? _Look:_ not reachable with the fixtures; code in
+    the Read toggle or `⌘/Ctrl-S`) or by an edit (typing or a toolbar change, which starts
+    autosave; question 41), not by leaving or going offline/online, unless this device cannot
+    store the draft (storage full or refused), when the app saves at once instead. OK? _Look:_ not reachable with the fixtures; code in
     `apps/web/src/editor/useSaveFlow.ts` (`leave`, `KEEPALIVE_MAX_BYTES`).
 29. **Wording.** The conflict placeholder, "Unsaved changes from …", "This draft was started from a
     version the server no longer has.", the storage-full message, "ID locked", "Link picker
@@ -323,8 +326,10 @@ the decision records; nothing here is decided yet.
 40. **TODO on a bare `*`** gives `* TODO`; DONE is removed with one following space; a tag that
     is already on the heading is not added again. OK? _Look:_ Edit, TODO and `:#:`.
 41. **A restored draft nobody touched** is not saved by leaving or going offline/online either,
-    only by an explicit save (**Save**, **Done**, the Read toggle or `⌘/Ctrl-S`) or by typing;
-    until then it stays a draft. OK? _Look:_ step 4 "Reload restore", then Back.
+    only by an explicit save (**Save**, **Done**, the Read toggle or `⌘/Ctrl-S`) or by an edit
+    (any change to the text, typed or made with the toolbar, starts autosave); until then it stays
+    a draft. The exception: if this device cannot store the draft (storage full or refused), the
+    app saves at once instead (see question 42). OK? _Look:_ step 4 "Reload restore", then Back.
 42. **New wording**: "No connection. Your text is kept on this device." (offline save) and "This
     device could not keep a draft copy. Saving now." (storage full), and "Loading editor…".
     _Look:_ Edit offline.
