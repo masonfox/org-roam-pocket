@@ -130,6 +130,24 @@ Built as planned. Deviations and technical calls:
    "Recent and related" leaves the edited note out.
 6. The ID lock refusing an insertion closes the picker silently (document unchanged).
 
+Review fixes (multi-review b7r1, one `fix(review):` commit each):
+
+- Insertion: line breaks in a description (a quoted alias can decode `\n`) collapse to one space,
+  so a link is always one line; `escapeLinkPath` is one linear pass (a long backslash run no
+  longer stalls).
+- Picker: a create result arriving after the picker closed or was replaced is ignored; Enter and
+  the arrows are left alone during IME composition; keyboard navigation scrolls the active row
+  into view; when the index snapshot failed it shows Find's failure sentences with Retry (index
+  error and retry passed from `App` through `NoteScreen` and `EditorScreen`).
+- Recent and related is worked out from the opening context (text, time, Recent store) and again
+  when the index arrives or changes while the picker is open.
+- The parent MOC comes from `parseOrgDocument(text).parent` (as the read view), so a
+  `#+parent` line inside a block no longer counts; `linksOfText` dedupes with a Set.
+- Tests added or tightened: cancelled creation keeps focus, created title differs from the query,
+  Mod-k popover at stubbed cursor coordinates. The picker screenshot harness releases its temp
+  remote if API start-up fails.
+- New open items 13 (empty-query chips list the whole type) and 14 (failure wording).
+
 Bundle (`vite build`, apps/web): `main` 75.99 kB (gzip 26.42); the lazy `EditorScreen` chunk,
 which now carries the picker, 340.73 kB (gzip 112.13) (batch 6 record: 320.51 kB / gzip 105.52).
 The read view's first paint does not load the picker.
@@ -137,7 +155,7 @@ The read view's first paint does not load the picker.
 Review kit: the picker is client-side (index snapshot already loaded with GET), so **no new write
 route and no proxy change**; `npm run review` saves inserted links through the existing save path,
 `npm run dev:fixtures` shows the picker read-only (saves are refused as before). The checklist is
-section 4b of `docs/review-batches-4-6.md`, questions 49 to 60.
+section 4b of `docs/review-batches-4-6.md`, questions 49 to 62.
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 62)
 
