@@ -13,13 +13,15 @@ export const ACCESSORY_BAR_HEIGHT = 53;
 
 /**
  * Editor extension keeping the cursor line above the bar (spec "Bar follows
- * the keyboard"): a bottom scroll margin of the bar's height, and on every
+ * the keyboard"): a bottom scroll margin of the bar's and the keyboard's height, and on every
  * visualViewport resize (keyboard opening) the focused editor scrolls its
  * cursor into view.
  */
 export function cursorAboveBar(barHeight = ACCESSORY_BAR_HEIGHT): Extension {
   return [
-    EditorView.scrollMargins.of(() => ({ bottom: barHeight })),
+    // CodeMirror measures margins from the layout viewport's bottom, so the
+    // keyboard (layout minus visual viewport) is added to the bar's height.
+    EditorView.scrollMargins.of(() => ({ bottom: barHeight + barBottom() })),
     ViewPlugin.define((view) => {
       const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
       const onResize = () => {

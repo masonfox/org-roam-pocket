@@ -22,7 +22,7 @@ import { EmptyState } from '../components/EmptyState';
 import { relativeTime } from '../search/relative-time';
 import type { SyncStatus } from '../sync/status';
 import { Outline } from '../read/Sections';
-import { AccessoryBar, useKeyboardOpen } from './AccessoryBar';
+import { ACCESSORY_BAR_HEIGHT, AccessoryBar, useBarBottom, useKeyboardOpen } from './AccessoryBar';
 import { addTag, runAction, runTransform, type ActionId } from './commands';
 import type { Draft } from './drafts';
 import { REMOTE } from './id-lock';
@@ -42,10 +42,15 @@ function HeaderSlot({
   render,
   exit,
 }: {
-  render: (exit: () => void) => ReactNode;
+  render: (exit: () => void, done: ReactNode) => ReactNode;
   exit: () => void;
 }) {
-  return <>{render(exit)}</>;
+  const done = (
+    <Button variant="primary" onClick={exit}>
+      Done
+    </Button>
+  );
+  return <>{render(exit, done)}</>;
 }
 
 export interface EditorScreenProps {
@@ -55,8 +60,11 @@ export interface EditorScreenProps {
   tags: readonly string[];
   /** A draft found when the note was opened: shown with Save and Discard. */
   restored?: Draft | null;
-  /** The note header above the editor; `exit` is what its Read/Edit toggle calls for Read. */
-  header: (exit: () => void) => ReactNode;
+  /**
+   * The note header above the editor: `exit` is what its Read/Edit toggle
+   * calls for Read, `done` the Done button to place beside the toggle.
+   */
+  header: (exit: () => void, done: ReactNode) => ReactNode;
   /** The Linked from section (wide layout only). */
   backlinks: ReactNode;
   /**
@@ -92,6 +100,7 @@ export default function EditorScreen({
   const [banner, setBanner] = useState<Draft | null>(restored);
   const [liveText, setLiveText] = useState(restored?.text ?? note.text);
   const keyboard = useKeyboardOpen();
+  const keyboardHeight = useBarBottom();
 
   const getText = useCallback(() => view.current?.state.doc.toString() ?? note.text, [note.text]);
   const applyRemote = useCallback((changes: ChangeSet) => {
@@ -204,6 +213,14 @@ export default function EditorScreen({
   // and narrow desktop windows too); the accessory bar with the keyboard.
   const showToolbar = !conflict && !keyboard;
 
+  // Once the bar and the room below it are in place, bring the cursor line back above the bar.
+  useEffect(() => {
+    if (!showBar) return;
+    // After the padding is laid out (next frame), scroll the cursor line into view.
+    const raf = requestAnimationFrame(() => view.current?.dispatch({ scrollIntoView: true }));
+    return () => cancelAnimationFrame(raf);
+  }, [showBar, keyboardHeight]);
+
   return (
     <div
       data-note={note.type}
@@ -212,16 +229,11 @@ export default function EditorScreen({
     >
       <article className="min-w-0">
         <HeaderSlot render={header} exit={exit} />
-        <div className="mb-2 flex items-center justify-end gap-2">
-          {flow.status.kind === 'not-synced' && flow.message && (
-            <p role="status" className="type-ui m-0 mr-auto text-muted">
-              {flow.message}
-            </p>
-          )}
-          <Button variant="primary" onClick={exit}>
-            Done
-          </Button>
-        </div>
+        {flow.status.kind === 'not-synced' && flow.message && (
+          <p role="status" className="type-ui m-0 mb-2 text-muted">
+            {flow.message}
+          </p>
+        )}
         {banner && (
           <div
             role="region"
@@ -270,7 +282,13 @@ export default function EditorScreen({
           ref={host}
           data-editor
           className="min-h-[50vh]"
-          style={showBar ? { paddingBottom: '64px' } : undefined}
+          // Room to scroll the last line above the bar and the keyboard (spec "Bar
+          // follows the keyboard"): the page alone may be too short to.
+          style={
+            showBar
+              ? { paddingBottom: `${keyboardHeight + ACCESSORY_BAR_HEIGHT + 16}px` }
+              : undefined
+          }
         />
       </article>
       <aside

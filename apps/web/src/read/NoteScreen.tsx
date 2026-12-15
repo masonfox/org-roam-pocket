@@ -298,12 +298,15 @@ export function NoteScreen({
             api={api}
             tags={tags}
             restored={restored}
-            header={(exit) =>
+            header={(exit, done) =>
               header(
-                <ReadEditToggle
-                  mode="edit"
-                  onChange={(m) => (m === 'read' ? exit() : undefined)}
-                />,
+                <div className="flex items-center gap-2">
+                  <ReadEditToggle
+                    mode="edit"
+                    onChange={(m) => (m === 'read' ? exit() : undefined)}
+                  />
+                  {done}
+                </div>,
               )
             }
             backlinks={<Backlinks rows={note.backlinks} onOpen={onOpen} />}
