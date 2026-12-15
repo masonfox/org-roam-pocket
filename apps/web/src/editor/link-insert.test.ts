@@ -6,6 +6,7 @@
  */
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { indexFile } from '@org-roam-pocket/org';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   cleanDescription,
@@ -168,6 +169,24 @@ describe('link insertion (task 7.2)', () => {
     const spec = linkInsertion(v.state, { id: 'a', description: 'B' }, { from: gap, to: gap + 2 });
     expect(spec.from).toBe(gap);
     expect(spec.changes).toEqual({ from: gap, to: gap, insert: '[[id:a][B]]' });
+  });
+
+  it('a quoted alias with escaped newlines is written on one line', () => {
+    const note = [
+      ':PROPERTIES:',
+      ':ID:       alias-note',
+      ':ROAM_ALIASES: "Garden\\n* New heading\\r\\nend"',
+      ':END:',
+      '#+title: Alias note',
+      '',
+    ].join('\n');
+    const alias = indexFile(note, 'alias_note.org').nodes[0]!.aliases[0]!;
+    expect(alias).toBe('Garden\n* New heading\r\nend');
+    const v = mount(CRLF_DOC, gap);
+    const lines = v.state.doc.lines;
+    insertLink(v, { id: 'alias-note', description: alias });
+    expect(v.state.doc.lines).toBe(lines);
+    expect(v.state.doc.toString()).toContain('See [[id:alias-note][Garden * New heading end]] for');
   });
 
   it('writes the link as org-link-make-string does', () => {

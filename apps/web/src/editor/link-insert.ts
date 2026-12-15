@@ -47,10 +47,12 @@ export function escapeLinkPath(path: string): string {
 /**
  * The description as `org-link-make-string` writes it: trimmed; no two
  * consecutive `]` and no trailing `]` (a zero-width space is put between /
- * after them). Empty after trimming: no description.
+ * after them). Empty after trimming: no description. A line break inside it
+ * (a quoted alias may decode `\\n` into one) becomes one space, so a link is
+ * always written on one line.
  */
 export function cleanDescription(description: string): string {
-  const trimmed = description.trim();
+  const trimmed = description.replace(/[\r\n]+/gu, ' ').trim();
   if (!trimmed) return '';
   return trimmed.replace(/\]$/u, `]${ZWSP}`).replace(/\](?=\])/gu, `]${ZWSP}`);
 }
