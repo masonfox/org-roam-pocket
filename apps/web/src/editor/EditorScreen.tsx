@@ -138,9 +138,10 @@ export default function EditorScreen({
     onStatus?.(flow.status, flow.message);
   }, [flow.status, flow.message, onStatus]);
 
-  // The restored draft is decided by the note screen; the controller only needs to know.
+  // The restored draft is decided by the note screen (against the server's
+  // text); the controller takes it as is.
   useEffect(() => {
-    if (restored) flowRef.current.restoreDraft({ id: note.id, text: note.text });
+    if (restored) flowRef.current.adoptDraft(restored);
     // Once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

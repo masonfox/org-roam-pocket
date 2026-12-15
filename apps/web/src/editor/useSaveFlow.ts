@@ -402,8 +402,15 @@ export class SaveController {
    */
   restoreDraft(note: { id: string; text: string } = this.note): DraftRestore {
     const found = classifyDraft(this.storage, note);
-    if (found.kind !== 'restore') return found;
-    const { draft } = found;
+    if (found.kind === 'restore') this.adoptDraft(found.draft);
+    return found;
+  }
+
+  /**
+   * Takes a draft the caller already classified (the note screen, against
+   * the server's text) as this flow's base, as `restoreDraft` does.
+   */
+  adoptDraft(draft: Draft): void {
     this.ownDraft = draft;
     this.base = { rev: draft.baseRev, text: draft.baseText };
     this.savedText = draft.baseText;
@@ -416,7 +423,6 @@ export class SaveController {
         conflictId: draft.conflictId,
       });
     }
-    return found;
   }
 
   /** Discard: deletes the draft; the caller shows the server text again. */
@@ -451,6 +457,7 @@ export interface SaveFlow extends SaveFlowState {
   saveNow(): Promise<void>;
   leave(): Promise<void>;
   restoreDraft(note?: { id: string; text: string }): DraftRestore;
+  adoptDraft(draft: Draft): void;
   discardDraft(): void;
   /** The state right now (not the last rendered one). */
   current(): SaveFlowState;
@@ -507,6 +514,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
       saveNow: () => controller.saveNow(),
       leave: () => controller.leave(),
       restoreDraft: (n?: { id: string; text: string }) => controller.restoreDraft(n),
+      adoptDraft: (d: Draft) => controller.adoptDraft(d),
       discardDraft: () => controller.discardDraft(),
       current: () => controller.getState(),
     }),

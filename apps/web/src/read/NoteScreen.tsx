@@ -22,7 +22,7 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
-import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
+import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
 import type { SyncStatus } from '../sync/status';
 import type { NoteLookup } from './lookup';
 import { MissingLinkSheet } from './MissingLinkSheet';
@@ -102,6 +102,12 @@ export function NoteScreen({
       alive.current = false;
     };
   }, []);
+  /**
+   * The note as the server last served it; null while the refresh after
+   * leaving the editor is pending or after it failed (the shown text is then
+   * the editor's, not the server's).
+   */
+  const serverNote = useRef<NoteResponse | null>(null);
   const online = useOnline();
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
@@ -112,6 +118,7 @@ export function NoteScreen({
     api.getNote(id, ctl.signal).then(
       (note) => {
         if (ctl.signal.aborted) return;
+        serverNote.current = note;
         setLoad({ state: 'ready', note });
         // A draft of this note on this device opens in Edit, offered for saving.
         const storage = defaultStorage();
@@ -140,12 +147,15 @@ export function NoteScreen({
     (text: string, saved: Promise<void>) => {
       setRestored(null);
       setMode('read');
+      serverNote.current = null;
       setLoad((l) => (l.state === 'ready' ? { state: 'ready', note: { ...l.note, text } } : l));
       void saved
         .then(() => api.getNote(id))
         .then(
           (fresh) => {
-            if (alive.current) setLoad({ state: 'ready', note: fresh });
+            if (!alive.current) return;
+            serverNote.current = fresh;
+            setLoad({ state: 'ready', note: fresh });
           },
           () => undefined,
         );
@@ -153,6 +163,22 @@ export function NoteScreen({
     [api, id],
   );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
+
+  // Every entry into Edit (not only the first load) offers the stored draft:
+  // classified against the server's text, or, while that is unknown, restored
+  // as stored (a conflict draft then reopens read-only, a refused one with Save).
+  const changeMode = (next: NoteMode) => {
+    if (next === 'edit' && note) {
+      const storage = defaultStorage();
+      const server = serverNote.current;
+      if (!storage) setRestored(null);
+      else if (server) {
+        const found = classifyDraft(storage, server);
+        setRestored(found.kind === 'restore' ? found.draft : null);
+      } else setRestored(readDraft(storage, note.id));
+    }
+    setMode(next);
+  };
 
   // `?h=<n>` opens the file at its nth heading; otherwise a heading node opens
   // its file scrolled to that heading.
@@ -325,7 +351,7 @@ export function NoteScreen({
           className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
         >
           <article ref={article} className="min-w-0">
-            {header(<ReadEditToggle mode={mode} onChange={setMode} />)}
+            {header(<ReadEditToggle mode={mode} onChange={changeMode} />)}
             {mode === 'read' ? (
               <div data-note-body className="type-body text-ink">
                 <OrgBlocks blocks={doc.blocks} replace={replace} />

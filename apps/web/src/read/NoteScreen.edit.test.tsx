@@ -10,6 +10,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
+import { CONFLICT_PLACEHOLDER } from '../editor/EditorScreen';
+import { readDraft } from '../editor/drafts';
 import { NoteScreen } from './NoteScreen';
 import { NOTE, lookup } from './note-fixture';
 
@@ -34,21 +36,35 @@ afterEach(() => {
 function memoryApi(initial: NoteResponse = NOTE) {
   let note = initial;
   let n = 1;
-  const state = { offline: false };
+  const state: {
+    offline: boolean;
+    /** Answer saves with this instead of accepting them. */
+    answer: SaveResult | null;
+    /** Hold refreshes (GETs) until released. */
+    hold: boolean;
+  } = { offline: false, answer: null, hold: false };
+  const held: (() => void)[] = [];
   const saves: SaveRequest[] = [];
   const api: NotesApi = {
     getIndex: () => Promise.reject(new Error('unused')),
     search: () => Promise.reject(new Error('unused')),
-    getNote: () =>
-      state.offline ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(note),
+    getNote: () => {
+      if (state.offline) return Promise.reject(new TypeError('Failed to fetch'));
+      if (!state.hold) return Promise.resolve(note);
+      return new Promise((resolve) => held.push(() => resolve(note)));
+    },
     saveNote: (_id, body): Promise<SaveResult> => {
       saves.push(body);
       if (state.offline) return Promise.reject(new TypeError('Failed to fetch'));
+      if (state.answer) return Promise.resolve(state.answer);
       note = { ...note, rev: `r${++n}`, text: body.text };
       return Promise.resolve({ kind: 'saved', rev: note.rev, changed: true });
     },
   };
-  return { api, saves, state, current: () => note };
+  const releaseGets = () => {
+    for (const r of held.splice(0)) r();
+  };
+  return { api, saves, state, current: () => note, releaseGets };
 }
 
 async function editorView(): Promise<EditorView> {
@@ -114,4 +130,75 @@ describe('connection drops mid-edit', () => {
     expect(screen.getByText('Editing needs a connection')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
   });
+});
+
+describe('entering Edit again keeps a stored draft', () => {
+  /** Opens the note, types, and taps Done; refreshes after that are held when `pending`. */
+  async function editAndSave(mem: ReturnType<typeof memoryApi>, pending: boolean) {
+    render(<NoteScreen id="note-1" api={mem.api} lookup={lookup} onOpen={() => undefined} />);
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    mem.state.hold = pending;
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    const view = await editorView();
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nTyped here.' },
+        userEvent: 'input.type',
+      });
+    });
+    const typed = view.state.doc.toString();
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    return typed;
+  }
+
+  const readOnly = async () => (await editorView()).state.facet(EditorView.editable) === false;
+
+  for (const pending of [false, true]) {
+    it(`409: Back to Read, then Edit is still the read-only conflict${pending ? ' (refresh pending)' : ''}`, async () => {
+      const mem = memoryApi();
+      mem.state.answer = { kind: 'conflict', conflictId: 'c-1' };
+      const typed = await editAndSave(mem, pending);
+      expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+      expect((screen.getByRole('radio', { name: 'Read' }) as HTMLInputElement).checked).toBe(true);
+      await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+      expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+      expect((await editorView()).state.doc.toString()).toBe(typed);
+      expect(await readOnly()).toBe(true);
+      // Done without typing keeps the conflict draft.
+      await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+      cleanup();
+      mem.releaseGets();
+      const draft = readDraft(localStorage, NOTE.id);
+      expect(draft?.text).toBe(typed);
+      expect(draft?.conflictId).toBe('c-1');
+      expect(mem.saves).toHaveLength(1);
+    });
+  }
+
+  for (const pending of [false, true]) {
+    it(`403: Edit again restores the refused text${pending ? ' (refresh pending)' : ''}`, async () => {
+      const mem = memoryApi();
+      mem.state.answer = { kind: 'refused', status: 403, message: 'Writes disabled' };
+      const typed = await editAndSave(mem, pending);
+      // Not synced: back to Read, the text kept as a draft.
+      await waitFor(() =>
+        expect((screen.getByRole('radio', { name: 'Read' }) as HTMLInputElement).checked).toBe(
+          true,
+        ),
+      );
+      expect(readDraft(localStorage, NOTE.id)?.text).toBe(typed);
+      await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+      const view = await editorView();
+      expect(view.state.doc.toString()).toBe(typed);
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeTruthy();
+      // Done without typing tries again (the typed text) and keeps the draft.
+      const before = mem.saves.length;
+      await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(mem.saves.length).toBeGreaterThan(before));
+      expect(mem.saves.every((b) => b.text === typed)).toBe(true);
+      mem.releaseGets();
+      await waitFor(() => expect(readDraft(localStorage, NOTE.id)?.text).toBe(typed));
+    });
+  }
 });
