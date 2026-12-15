@@ -4,8 +4,8 @@ import { Icon } from './components/icons';
 import { buildLookup, noteHref, UNAVAILABLE_LOOKUP } from './read/lookup';
 import { NoteScreen } from './read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed } from './read/recent';
+import { FIND_START, FindScreen, type FindState } from './search/FindScreen';
 import { AppShell } from './shell/AppShell';
-import { FindScreen } from './shell/screens/FindScreen';
 import { MoreScreen } from './shell/screens/MoreScreen';
 import { NewScreen } from './shell/screens/NewScreen';
 import { TodayScreen } from './shell/screens/TodayScreen';
@@ -59,8 +59,24 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
     [resolver, current],
   );
   const recent = useMemo(() => recentNotes(index, viewed), [index, viewed]);
-  const openNote = useCallback((id: string) => {
-    window.location.hash = noteHref(id);
+  const openNote = useCallback((id: string, heading?: number) => {
+    window.location.hash = noteHref(id, heading);
+  }, []);
+  // A note opened from Find takes focus to its heading once loaded (used once).
+  const [focusNote, setFocusNote] = useState<string | null>(null);
+  const openFromFind = useCallback(
+    (id: string, heading?: number) => {
+      setFocusNote(id);
+      openNote(id, heading);
+    },
+    [openNote],
+  );
+  const focused = useCallback(() => setFocusNote(null), []);
+  // Find keeps its query, mode and chip while a note is open, so Back returns to the results.
+  const [findState, setFindState] = useState<FindState>(FIND_START);
+  const retryIndex = useCallback(() => {
+    setIndexLoad({ state: 'loading' });
+    setIndexAttempt((n) => n + 1);
   }, []);
   const onLoaded = useCallback((note: NoteResponse) => {
     setViewed((v) => rememberViewed(note.id, v));
@@ -75,7 +91,7 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
     if (indexLoad.state === 'error' || index?.rev !== loaded.rev) setIndexAttempt((n) => n + 1);
   }
 
-  const { route, noteId } = location;
+  const { route, noteId, heading } = location;
   if (noteId !== null) {
     return (
       <AppShell
@@ -99,10 +115,13 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
         <NoteScreen
           key={noteId}
           id={noteId}
+          {...(heading !== undefined ? { heading } : {})}
           api={api}
           lookup={lookup}
           onOpen={openNote}
           onLoaded={onLoaded}
+          focusOnOpen={focusNote === noteId}
+          onFocused={focused}
         />
       </AppShell>
     );
@@ -110,7 +129,18 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
   return (
     <AppShell route={route} onNavigate={navigate} status={status} recent={recent}>
       {route === 'today' && <TodayScreen now={new Date()} recent={recent} onOpen={openNote} />}
-      {route === 'find' && <FindScreen recent={recent} onOpen={openNote} />}
+      {route === 'find' && (
+        <FindScreen
+          api={api}
+          index={index}
+          indexError={indexLoad.state === 'error'}
+          onRetryIndex={retryIndex}
+          recent={recent}
+          onOpen={openFromFind}
+          initial={findState}
+          onStateChange={setFindState}
+        />
+      )}
       {route === 'new' && <NewScreen />}
       {route === 'more' && <MoreScreen status={status} />}
     </AppShell>

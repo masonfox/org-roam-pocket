@@ -3,14 +3,14 @@
  * Task 4.4: the outline column on wide screens and the Read/Edit toggle
  * scaffold, as component tests of the note screen (in-memory API).
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
-import { NOTE, lookup, renderNote } from './note-fixture';
+import { NOTE, api as noteApi, lookup, renderNote } from './note-fixture';
 import { MOC_EMPTY } from './Sections';
 
 let restoreDialog: () => void;
@@ -69,13 +69,144 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       .fn<NotesApi['getNote']>()
       .mockRejectedValueOnce(new ApiError(404, 'not found'))
       .mockResolvedValueOnce(NOTE);
-    const api: NotesApi = { getIndex: () => Promise.reject(new Error('unused')), getNote };
+    const api: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote,
+      search: () => Promise.reject(new Error('unused')),
+    };
     render(<NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />);
     expect(await screen.findByText(NOTE_NOT_FOUND)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Sample Pond' })).toBeTruthy();
     expect(getNote).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(NOTE_NOT_FOUND)).toBeNull();
+  });
+
+  it('scrolls to heading from ?h=', async () => {
+    // jsdom has no scrollIntoView: record which element each call scrolls to.
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      // `?h=1` is the file's second heading in outline order (Plants, Marginal, Wildlife).
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={1}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(scrolled).toEqual(['h-marginal']);
+      cleanup();
+      // An ordinal past the last heading scrolls nowhere.
+      scrolled.length = 0;
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={9}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(scrolled).toEqual([]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('opened from Find, focus moves to the heading, or to the note without one', async () => {
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = () => undefined;
+    try {
+      const onFocused = vi.fn();
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={1}
+          focusOnOpen
+          onFocused={onFocused}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement?.id).toBe('h-marginal');
+      expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+      expect(onFocused).toHaveBeenCalledTimes(1);
+      cleanup();
+      // No heading to go to: the note article takes focus.
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={9}
+          focusOnOpen
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement?.tagName).toBe('ARTICLE');
+      cleanup();
+      // Not from Find: focus stays where it was.
+      render(
+        <NoteScreen
+          id="note-1"
+          api={noteApi(NOTE)}
+          lookup={lookup}
+          onOpen={() => undefined}
+          heading={1}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('opened from Find, a control focused while the note loads keeps focus', async () => {
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = () => undefined;
+    try {
+      let release: (n: NoteResponse) => void = () => undefined;
+      const slow: NotesApi = {
+        ...noteApi(NOTE),
+        getNote: () => new Promise<NoteResponse>((r) => (release = r)),
+      };
+      const onFocused = vi.fn();
+      render(
+        <>
+          <button type="button">Back</button>
+          <NoteScreen
+            id="note-1"
+            api={slow}
+            lookup={lookup}
+            onOpen={() => undefined}
+            heading={1}
+            focusOnOpen
+            onFocused={onFocused}
+          />
+        </>,
+      );
+      const back = screen.getByRole('button', { name: 'Back' });
+      back.focus();
+      await act(async () => release(NOTE));
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(document.activeElement).toBe(back);
+      // The intent is used up all the same.
+      expect(onFocused).toHaveBeenCalledTimes(1);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });
 
@@ -95,6 +226,7 @@ describe('MOC Notes section', () => {
     const note = mocNote(text);
     const mocApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
+      search: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-1" api={mocApi} lookup={mocLookup} onOpen={() => undefined} />);
@@ -148,6 +280,7 @@ describe('empty MOC', () => {
     };
     const mapApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
+      search: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-2" api={mapApi} lookup={lookup} onOpen={() => undefined} />);

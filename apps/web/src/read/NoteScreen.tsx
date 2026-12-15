@@ -5,7 +5,7 @@ import {
   type Block,
   type ListItem,
 } from '@org-roam-pocket/org';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { NoteResponse, NotesApi } from '../api/client';
 import { ApiError } from '../api/client';
 import { useOnline } from '../api/useOnline';
@@ -33,6 +33,19 @@ interface NoteScreenProps {
   onOpen: (id: string) => void;
   /** Called once the note has loaded (recent notes). */
   onLoaded?: (note: NoteResponse) => void;
+  /**
+   * Scroll to the file's heading with this 0-based ordinal once loaded
+   * (`#/note/<id>?h=<n>`, a full-text snippet). Counts every heading of the
+   * file in order, as the outline does.
+   */
+  heading?: number;
+  /**
+   * Opened from Find: once loaded, move focus to the heading scrolled to (or
+   * the note itself when there is none), so keyboard and screen-reader focus
+   * follows the view. Read when the screen mounts; `onFocused` reports it used.
+   */
+  focusOnOpen?: boolean;
+  onFocused?: () => void;
 }
 
 /**
@@ -41,13 +54,24 @@ interface NoteScreenProps {
  * is a placeholder until the editor lands (batch 6). Strictly read-only: it
  * only issues GET requests and never changes or sends back the note text.
  */
-export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProps) {
+export function NoteScreen({
+  id,
+  api,
+  lookup,
+  onOpen,
+  onLoaded,
+  heading,
+  focusOnOpen = false,
+  onFocused,
+}: NoteScreenProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [mode, setMode] = useState<NoteMode>('read');
   const [missingTitle, setMissingTitle] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const online = useOnline();
+  const focusPending = useRef(focusOnOpen);
+  const article = useRef<HTMLElement>(null);
 
   useEffect(() => {
     // The screen is keyed by note id, so it starts in the loading state; Retry resets it.
@@ -71,12 +95,31 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
   const note = load.state === 'ready' ? load.note : null;
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
 
-  // A heading node opens its file scrolled to that heading.
+  // `?h=<n>` opens the file at its nth heading; otherwise a heading node opens
+  // its file scrolled to that heading.
   useEffect(() => {
-    if (!note || !doc || note.level === 0) return;
-    const h = doc.blocks.find((b) => b.t === 'heading' && b.id === note.id);
-    if (h && h.t === 'heading') document.getElementById(h.anchor)?.scrollIntoView();
-  }, [note, doc]);
+    if (!note || !doc) return;
+    let anchor: string | undefined;
+    if (heading !== undefined) anchor = outlineOf(doc)[heading]?.anchor;
+    else if (note.level > 0) {
+      const h = doc.blocks.find((b) => b.t === 'heading' && b.id === note.id);
+      if (h && h.t === 'heading') anchor = h.anchor;
+    }
+    const target = anchor === undefined ? null : document.getElementById(anchor);
+    target?.scrollIntoView();
+    if (!focusPending.current) return;
+    focusPending.current = false;
+    // The heading, or the note when there is none; the scroll above stays put.
+    // A control the user focused while the note loaded (the shell's Back) keeps it.
+    const active = document.activeElement;
+    const moved = active !== null && active !== document.body;
+    const el = moved ? null : (target ?? article.current);
+    if (el) {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      el.focus({ preventScroll: true });
+    }
+    onFocused?.();
+  }, [note, doc, heading, onFocused]);
 
   if (load.state === 'loading') {
     return (
@@ -174,7 +217,7 @@ export function NoteScreen({ id, api, lookup, onOpen, onLoaded }: NoteScreenProp
         data-note={note.type}
         className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
       >
-        <article className="min-w-0">
+        <article ref={article} className="min-w-0">
           <NoteHeader
             type={fileNode.type}
             title={title}

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { NotesRepo } from '../../api/src/git/repo.ts';
 import { ServedIndex } from '../../api/src/notes.ts';
+import { FtsStore } from '../../api/src/search/store.ts';
 import { buildApp, refreshIndex } from '../../api/src/server.ts';
 import { APP_AUTHOR, BRANCH, makeRemote } from '../../api/test/bare-remote.ts';
 
@@ -32,7 +33,9 @@ async function main(): Promise<void> {
     author: APP_AUTHOR,
     canPush: false,
   });
-  const index = new ServedIndex(repo.dir);
+  // Full-text search in memory: nothing to clean up on exit.
+  const fts = FtsStore.open(null);
+  const index = new ServedIndex(repo.dir, fts);
   await repo.ensureClone();
   await refreshIndex(repo, index, true);
   const api = buildApp({
@@ -68,6 +71,7 @@ async function main(): Promise<void> {
     stopping = true;
     await web.close();
     await api.close();
+    fts.close();
     remote.cleanup();
     process.exit(0);
   };

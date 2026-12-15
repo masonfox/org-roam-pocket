@@ -1,9 +1,9 @@
 import type { NoteType } from '@org-roam-pocket/org';
 
 /**
- * The read-only part of the API the read view uses (task 2.5 endpoints). The
- * read view only ever issues GET requests: it never saves, normalises or
- * sends note text back (read-view is strictly read-only).
+ * The read-only part of the API the read view and Find use (task 2.5 and 5.2
+ * endpoints). Both only ever issue GET requests: they never save, normalise
+ * or send note text back (read-view is strictly read-only).
  */
 
 /** A node in the index snapshot (`GET /api/index`). */
@@ -39,6 +39,48 @@ export interface NoteResponse extends IndexNode {
   backlinks: BacklinkRowData[];
 }
 
+/** A run of snippet text; `mark` runs are the matched words (rendered as `<mark>`). */
+export interface SnippetSegment {
+  text: string;
+  mark: boolean;
+}
+
+/*
+ * `GET /api/search` (task 5.2). Mirrors `apps/api/src/search/route.ts`, which
+ * the web app cannot import.
+ */
+export interface SearchHit {
+  /** The nearest node with an ID around the hit. */
+  nodeId: string;
+  /** Heading text, or null for the preamble. */
+  heading: string | null;
+  /** 0-based ordinal of the heading among the file's headings; -1 for the preamble. */
+  headingIx: number;
+  snippet: SnippetSegment[];
+}
+
+export interface SearchGroup {
+  /** The note (file node) ID. */
+  id: string;
+  title: string;
+  type: NoteType;
+  file: string;
+  /** Up to three hits, best first. */
+  hits: SearchHit[];
+}
+
+export interface SearchResponse {
+  rev: string | null;
+  query: string;
+  /** Number of matching notes. */
+  total: number;
+  /** Offset of the first group, in notes. */
+  offset: number;
+  groups: SearchGroup[];
+  /** The query has fewer than two letters or digits: nothing was searched. */
+  tooShort?: true;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -52,6 +94,8 @@ export class ApiError extends Error {
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
+  /** Full-text search: up to 50 notes from `offset` (counted in notes). */
+  search(q: string, offset: number, signal?: AbortSignal): Promise<SearchResponse>;
 }
 
 /** The HTTP client: same-origin `/api`, GET only. `fetchImpl` is injectable for tests. */
@@ -68,5 +112,10 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
   return {
     getIndex: (signal) => get<IndexSnapshot>('/api/index', signal),
     getNote: (id, signal) => get<NoteResponse>(`/api/notes/${encodeURIComponent(id)}`, signal),
+    search: (q, offset, signal) =>
+      get<SearchResponse>(
+        `/api/search?${new URLSearchParams({ q, offset: String(offset) }).toString()}`,
+        signal,
+      ),
   };
 }

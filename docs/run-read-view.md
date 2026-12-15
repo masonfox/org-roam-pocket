@@ -1,6 +1,6 @@
-# Run the read view (batch 4) by hand
+# Run the read view (batch 4) and search (batch 5) by hand
 
-These steps open the batch 4 read view in a browser against invented fixture notes
+These steps open the batch 4 read view and the batch 5 Find screen in a browser against invented fixture notes
 (`fixtures/read-view/`), served by the real API. Nothing touches a real notes repo, nothing is
 fetched over the network, and the app cannot write: the API runs with writes disabled and the dev
 proxy forwards only GET and HEAD (anything else gets 405).
@@ -87,7 +87,44 @@ batch 6 ("Editing arrives in a later build.", with a Back to Read button).
 3. **Narrow layout.** Below 1024px (for example 390px wide) the outline is hidden and "Linked from"
    moves below the body; the bottom tab bar returns.
 
-## 5. Regenerate the screenshots
+## 5. Search (Find)
+
+Open **Find** (bottom tab bar, the sidebar at 1024px and wider, or `#/find`). The search field is
+focused; **Titles** is selected under it. Title search runs in the browser over the loaded note
+list, so typing sends no request (dev tools, Network tab). Full text asks the API
+(`GET /api/search`, SQLite FTS5 in memory for the fixtures).
+
+1. **Recent.** With an empty field and the **All** chip, the list is headed "Recent": notes you
+   opened in this browser first (newest first, with `Today`, `Yesterday`, a weekday or a date),
+   then other notes; each row shows `<n> backlinks` (a map shows `<n> notes`). Open a note and
+   come back to see it at the top.
+2. **Chips.** All, People, MOCs, Notes, Books and Journal sit in one row that scrolls sideways on
+   a phone width; each shows its count for the current query. With an empty field, **MOCs** lists
+   every map A–Z under `1 map · A–Z` with `Sort: name`.
+3. **Titles mode**, queries to try:
+   - `sample`: "Sample Garden (MOC)" first (prefix), then "Pat Sample" and "A Sample Garden Book"
+     (word start); the chips read `All 3`, `People 1`, `MOCs 1`, `Books 1`.
+   - `pat s.`: "Pat Sample" with the hint `aka Pat S.` (an alias match).
+   - `cmpst`: "Compost basics" (fuzzy).
+   - `worm bin`: no title matches: `No titles or aliases match “worm bin”`, then **Search full
+     text for “worm bin”** (switches to Full text and finds two notes: "Compost basics", whose
+     last heading links to it, and the December 12 journal day) and a disabled **Create note “worm bin”** ("Creating notes arrives in
+     a later build.").
+4. **Full text mode** (tap **Full text**; the query is kept), queries to try:
+   - `roadmap`: `2 notes`, "Raised bed layout" and "Seed starting indoors", the word marked in
+     each snippet. The raised-bed snippet sits under its heading "Next season": tapping it opens
+     the note scrolled to that heading (`#/note/<id>?h=0`); tapping a note title opens the note at
+     the top.
+   - `sieve`: three notes (Pat Sample, Compost basics and a journal day).
+   - `no-dig` or `"no dig"`: quotes and other punctuation are plain words, never an error.
+   - `r`: one letter is too short ("Type at least two letters to search note text.").
+   - `qqzx`: `No notes mention “qqzx”` with the disabled create action.
+   - The `:PROPERTIES:` drawer and `#+` lines are not searched: `filetags` finds nothing.
+5. **Offline.** In the dev tools, Network tab, set throttling to Offline. Titles keep working and
+   show `From cache · updated <time>` (the age of the loaded note list); Full text shows
+   "Full-text search needs a connection." with a **Search titles** button.
+
+## 6. Regenerate the screenshots
 
 1. `npm run dev:fixtures` does not need to be running (the harness starts its own servers).
 2. Run:
@@ -96,8 +133,11 @@ batch 6 ("Editing arrives in a later build.", with a Back to Read button).
    npm run screenshots
    ```
 
-   This builds `apps/web`, runs the batch 3 harness, then the batch 4 harness
-   (`apps/web/scripts/screenshots-read.ts`). The batch 4 harness starts its own API over a
+   This builds `apps/web`, runs the batch 3 harness, the batch 4 harness
+   (`apps/web/scripts/screenshots-read.ts`) and the batch 5 harness
+   (`apps/web/scripts/screenshots-find.ts`, Find at 390 and 1280px in Light and Dark into
+   `docs/screenshots/batch5/`, checking that the field is focused on open, the chips sit in one
+   row, full text sends one debounced GET and controls are at least 44px). The batch 4 harness starts its own API over a
    temporary fixture remote, serves the build with `vite preview`, checks the layout at 390, 1023,
    1024 and 1280px, checks that only GET requests reach `/api` and that controls are at least 44px,
    and only then replaces `docs/screenshots/batch4/` (images and README).
@@ -105,7 +145,8 @@ batch 6 ("Editing arrives in a later build.", with a Back to Read button).
    The batch 3 harness runs first with no API behind it, so it logs
    `http proxy error: /api/index ... ECONNREFUSED 127.0.0.1:8080`; that is expected. It also
    rewrites `docs/screenshots/batch3/`, whose PNGs can come out with different bytes; restore
-   them with `git checkout -- docs/screenshots/batch3` if you only meant to refresh batch 4.
+   them with `git checkout -- docs/screenshots/batch3` if you only meant to refresh batch 4 or 5.
 
 3. Review the result with `git status` and `git diff --stat docs/screenshots/`. What each image
-   shows is listed in [`docs/screenshots/batch4/README.md`](screenshots/batch4/README.md).
+   shows is listed in [`docs/screenshots/batch4/README.md`](screenshots/batch4/README.md) and
+   [`docs/screenshots/batch5/README.md`](screenshots/batch5/README.md).

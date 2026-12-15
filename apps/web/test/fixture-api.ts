@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { NotesRepo } from '../../api/src/git/repo';
 import { ServedIndex } from '../../api/src/notes';
+import { FtsStore } from '../../api/src/search/store';
 import { buildApp, refreshIndex } from '../../api/src/server';
 import {
   APP_AUTHOR,
@@ -51,7 +52,9 @@ export async function startFixtureApi(fixtures: string): Promise<FixtureApi> {
     author: APP_AUTHOR,
     canPush: true,
   });
-  const index = new ServedIndex(repo.dir);
+  // Full-text search in memory, so Find tests use the real /api/search.
+  const fts = FtsStore.open(null);
+  const index = new ServedIndex(repo.dir, fts);
   await repo.ensureClone();
   await refreshIndex(repo, index, true);
   const app = buildApp({
@@ -89,6 +92,7 @@ export async function startFixtureApi(fixtures: string): Promise<FixtureApi> {
     remoteHead: () => remoteHead(remote),
     async close() {
       await app.close();
+      fts.close();
       remote.cleanup();
     },
   };

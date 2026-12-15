@@ -23,6 +23,7 @@ import { format, resolveConfig } from 'prettier';
 import { preview } from 'vite';
 import { NotesRepo } from '../../api/src/git/repo.ts';
 import { ServedIndex } from '../../api/src/notes.ts';
+import { FtsStore } from '../../api/src/search/store.ts';
 import { buildApp, refreshIndex } from '../../api/src/server.ts';
 import { APP_AUTHOR, BRANCH, makeRemote } from '../../api/test/bare-remote.ts';
 import { apiProxy } from './api-proxy.ts';
@@ -121,7 +122,9 @@ async function startApi(): Promise<{
     author: APP_AUTHOR,
     canPush: false,
   });
-  const index = new ServedIndex(repo.dir);
+  // Full-text search in memory: nothing to clean up on exit.
+  const fts = FtsStore.open(null);
+  const index = new ServedIndex(repo.dir, fts);
   await repo.ensureClone();
   await refreshIndex(repo, index, true);
   // Writes disabled: the harness only reads.
@@ -143,6 +146,7 @@ async function startApi(): Promise<{
     ids,
     close: async () => {
       await app.close();
+      fts.close();
       remote.cleanup();
     },
   };
