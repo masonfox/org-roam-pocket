@@ -124,7 +124,65 @@ list, so typing sends no request (dev tools, Network tab). Full text asks the AP
    show `From cache · updated <time>` (the age of the loaded note list); Full text shows
    "Full-text search needs a connection." with a **Search titles** button.
 
-## 6. Regenerate the screenshots
+## 6. Review mode: saving enabled (batch 6)
+
+`npm run dev:fixtures` above stays read-only. To try the editor and the save flow, use review
+mode instead (script: `apps/web/scripts/review.ts`). It serves the same invented fixture notes,
+but saves are committed and pushed to a **temporary local bare remote** that is deleted when you
+stop it. Nothing selects another remote: the script reads no environment variable except `PORT`
+and accepts no option except `--lan`.
+
+1. Run one of:
+
+   ```sh
+   npm run review            # this computer only (http://127.0.0.1:5173/)
+   npm run review -- --lan   # also your local network (phones, tablets)
+   ```
+
+2. Wait for the banner. It prints:
+   - `Temp root:` the temporary folder (`orp-remote-*` in your OS temp directory) holding the bare
+     remote (`notes.git`), the app's clone, an "Emacs" clone and the conflicts folder;
+   - the API address (always `127.0.0.1`, never the network) and the web app URL;
+   - a link to every fixture note;
+   - the commands to see what a save committed, for example
+     `git -C "<temp root>/notes.git" log --oneline main` and `... log --stat -3 main`: every save
+     shows up there as a `#pocket: UPDATE <file> - <date>` commit, and nowhere else;
+   - the stale-base check: `git -C "<temp root>/emacs" desktop-edit <file.org>` appends a comment
+     line to that note in the "Emacs" clone, commits `#desktop: UPDATE <file>` and pushes it to
+     the temporary remote. Run it while the note is open in Edit, then keep typing or press Save
+     in the app.
+3. Only the editor's save is allowed through the dev proxy: `GET`/`HEAD` on `/api` and
+   `POST /api/notes/<id>/save` with a JSON body. Everything else (including `POST /api/sync`, so
+   there is no pull or sync in review mode) gets `405` from the proxy and never reaches the API.
+4. Press Ctrl+C to stop. Both servers close and the temporary root is deleted (also on SIGTERM,
+   Ctrl+Break and, usually, closing the console window). A **hard kill** (kill -9, ending the process in
+   Task Manager, a crash) can leave an `orp-remote-*` folder in the temp directory
+   (`$TMPDIR` on macOS, `%TEMP%` on Windows); delete it by hand. On Windows, npm may then ask
+   `Terminate batch job (Y/N)?`: the review process has already stopped, answer either.
+
+### iOS Simulator on the Mac mini
+
+The Simulator shares the Mac's network, so `--lan` is not needed: run `npm run review` on the Mac
+mini and open `http://127.0.0.1:5173/` in Safari inside the Simulator.
+
+### iPhone on home Wi-Fi
+
+1. Connect the iPhone to the same Wi-Fi as the Mac mini (or PC).
+2. On the computer run `npm run review -- --lan`. Only the web server listens on the network
+   (`0.0.0.0`); the API stays on `127.0.0.1` and is reached only through the proxy above. The
+   banner lists one `http://<address>:5173/` URL per network address and prints exactly one line:
+   `Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.`
+3. Open the `http://192.168.x.y:5173/` URL (your Wi-Fi address; ignore `169.254.*` and virtual
+   adapter addresses) in Safari on the iPhone.
+4. Allow the firewall prompt the first time: macOS "Accept incoming connections" for `node`;
+   Windows Defender Firewall "Private networks". If the page does not load, check that the
+   network is marked private (Windows) and that the firewall allows `node`.
+5. Over plain http on a LAN address the browser does not treat the page as a secure context, so
+   the service worker does not register: no offline app shell on the iPhone in review mode.
+   Everything batches 4 to 6 need works without it.
+6. Press Ctrl+C on the computer when you are done; anyone on the network loses access at once.
+
+## 7. Regenerate the screenshots
 
 1. `npm run dev:fixtures` does not need to be running (the harness starts its own servers).
 2. Run:
