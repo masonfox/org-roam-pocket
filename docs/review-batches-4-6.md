@@ -128,8 +128,18 @@ Simulator, tap into the text so the on-screen keyboard opens.
       Switching the toggle to **Read** does the same.
 - [ ] **Leave**: type, then tap Back (or switch to another app on the phone): one more commit
       appears.
-- [ ] **Reload restore**: type something and reload the page within 5 seconds. The note opens in
-      Edit with "Unsaved changes from …" and **Save** / **Discard**. Try both.
+- [ ] **Reload restore** (desktop Chrome or Edge, which can block single requests): leaving the
+      page starts a save, and if that save gets through there is nothing to restore. So block only
+      the save: dev tools → **Network request blocking** (or right-click an earlier save request in
+      the Network panel → **Block request URL**) with the pattern `*/api/notes/*/save`. GETs stay
+      allowed. Type something and reload: the note opens in Edit with "Unsaved changes from …" and
+      **Save** / **Discard**. Remove the block before you press either, then:
+  - [ ] **Save**: the status goes **Saving** then **Saved**, and
+        `git -C <temp root>/notes.git log --oneline -3 main` shows a new `#pocket: UPDATE …` commit.
+  - [ ] **Discard**, as a separate round (block the save, type, reload, remove the block): the
+        editor shows the server's text again, no commit appears, and
+        `git -C <temp root>/notes.git show main:permanent/compost_basics.org` does not contain what
+        you typed.
 - [ ] **Offline**: dev tools → Offline (or airplane mode with `--lan`) while editing: the status
       shows **Not synced** and the draft is kept; back online, it saves. Opening Edit while offline
       shows "Editing needs a connection".
