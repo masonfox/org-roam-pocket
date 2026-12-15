@@ -57,8 +57,8 @@ for this checklist.)
 
 ## 2. Read (batch 4)
 
-- [ ] **Person note "Pat Sample"**: header `Person · in Sample Garden (MOC)`, title, `aka Pat S.,
-    Pat · created Nov 5, 2026 · linked from 5`, a `:person:` chip. The ID is never shown.
+- [ ] **Person note "Pat Sample"**: header `Person · in Sample Garden (MOC)`, title,
+      `aka Pat S., Pat · created Nov 5, 2026 · linked from 5`, a `:person:` chip. The ID is never shown.
       Checklist under "Shared projects", mailto link under "Contact", "soil test kit" is a missing
       link (dashed underline). "Linked from" journal rows show a snippet.
 - [ ] **MOC "Sample Garden (MOC)"**: "Notes · 5" rows with type labels; "Add a note to this map"
@@ -112,8 +112,8 @@ text so the on-screen keyboard opens.
 - [ ] **Cursor above the bar**: go to the last line of a long note (Pat Sample) and type; the line
       stays visible above the bar.
 - [ ] **Idle save**: type a few words and stop. The status goes **Saving** then **Saved** (a dot
-      only, no toast) after about 5 seconds. In a second terminal, `git -C <temp root>/notes.git
-    log --oneline -3` shows a new `#pocket: UPDATE …` commit.
+      only, no toast) after about 5 seconds. In a second terminal,
+      `git -C <temp root>/notes.git log --oneline -3` shows a new `#pocket: UPDATE …` commit.
 - [ ] **Done**: type, then tap **Done**: it saves at once and returns to Read showing your text.
 - [ ] **Leave**: type, then tap Back (or switch to another app on the phone): one more commit
       appears.
