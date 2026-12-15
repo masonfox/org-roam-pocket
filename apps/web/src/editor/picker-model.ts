@@ -70,15 +70,16 @@ export function linksOfText(
     const m = /\[\[id:([^\]\\]+)\]/u.exec(parentLine[1] ?? '');
     parent = m?.[1] ?? null;
   }
-  const links: string[] = [];
+  // A Set keeps insertion order: first appearance, each target once.
+  const links = new Set<string>();
   try {
     for (const l of indexFile(text, file).links) {
-      if (l.type === 'id' && !links.includes(l.dest)) links.push(l.dest);
+      if (l.type === 'id') links.add(l.dest);
     }
   } catch {
     // Text the indexer cannot read yet (mid-edit): no links from it.
   }
-  return { parent, links };
+  return { parent, links: [...links] };
 }
 
 /**
