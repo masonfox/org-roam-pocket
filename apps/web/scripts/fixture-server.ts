@@ -1,0 +1,309 @@
+/**
+ * Shared start-up for `npm run dev:fixtures` (read-only) and `npm run review`
+ * (saving enabled; batch 6 decision R1 and R2): the REAL API (buildApp,
+ * NotesRepo, ServedIndex, in-memory full-text search) over a temporary local
+ * bare remote seeded from fixtures/read-view, then the Vite dev server with
+ * /api proxied to it.
+ *
+ * Everything written lives in one `mkdtemp` root under the OS temp directory
+ * (`orp-remote-*`): the bare remote, the app clone, an "Emacs" clone and, when
+ * writable, the conflicts directory. `stop()` deletes it; so does a start-up
+ * failure. Nothing selects another remote: the fixture directory is a constant
+ * and the remote path comes from `mkdtemp`. This file reads no environment
+ * variable and no command-line argument (a test scans for that).
+ *
+ * Confinement when writable: the clones' local config holds
+ * `protocol.allow=never` and `protocol.file.allow=always` (only local paths),
+ * and before serving the app clone is checked to have exactly one remote,
+ * `origin`, whose url is the bare path, with no pushurl, the bare path inside
+ * the root and the root inside the OS temp directory. Otherwise start-up stops
+ * and the root is deleted.
+ */
+import { realpathSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { createServer, type ViteDevServer } from 'vite';
+import { runGit } from '../../api/src/git/exec.ts';
+import { FileConflictStore } from '../../api/src/git/conflicts.ts';
+import { NotesRepo } from '../../api/src/git/repo.ts';
+import { ServedIndex } from '../../api/src/notes.ts';
+import { FtsStore } from '../../api/src/search/store.ts';
+import { buildApp, refreshIndex } from '../../api/src/server.ts';
+import {
+  APP_AUTHOR,
+  BRANCH,
+  EMACS_AUTHOR,
+  git,
+  makeRemote,
+  type Remote,
+} from '../../api/test/bare-remote.ts';
+import { WEB_ROOT, sharedPlugins } from '../vite.shared.ts';
+import { apiProxy } from './api-proxy.ts';
+
+/** The invented notes served by both modes. */
+export const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures', 'read-view');
+/** Prefix of the temporary root's folder name under the OS temp directory. */
+export const ROOT_PREFIX = 'orp-remote-';
+/** Name of the git alias review mode installs in the "Emacs" clone. */
+export const EMACS_ALIAS = 'desktop-edit';
+
+export interface FixtureServerOptions {
+  /** True for review mode: writes enabled, push to the temp remote, save allowed through the proxy. */
+  writable: boolean;
+  /** Bind the web server (never the API) to every interface. */
+  lan: boolean;
+  /** Preferred web port; the next free one is used when taken (0: any free port). */
+  webPort: number;
+  /** Test hook: called for every request the API receives (method, raw URL). */
+  onApiRequest?: (method: string, url: string) => void;
+  /** Vite's log level (default 'info'; tests pass 'silent'). */
+  logLevel?: 'info' | 'warn' | 'error' | 'silent';
+}
+
+export interface FixtureNote {
+  id: string;
+  title: string;
+  /** Path of the file relative to the notes root. */
+  file: string;
+}
+
+export interface FixtureServer {
+  /** The web origin on 127.0.0.1, without a trailing slash. */
+  webUrl: string;
+  /** With `lan`: `http://<ipv4>:<port>` for each non-internal IPv4 address. */
+  lanUrls: string[];
+  webPort: number;
+  /** Host the web server listens on ('127.0.0.1' or '0.0.0.0'). */
+  webHost: string;
+  /** The API's origin (always 127.0.0.1). */
+  apiUrl: string;
+  apiHost: string;
+  /** The temporary root and what it holds. */
+  paths: {
+    root: string;
+    bare: string;
+    appDir: string;
+    emacsDir: string;
+    conflictsDir: string | null;
+  };
+  /** File-level fixture notes, A to Z by title. */
+  notes: FixtureNote[];
+  /** Closes both servers and deletes the temporary root. Safe to call twice. */
+  stop(): Promise<void>;
+}
+
+/** Roots created by this process and not yet deleted (for a last-resort cleanup). */
+const liveRoots = new Set<string>();
+
+/** Deletes every temporary root this process created and has not deleted yet. */
+export function removeLiveRootsSync(): void {
+  for (const root of liveRoots) removeRoot(root);
+}
+
+function removeRoot(root: string): void {
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  liveRoots.delete(root);
+}
+
+/** `http://<ip>:<port>` for each non-internal IPv4 address of this machine. */
+export function lanUrls(port: number): string[] {
+  const urls: string[] = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) {
+      if (a.family === 'IPv4' && !a.internal) urls.push(`http://${a.address}:${port}`);
+    }
+  }
+  return urls;
+}
+
+async function gitConfig(dir: string, args: string[]): Promise<string | null> {
+  const r = await runGit(['config', ...args], { cwd: dir });
+  if (r.code === 1) return null; // key not set
+  if (r.code !== 0) throw new Error(`git config ${args.join(' ')} failed: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+/** Only local paths: no https, ssh, git or ext transport from this clone. */
+async function localOnly(dir: string): Promise<void> {
+  await git(dir, ['config', '--local', 'protocol.allow', 'never']);
+  await git(dir, ['config', '--local', 'protocol.file.allow', 'always']);
+}
+
+const inside = (parent: string, child: string) => {
+  const rel = relative(parent, child);
+  return (
+    rel !== '' && !rel.startsWith('..') && !rel.startsWith(sep) && resolve(parent, rel) === child
+  );
+};
+
+/**
+ * The checks review mode runs before serving (decision R1). Throws with a
+ * reason when the clone could push anywhere but the temporary bare remote.
+ */
+export async function assertConfined(remote: Remote, appDir: string): Promise<void> {
+  const tmp = realpathSync.native(tmpdir());
+  const root = realpathSync.native(remote.root);
+  const bare = realpathSync.native(remote.bare);
+  if (dirname(root) !== tmp || !basename(root).startsWith(ROOT_PREFIX)) {
+    throw new Error('confinement: the temporary root is not directly inside the OS temp directory');
+  }
+  if (!inside(root, bare))
+    throw new Error('confinement: the bare remote is outside the temporary root');
+  const remotes = (await git(appDir, ['remote'])).split(/\r?\n/).filter(Boolean);
+  if (remotes.length !== 1 || remotes[0] !== 'origin') {
+    throw new Error(`confinement: expected only the origin remote, found ${remotes.join(', ')}`);
+  }
+  const url = await gitConfig(appDir, ['--local', '--get', 'remote.origin.url']);
+  if (url === null || realpathSync.native(resolve(url)) !== bare) {
+    throw new Error('confinement: origin does not point at the temporary bare remote');
+  }
+  if ((await gitConfig(appDir, ['--local', '--get-all', 'remote.origin.pushurl'])) !== null) {
+    throw new Error('confinement: origin has a pushurl');
+  }
+  if ((await gitConfig(appDir, ['--local', '--get-regexp', '^url\\.'])) !== null) {
+    throw new Error('confinement: the clone rewrites urls (url.*)');
+  }
+  if ((await gitConfig(appDir, ['--local', '--get', 'protocol.allow'])) !== 'never') {
+    throw new Error('confinement: protocol.allow is not never');
+  }
+}
+
+/**
+ * A git alias in the "Emacs" clone: appends an org comment line to the given
+ * note file, commits it as `#desktop: UPDATE <file>` and pushes to the
+ * temporary remote, for the stale-base check by hand. Local config only.
+ */
+async function installEmacsAlias(dir: string): Promise<void> {
+  await git(dir, ['config', '--local', 'user.name', EMACS_AUTHOR.name]);
+  await git(dir, ['config', '--local', 'user.email', EMACS_AUTHOR.email]);
+  await git(dir, ['config', '--local', 'commit.gpgSign', 'false']);
+  await git(dir, ['config', '--local', 'core.autocrlf', 'false']);
+  await git(dir, ['config', '--local', 'core.hooksPath', '.git/no-hooks']);
+  const script = [
+    '!f() {',
+    `git pull -q --rebase origin ${BRANCH} &&`,
+    `printf '\\n# edited in the Emacs clone\\n' >> "$1" &&`,
+    'git add -- "$1" &&',
+    'git commit -q -m "#desktop: UPDATE $1" &&',
+    `git push -q origin ${BRANCH} &&`,
+    'git log --oneline -1;',
+    '}; f',
+  ].join(' ');
+  await git(dir, ['config', '--local', `alias.${EMACS_ALIAS}`, script]);
+}
+
+export async function startFixtureServer(options: FixtureServerOptions): Promise<FixtureServer> {
+  const { writable, lan } = options;
+  const remote = await makeRemote(FIXTURES);
+  liveRoots.add(remote.root);
+  let api: FastifyInstance | null = null;
+  let web: ViteDevServer | null = null;
+  let fts: FtsStore | null = null;
+  const closeAll = async () => {
+    try {
+      await web?.close();
+      await api?.close();
+    } finally {
+      fts?.close();
+      fts = null;
+      removeRoot(remote.root);
+    }
+  };
+  try {
+    const conflictsDir = writable ? join(remote.root, 'conflicts') : null;
+    const repo = new NotesRepo({
+      dir: remote.appDir,
+      remote: remote.bare,
+      branch: BRANCH,
+      author: APP_AUTHOR,
+      canPush: writable,
+      ...(conflictsDir ? { conflicts: new FileConflictStore(conflictsDir) } : {}),
+    });
+    // Full-text search in memory: nothing to clean up on exit.
+    fts = FtsStore.open(null);
+    const index = new ServedIndex(repo.dir, fts);
+    await repo.ensureClone();
+    if (writable) {
+      await localOnly(remote.appDir);
+      await localOnly(remote.emacs.dir);
+      await installEmacsAlias(remote.emacs.dir);
+      await assertConfined(remote, remote.appDir);
+    }
+    await refreshIndex(repo, index, true);
+    api = buildApp({
+      repo,
+      index,
+      // The remote is a local path: no deploy key is read and no SSH is involved.
+      writes: writable
+        ? { enabled: true, keyFile: '(none: local temporary remote)' }
+        : { enabled: false, reason: 'no deploy key', message: 'Writes disabled: no deploy key' },
+    });
+    const onApiRequest = options.onApiRequest;
+    if (onApiRequest) {
+      api.addHook('onRequest', async (req) => onApiRequest(req.method, req.raw.url ?? ''));
+    }
+    const apiHost = '127.0.0.1';
+    await api.listen({ host: apiHost, port: 0 });
+    const apiUrl = `http://${apiHost}:${(api.server.address() as AddressInfo).port}`;
+
+    const webHost = lan ? '0.0.0.0' : '127.0.0.1';
+    const listen = { host: webHost, port: options.webPort, strictPort: false };
+    const logLevel = options.logLevel ?? 'info';
+    web = writable
+      ? // Review mode: the save-permitting proxy exists only in this process and only
+        // targets the API above. No CORS middleware, so OPTIONS reaches the proxy (405)
+        // and no other origin gets a preflight answer.
+        await createServer({
+          configFile: false,
+          root: WEB_ROOT,
+          plugins: sharedPlugins(),
+          logLevel,
+          server: {
+            ...listen,
+            cors: false,
+            proxy: { '/api': apiProxy(apiUrl, { allowSave: true }) },
+          },
+        })
+      : // dev:fixtures: vite.config.ts as before (same dependency cache), with its
+        // GET/HEAD-only proxy pointed at the API above.
+        await createServer({
+          root: WEB_ROOT,
+          logLevel,
+          server: { ...listen, proxy: { '/api': apiProxy(apiUrl) } },
+        });
+    await web.listen();
+    const address = web.httpServer?.address();
+    if (!address || typeof address === 'string') throw new Error('the web server is not listening');
+    const webPort = address.port;
+
+    const notes = index
+      .snapshot()
+      .nodes.filter((n) => n.level === 0)
+      .map((n) => ({ id: n.id, title: n.title, file: n.file }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+
+    let stopped: Promise<void> | null = null;
+    return {
+      webUrl: `http://127.0.0.1:${webPort}`,
+      lanUrls: lan ? lanUrls(webPort) : [],
+      webPort,
+      webHost,
+      apiUrl,
+      apiHost,
+      paths: {
+        root: remote.root,
+        bare: remote.bare,
+        appDir: remote.appDir,
+        emacsDir: remote.emacs.dir,
+        conflictsDir,
+      },
+      notes,
+      stop: () => (stopped ??= closeAll()),
+    };
+  } catch (err) {
+    await closeAll().catch(() => removeRoot(remote.root));
+    throw err;
+  }
+}
