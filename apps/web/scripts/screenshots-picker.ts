@@ -93,6 +93,33 @@ interface State {
 const field = (page: Page) =>
   page.getByRole('dialog', { name: 'Insert link' }).getByRole('combobox');
 
+/**
+ * Waits for the UI to settle before a capture: every running CSS animation or
+ * transition (the reduced-motion rule makes every style change a 0.01 ms
+ * transition, and the fixed clock can leave one unfinished, as with the
+ * MOCs chip's colour) is taken to its end state, then two frames are painted.
+ * Only the page under capture is touched, never app code.
+ */
+async function settle(page: Page): Promise<void> {
+  // No named helper inside: tsx would add a __name call the page lacks.
+  await page.evaluate(async () => {
+    for (let round = 0; round < 10; round++) {
+      const running = document.getAnimations().filter((a) => a.playState !== 'finished');
+      if (running.length === 0) break;
+      for (const a of running) {
+        try {
+          a.finish();
+        } catch {
+          a.cancel();
+        }
+      }
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+}
+
 const STATES: State[] = [
   {
     slug: 'empty',
@@ -118,6 +145,11 @@ const STATES: State[] = [
         .getByRole('dialog', { name: 'Insert link' })
         .getByRole('button', { name: 'MOCs' })
         .click();
+      // The chip reports itself selected before the capture (see settle()).
+      await page
+        .getByRole('dialog', { name: 'Insert link' })
+        .getByRole('button', { name: 'MOCs', pressed: true })
+        .waitFor();
     },
   },
   {
@@ -349,6 +381,7 @@ async function capture(
       await shot.state.run(page);
       // Index loaded and rows rendered (or the no-match state).
       await dialog.locator('[role="listbox"], [data-no-match]').first().waitFor();
+      await settle(page);
       await page.screenshot({ path: join(staging, shot.file), caret: 'hide' });
       const [measured, failed] = await auditTouchTargets(page, shot.file);
       touchMeasured += measured;
