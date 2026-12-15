@@ -154,3 +154,27 @@ describe('a finished save and drafts written by others', () => {
     expect(readDraft(storage, NOTE.id)).toBeNull();
   });
 });
+
+describe('a reversion during a save', () => {
+  it('undo back to the opening text while a save is in flight keeps that text as a draft', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage);
+    const textB = 'alpha\nbeta (B)\ngamma\n';
+    a.type(textB);
+    const done = a.ctl.saveNow();
+    // Undo to the opening text, then the page is hidden before the response.
+    a.type(NOTE.text);
+    void a.ctl.leave();
+    expect(readDraft(storage, NOTE.id)?.text).toBe(NOTE.text);
+    expect(a.saves).toHaveLength(1);
+    // The server took B: the reversion is still kept, now based on B.
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    a.gets[0]!.resolve(a.fresh('r2', textB));
+    await done;
+    const draft = readDraft(storage, NOTE.id);
+    expect(draft?.text).toBe(NOTE.text);
+    expect(draft?.baseRev).toBe('r2');
+    expect(draft?.baseText).toBe(textB);
+  });
+});

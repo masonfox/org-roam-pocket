@@ -185,11 +185,18 @@ export class SaveController {
     return this.needsRetry || this.deps.getText() !== this.savedText;
   }
 
-  /** The draft for the current text, or null when there is nothing to keep. */
+  /**
+   * The draft for the current text, or null when there is nothing to keep.
+   * While a save is in flight the server may soon hold other text than
+   * `savedText`, so a buffer back at `savedText` (an undo) is kept too.
+   */
   private buildDraft = (): Draft | null => {
     const text = this.deps.getText();
     const conflictId = this.state.conflictId;
-    if (text === this.savedText && !this.needsRetry && conflictId === null) return null;
+    const settled = this.inFlight === null;
+    if (text === this.savedText && !this.needsRetry && conflictId === null && settled) {
+      return null;
+    }
     return {
       v: 1,
       noteId: this.note.id,
