@@ -1,0 +1,326 @@
+/**
+ * Review mode (`npm run review`, batch 6 decision R1 and R2; AC20 to AC22):
+ * real HTTP through the real Vite proxy to the real API over a temporary bare
+ * remote, on ephemeral ports.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runGit } from '../../api/src/git/exec';
+import { FIXTURES, startFixtureServer, type FixtureServer } from '../scripts/fixture-server';
+
+const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
+const SCRIPTS = join(import.meta.dirname, '..', 'scripts');
+const FIXTURES_ALL = join(REPO_ROOT, 'fixtures');
+
+async function git(cwd: string, args: string[]): Promise<string> {
+  const r = await runGit(args, { cwd });
+  if (r.code !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+function hashTree(dir: string): string {
+  const h = createHash('sha256');
+  const walk = (d: string) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else h.update(p).update('\0').update(readFileSync(p)).update('\0');
+    }
+  };
+  walk(dir);
+  return h.digest('hex');
+}
+
+async function checkoutState() {
+  return {
+    status: await git(REPO_ROOT, ['status', '--porcelain']),
+    head: await git(REPO_ROOT, ['rev-parse', 'HEAD']),
+    fixtures: hashTree(FIXTURES_ALL),
+  };
+}
+
+const apiSeen: string[] = [];
+let server: FixtureServer;
+let before: Awaited<ReturnType<typeof checkoutState>>;
+const remoteHead = () => git(server.paths.bare, ['rev-parse', 'refs/heads/main']);
+
+beforeAll(async () => {
+  before = await checkoutState();
+  server = await startFixtureServer({
+    writable: true,
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+    onApiRequest: (method, url) => apiSeen.push(`${method} ${url}`),
+  });
+});
+afterAll(async () => {
+  await server?.stop();
+});
+
+describe('review mode', () => {
+  it('save lands in the temp remote', async () => {
+    const note = server.notes.find((n) => n.title === 'Compost basics')!;
+    const res = await fetch(`${server.webUrl}/api/notes/${encodeURIComponent(note.id)}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { text: string; rev: string };
+    const headBefore = await remoteHead();
+    const text = body.text.replace(/\n$/, '\nOne line added in review mode.\n');
+    expect(text).not.toBe(body.text);
+
+    const save = await fetch(`${server.webUrl}/api/notes/${encodeURIComponent(note.id)}/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ text, baseRev: body.rev }),
+    });
+    expect(save.status).toBe(200);
+    expect(((await save.json()) as { status: string }).status).toBe('saved');
+
+    const log = await git(server.paths.bare, ['log', '--format=%H %s', `${headBefore}..main`]);
+    const commits = log.split('\n').filter(Boolean);
+    expect(commits).toHaveLength(1);
+    expect(commits[0]!.split(' ').slice(1).join(' ')).toMatch(/^#pocket: UPDATE/);
+    expect(await git(server.paths.bare, ['show', `main:${note.file}`])).toBe(text.trimEnd());
+    const blob = await runGit(['cat-file', 'blob', `main:${note.file}`], {
+      cwd: server.paths.bare,
+    });
+    expect(blob.stdout).toBe(text);
+  });
+
+  it('proxy rejects every other write', async () => {
+    const id = encodeURIComponent(server.notes[0]!.id);
+    const json = { 'content-type': 'application/json' };
+    const paths = [
+      '/api/sync',
+      '/api/index',
+      `/api/notes/${id}`,
+      `/api/notes/${id}/save/x`,
+      `/api/notes/${id}/save?x=1`,
+      `/api//notes/${id}/save`,
+      '/api/notes/..%2Fsync/save',
+      `/api/notes/${id}%2Fsave`,
+      '/api/notes/../save',
+      '/api/notes/./save',
+    ];
+    const cases: { method: string; path: string; headers: Record<string, string> }[] = [];
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+      for (const path of paths) cases.push({ method, path, headers: json });
+    }
+    for (const method of ['PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+      cases.push({ method, path: `/api/notes/${id}/save`, headers: json });
+    }
+    const save = `/api/notes/${id}/save`;
+    cases.push(
+      { method: 'POST', path: save, headers: { 'content-type': 'text/plain' } },
+      {
+        method: 'POST',
+        path: save,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      },
+      { method: 'POST', path: save, headers: { 'content-type': 'application/jsonp' } },
+      { method: 'POST', path: save, headers: {} },
+      { method: 'POST', path: save, headers: { ...json, 'x-http-method-override': 'PUT' } },
+      { method: 'POST', path: save, headers: { ...json, 'x-http-method': 'DELETE' } },
+      { method: 'POST', path: save, headers: { ...json, 'x-method-override': 'PUT' } },
+      { method: 'GET', path: '/api/index', headers: { 'x-http-method-override': 'POST' } },
+    );
+    const head = await remoteHead();
+    apiSeen.length = 0;
+    const failures: string[] = [];
+    for (const c of cases) {
+      // node:http, not fetch: fetch normalises "..", "./" and "//" before sending.
+      const status = await rawRequest(server.webUrl, c.method, c.path, c.headers, '{}');
+      if (status !== 405)
+        failures.push(`${c.method} ${c.path} ${JSON.stringify(c.headers)} → ${status}`);
+    }
+    expect(failures).toEqual([]);
+    expect(apiSeen).toEqual([]);
+    expect(await remoteHead()).toBe(head);
+  });
+
+  it('clone refuses non-file protocols', async () => {
+    const { appDir, emacsDir } = server.paths;
+    for (const dir of [appDir, emacsDir]) {
+      expect(await git(dir, ['config', '--local', '--get', 'protocol.allow'])).toBe('never');
+      expect(await git(dir, ['config', '--local', '--get', 'protocol.file.allow'])).toBe('always');
+    }
+    const push = await runGit(['push', 'https://example.invalid/notes.git', 'main'], {
+      cwd: appDir,
+    });
+    expect(push.code).not.toBe(0);
+    expect(push.stderr).toMatch(/transport 'https' not allowed/);
+    expect(await git(appDir, ['remote'])).toBe('origin');
+    expect(await git(appDir, ['config', '--get', 'remote.origin.url'])).toBe(server.paths.bare);
+  });
+
+  it('default binds 127.0.0.1', () => {
+    expect(server.webHost).toBe('127.0.0.1');
+    expect(server.apiHost).toBe('127.0.0.1');
+    expect(server.lanUrls).toEqual([]);
+  });
+
+  it('checkout and fixtures unchanged', async () => {
+    expect(await checkoutState()).toEqual(before);
+    expect(server.paths.root.startsWith(REPO_ROOT)).toBe(false);
+  });
+});
+
+it('temp root deleted on stop', async () => {
+  const s = await startFixtureServer({
+    writable: true,
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+  });
+  expect(existsSync(s.paths.bare)).toBe(true);
+  expect(existsSync(s.paths.conflictsDir!.replace(/conflicts$/, ''))).toBe(true);
+  await s.stop();
+  expect(existsSync(s.paths.root)).toBe(false);
+  await s.stop(); // twice is harmless
+});
+
+it('dev:fixtures mode stays read-only', async () => {
+  const s = await startFixtureServer({
+    writable: false,
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+  });
+  try {
+    const id = encodeURIComponent(s.notes[0]!.id);
+    expect((await fetch(`${s.webUrl}/api/notes/${id}`)).status).toBe(200);
+    const res = await fetch(`${s.webUrl}/api/notes/${id}/save`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('GET, HEAD');
+    expect(s.paths.conflictsDir).toBeNull();
+  } finally {
+    await s.stop();
+  }
+  expect(existsSync(s.paths.root)).toBe(false);
+});
+
+it('review sources read no env or argv beyond PORT and --lan', () => {
+  for (const file of ['review.ts', 'fixture-server.ts']) {
+    // Code only: comments may name what the script does not do.
+    const src = readFileSync(join(SCRIPTS, file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    const env = [...src.matchAll(/process\s*\.\s*env\b(\s*\.\s*\w+|\s*\[[^\]]*\])?/g)].map((m) =>
+      m[0].replace(/\s/g, ''),
+    );
+    expect(
+      env.every((e) => e === 'process.env.PORT'),
+      `${file}: ${env.join(', ')}`,
+    ).toBe(true);
+    const argv = [...src.matchAll(/process\s*\.\s*argv\b[^;\n]*/g)].map((m) => m[0]);
+    if (file === 'review.ts') expect(argv).toEqual(['process.argv.slice(2)']);
+    else expect(argv).toEqual([]);
+    expect(src).not.toMatch(/loadConfig|dotenv|import\.meta\.env|\.env['"]|ENV_FILE|DATA_DIR/);
+    expect(src).not.toMatch(/NOTES_REMOTE|ORP_API_URL|readFileSync|process\.(stdin|execArgv)/);
+  }
+  // The only accepted argument is --lan.
+  const review = readFileSync(join(SCRIPTS, 'review.ts'), 'utf8');
+  expect(review).toMatch(/a !== '--lan'/);
+  expect(FIXTURES.replace(/\\/g, '/')).toMatch(/fixtures\/read-view$/);
+});
+
+it('--lan binds web to all interfaces and API to loopback, prints URL and warning', async () => {
+  const s = await startFixtureServer({ writable: true, lan: true, webPort: 0, logLevel: 'silent' });
+  try {
+    expect(s.webHost).toBe('0.0.0.0');
+    expect(s.apiHost).toBe('127.0.0.1');
+    expect(new URL(s.apiUrl).hostname).toBe('127.0.0.1');
+    // The web server answers on every interface; the API only on loopback.
+    expect((await fetch(`${s.webUrl}/api/index`)).status).toBe(200);
+    for (const u of s.lanUrls) {
+      expect(u).toMatch(new RegExp(`^http://\\d+\\.\\d+\\.\\d+\\.\\d+:${s.webPort}$`));
+      expect((await fetch(`${u}/api/index`)).status).toBe(200);
+      const apiPort = new URL(s.apiUrl).port;
+      const host = new URL(u).hostname;
+      await expect(fetch(`http://${host}:${apiPort}/api/index`)).rejects.toThrow();
+    }
+  } finally {
+    await s.stop();
+  }
+});
+
+it('review.ts prints the LAN URL and exactly one warning line, and refuses other arguments', async () => {
+  const bad = await runReview(['--remote', 'x'], () => true);
+  expect(bad.code).toBe(2);
+  expect(bad.err).toMatch(/unknown argument --remote x/);
+
+  const ok = await runReview(['--lan'], (out) => /Ctrl\+C to stop/.test(out));
+  const warnings = ok.out.split(/\r?\n/).filter((l) => l.startsWith('Warning:'));
+  expect(warnings).toEqual([
+    'Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.',
+  ]);
+  expect(ok.out).toMatch(/Web app on this network \(0\.0\.0\.0\):/);
+  expect(ok.out).toMatch(/API \(127\.0\.0\.1 only, writes enabled\): http:\/\/127\.0\.0\.1:\d+/);
+  expect(ok.out).toMatch(/git -C ".*notes\.git" log --oneline main/);
+  const root = /Temp root: +(.+)/.exec(ok.out)![1]!.trim();
+  if (process.platform === 'win32') {
+    // Windows cannot signal another process: kill() is a hard kill, so the root is
+    // left behind (the caveat the banner prints). Clean it up here.
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } else {
+    expect(ok.code).toBe(0);
+  }
+  expect(existsSync(root)).toBe(false);
+});
+
+/** Runs review.ts with PORT=0, waits for `ready(stdout)`, then stops it and waits for exit. */
+function runReview(
+  args: string[],
+  ready: (out: string) => boolean,
+): Promise<{ code: number | null; out: string; err: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', join(SCRIPTS, 'review.ts'), ...args],
+      { cwd: join(import.meta.dirname, '..'), env: { ...process.env, PORT: '0' } },
+    );
+    let out = '';
+    let err = '';
+    let asked = false;
+    const check = () => {
+      if (!asked && ready(out)) {
+        asked = true;
+        child.kill('SIGTERM');
+      }
+    };
+    child.stdout.on('data', (d: Buffer) => {
+      out += d.toString();
+      check();
+    });
+    child.stderr.on('data', (d: Buffer) => (err += d.toString()));
+    child.on('error', reject);
+    child.on('exit', (code) => resolve({ code, out, err }));
+  });
+}
+
+/** A request with the path sent byte for byte (no URL normalisation). */
+async function rawRequest(
+  base: string,
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body: string,
+): Promise<number> {
+  const { request } = await import('node:http');
+  const u = new URL(base);
+  return new Promise((resolve, reject) => {
+    const req = request({ host: u.hostname, port: u.port, method, path, headers }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode ?? 0));
+    });
+    req.on('error', reject);
+    req.end(method === 'GET' || method === 'HEAD' ? undefined : body);
+  });
+}
