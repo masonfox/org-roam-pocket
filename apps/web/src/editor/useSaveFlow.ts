@@ -197,7 +197,8 @@ export class SaveController {
   /** Document changes so far (`onChange`). */
   private edits = 0;
   /**
-   * `edits` when the last save ended Not synced; null after a success. Leaving
+   * `edits` when the last save that ended Not synced took its text; null
+   * after a success. Leaving
    * does not repeat that save while nothing was typed since (C18: Done ending
    * in 202, 403 or offline, then the unmount, sent it twice).
    */
@@ -386,15 +387,19 @@ export class SaveController {
 
   private async saveOnce(keepalive: boolean): Promise<void> {
     this.set({ status: { kind: 'saving' }, message: null });
+    // The typing a failure covers (C18): what was typed by the time this
+    // save took its text, not later typing while it was out.
+    const startEdits = this.edits;
     if (this.unverified) {
       // Never sent on the older base: that would merge as if this commit
       // had not happened (an undo of it would be lost, yet reported Saved).
       const verified = await this.verify();
       if (verified === 'conflict') return;
-      if (verified === 'offline') return this.notSynced(OFFLINE_MESSAGE);
+      if (verified === 'offline') return this.notSynced(OFFLINE_MESSAGE, startEdits);
       if (!this.dirty) return this.markSaved();
     }
     const sent = this.deps.getText();
+    const sentEdits = this.edits;
     const baseRev = this.base.rev;
     let res: SaveResult;
     try {
@@ -422,14 +427,15 @@ export class SaveController {
           this.persistNow();
           if ((await this.adopt(sent, res.rev)) === 'conflict') return;
         }
-        return this.notSynced(res.message);
+        return this.notSynced(res.message, sentEdits);
       case 'offline':
-        return this.notSynced(OFFLINE_MESSAGE);
+        return this.notSynced(OFFLINE_MESSAGE, sentEdits);
       case 'refused':
         return this.notSynced(
           res.status === 400 && /baseRev is not a known commit/.test(res.message)
             ? UNKNOWN_BASE_MESSAGE
             : res.message,
+          sentEdits,
         );
     }
   }
@@ -447,9 +453,10 @@ export class SaveController {
     this.persistNow();
   }
 
-  private notSynced(message: string): void {
+  /** `edits`: the edit count when the failed save took its text. */
+  private notSynced(message: string, edits: number): void {
     this.needsRetry = true;
-    this.failedAt = this.edits;
+    this.failedAt = edits;
     this.set({ status: { kind: 'not-synced' }, message });
     this.persistNow();
   }

@@ -568,6 +568,19 @@ describe('leaving after a failed save (C18)', () => {
     expect(a.saves).toHaveLength(2);
   });
 
+  it('typing while the failed save was out still makes leaving save', async () => {
+    const a = editor(memoryStorage());
+    a.type('alpha\nbeta (A)\ngamma\n');
+    const done = a.ctl.saveNow();
+    a.type('alpha\nbeta (B)\ngamma\n');
+    a.saves[0]!.answer.resolve({ kind: 'offline' });
+    await done;
+    void a.ctl.leave();
+    await tick();
+    expect(a.saves).toHaveLength(2);
+    expect(a.saves[1]!.body.text).toBe('alpha\nbeta (B)\ngamma\n');
+  });
+
   it('online still retries it', async () => {
     const a = editor(memoryStorage());
     a.type('alpha\nbeta (A)\ngamma\n');
