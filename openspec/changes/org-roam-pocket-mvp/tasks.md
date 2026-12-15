@@ -56,9 +56,9 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 7. Batch 7: link picker
 
-- [ ] 7.1 Picker sheet with recent and related, fuzzy results, alias hint and type chips. Verify: component tests.
-- [ ] 7.2 Insert logic including `[[` replacement, alias description, cancel behavior, journal-date links. Verify: unit tests for each scenario in `link-picker`.
-- [ ] 7.3 Create-from-picker flow (uses batch 8's creation; stub until then). Verify: component test with a stub.
+- [x] 7.1 Picker sheet with recent and related, fuzzy results, alias hint and type chips. Verify: component tests.
+- [x] 7.2 Insert logic including `[[` replacement, alias description, cancel behavior, journal-date links. Verify: unit tests for each scenario in `link-picker`.
+- [x] 7.3 Create-from-picker flow (uses batch 8's creation; stub until then). Verify: component test with a stub.
 
 ## 8. Batch 8: note creation and templates
 
