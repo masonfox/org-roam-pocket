@@ -47,12 +47,12 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 6. Batch 6: editor and save flow
 
-- [ ] 6.1 CodeMirror 6 org language mode with highlighting tied to the `--org-*` tokens. Verify: unit tests on tokenization of fixture lines.
-- [ ] 6.2 ID lock transaction filter. Verify: tests for typing in the ID, select-all-delete, paste over it.
-- [ ] 6.3 Accessory bar (link, H−, H+, `*`, `-`, TODO, `:#:`) with keyboard-attached positioning. Verify: unit tests for each command's text transform; manual iPhone check listed in the PR.
-- [ ] 6.4 Draft persistence, idle/Done/leave saves, Saving and Saved states, stale-base handoff to conflict flow. Verify: tests for each trigger and for restore after reload.
-- [ ] 6.5 Byte-preservation test: edit one line of each fixture and diff against the original. Verify: only that line differs.
-- [ ] 6.6 Desktop/iPad layout: inline toolbar, shortcuts, outline and backlinks beside the editor. Verify: screenshots at 820 and 1280px.
+- [x] 6.1 CodeMirror 6 org language mode with highlighting tied to the `--org-*` tokens. Verify: unit tests on tokenization of fixture lines.
+- [x] 6.2 ID lock transaction filter. Verify: tests for typing in the ID, select-all-delete, paste over it.
+- [x] 6.3 Accessory bar (link, H−, H+, `*`, `-`, TODO, `:#:`) with keyboard-attached positioning. Verify: unit tests for each command's text transform; manual iPhone check listed in the PR.
+- [x] 6.4 Draft persistence, idle/Done/leave saves, Saving and Saved states, stale-base handoff to conflict flow. Verify: tests for each trigger and for restore after reload.
+- [x] 6.5 Byte-preservation test: edit one line of each fixture and diff against the original. Verify: only that line differs.
+- [x] 6.6 Desktop/iPad layout: inline toolbar, shortcuts, outline and backlinks beside the editor. Verify: screenshots at 820 and 1280px.
 
 ## 7. Batch 7: link picker
 

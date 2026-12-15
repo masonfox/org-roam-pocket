@@ -16,7 +16,7 @@ Commands run from the repository root. Any shell works (bash, zsh, PowerShell).
    npm ci
    ```
 
-3. Only if you want to regenerate screenshots (step 5): install Chromium for Playwright once:
+3. Only if you want to regenerate screenshots (section 7): install Chromium for Playwright once:
 
    ```sh
    npx playwright install chromium
@@ -68,8 +68,10 @@ opened one.
    - "old note" in the last paragraph points to an `id:` that is in no note: tapping it shows the toast
      "This note could not be found. It may be deleted or not synced yet."
 
-The Read/Edit toggle sits in the note header and starts on Read. Edit shows a placeholder until
-batch 6 ("Editing arrives in a later build.", with a Back to Read button).
+The Read/Edit toggle sits in the note header and starts on Read. Edit opens the batch 6 editor;
+here (`npm run dev:fixtures`) a save never reaches the API (the dev proxy answers 405 to
+anything but GET and HEAD), so the status shows Not synced and the text stays a draft in the
+browser. To edit and save, use review mode (section 6).
 
 ## 4. The missing-link sheet and the wide layout
 
@@ -124,7 +126,78 @@ list, so typing sends no request (dev tools, Network tab). Full text asks the AP
    show `From cache · updated <time>` (the age of the loaded note list); Full text shows
    "Full-text search needs a connection." with a **Search titles** button.
 
-## 6. Regenerate the screenshots
+## 6. Review mode: saving enabled (batch 6)
+
+`npm run dev:fixtures` above stays read-only. To try the editor and the save flow, use review
+mode instead (script: `apps/web/scripts/review.ts`). It serves the same invented fixture notes,
+but saves are committed and pushed to a **temporary local bare remote** that is deleted when you
+stop it. Nothing selects another remote: the script reads no environment variable except `PORT`
+and accepts no option except `--lan`.
+
+1. Run one of:
+
+   ```sh
+   npm run review            # this computer only (http://127.0.0.1:5173/)
+   npm run review -- --lan   # also your local network (phones, tablets)
+   ```
+
+2. Wait for the banner. It prints:
+   - `Temp root:` the temporary folder (`orp-remote-*` in your OS temp directory) holding the bare
+     remote (`notes.git`), the app's clone, an "Emacs" clone and the conflicts folder;
+   - the API address (always `127.0.0.1`, never the network) and the web app URL;
+   - a link to every fixture note;
+   - the commands to see what a save committed, for example
+     `git -C "<temp root>/notes.git" log --oneline main` and `... log --stat -3 main`: every save
+     shows up there as a `#pocket: UPDATE <file> - <date>` commit, and nowhere else (the log
+     also holds `#desktop:` commits: the seed from the fixtures and each desktop-edit run below);
+   - the stale-base check: `git -C "<temp root>/emacs" desktop-edit <file.org>` appends a comment
+     line to that note in the "Emacs" clone, commits `#desktop: UPDATE <file>` and pushes it to
+     the temporary bare remote. It takes exactly one tracked fixture file (a relative path with
+     `/`; anything else is refused before a byte is written) and ignores your git configuration
+     (global, system, `git -c` and every `GIT_*` variable), refuses a clone whose own config has
+     a `pushurl` or `url.*` rewrite and pushes to the bare path itself, so the push cannot go
+     anywhere else
+     (`apps/web/scripts/desktop-edit.ts`). Run it while the note is open in Edit, then change a
+     line away from the end of the note (for example the first paragraph; the comment line goes at
+     the end) and press `⌘/Ctrl-S` or tap **Done**. A clean editor sends nothing, and the **Save**
+     button appears only beside a restored draft. `⌘/Ctrl-S` keeps you in the editor, where the
+     merged text shows: your change and `# edited in the Emacs clone` at the end. **Done** goes
+     back to Read. Either way, reload the page: Read shows both changes.
+3. Only the editor's save is allowed through the dev proxy: `GET`/`HEAD` on `/api` and
+   `POST /api/notes/<id>/save` with a JSON body. Everything else (including `POST /api/sync`, so
+   there is no pull or sync in review mode) gets `405` from the proxy and never reaches the API.
+4. Press Ctrl+C to stop. Both servers close and the temporary root is deleted (also on SIGTERM,
+   Ctrl+Break and, usually, closing the console window). A **hard kill** (kill -9, ending the process in
+   Task Manager, a crash) can leave an `orp-remote-*` folder in the temp directory
+   (`$TMPDIR` on macOS, `%TEMP%` on Windows); delete it by hand. On Windows, npm may then ask
+   `Terminate batch job (Y/N)?`: the review process has already stopped, answer either.
+
+### iOS Simulator on the Mac mini
+
+The Simulator shares the Mac's network, so `--lan` is not needed: run `npm run review` on the Mac
+mini and open `http://127.0.0.1:5173/` in Safari inside the Simulator.
+
+### iPhone on home Wi-Fi
+
+1. Connect the iPhone to the same Wi-Fi as the Mac mini (or PC).
+2. On the computer run `npm run review -- --lan`. Only the web server listens on the network
+   (`0.0.0.0`); the API stays on `127.0.0.1` and is reached only through the proxy above. The
+   banner lists one `http://<address>:5173/` URL per network address and prints exactly one line:
+   `Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.`
+   The web server serves files only from `apps/web`, `packages/` and the installed dependencies
+   (`server.fs.strict`, `server.fs.allow`; Vite's default deny list still applies): a `/@fs/`
+   request for anything else in the checkout (notes, `data/`, `*.db`, docs) gets `403`.
+3. Open the `http://192.168.x.y:5173/` URL (your Wi-Fi address; ignore `169.254.*` and virtual
+   adapter addresses) in Safari on the iPhone.
+4. Allow the firewall prompt the first time: macOS "Accept incoming connections" for `node`;
+   Windows Defender Firewall "Private networks". If the page does not load, check that the
+   network is marked private (Windows) and that the firewall allows `node`.
+5. Over plain http on a LAN address the browser does not treat the page as a secure context, so
+   the service worker does not register: no offline app shell on the iPhone in review mode.
+   Everything batches 4 to 6 need works without it.
+6. Press Ctrl+C on the computer when you are done; anyone on the network loses access at once.
+
+## 7. Regenerate the screenshots
 
 1. `npm run dev:fixtures` does not need to be running (the harness starts its own servers).
 2. Run:
@@ -134,10 +207,19 @@ list, so typing sends no request (dev tools, Network tab). Full text asks the AP
    ```
 
    This builds `apps/web`, runs the batch 3 harness, the batch 4 harness
-   (`apps/web/scripts/screenshots-read.ts`) and the batch 5 harness
+   (`apps/web/scripts/screenshots-read.ts`), the batch 5 harness
    (`apps/web/scripts/screenshots-find.ts`, Find at 390 and 1280px in Light and Dark into
    `docs/screenshots/batch5/`, checking that the field is focused on open, the chips sit in one
-   row, full text sends one debounced GET and controls are at least 44px). The batch 4 harness starts its own API over a
+   row, full text sends one debounced GET and controls are at least 44px) and the batch 6 harness
+   (`apps/web/scripts/screenshots-edit.ts`, the editor on "Compost basics" in Light and Dark into
+   `docs/screenshots/batch6/`: 390px with an **emulated** on-screen keyboard, where
+   `visualViewport` reports a 336px shorter height and a grey block marks the keyboard, 820px
+   with a hardware keyboard and 1280px). The batch 6 harness starts the API with writes enabled
+   over its own temporary remote and serves the build through the review-mode proxy; it checks that
+   the accessory bar sits on the emulated keyboard with the cursor line above it, that controls are
+   at least 44px, and that the one character it types and its Done send exactly one save, which
+   lands in the temporary remote as one `#pocket:` commit, and only then replaces
+   `docs/screenshots/batch6/` (images and README). The batch 4 harness starts its own API over a
    temporary fixture remote, serves the build with `vite preview`, checks the layout at 390, 1023,
    1024 and 1280px, checks that only GET requests reach `/api` and that controls are at least 44px,
    and only then replaces `docs/screenshots/batch4/` (images and README).
@@ -145,8 +227,9 @@ list, so typing sends no request (dev tools, Network tab). Full text asks the AP
    The batch 3 harness runs first with no API behind it, so it logs
    `http proxy error: /api/index ... ECONNREFUSED 127.0.0.1:8080`; that is expected. It also
    rewrites `docs/screenshots/batch3/`, whose PNGs can come out with different bytes; restore
-   them with `git checkout -- docs/screenshots/batch3` if you only meant to refresh batch 4 or 5.
+   them with `git checkout -- docs/screenshots/batch3` if you only meant to refresh batch 4, 5 or 6.
 
 3. Review the result with `git status` and `git diff --stat docs/screenshots/`. What each image
-   shows is listed in [`docs/screenshots/batch4/README.md`](screenshots/batch4/README.md) and
-   [`docs/screenshots/batch5/README.md`](screenshots/batch5/README.md).
+   shows is listed in [`docs/screenshots/batch4/README.md`](screenshots/batch4/README.md),
+   [`docs/screenshots/batch5/README.md`](screenshots/batch5/README.md) and
+   [`docs/screenshots/batch6/README.md`](screenshots/batch6/README.md).

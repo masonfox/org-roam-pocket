@@ -225,7 +225,7 @@ export function parseHeading(raw: string): { title: string; tags: string[] } {
  * and the drawer is not a property drawer.
  */
 function readDrawer(
-  lines: string[],
+  lines: readonly string[],
   i: number,
 ): { props: Map<string, string> | null; end: number } {
   if (i >= lines.length || !PROPS_START_RE.test(lines[i] as string)) {
@@ -264,6 +264,45 @@ function isHeadingLine(line: string): boolean {
   return HEADING_RE.test(line);
 }
 
+/** Index of the first line that is not blank or a comment: where a file-level drawer may start. */
+function fileDrawerStart(lines: readonly string[]): number {
+  let i = 0;
+  while (
+    i < lines.length &&
+    (pyStrip(lines[i] as string) === '' || COMMENT_LINE_RE.test(lines[i] as string))
+  )
+    i++;
+  return i;
+}
+
+/** Where the file-level property drawer sits, as line indices. */
+export interface FileIdDrawer {
+  /** The `:PROPERTIES:` line. */
+  start: number;
+  /** The `:END:` line. */
+  end: number;
+  /** Every property line in the drawer whose key is `ID` (or `ID+`), in order. */
+  idLines: number[];
+}
+
+/**
+ * The file-level property drawer exactly as `indexFile` finds it (only blank and
+ * comment lines before it; every line up to `:END:` a property line), when it
+ * gives the file a non-empty `:ID:`; otherwise null. `lines` are the file's
+ * lines without line terminators.
+ */
+export function findFileIdDrawer(lines: readonly string[]): FileIdDrawer | null {
+  const start = fileDrawerStart(lines);
+  const top = readDrawer(lines, start);
+  if (top.props === null || pyStrip(top.props.get('ID') ?? '') === '') return null;
+  const idLines: number[] = [];
+  for (let k = start + 1; k < top.end - 1; k++) {
+    const key = PROP_RE.exec(lines[k] as string)?.[1]?.toUpperCase();
+    if (key === 'ID' || key === 'ID+') idLines.push(k);
+  }
+  return { start, end: top.end - 1, idLines };
+}
+
 /** A block, drawer or dynamic block with a valid closer: its name and the closer's line index. */
 interface OpenBlock {
   name: string;
@@ -285,12 +324,7 @@ export function indexFile(text: string, file: string): FileIndex {
   let fileProps: Map<string, string> | null = null;
 
   // File-level property drawer: only blank lines / comments may precede it.
-  let i = 0;
-  while (
-    i < lines.length &&
-    (pyStrip(lines[i] as string) === '' || COMMENT_LINE_RE.test(lines[i] as string))
-  )
-    i++;
+  let i = fileDrawerStart(lines);
   for (let k = 0; k < i; k++) lineKind[k] = 'raw';
   const top = readDrawer(lines, i);
   let start = 0;

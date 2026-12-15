@@ -3,7 +3,7 @@
  * Task 4.4: the outline column on wide screens and the Read/Edit toggle
  * scaffold, as component tests of the note screen (in-memory API).
  */
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
@@ -24,15 +24,15 @@ afterEach(() => {
 });
 
 describe('outline column and Read/Edit toggle (task 4.4)', () => {
-  it('opens in Read mode; Edit shows the placeholder and Read returns', async () => {
+  it('opens in Read mode; Edit shows the editor and Read returns', async () => {
     await renderNote();
     expect((screen.getByRole('radio', { name: 'Read' }) as HTMLInputElement).checked).toBe(true);
     const body = () => document.querySelector('[data-note-body]');
     expect(body()).not.toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
     expect(body()).toBeNull();
-    expect(screen.getByText('Editing arrives in a later build.')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+    await screen.findByRole('textbox', { name: 'Note text' });
+    await userEvent.click(screen.getByRole('radio', { name: 'Read' }));
     expect(body()).not.toBeNull();
   });
 
@@ -73,6 +73,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       getIndex: () => Promise.reject(new Error('unused')),
       getNote,
       search: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
     };
     render(<NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />);
     expect(await screen.findByText(NOTE_NOT_FOUND)).toBeTruthy();
@@ -101,7 +102,9 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-      expect(scrolled).toEqual(['h-marginal']);
+      // The scroll runs in an effect after the commit: wait for it, so it never
+      // runs after `finally` restores scrollIntoView.
+      await waitFor(() => expect(scrolled).toEqual(['h-marginal']));
       cleanup();
       // An ordinal past the last heading scrolls nowhere.
       scrolled.length = 0;
@@ -123,7 +126,10 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
 
   it('opened from Find, focus moves to the heading, or to the note without one', async () => {
     const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = () => undefined;
+    let scrolls = 0;
+    Element.prototype.scrollIntoView = () => {
+      scrolls++;
+    };
     try {
       const onFocused = vi.fn();
       render(
@@ -138,7 +144,9 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-      expect(document.activeElement?.id).toBe('h-marginal');
+      // Focus moves in an effect after the commit that shows the note: the
+      // heading can be found before it runs (a flake under load), so wait for it.
+      await waitFor(() => expect(document.activeElement?.id).toBe('h-marginal'));
       expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
       expect(onFocused).toHaveBeenCalledTimes(1);
       cleanup();
@@ -154,9 +162,11 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-      expect(document.activeElement?.tagName).toBe('ARTICLE');
+      await waitFor(() => expect(document.activeElement?.tagName).toBe('ARTICLE'));
       cleanup();
-      // Not from Find: focus stays where it was.
+      // Not from Find: focus stays where it was, once the effect has run (its
+      // scroll is the sign).
+      scrolls = 0;
       render(
         <NoteScreen
           id="note-1"
@@ -167,6 +177,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      await waitFor(() => expect(scrolls).toBe(1));
       expect(document.activeElement).toBe(document.body);
     } finally {
       Element.prototype.scrollIntoView = original;
@@ -201,9 +212,10 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       back.focus();
       await act(async () => release(NOTE));
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      // The intent is used up all the same, by the effect that scrolls: wait
+      // for it, so it never runs after `finally` restores scrollIntoView.
+      await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
       expect(document.activeElement).toBe(back);
-      // The intent is used up all the same.
-      expect(onFocused).toHaveBeenCalledTimes(1);
     } finally {
       Element.prototype.scrollIntoView = original;
     }
@@ -227,6 +239,7 @@ describe('MOC Notes section', () => {
     const mocApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
       search: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-1" api={mocApi} lookup={mocLookup} onOpen={() => undefined} />);
@@ -281,6 +294,7 @@ describe('empty MOC', () => {
     const mapApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
       search: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
     render(<NoteScreen id="map-2" api={mapApi} lookup={lookup} onOpen={() => undefined} />);

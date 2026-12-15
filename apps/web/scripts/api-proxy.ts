@@ -1,15 +1,69 @@
+import type { IncomingMessage } from 'node:http';
 import type { ProxyOptions } from 'vite';
 
 /** The only methods the read view sends (read-view is strictly read-only). */
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
+export interface ApiProxyOptions {
+  /**
+   * Review mode only (`npm run review`, batch 6 decision R1): also forward
+   * `POST /api/notes/<id>/save` with a JSON body. Never set by vite.config.ts.
+   */
+  allowSave?: boolean;
+}
+
+/**
+ * The raw URL of the only write review mode forwards: no query string, no
+ * encoded characters, no extra or doubled slashes. A dot-only id ("." or "..")
+ * and any ".." are refused separately.
+ */
+const SAVE_URL = /^\/api\/notes\/([A-Za-z0-9._:-]{1,200})\/save$/;
+const JSON_TYPE = /^application\/json\s*(;\s*charset=[A-Za-z0-9._-]+\s*)?$/i;
+const METHOD_OVERRIDE = ['x-http-method-override', 'x-http-method', 'x-method-override'];
+
+/** True when `url` is exactly a save path (the id is not "." or ".." and holds no ".."). */
+export function isSaveUrl(url: string): boolean {
+  const m = SAVE_URL.exec(url);
+  const id = m?.[1];
+  return id !== undefined && !id.includes('..') && id !== '.';
+}
+
+/** The one write review mode lets through: POST to a save path with a JSON body. */
+function isAllowedSave(req: IncomingMessage): boolean {
+  if (req.method !== 'POST') return false;
+  const raw = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
+  if (raw !== req.url || !isSaveUrl(raw)) return false;
+  if (METHOD_OVERRIDE.some((h) => req.headers[h] !== undefined)) return false;
+  return JSON_TYPE.test(req.headers['content-type'] ?? '');
+}
+
 /**
  * The /api proxy for `vite`, `vite preview` and the screenshot harness: it
  * forwards GET and HEAD only and answers every other method 405 itself, so a
- * reachable dev listener cannot be used to save notes or trigger a sync. Batch
- * 6 (the save flow) widens this deliberately when the app starts writing.
+ * reachable dev listener cannot be used to save notes or trigger a sync.
+ *
+ * With `{ allowSave: true }` (review mode, scripts/review.ts) it also forwards
+ * `POST /api/notes/<id>/save` with `content-type: application/json`; every
+ * other write (sync, index, other paths, other methods, method-override
+ * headers) still gets 405 from the proxy and never reaches the API.
  */
-export function apiProxy(target: string): ProxyOptions {
+export function apiProxy(target: string, options: ApiProxyOptions = {}): ProxyOptions {
+  if (options.allowSave) {
+    return {
+      target,
+      bypass(req, res) {
+        if (!res) return undefined;
+        const noOverride = METHOD_OVERRIDE.every((h) => req.headers[h] === undefined);
+        if ((READ_METHODS.has(req.method ?? 'GET') && noOverride) || isAllowedSave(req)) {
+          return undefined;
+        }
+        res.statusCode = 405;
+        res.setHeader('allow', isSaveUrl(req.url ?? '') ? 'POST' : 'GET, HEAD');
+        res.end();
+        return req.url;
+      },
+    };
+  }
   return {
     target,
     bypass(req, res) {

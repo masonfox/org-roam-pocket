@@ -5,7 +5,16 @@
  * with a fast-forward push, push retries, and an unpushed commit surviving a
  * restart.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -135,15 +144,25 @@ describe('note paths and failure causes', () => {
   });
   it('kills a git that runs past its time limit and reports a network failure', async () => {
     // hash-object --stdin waits for stdin, which stays open: git hangs until killed.
-    const started = Date.now();
-    const res = await runGit(['hash-object', '--stdin'], {
-      cwd: r.root,
-      timeoutMs: 200,
-      keepStdinOpen: true,
-    });
-    expect(res).toMatchObject({ code: -1, stderr: GIT_TIMED_OUT });
-    expect(classifyFailure(res.stderr)).toBe('network');
-    expect(Date.now() - started).toBeLessThan(10_000);
+    // It runs in a folder of its own, deleted (no retries) as soon as runGit
+    // resolves: that works only once the killed git has really exited, which
+    // runGit waits for (before, this raced the cleanup: EPERM under load).
+    const cwd = mkdtempSync(join(tmpdir(), 'orp-remote-kill-'));
+    try {
+      const started = Date.now();
+      const res = await runGit(['hash-object', '--stdin'], {
+        cwd,
+        timeoutMs: 200,
+        keepStdinOpen: true,
+      });
+      expect(res).toMatchObject({ code: -1, stderr: GIT_TIMED_OUT });
+      expect(classifyFailure(res.stderr)).toBe('network');
+      expect(Date.now() - started).toBeLessThan(10_000);
+      rmSync(cwd, { recursive: true });
+      expect(existsSync(cwd)).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
   });
   it('times out a fetch from a remote that never answers', async () => {
     // git's HTTP helper outlives a killed git and holds its stderr open.

@@ -87,4 +87,21 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
     }
     expect(seen).toEqual([]);
   });
+
+  it('default proxy is GET/HEAD only (save path included)', async () => {
+    seen.length = 0;
+    for (const type of ['application/json', 'application/json; charset=utf-8', 'text/plain']) {
+      const res = await fetch(`${base}/api/notes/sample/save`, {
+        method: 'POST',
+        headers: { 'content-type': type },
+        body: JSON.stringify({ text: 'x', baseRev: 'a'.repeat(40) }),
+      });
+      expect(res.status).toBe(405);
+      expect(res.headers.get('allow')).toBe('GET, HEAD');
+    }
+    for (const path of ['/api/sync', '/api/index']) {
+      expect((await fetch(`${base}${path}`, { method: 'POST' })).status).toBe(405);
+    }
+    expect(seen).toEqual([]);
+  });
 });

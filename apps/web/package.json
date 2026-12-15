@@ -10,12 +10,19 @@
     "preview": "vite preview",
     "dev:fixtures": "tsx scripts/dev-fixtures.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
-    "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts"
+    "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts",
+    "review": "node --import tsx scripts/review.ts"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/merge": "^6.13.0",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/inter": "^5.3.2",
     "@fontsource/literata": "^5.3.1",
+    "@lezer/highlight": "^1.2.5",
     "@org-roam-pocket/org": "0.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

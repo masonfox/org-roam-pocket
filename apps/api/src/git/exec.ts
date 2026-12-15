@@ -75,6 +75,9 @@ export interface RunOptions extends GitEnvOptions {
 /** stderr of a git run killed by {@link RunOptions.timeoutMs}. */
 export const GIT_TIMED_OUT = 'git timed out';
 
+/** After a timeout kill, how long to wait for git to exit before resolving anyway. */
+const KILL_WAIT_MS = 2000;
+
 /** Full argument vector passed to the git binary for `args`. */
 export function gitArgv(args: readonly string[]): string[] {
   return [...FIXED_CONFIG.flatMap((c) => ['-c', c]), ...args];
@@ -120,15 +123,25 @@ export function runGit(args: readonly string[], opts: RunOptions): Promise<GitRe
                 child.kill('SIGKILL');
               }
             }
-            // Resolve now: a helper that outlives git can hold the stderr pipe
-            // open, and 'close' would then never fire.
+            // Do not wait for 'close': a helper that outlives git can hold the
+            // stderr pipe open, and 'close' would then never fire.
             child.stdout?.destroy();
             child.stderr?.destroy();
             child.stdin?.destroy();
-            resolve({
-              code: -1,
-              stdout: Buffer.concat(out).toString('utf8'),
-              stderr: GIT_TIMED_OUT,
+            const finish = () =>
+              resolve({
+                code: -1,
+                stdout: Buffer.concat(out).toString('utf8'),
+                stderr: GIT_TIMED_OUT,
+              });
+            // But wait for git itself to exit (at most KILL_WAIT_MS): killing is
+            // asynchronous, and a caller that goes on to delete the folder git
+            // ran in would otherwise race it (EPERM on Windows under load).
+            if (child.exitCode !== null || child.signalCode !== null) return finish();
+            const cap = setTimeout(finish, KILL_WAIT_MS);
+            child.once('exit', () => {
+              clearTimeout(cap);
+              finish();
             });
           }, opts.timeoutMs);
     child.on('error', (e) => {

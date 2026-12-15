@@ -22,8 +22,9 @@ type IndexLoad =
 
 export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
   const [location, navigate] = useHashRoute();
-  // Static until the sync state machine lands (batch 10).
-  const [status] = useState<SyncStatus>({ kind: 'saved' });
+  // Driven by the editor's save flow (batch 6) until the sync state machine lands (batch 10).
+  const [status, setStatus] = useState<SyncStatus>({ kind: 'saved' });
+  const onStatus = useCallback((s: SyncStatus) => setStatus(s), []);
   const [indexLoad, setIndexLoad] = useState<IndexLoad>({ state: 'loading' });
   // Bumped to refetch the index (a note newer than the snapshot, or a failed load).
   const [indexAttempt, setIndexAttempt] = useState(0);
@@ -59,6 +60,12 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
     [resolver, current],
   );
   const recent = useMemo(() => recentNotes(index, viewed), [index, viewed]);
+  // Every tag in the index, for the editor's tag prompt.
+  const tags = useMemo(
+    () =>
+      [...new Set(index?.nodes.flatMap((n) => n.tags) ?? [])].sort((a, b) => a.localeCompare(b)),
+    [index],
+  );
   const openNote = useCallback((id: string, heading?: number) => {
     window.location.hash = noteHref(id, heading);
   }, []);
@@ -121,6 +128,8 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
           onOpen={openNote}
           onLoaded={onLoaded}
           focusOnOpen={focusNote === noteId}
+          tags={tags}
+          onStatus={onStatus}
           onFocused={focused}
         />
       </AppShell>
