@@ -12,6 +12,7 @@ import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-
 import { App } from '../App';
 import { installDialogPolyfill } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
+import type { NotesApi, SaveRequest } from '../api/client';
 import { readDraft, writeDraft } from './drafts';
 import { CONFLICT_PLACEHOLDER } from './EditorScreen';
 
@@ -65,20 +66,20 @@ afterEach(() => {
 
 const WAIT = { timeout: 20_000 };
 
-async function openNote(title: string) {
+async function openNote(title: string, api: NotesApi = fx.api) {
   act(() => {
     window.location.hash = `#/note/${encodeURIComponent(fx.idOf(title))}`;
   });
   render(
     <ThemeProvider>
-      <App api={fx.api} />
+      <App api={api} />
     </ThemeProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: title }, WAIT);
 }
 
-async function openEditor(title: string): Promise<EditorView> {
-  await openNote(title);
+async function openEditor(title: string, api: NotesApi = fx.api): Promise<EditorView> {
+  await openNote(title, api);
   await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
   return editorView();
 }
@@ -305,5 +306,99 @@ describe('editor screen', () => {
     expect(await screen.findByText(CONFLICT_PLACEHOLDER, {}, WAIT)).toBeTruthy();
     const again = await editorView();
     expect(again.state.facet(EditorView.editable)).toBe(false);
+  });
+});
+
+/**
+ * An API whose saves wait for the test: each POST is recorded, then held until
+ * `release(ok)`; `ok = false` fails it as a dropped connection. `idle()` waits
+ * until no save or refresh is under way and the flow has handled the result.
+ */
+function heldSaves() {
+  const sent: SaveRequest[] = [];
+  const waiting: ((ok: boolean) => void)[] = [];
+  let busy = 0;
+  const api: NotesApi = {
+    ...fx.api,
+    async getNote(...a) {
+      busy++;
+      try {
+        return await fx.api.getNote(...a);
+      } finally {
+        busy--;
+      }
+    },
+    async saveNote(id, body, opts) {
+      busy++;
+      try {
+        sent.push(body);
+        const ok = await new Promise<boolean>((resolve) => waiting.push(resolve));
+        if (!ok) throw new TypeError('Failed to fetch');
+        return await fx.api.saveNote(id, body, opts);
+      } finally {
+        busy--;
+      }
+    },
+  };
+  const release = async (ok: boolean) => {
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0), WAIT);
+    waiting.shift()!(ok);
+  };
+  const idle = async () => {
+    await waitFor(() => expect(busy).toBe(0), WAIT);
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    await waitFor(() => expect(busy).toBe(0), WAIT);
+  };
+  return { api, sent, release, idle };
+}
+
+describe('leaving while a save is in flight (the editor is gone)', () => {
+  it('a save that then fails offline keeps the typed text as the draft', async () => {
+    const held = heldSaves();
+    const view = await openEditor('Raised bed layout', held.api);
+    const note = await fx.api.getNote(fx.idOf('Raised bed layout'));
+    typeAt(view, view.state.doc.length, 'Typed before leaving.\n');
+    const typed = view.state.doc.toString();
+    // Leaving (unmount) starts a save; the editor is torn down before it answers.
+    cleanup();
+    await held.release(false);
+    await held.idle();
+    expect(readDraft(localStorage, note.id)?.text).toBe(typed);
+    expect(held.sent.map((b) => b.text)).toEqual([typed]);
+  });
+
+  it('a save that then succeeds leaves no draft and sends nothing more', async () => {
+    const held = heldSaves();
+    const view = await openEditor('Raised bed layout', held.api);
+    const note = await fx.api.getNote(fx.idOf('Raised bed layout'));
+    typeAt(view, view.state.doc.length, 'Typed and saved after leaving.\n');
+    const typed = view.state.doc.toString();
+    cleanup();
+    await held.release(true);
+    await held.idle();
+    expect(readDraft(localStorage, note.id)).toBeNull();
+    expect(held.sent.map((b) => b.text)).toEqual([typed]);
+    expect((await fx.api.getNote(note.id)).text).toBe(typed);
+  });
+
+  it('the follow-up queued on the way out sends the latest text, never the opening text', async () => {
+    const held = heldSaves();
+    const view = await openEditor('Seed starting indoors', held.api);
+    const note = await fx.api.getNote(fx.idOf('Seed starting indoors'));
+    typeAt(view, view.state.doc.length, 'First line.\n');
+    const first = view.state.doc.toString();
+    // Mod-s: a save in flight.
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(held.sent).toHaveLength(1), WAIT);
+    typeAt(view, view.state.doc.length, 'Second line.\n');
+    const second = view.state.doc.toString();
+    // Leaving queues the follow-up; the editor is gone when it runs.
+    cleanup();
+    await held.release(true);
+    await held.release(true);
+    await held.idle();
+    expect(held.sent.map((b) => b.text)).toEqual([first, second]);
+    expect((await fx.api.getNote(note.id)).text).toBe(second);
+    expect(readDraft(localStorage, note.id)).toBeNull();
   });
 });

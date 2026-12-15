@@ -5,6 +5,7 @@ import {
   EditorState,
   Transaction,
   type ChangeSet,
+  type Text,
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
@@ -102,9 +103,22 @@ export default function EditorScreen({
   const keyboard = useKeyboardOpen();
   const keyboardHeight = useBarBottom();
 
-  const getText = useCallback(() => view.current?.state.doc.toString() ?? note.text, [note.text]);
-  const applyRemote = useCallback((changes: ChangeSet) => {
-    view.current?.dispatch({
+  // The editor's last document, kept past teardown: a save started on the way
+  // out (unmount) finishes later and must keep (and send) this text, never the
+  // text the editor opened with.
+  const lastDoc = useRef<Text | string>(restored?.text ?? note.text);
+  const getText = useCallback(
+    () => view.current?.state.doc.toString() ?? lastDoc.current.toString(),
+    [],
+  );
+  const applyRemote = useCallback((changes: ChangeSet, text: string) => {
+    const v = view.current;
+    if (!v) {
+      // The editor is gone: the fold still becomes the text a draft keeps.
+      lastDoc.current = text;
+      return;
+    }
+    v.dispatch({
       changes,
       annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
     });
@@ -145,6 +159,7 @@ export default function EditorScreen({
       dispatchTransactions(trs, ed) {
         ed.update(trs);
         if (!trs.some((t) => t.docChanged)) return;
+        lastDoc.current = ed.state.doc;
         // Server text folded in is not the user's edit: no draft, no idle timer.
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) {
           flowRef.current.onChange();
@@ -163,6 +178,7 @@ export default function EditorScreen({
       clearTimeout(outline);
       v.contentDOM.removeEventListener('focus', onFocus);
       v.contentDOM.removeEventListener('blur', onBlur);
+      lastDoc.current = v.state.doc;
       view.current = null;
       v.destroy();
     };
