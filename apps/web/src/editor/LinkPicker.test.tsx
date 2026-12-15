@@ -184,6 +184,21 @@ describe('link picker sheet (task 7.1)', () => {
     expect(onPick).toHaveBeenCalledWith({ id: picked.id, description: picked.title });
   });
 
+  it('keyboard navigation scrolls the active row into view', async () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { field } = open();
+      await userEvent.type(field, 'o');
+      fireEvent.keyDown(field, { key: 'ArrowDown' });
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scroll.mock.contexts.at(-1)).toBe(options()[1]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('Enter and arrows during an IME composition are left to the composition', async () => {
     const { field, onPick } = open();
     await userEvent.type(field, 'o');

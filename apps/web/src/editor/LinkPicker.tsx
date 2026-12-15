@@ -109,6 +109,8 @@ function PickerBody({
   const [create, setCreate] = useState<CreateState>({ state: 'idle' });
   const online = useOnline();
   const id = useId();
+  /** The active row moved by keyboard: scroll it into view. */
+  const revealActive = useRef(false);
   /** This picker session is still open (the body unmounts when the picker closes). */
   const alive = useRef(false);
   useEffect(() => {
@@ -189,6 +191,7 @@ function PickerBody({
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
       setActive({ key, i: (activeIx + step + rows.length) % rows.length });
+      revealActive.current = true;
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const row = rows[activeIx];
@@ -198,6 +201,12 @@ function PickerBody({
   };
 
   const optionId = (i: number) => `${id}-opt-${i}`;
+  // Keyboard navigation keeps the highlighted row visible in the scrolling sheet.
+  useEffect(() => {
+    if (!revealActive.current) return;
+    revealActive.current = false;
+    document.getElementById(`${id}-opt-${activeIx}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIx, id]);
   const listId = `${id}-list`;
   const announce = !nodes
     ? LOADING_NOTES
