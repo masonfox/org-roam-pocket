@@ -45,7 +45,14 @@ export const CONFLICT_PLACEHOLDER =
 interface PickerOpen {
   query: string;
   anchor: SheetAnchor | null;
-  related: PickerRow[];
+  /**
+   * The context it opened in (editor text, device time, Recent store): its
+   * "Recent and related" rows are worked out from it against the index
+   * snapshot, again when the snapshot arrives or changes while it is open.
+   */
+  text: string;
+  now: Date;
+  viewed: readonly Viewed[];
 }
 
 const NO_VIEWED: readonly Viewed[] = [];
@@ -208,16 +215,29 @@ export default function EditorScreen({
     } catch {
       anchor = null;
     }
-    const related = recentAndRelated({
-      nodes: inputs.index?.nodes ?? [],
-      viewed: inputs.viewed,
-      noteId: inputs.noteId,
-      file: inputs.file,
+    setPicker({
+      query,
+      anchor,
       text: v.state.doc.toString(),
       now: inputs.now(),
+      viewed: inputs.viewed,
     });
-    setPicker({ query, anchor, related });
   }, []);
+  const indexNodes = index?.nodes ?? null;
+  const related = useMemo<PickerRow[]>(
+    () =>
+      picker && indexNodes
+        ? recentAndRelated({
+            nodes: indexNodes,
+            viewed: picker.viewed,
+            noteId: note.id,
+            file: note.file,
+            text: picker.text,
+            now: picker.now,
+          })
+        : [],
+    [picker, indexNodes, note.id, note.file],
+  );
   const closePicker = useCallback(() => {
     trigger.current = null;
     refocus.current = true;
@@ -526,8 +546,8 @@ export default function EditorScreen({
         open={picker !== null && !flow.readOnly}
         initialQuery={picker?.query ?? ''}
         anchor={picker?.anchor ?? null}
-        nodes={index?.nodes ?? null}
-        related={picker?.related ?? []}
+        nodes={indexNodes}
+        related={related}
         {...(createNote ? { createNote } : {})}
         onPick={pickLink}
         onClose={closePicker}

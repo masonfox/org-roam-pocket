@@ -204,6 +204,29 @@ describe('editor screen', () => {
     await waitFor(() => expect(document.activeElement).toBe(view.contentDOM));
   });
 
+  it('Recent and related is worked out again when the index arrives after the picker opened', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: NotesApi = {
+      ...fx.api,
+      getIndex: (signal) => gate.then(() => fx.api.getIndex(signal)),
+    };
+    await openEditor('Compost basics', api);
+    await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    expect(within(dialog).getAllByText('Loading notes…').length).toBeGreaterThan(0);
+    expect(within(dialog).queryAllByRole('option')).toHaveLength(0);
+    await act(async () => {
+      release();
+      await gate;
+    });
+    // The parent MOC (from #+parent) now appears from the opening context.
+    const row = await within(dialog).findByRole('option', { name: /Sample Garden \(MOC\)/u }, WAIT);
+    expect(row.dataset.reason).toBe('parent');
+  });
+
   it('typing [[ opens the picker with the query; a pick replaces [[ and the query', async () => {
     const view = await openEditor('Compost basics');
     const at = view.state.doc.length;
