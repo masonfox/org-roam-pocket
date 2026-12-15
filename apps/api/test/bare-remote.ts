@@ -61,9 +61,28 @@ export function remoteHead(r: Remote): Promise<string> {
   return git(r.bare, ['rev-parse', `refs/heads/${BRANCH}`]);
 }
 
-/** A fixture remote seeded from `fixtures` (default: fixtures/edge-notes). */
-export async function makeRemote(fixtures: string = FIXTURES): Promise<Remote> {
+/**
+ * A fixture remote seeded from `fixtures` (default: fixtures/edge-notes).
+ * `onRoot` is called with the temporary root right after it is created, before
+ * anything else can fail, so a caller can register it for cleanup on a signal.
+ * When construction throws (including in `onRoot`), the root is removed before
+ * the error is rethrown.
+ */
+export async function makeRemote(
+  fixtures: string = FIXTURES,
+  onRoot?: (root: string) => void,
+): Promise<Remote> {
   const root = mkdtempSync(join(tmpdir(), 'orp-remote-'));
+  try {
+    onRoot?.(root);
+    return await buildRemote(root, fixtures);
+  } catch (err) {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    throw err;
+  }
+}
+
+async function buildRemote(root: string, fixtures: string): Promise<Remote> {
   const bare = join(root, 'notes.git');
   const seed = join(root, 'seed');
   await git(root, ['init', '--quiet', '--bare', '--initial-branch', BRANCH, bare]);

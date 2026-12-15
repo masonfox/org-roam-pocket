@@ -18,9 +18,12 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runGit } from '../../api/src/git/exec';
+import { makeRemote } from '../../api/test/bare-remote';
 import {
   EMACS_ALIAS,
   FIXTURES,
+  liveRootsSnapshot,
+  makeRegisteredRemote,
   startFixtureServer,
   type FixtureServer,
 } from '../scripts/fixture-server';
@@ -267,6 +270,45 @@ it('temp root deleted on stop', async () => {
   await s.stop();
   expect(existsSync(s.paths.root)).toBe(false);
   await s.stop(); // twice is harmless
+});
+
+describe('temp root registration during construction', () => {
+  it('makeRemote removes its root when construction throws', async () => {
+    const seen: string[] = [];
+    const missing = join(tmpdir(), 'orp-no-such-fixtures-dir', 'x');
+    await expect(makeRemote(missing, (root) => seen.push(root))).rejects.toThrow();
+    expect(seen).toHaveLength(1);
+    expect(existsSync(seen[0]!)).toBe(false);
+
+    const thrown: string[] = [];
+    await expect(
+      makeRemote(FIXTURES, (root) => {
+        thrown.push(root);
+        throw new Error('injected');
+      }),
+    ).rejects.toThrow('injected');
+    expect(existsSync(thrown[0]!)).toBe(false);
+  });
+
+  it('the fixture server lists its root before the first git call and drops it on failure', async () => {
+    const before = new Set(liveRootsSnapshot());
+    const pending = makeRegisteredRemote(join(tmpdir(), 'orp-no-such-fixtures-dir', 'x'));
+    // mkdtemp and the registration run synchronously, before makeRemote awaits git.
+    const added = liveRootsSnapshot().filter((r) => !before.has(r));
+    expect(added).toHaveLength(1);
+    expect(existsSync(added[0]!)).toBe(true);
+    await expect(pending).rejects.toThrow();
+    expect(existsSync(added[0]!)).toBe(false);
+    expect(liveRootsSnapshot()).not.toContain(added[0]);
+
+    const ok = makeRegisteredRemote();
+    const root = liveRootsSnapshot().find((r) => !before.has(r))!;
+    const remote = await ok;
+    expect(remote.root).toBe(root);
+    expect(liveRootsSnapshot()).toContain(root);
+    remote.cleanup();
+    expect(existsSync(root)).toBe(false);
+  });
 });
 
 it('dev:fixtures mode stays read-only', async () => {

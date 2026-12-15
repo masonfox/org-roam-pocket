@@ -104,6 +104,29 @@ export function removeLiveRootsSync(): void {
   for (const root of liveRoots) removeRoot(root);
 }
 
+/** The roots in {@link removeLiveRootsSync}'s list right now (for tests). */
+export function liveRootsSnapshot(): string[] {
+  return [...liveRoots];
+}
+
+/**
+ * makeRemote with the root in the live list from the moment it exists (before
+ * the first git call), so a signal during construction still deletes it; a
+ * construction failure deletes it and takes it off the list.
+ */
+export async function makeRegisteredRemote(fixtures: string = FIXTURES): Promise<Remote> {
+  const created: string[] = [];
+  try {
+    return await makeRemote(fixtures, (root) => {
+      created.push(root);
+      liveRoots.add(root);
+    });
+  } catch (err) {
+    for (const root of created) removeRoot(root);
+    throw err;
+  }
+}
+
 function removeRoot(root: string): void {
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   liveRoots.delete(root);
@@ -204,8 +227,7 @@ async function installEmacsAlias(remote: Remote): Promise<void> {
 
 export async function startFixtureServer(options: FixtureServerOptions): Promise<FixtureServer> {
   const { writable, lan } = options;
-  const remote = await makeRemote(FIXTURES);
-  liveRoots.add(remote.root);
+  const remote = await makeRegisteredRemote(FIXTURES);
   let api: FastifyInstance | null = null;
   let web: ViteDevServer | null = null;
   let fts: FtsStore | null = null;
