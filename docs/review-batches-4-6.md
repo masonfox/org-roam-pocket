@@ -270,8 +270,10 @@ the decision records; nothing here is decided yet.
     editable. Lock those too? _Look:_ Edit a note with a heading `:ID:`.
 23. **Shortcuts.** `⌘/Ctrl-K`, `Alt-←/→`, `⌘/Ctrl-Enter`, `⌘/Ctrl-Alt-T`, `⌘/Ctrl-S`: keep or
     change? _Look:_ wide layout, toolbar tooltips.
-24. **Restored draft.** A draft restored after reload waits for Save or typing before it saves
-    (spec: "offered for saving"). Should it save on its own? _Look:_ step 4 "Reload restore".
+24. **Restored draft.** A draft restored after reload is sent only by an explicit save (**Save**,
+    **Done**, the Read toggle or `⌘/Ctrl-S`) or by typing; leaving the note and going
+    offline/online do not send it (spec: "offered for saving"). Should it save on its own?
+    _Look:_ step 4 "Reload restore".
 25. **Upstream text merged silently.** When a change from elsewhere merges into the open editor it
     appears with no notice. Add a notice? _Look:_ step 4 "Change made elsewhere".
 26. **After a conflict** the editor is read-only for that note until the conflict view (batch 10).
@@ -284,8 +286,9 @@ the decision records; nothing here is decided yet.
     so accented letters and emoji count more than once) is over 60 KiB, it cannot use `keepalive`
     (the browser's 64 KiB limit) and is sent as an ordinary request, which the browser may cut off
     as the page goes away. If it is cut off, the text is not lost: the next time the note opens it
-    comes back as a restored draft, which is saved only by **Save** or by typing (question 41),
-    never on its own. OK? _Look:_ not reachable with the fixtures; code in
+    comes back as a restored draft, which is saved only by an explicit save (**Save**, **Done**,
+    the Read toggle or `⌘/Ctrl-S`) or by typing (question 41), never by leaving or going
+    offline/online. OK? _Look:_ not reachable with the fixtures; code in
     `apps/web/src/editor/useSaveFlow.ts` (`leave`, `KEEPALIVE_MAX_BYTES`).
 29. **Wording.** The conflict placeholder, "Unsaved changes from …", "This draft was started from a
     version the server no longer has.", the storage-full message, "ID locked", "Link picker
@@ -320,7 +323,8 @@ the decision records; nothing here is decided yet.
 40. **TODO on a bare `*`** gives `* TODO`; DONE is removed with one following space; a tag that
     is already on the heading is not added again. OK? _Look:_ Edit, TODO and `:#:`.
 41. **A restored draft nobody touched** is not saved by leaving or going offline/online either,
-    only by typing or Save; it stays a draft. OK? _Look:_ step 4 "Reload restore", then Back.
+    only by an explicit save (**Save**, **Done**, the Read toggle or `⌘/Ctrl-S`) or by typing;
+    until then it stays a draft. OK? _Look:_ step 4 "Reload restore", then Back.
 42. **New wording**: "No connection. Your text is kept on this device." (offline save) and "This
     device could not keep a draft copy. Saving now." (storage full), and "Loading editor…".
     _Look:_ Edit offline.
