@@ -327,8 +327,10 @@ describe('editor screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     // Done stays in Edit on a conflict: placeholder, Conflict status, read-only.
     expect(await screen.findByText(CONFLICT_PLACEHOLDER, {}, WAIT)).toBeTruthy();
-    expect(screen.getAllByText('Conflict').length).toBeGreaterThan(0);
-    expect(view.state.facet(EditorView.editable)).toBe(false);
+    // The status chip and the read-only switch follow in effects after the
+    // render that shows the placeholder (asserting at once was a flake under load).
+    await waitFor(() => expect(screen.getAllByText('Conflict').length).toBeGreaterThan(0), WAIT);
+    await waitFor(() => expect(view.state.facet(EditorView.editable)).toBe(false), WAIT);
     const draft = readDraft(localStorage, note.id);
     expect(draft?.conflictId).toBeTruthy();
     // Reopening offers the kept draft read-only with the placeholder.
@@ -336,7 +338,7 @@ describe('editor screen', () => {
     await openNote('A Sample Garden Book');
     expect(await screen.findByText(CONFLICT_PLACEHOLDER, {}, WAIT)).toBeTruthy();
     const again = await editorView();
-    expect(again.state.facet(EditorView.editable)).toBe(false);
+    await waitFor(() => expect(again.state.facet(EditorView.editable)).toBe(false), WAIT);
   });
 });
 
@@ -382,6 +384,59 @@ function heldSaves() {
   };
   return { api, sent, release, idle };
 }
+
+describe('overlapping edits during a save (C03)', () => {
+  it('typing over the line Emacs changed, before the refresh lands: conflict placeholder, text kept', async () => {
+    let hold = false;
+    let release: (() => void) | null = null;
+    const api: NotesApi = {
+      ...fx.api,
+      async saveNote(...a) {
+        const res = await fx.api.saveNote(...a);
+        hold = true; // the refresh after this save waits for the test
+        return res;
+      },
+      async getNote(...a) {
+        if (hold) {
+          hold = false;
+          await new Promise<void>((r) => (release = r));
+        }
+        return fx.api.getNote(...a);
+      },
+    };
+    const view = await openEditor('Seed starting indoors', api);
+    const note = await fx.api.getNote(fx.idOf('Seed starting indoors'));
+    const lines = note.text.split('\n');
+    // Emacs rewrites the last line; the editor saves an edit of the first body line.
+    const last = lines.length - 2;
+    const emacs = [...lines];
+    emacs[last] = 'Rewritten in Emacs.';
+    await fx.remote.emacs.commit(note.file, emacs.join('\n'));
+    const head = await fx.remoteHead();
+    typeAt(view, view.state.doc.line(view.state.doc.lines - 4).to, ' (typed)');
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(release).not.toBeNull(), WAIT);
+    const merged = await fx.remoteHead();
+    expect(merged).not.toBe(head);
+    // The same last line, typed over before the refresh lands.
+    const line = view.state.doc.line(last + 1);
+    act(() => {
+      view.dispatch({
+        changes: { from: line.from, to: line.to, insert: 'Rewritten in the pocket.' },
+        userEvent: 'input.type',
+      });
+    });
+    const typed = view.state.doc.toString();
+    act(() => release!());
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER, {}, WAIT)).toBeTruthy();
+    await waitFor(() => expect(view.state.facet(EditorView.editable)).toBe(false), WAIT);
+    expect(view.state.doc.toString()).toBe(typed);
+    expect(view.state.doc.toString()).not.toContain('Emacs');
+    expect(readDraft(localStorage, note.id)?.text).toBe(typed);
+    expect(posts()).toHaveLength(1);
+    expect(await fx.remoteHead()).toBe(merged);
+  });
+});
 
 describe('leaving while a save is in flight (the editor is gone)', () => {
   it('a save that then fails offline keeps the typed text as the draft', async () => {

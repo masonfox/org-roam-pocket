@@ -3,7 +3,7 @@
  * Task 4.4: the outline column on wide screens and the Read/Edit toggle
  * scaffold, as component tests of the note screen (in-memory API).
  */
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
@@ -139,7 +139,9 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-      expect(document.activeElement?.id).toBe('h-marginal');
+      // Focus moves in an effect after the commit that shows the note: the
+      // heading can be found before it runs (a flake under load), so wait for it.
+      await waitFor(() => expect(document.activeElement?.id).toBe('h-marginal'));
       expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
       expect(onFocused).toHaveBeenCalledTimes(1);
       cleanup();
@@ -155,7 +157,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-      expect(document.activeElement?.tagName).toBe('ARTICLE');
+      await waitFor(() => expect(document.activeElement?.tagName).toBe('ARTICLE'));
       cleanup();
       // Not from Find: focus stays where it was.
       render(
