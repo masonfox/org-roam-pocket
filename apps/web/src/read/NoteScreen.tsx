@@ -10,6 +10,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -111,6 +112,30 @@ export function NoteScreen({
   const online = useOnline();
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
+  /**
+   * A Read/Edit switch the user made (toggle, Done, Back to Read): once the new
+   * mode's toggle is in place, the selected radio gets focus back if the
+   * switch dropped it (the focused control was in the replaced subtree). The
+   * Edit toggle mounts with the lazy editor, after the fallback.
+   */
+  const focusToggle = useRef(false);
+  const toggleHost = useRef<HTMLDivElement | null>(null);
+  const restoreToggleFocus = useCallback(() => {
+    const host = toggleHost.current;
+    if (!focusToggle.current || !host) return;
+    focusToggle.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    host.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
+  }, []);
+  const toggleRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      toggleHost.current = el;
+      restoreToggleFocus();
+    },
+    [restoreToggleFocus],
+  );
+  useLayoutEffect(restoreToggleFocus);
 
   useEffect(() => {
     // The screen is keyed by note id, so it starts in the loading state; Retry resets it.
@@ -145,6 +170,7 @@ export function NoteScreen({
   // reload the note quietly so Read and a later Edit start from the server's rev.
   const exitEditor = useCallback(
     (text: string, saved: Promise<void>) => {
+      focusToggle.current = true;
       setRestored(null);
       setMode('read');
       serverNote.current = null;
@@ -177,6 +203,7 @@ export function NoteScreen({
         setRestored(found.kind === 'restore' ? found.draft : null);
       } else setRestored(readDraft(storage, note.id));
     }
+    focusToggle.current = true;
     setMode(next);
   };
 
@@ -331,7 +358,7 @@ export function NoteScreen({
             restored={restored}
             header={(exit, done) =>
               header(
-                <div className="flex items-center gap-2">
+                <div ref={toggleRef} className="flex items-center gap-2">
                   <ReadEditToggle
                     mode="edit"
                     onChange={(m) => (m === 'read' ? exit() : undefined)}
@@ -351,7 +378,11 @@ export function NoteScreen({
           className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
         >
           <article ref={article} className="min-w-0">
-            {header(<ReadEditToggle mode={mode} onChange={changeMode} />)}
+            {header(
+              <div ref={toggleRef}>
+                <ReadEditToggle mode={mode} onChange={changeMode} />
+              </div>,
+            )}
             {mode === 'read' ? (
               <div data-note-body className="type-body text-ink">
                 <OrgBlocks blocks={doc.blocks} replace={replace} />
@@ -361,7 +392,7 @@ export function NoteScreen({
               <EmptyState
                 message="Editing needs a connection"
                 detail="Adding to today's journal instead arrives in a later build."
-                action={<Button onClick={() => setMode('read')}>Back to Read</Button>}
+                action={<Button onClick={() => changeMode('read')}>Back to Read</Button>}
               />
             )}
           </article>

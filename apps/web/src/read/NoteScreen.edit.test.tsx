@@ -287,3 +287,91 @@ describe('a conflict while a sheet is open', () => {
     expect(draft?.conflictId).toBe('c-1');
   });
 });
+
+describe('focus after switching Read and Edit', () => {
+  const radio = (name: 'Read' | 'Edit') => screen.getByRole('radio', { name });
+
+  async function open(mem: ReturnType<typeof memoryApi>) {
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <NoteScreen id="note-1" api={mem.api} lookup={lookup} onOpen={() => undefined} />
+      </>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+  }
+
+  it('arrow keys and Done land on the selected radio once the new mode is in place', async () => {
+    const mem = memoryApi();
+    await open(mem);
+    act(() => radio('Read').focus());
+    await userEvent.keyboard('{ArrowRight}');
+    const view = await editorView();
+    await waitFor(() => expect(document.activeElement).toBe(radio('Edit')));
+    // Back with the arrow key, then Edit again and Done from the editor text.
+    await userEvent.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(document.activeElement).toBe(radio('Read')));
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(document.activeElement).toBe(radio('Edit')));
+    expect(await editorView()).not.toBe(view);
+    act(() => (EditorView.findFromDOM(screen.getByRole('textbox')) as EditorView).focus());
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(radio('Read')).toHaveProperty('checked', true));
+    expect(document.activeElement).toBe(radio('Read'));
+  });
+
+  it('a slow Done keeps focus the user moved elsewhere meanwhile', async () => {
+    const mem = memoryApi();
+    let answer!: (r: SaveResult) => void;
+    mem.state.answer = new Promise<SaveResult>((r) => (answer = r));
+    await open(mem);
+    await userEvent.click(radio('Edit'));
+    const view = await editorView();
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nx' },
+        userEvent: 'input.type',
+      });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(mem.saves).toHaveLength(1));
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    act(() => elsewhere.focus());
+    await act(async () => {
+      answer({ kind: 'saved', rev: 'r9', changed: true });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(radio('Read')).toHaveProperty('checked', true));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('a 409 on Done stays in Edit; its Back to Read lands on the Read radio', async () => {
+    const mem = memoryApi();
+    mem.state.answer = { kind: 'conflict', conflictId: 'c-1' };
+    await open(mem);
+    await userEvent.click(radio('Edit'));
+    const view = await editorView();
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nx' },
+        userEvent: 'input.type',
+      });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+    expect(radio('Edit')).toHaveProperty('checked', true);
+    expect(document.activeElement).not.toBe(radio('Edit'));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+    expect(document.activeElement).toBe(radio('Read'));
+  });
+
+  it('offline: Back to Read from "Editing needs a connection" lands on the Read radio', async () => {
+    const mem = memoryApi();
+    await open(mem);
+    setOnline(false);
+    await userEvent.click(radio('Edit'));
+    expect(document.activeElement).toBe(radio('Edit'));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+    expect(document.activeElement).toBe(radio('Read'));
+  });
+});
