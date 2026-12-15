@@ -62,6 +62,12 @@ export interface EditorScreenProps {
   /** A draft found when the note was opened: shown with Save and Discard. */
   restored?: Draft | null;
   /**
+   * The note as a GET last served it (rev and text), which Discard goes back
+   * to; null while it is not known (`note` then carries the editor's own text
+   * from the last exit), and Discard is not offered. Defaults to `note`.
+   */
+  verified?: Pick<NoteResponse, 'rev' | 'text'> | null;
+  /**
    * The note header above the editor: `exit` is what its Read/Edit toggle
    * calls for Read, `done` the Done button to place beside the toggle.
    */
@@ -87,6 +93,7 @@ export default function EditorScreen({
   api,
   tags,
   restored = null,
+  verified = note,
   header,
   backlinks,
   onExit,
@@ -313,25 +320,29 @@ export default function EditorScreen({
             >
               Save
             </Button>
-            <Button
-              variant="quiet"
-              onClick={() => {
-                setBanner(null);
-                // The live state: a save may have just ended in a conflict.
-                const live = flowRef.current.current();
-                if (live.readOnly || live.conflictId !== null) return;
-                flowRef.current.discardDraft();
-                const v = view.current;
-                if (v) {
-                  v.dispatch({
-                    changes: { from: 0, to: v.state.doc.length, insert: note.text },
-                    annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
-                  });
-                }
-              }}
-            >
-              Discard
-            </Button>
+            {/* Discard goes back to the verified server note only: while that is
+                not known (refresh pending or failed) it is not offered. */}
+            {verified && (
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setBanner(null);
+                  // The live state: a save may have just ended in a conflict.
+                  const live = flowRef.current.current();
+                  if (live.readOnly || live.conflictId !== null) return;
+                  flowRef.current.discardDraft(verified);
+                  const v = view.current;
+                  if (v) {
+                    v.dispatch({
+                      changes: { from: 0, to: v.state.doc.length, insert: verified.text },
+                      annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
+                    });
+                  }
+                }}
+              >
+                Discard
+              </Button>
+            )}
           </div>
         )}
         {conflict && (

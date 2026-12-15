@@ -104,11 +104,11 @@ export function NoteScreen({
     };
   }, []);
   /**
-   * The note as the server last served it; null while the refresh after
-   * leaving the editor is pending or after it failed (the shown text is then
-   * the editor's, not the server's).
+   * The verified note: rev and text as a GET served them, kept apart from the
+   * optimistic Read text (the editor's, shown after Done). Null while the
+   * refresh after leaving the editor is pending or after it failed.
    */
-  const serverNote = useRef<NoteResponse | null>(null);
+  const [serverNote, setServerNote] = useState<NoteResponse | null>(null);
   const online = useOnline();
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
@@ -143,7 +143,7 @@ export function NoteScreen({
     api.getNote(id, ctl.signal).then(
       (note) => {
         if (ctl.signal.aborted) return;
-        serverNote.current = note;
+        setServerNote(note);
         setLoad({ state: 'ready', note });
         // A draft of this note on this device opens in Edit, offered for saving.
         const storage = defaultStorage();
@@ -173,14 +173,14 @@ export function NoteScreen({
       focusToggle.current = true;
       setRestored(null);
       setMode('read');
-      serverNote.current = null;
+      setServerNote(null);
       setLoad((l) => (l.state === 'ready' ? { state: 'ready', note: { ...l.note, text } } : l));
       void saved
         .then(() => api.getNote(id))
         .then(
           (fresh) => {
             if (!alive.current) return;
-            serverNote.current = fresh;
+            setServerNote(fresh);
             setLoad({ state: 'ready', note: fresh });
           },
           () => undefined,
@@ -196,7 +196,7 @@ export function NoteScreen({
   const changeMode = (next: NoteMode) => {
     if (next === 'edit' && note) {
       const storage = defaultStorage();
-      const server = serverNote.current;
+      const server = serverNote;
       if (!storage) setRestored(null);
       else if (server) {
         const found = classifyDraft(storage, server);
@@ -356,6 +356,7 @@ export function NoteScreen({
             api={api}
             tags={tags}
             restored={restored}
+            verified={serverNote}
             header={(exit, done) =>
               header(
                 <div ref={toggleRef} className="flex items-center gap-2">

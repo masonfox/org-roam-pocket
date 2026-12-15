@@ -201,6 +201,41 @@ describe('entering Edit again keeps a stored draft', () => {
       await waitFor(() => expect(readDraft(localStorage, NOTE.id)?.text).toBe(typed));
     });
   }
+
+  it('403, refresh pending: Discard waits for the verified note, then restores it', async () => {
+    const mem = memoryApi();
+    mem.state.answer = { kind: 'refused', status: 403, message: 'Writes disabled' };
+    const typed = await editAndSave(mem, true);
+    await waitFor(() =>
+      expect((screen.getByRole('radio', { name: 'Read' }) as HTMLInputElement).checked).toBe(true),
+    );
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    const view = await editorView();
+    expect(view.state.doc.toString()).toBe(typed);
+    // The refused text is not the server's: no Discard until a GET says what is.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    mem.state.hold = false;
+    act(() => mem.releaseGets());
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(view.state.doc.toString()).toBe(NOTE.text);
+    expect(readDraft(localStorage, NOTE.id)).toBeNull();
+    // A later edit is based on the verified note and carries none of the discarded text.
+    mem.state.answer = null;
+    const before = mem.saves.length;
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nAfter discard.' },
+        userEvent: 'input.type',
+      });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(mem.saves.length).toBe(before + 1));
+    const last = mem.saves[before];
+    expect(last?.baseRev).toBe(NOTE.rev);
+    expect(last?.text).toBe(`${NOTE.text}\nAfter discard.`);
+    expect(mem.saves.slice(before).some((b) => b.text.includes('Typed here.'))).toBe(false);
+  });
 });
 
 describe('a stored conflict draft', () => {

@@ -443,16 +443,17 @@ export class SaveController {
   }
 
   /**
-   * Discard: deletes the draft; the caller shows the server text again.
+   * Discard: deletes the draft; the caller shows `server` (the note as a GET
+   * served it, rev and text together; by default the note opened) again.
    * Refused after a conflict: that draft stays until the conflict is resolved.
    */
-  discardDraft(): void {
+  discardDraft(server: { rev: string; text: string } = this.note): void {
     if (this.state.conflictId !== null) return;
     this.clearIdle();
     this.writer.cancel();
     deleteDraft(this.storage, this.note.id);
-    this.base = { rev: this.note.rev, text: this.note.text };
-    this.savedText = this.note.text;
+    this.base = { rev: server.rev, text: server.text };
+    this.savedText = server.text;
     this.needsRetry = false;
     this.restoredIdle = false;
     this.set(INITIAL);
@@ -479,7 +480,7 @@ export interface SaveFlow extends SaveFlowState {
   leave(): Promise<void>;
   restoreDraft(note?: { id: string; text: string }): DraftRestore;
   adoptDraft(draft: Draft): void;
-  discardDraft(): void;
+  discardDraft(server?: { rev: string; text: string }): void;
   /** The state right now (not the last rendered one). */
   current(): SaveFlowState;
 }
@@ -536,7 +537,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
       leave: () => controller.leave(),
       restoreDraft: (n?: { id: string; text: string }) => controller.restoreDraft(n),
       adoptDraft: (d: Draft) => controller.adoptDraft(d),
-      discardDraft: () => controller.discardDraft(),
+      discardDraft: (server?: { rev: string; text: string }) => controller.discardDraft(server),
       current: () => controller.getState(),
     }),
     [state, controller],
