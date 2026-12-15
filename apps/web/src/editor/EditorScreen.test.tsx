@@ -6,7 +6,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commitInfo } from '../../../api/test/bare-remote';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
 import { App } from '../App';
@@ -435,6 +435,47 @@ describe('overlapping edits during a save (C03)', () => {
     expect(readDraft(localStorage, note.id)?.text).toBe(typed);
     expect(posts()).toHaveLength(1);
     expect(await fx.remoteHead()).toBe(merged);
+  });
+});
+
+describe('a background save of a restored pending draft (V7)', () => {
+  it('page hidden sends it: the banner goes and Discard is not offered', async () => {
+    const held = heldSaves();
+    const note = await fx.api.getNote(fx.idOf('Seed starting indoors'));
+    const text = `${note.text}A pending line from before the reload.\n`;
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text,
+      updatedAt: Date.now() - 60_000,
+      notSynced: true,
+    });
+    await openNote('Seed starting indoors', held.api);
+    const view = await editorView();
+    const banner = screen.getByRole('region', { name: 'Unsaved changes' });
+    expect(within(banner).getByRole('button', { name: 'Discard' })).toBeTruthy();
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    } finally {
+      hidden.mockRestore();
+    }
+    await waitFor(() => expect(held.sent.map((b) => b.text)).toEqual([text]), WAIT);
+    await waitFor(
+      () => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull(),
+      WAIT,
+    );
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    await held.release(true);
+    await held.idle();
+    expect(view.state.doc.toString()).toBe(text);
+    expect((await fx.api.getNote(note.id)).text).toBe(text);
+    expect(readDraft(localStorage, note.id)).toBeNull();
   });
 });
 

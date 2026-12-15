@@ -226,6 +226,42 @@ describe('discard after a conflict', () => {
   });
 });
 
+describe('discard while a save is in flight (V7)', () => {
+  it('is refused: the restored pending draft is sent, the base and draft unchanged', async () => {
+    const storage = memoryStorage();
+    const draft = {
+      v: 1 as const,
+      noteId: NOTE.id,
+      file: NOTE.file,
+      baseRev: NOTE.rev,
+      baseText: NOTE.text,
+      text: `${NOTE.text}restored\n`,
+      updatedAt: 1,
+      notSynced: true as const,
+    };
+    writeDraft(storage, draft);
+    const a = editor(storage);
+    expect(a.ctl.restoreDraft().kind).toBe('restore');
+    a.ed.text = draft.text;
+    // Page hidden: leaving sends the restored draft in the background.
+    const done = a.ctl.leave();
+    expect(a.saves).toHaveLength(1);
+    expect(a.ctl.discardDraft()).toBe(false);
+    expect(a.ctl.getState().status.kind).toBe('saving');
+    expect(readDraft(storage, NOTE.id)).toMatchObject({ text: draft.text, notSynced: true });
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    a.gets[0]!.resolve(a.fresh('r2', draft.text));
+    await done;
+    // Nothing reverted: no further save, and the next one goes on r2.
+    void a.ctl.leave();
+    expect(a.saves).toHaveLength(1);
+    a.type(`${draft.text}more\n`);
+    void a.ctl.saveNow();
+    expect(a.saves[1]!.body).toMatchObject({ baseRev: 'r2', text: `${draft.text}more\n` });
+  });
+});
+
 describe('the base after a save', () => {
   type Ed = ReturnType<typeof editor>;
   /**

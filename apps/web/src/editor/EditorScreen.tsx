@@ -136,12 +136,21 @@ export default function EditorScreen({
       annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
     });
   }, []);
+  const flowStatus = useCallback(
+    (status: SyncStatus, message: string | null) => {
+      // Any save of this flow (a background leave too) sends the restored
+      // draft: it is no longer offered, and Discard could revert it (V7).
+      if (status.kind === 'saving') setBanner(null);
+      onStatus?.(status, message);
+    },
+    [onStatus],
+  );
   const flow = useSaveFlow({
     api,
     note: { id: note.id, file: note.file, rev: note.rev, text: note.text },
     getText,
     applyRemote,
-    ...(onStatus ? { onStatus } : {}),
+    onStatus: flowStatus,
   });
   const flowRef = useRef(flow);
   useLayoutEffect(() => {
@@ -341,7 +350,8 @@ export default function EditorScreen({
                   // The live state: a save may have just ended in a conflict.
                   const live = flowRef.current.current();
                   if (live.readOnly || live.conflictId !== null) return;
-                  flowRef.current.discardDraft(verified);
+                  // Refused while a save is in flight: its text may be pushed.
+                  if (!flowRef.current.discardDraft(verified)) return;
                   const v = view.current;
                   if (v) {
                     v.dispatch({

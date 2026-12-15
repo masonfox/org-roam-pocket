@@ -631,10 +631,13 @@ export class SaveController {
   /**
    * Discard: deletes the draft; the caller shows `server` (the note as a GET
    * served it, rev and text together; by default the note opened) again.
-   * Refused after a conflict: that draft stays until the conflict is resolved.
+   * Refused (returns false, nothing changed) after a conflict, where that
+   * draft stays until the conflict is resolved, and while a save is in
+   * flight, which may push the draft's text: going back to `server` then
+   * would revert it (V7).
    */
-  discardDraft(server: { rev: string; text: string } = this.note): void {
-    if (this.state.conflictId !== null) return;
+  discardDraft(server: { rev: string; text: string } = this.note): boolean {
+    if (this.state.conflictId !== null || this.inFlight !== null) return false;
     this.clearIdle();
     this.writer.cancel();
     deleteDraft(this.storage, this.note.id);
@@ -646,6 +649,7 @@ export class SaveController {
     this.restoredIdle = false;
     this.restoredPending = false;
     this.set(INITIAL);
+    return true;
   }
 
   /** Stops the idle timer (unmount); a save in flight still completes. */
@@ -669,7 +673,7 @@ export interface SaveFlow extends SaveFlowState {
   leave(): Promise<void>;
   restoreDraft(note?: { id: string; text: string }): DraftRestore;
   adoptDraft(draft: Draft): void;
-  discardDraft(server?: { rev: string; text: string }): void;
+  discardDraft(server?: { rev: string; text: string }): boolean;
   /** The state right now (not the last rendered one). */
   current(): SaveFlowState;
 }
