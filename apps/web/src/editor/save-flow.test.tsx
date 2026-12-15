@@ -8,10 +8,11 @@
 import { renameSync } from 'node:fs';
 import { ChangeSet, Text } from '@codemirror/state';
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { StrictMode, useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commitInfo, git } from '../../../api/test/bare-remote';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
-import type { NotesApi } from '../api/client';
+import type { NoteResponse, NotesApi, SaveResult } from '../api/client';
 import { readDraft, writeDraft } from './drafts';
 import {
   foldRemote,
@@ -142,6 +143,8 @@ describe('save triggers (AC14)', () => {
     ed = await open(title);
     await ed.type(n(2)(ed.ed.text));
     ed.hook.unmount();
+    // The unmount save starts after a microtask (V6: StrictMode replay cancels it).
+    await act(() => Promise.resolve());
     expect(posts()).toHaveLength(2);
     // The save outlives the editor; wait until the server serves its result.
     await vi.waitFor(
@@ -725,6 +728,56 @@ describe('a pending save across reload (C07)', () => {
     } finally {
       r.unpark();
     }
+  });
+
+  it('V6: StrictMode effect replay sends nothing; a real unmount then sends the draft', async () => {
+    const note = { id: 'strict-note', file: 'strict.org', rev: 'r1', text: 'A\n' };
+    const sent: string[] = [];
+    const api: Pick<NotesApi, 'saveNote' | 'getNote'> = {
+      saveNote: (_id, body) => {
+        sent.push(body.text);
+        return new Promise<SaveResult>(() => undefined);
+      },
+      getNote: () => new Promise<NoteResponse>(() => undefined),
+    };
+    const draft = {
+      v: 1 as const,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: 'B\n',
+      updatedAt: 42,
+      notSynced: true as const,
+    };
+    writeDraft(localStorage, draft);
+    // The save flow's effect, then the draft adopted (EditorScreen's order).
+    const hook = renderHook(
+      () => {
+        const flow = useSaveFlow({
+          api,
+          note,
+          getText: () => draft.text,
+          applyRemote: () => undefined,
+          storage: localStorage,
+          device: 'Browser',
+        });
+        // Once per mount, as EditorScreen does.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        useEffect(() => flow.adoptDraft(draft), []);
+        return flow;
+      },
+      { wrapper: StrictMode },
+    );
+    await act(() => Promise.resolve());
+    expect(sent).toEqual([]);
+    expect(hook.result.current.status.kind).toBe('not-synced');
+    expect(readDraft(localStorage, note.id)).toMatchObject({ text: 'B\n', notSynced: true });
+    // Leaving the note sends it.
+    hook.unmount();
+    expect(sent).toEqual([]);
+    await act(() => Promise.resolve());
+    expect(sent).toEqual(['B\n']);
   });
 });
 

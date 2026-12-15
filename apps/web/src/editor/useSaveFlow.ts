@@ -9,7 +9,7 @@
  */
 import { diff } from '@codemirror/merge';
 import { ChangeSet, Text } from '@codemirror/state';
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { NoteResponse, NotesApi, SaveResult } from '../api/client';
 import type { SyncStatus } from '../sync/status';
 import { currentDevice } from './device';
@@ -353,8 +353,7 @@ export class SaveController {
    * not repeated while nothing was typed since (C18).
    */
   leave(): Promise<void> {
-    this.clearIdle();
-    if (this.writer.pending || this.dirty) this.persistNow();
+    this.flushDraft();
     const untouched = this.restoredIdle && !this.restoredPending;
     const justFailed = this.failedAt === this.edits;
     if (untouched || justFailed || this.state.conflictId !== null || !this.dirty) {
@@ -367,6 +366,12 @@ export class SaveController {
     });
     const keepalive = new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES;
     return this.save({ keepalive });
+  }
+
+  /** Stops the idle timer and writes the draft now, sending nothing. */
+  flushDraft(): void {
+    this.clearIdle();
+    if (this.writer.pending || this.dirty) this.persistNow();
   }
 
   /** Back online: retry a save that did not get through. */
@@ -691,11 +696,17 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [note.id],
   );
+  /** The unmount save not yet started: StrictMode's effect replay cancels it. */
+  const pendingLeave = useRef<{ controller: SaveController; cancel: () => void } | null>(null);
   useLayoutEffect(() => {
     controller.setDeps({ api, getText, applyRemote, ...(onStatus ? { onStatus } : {}) });
   });
 
   useEffect(() => {
+    // Set up again for the same controller (development effect replay, not
+    // an unmount): the save the cleanup deferred must not start.
+    if (pendingLeave.current?.controller === controller) pendingLeave.current.cancel();
+    pendingLeave.current = null;
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') void controller.leave();
     };
@@ -708,8 +719,18 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('online', onOnline);
-      void controller.leave();
+      // The draft is written now; the save starts after a microtask, so a
+      // replayed setup (StrictMode) can cancel it: a restored pending draft
+      // is never sent with no user action (C07).
+      controller.flushDraft();
       controller.dispose();
+      let cancelled = false;
+      pendingLeave.current = { controller, cancel: () => (cancelled = true) };
+      queueMicrotask(() => {
+        if (cancelled) return;
+        if (pendingLeave.current?.controller === controller) pendingLeave.current = null;
+        void controller.leave();
+      });
     };
   }, [controller]);
 
