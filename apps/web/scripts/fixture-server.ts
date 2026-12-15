@@ -60,6 +60,11 @@ export interface FixtureServerOptions {
   webPort: number;
   /** Test hook: called for every request the API receives (method, raw URL). */
   onApiRequest?: (method: string, url: string) => void;
+  /**
+   * Test hook (writable only): runs on the app clone after it is configured and
+   * just before the confinement checks, e.g. to plant a pushurl they must refuse.
+   */
+  beforeConfinement?: (appDir: string) => Promise<void>;
   /** Vite's log level (default 'info'; tests pass 'silent'). */
   logLevel?: 'info' | 'warn' | 'error' | 'silent';
 }
@@ -274,6 +279,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       await localOnly(remote.appDir);
       await localOnly(remote.emacs.dir);
       await installEmacsAlias(remote);
+      await options.beforeConfinement?.(remote.appDir);
       await assertConfined(remote, remote.appDir);
     }
     await refreshIndex(repo, index, true);

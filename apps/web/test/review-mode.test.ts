@@ -335,6 +335,73 @@ describe('temp root registration during construction', () => {
   });
 });
 
+describe('a redirected push destination in the app clone is refused before serving', () => {
+  let other: string;
+  let sentinelBare: string;
+  beforeAll(async () => {
+    other = mkdtempSync(join(tmpdir(), 'orp-sentinel-'));
+    sentinelBare = join(other, 'sentinel.git');
+    await git(other, ['init', '--quiet', '--bare', '--initial-branch', 'main', sentinelBare]);
+  });
+  afterAll(() => {
+    rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+
+  const plants: [string, (appDir: string, bare: string) => string[], RegExp][] = [
+    ['pushurl', () => ['remote.origin.pushurl', sentinelBare], /origin has a pushurl/],
+    ['url.insteadOf', (_, bare) => [`url.${sentinelBare}.insteadOf`, bare], /rewrites urls/],
+    [
+      'url.pushInsteadOf',
+      (_, bare) => [`url.${sentinelBare}.pushInsteadOf`, bare],
+      /rewrites urls/,
+    ],
+  ];
+  for (const [name, plant, reason] of plants) {
+    it(`refuses a local ${name}, deletes the root, leaves the sentinel repo alone`, async () => {
+      let appDir = '';
+      const apiSeen: string[] = [];
+      await expect(
+        startFixtureServer({
+          writable: true,
+          lan: false,
+          webPort: 0,
+          logLevel: 'silent',
+          onApiRequest: (m, u) => apiSeen.push(`${m} ${u}`),
+          beforeConfinement: async (dir) => {
+            appDir = dir;
+            const bare = await git(dir, ['config', '--local', '--get', 'remote.origin.url']);
+            await git(dir, ['config', '--local', ...plant(dir, bare)]);
+          },
+        }),
+      ).rejects.toThrow(reason);
+      expect(appDir).not.toBe('');
+      // appDir is <root>/app/notes: the whole root is gone.
+      expect(existsSync(join(appDir, '..', '..'))).toBe(false);
+      expect(apiSeen).toEqual([]);
+      expect(await git(sentinelBare, ['for-each-ref'])).toBe('');
+    });
+  }
+
+  it('baseline: the same hook without a plant serves normally', async () => {
+    let ran = false;
+    const s = await startFixtureServer({
+      writable: true,
+      lan: false,
+      webPort: 0,
+      logLevel: 'silent',
+      beforeConfinement: async () => {
+        ran = true;
+      },
+    });
+    try {
+      expect(ran).toBe(true);
+      expect((await fetch(`${s.webUrl}/api/index`)).status).toBe(200);
+    } finally {
+      await s.stop();
+    }
+  });
+});
+
 it('dev:fixtures mode stays read-only', async () => {
   const s = await startFixtureServer({
     writable: false,
