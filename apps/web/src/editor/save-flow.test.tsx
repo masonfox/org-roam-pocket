@@ -1,0 +1,498 @@
+/** @vitest-environment jsdom */
+/**
+ * The save flow (task 6.4, AC13 to AC16) against the REAL API over a temporary
+ * bare remote (`startFixtureApi`). Only setTimeout/clearTimeout are faked, so
+ * the 5 s idle timer and the draft writer are driven by the test while git and
+ * Fastify run for real.
+ */
+import { renameSync } from 'node:fs';
+import { ChangeSet, Text } from '@codemirror/state';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { commitInfo, git } from '../../../api/test/bare-remote';
+import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
+import type { NotesApi } from '../api/client';
+import { readDraft, writeDraft } from './drafts';
+import {
+  foldRemote,
+  OFFLINE_MESSAGE,
+  UNKNOWN_BASE_MESSAGE,
+  useSaveFlow,
+  type SaveFlow,
+} from './useSaveFlow';
+
+let fx: FixtureApi;
+
+beforeAll(async () => {
+  fx = await startFixtureApi(READ_VIEW);
+});
+afterAll(async () => {
+  await fx.close();
+});
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  localStorage.clear();
+  fx.calls.length = 0;
+  fx.setOffline(false);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const posts = (calls = fx.calls) => calls.filter((c) => c.method === 'POST');
+const WAIT = { timeout: 30_000, interval: 20 };
+
+interface Editor {
+  text: string;
+  /** Status kinds in render order. */
+  history: string[];
+  applied: ChangeSet[];
+}
+
+/** Opens a note in a hook-only "editor" whose text is a plain string. */
+async function open(title: string, api: NotesApi = fx.api, source: FixtureApi = fx) {
+  const note = await source.api.getNote(source.idOf(title));
+  const ed: Editor = { text: note.text, history: [], applied: [] };
+  const hook = renderHook(() => {
+    const flow = useSaveFlow({
+      api,
+      note: { id: note.id, file: note.file, rev: note.rev, text: note.text },
+      getText: () => ed.text,
+      applyRemote: (changes, text) => {
+        ed.text = changes.apply(Text.of(ed.text.split('\n'))).toString();
+        expect(ed.text).toBe(text);
+        ed.applied.push(changes);
+      },
+      storage: localStorage,
+      device: 'Browser',
+    });
+    if (ed.history.at(-1) !== flow.status.kind) ed.history.push(flow.status.kind);
+    return flow;
+  });
+  const flow = (): SaveFlow => hook.result.current;
+  const type = (next: string) =>
+    act(() => {
+      ed.text = next;
+      flow().onChange();
+    });
+  return { note, ed, flow, type, hook };
+}
+
+/** Text of `file` on the remote's main branch (trimmed, as `git` returns it). */
+const remoteText = (file: string, source: FixtureApi = fx) =>
+  git(source.remote.bare, ['show', `main:${file}`]);
+
+const commitsSince = async (before: string) =>
+  Number(await git(fx.remote.bare, ['rev-list', '--count', `${before}..main`]));
+
+describe('save triggers (AC14)', () => {
+  it('spec: idle save after 5 s makes one #pocket: commit', async () => {
+    const before = await fx.remoteHead();
+    const { note, ed, flow, type } = await open('Compost basics');
+    await type(ed.text.replace('slow', 'slow, patient'));
+    await act(() => vi.advanceTimersByTime(4999));
+    expect(posts()).toHaveLength(0);
+    // The draft was written (coalesced writer, 250 ms) while waiting.
+    expect(readDraft(localStorage, note.id)?.text).toBe(ed.text);
+    await act(() => vi.advanceTimersByTime(1));
+    expect(posts()).toHaveLength(1);
+    await vi.waitFor(() => expect(flow().status.kind).toBe('saved'), WAIT);
+    expect(await commitsSince(before)).toBe(1);
+    const info = await commitInfo(fx.remote, 'main');
+    expect(info.subject?.startsWith('#pocket: UPDATE')).toBe(true);
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+    const body = JSON.parse(posts()[0]!.body as string) as Record<string, string>;
+    expect(body).toEqual({ text: ed.text, baseRev: note.rev, device: 'Browser' });
+    expect(posts()[0]!.headers['content-type']).toBe('application/json');
+  });
+
+  it('Done saves', async () => {
+    const before = await fx.remoteHead();
+    const { note, ed, flow, type } = await open('Raised bed layout');
+    await type(ed.text.replace('Three beds', 'Three raised beds'));
+    await act(() => flow().saveNow());
+    expect(posts()).toHaveLength(1);
+    expect(flow().status.kind).toBe('saved');
+    expect(await commitsSince(before)).toBe(1);
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+    // The idle timer was cancelled: no second save later.
+    await act(() => vi.advanceTimersByTime(10_000));
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('leaving saves (route change, Back, Read, hidden)', async () => {
+    const title = 'Seed starting indoors';
+    const n = (i: number) => (text: string) =>
+      text.replace(/sample garden\.?.*\n/, `sample garden. (${i})\n`);
+
+    // Read (leave), with keepalive for a small body.
+    let ed = await open(title);
+    await ed.type(n(1)(ed.ed.text));
+    await act(() => ed.flow().leave());
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]!.keepalive).toBe(true);
+    expect(ed.flow().status.kind).toBe('saved');
+    expect(await remoteText(ed.note.file)).toBe(ed.ed.text.trimEnd());
+    cleanup();
+
+    // Route change and Back unmount the editor.
+    ed = await open(title);
+    await ed.type(n(2)(ed.ed.text));
+    ed.hook.unmount();
+    expect(posts()).toHaveLength(2);
+    // The save outlives the editor; wait until the server serves its result.
+    await vi.waitFor(
+      async () => expect((await fx.api.getNote(ed.note.id)).text).toContain('(2)'),
+      WAIT,
+    );
+    cleanup();
+
+    // Page hidden.
+    ed = await open(title);
+    await ed.type(n(3)(ed.ed.text));
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await act(() => document.dispatchEvent(new Event('visibilitychange')));
+    vi.restoreAllMocks();
+    expect(posts()).toHaveLength(3);
+    expect(readDraft(localStorage, ed.note.id)?.text).toBe(ed.ed.text);
+    await vi.waitFor(() => expect(ed.flow().status.kind).toBe('saved'), WAIT);
+    cleanup();
+
+    // pagehide.
+    ed = await open(title);
+    await ed.type(n(4)(ed.ed.text));
+    await act(() => window.dispatchEvent(new Event('pagehide')));
+    expect(posts()).toHaveLength(4);
+    await vi.waitFor(() => expect(ed.flow().status.kind).toBe('saved'), WAIT);
+    expect(await remoteText(ed.note.file)).toBe(ed.ed.text.trimEnd());
+
+    // Leaving with nothing changed sends nothing.
+    await act(() => ed.flow().leave());
+    expect(posts()).toHaveLength(4);
+  });
+
+  it('Saving then Saved', async () => {
+    const { ed, flow, type } = await open('Compost basics');
+    await type(ed.text.replace('turn it every week', 'turn it every week (or so)'));
+    expect(ed.history).toEqual(['saved']);
+    await act(() => flow().saveNow());
+    expect(ed.history).toEqual(['saved', 'saving', 'saved']);
+    expect(flow().message).toBeNull();
+  });
+
+  it('one save in flight', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const counting: NotesApi = {
+      ...fx.api,
+      async saveNote(...a) {
+        active++;
+        maxActive = Math.max(maxActive, active);
+        try {
+          return await fx.api.saveNote(...a);
+        } finally {
+          active--;
+        }
+      },
+    };
+    const { note, ed, flow, type } = await open('Raised bed layout', counting);
+    await type(ed.text.replace('a barrow', 'a wide barrow'));
+    let first!: Promise<void>;
+    await act(() => {
+      first = flow().saveNow();
+    });
+    // Typing and two more saves while the first is in flight: one follow-up.
+    await type(ed.text.replace('fourth bed', 'fourth and fifth bed'));
+    await act(async () => {
+      void flow().saveNow();
+      void flow().saveNow();
+      await first;
+    });
+    expect(maxActive).toBe(1);
+    expect(posts()).toHaveLength(2);
+    expect(flow().status.kind).toBe('saved');
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+  });
+});
+
+describe('stale base (AC15)', () => {
+  it('spec: overlapping upstream change → Conflict, draft kept, read-only', async () => {
+    const { note, ed, flow, type } = await open('Seed starting indoors');
+    // Emacs changes the same line after the editor opened.
+    const upstream = note.text.replace('Sow two seeds per cell.', 'Sow three seeds per cell.');
+    await fx.remote.emacs.commit(note.file, upstream);
+    const head = await fx.remoteHead();
+    await type(ed.text.replace('Sow two seeds per cell.', 'Sow one seed per cell.'));
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('conflict');
+    expect(flow().readOnly).toBe(true);
+    expect(flow().conflictId).toBeTruthy();
+    const draft = readDraft(localStorage, note.id);
+    expect(draft?.text).toBe(ed.text);
+    expect(draft?.conflictId).toBe(flow().conflictId);
+    expect(draft?.baseRev).toBe(note.rev);
+    expect(await fx.remoteHead()).toBe(head);
+    // Read-only: further changes and triggers do not save.
+    await type(ed.text + 'more\n');
+    await act(() => vi.advanceTimersByTime(10_000));
+    await act(() => flow().saveNow());
+    await act(() => flow().leave());
+    expect(posts()).toHaveLength(1);
+    // Reopening offers the conflict draft, still read-only.
+    cleanup();
+    const again = await open('Seed starting indoors');
+    let found!: ReturnType<SaveFlow['restoreDraft']>;
+    act(() => {
+      found = again.flow().restoreDraft(again.note);
+    });
+    expect(found.kind).toBe('restore');
+    expect(again.flow().status.kind).toBe('conflict');
+    expect(again.flow().readOnly).toBe(true);
+  });
+
+  it('spec: disjoint upstream change merges and appears', async () => {
+    let duringSave: (() => void) | null = null;
+    const api: NotesApi = {
+      ...fx.api,
+      saveNote(...a) {
+        const res = fx.api.saveNote(...a);
+        duringSave?.();
+        duringSave = null;
+        return res;
+      },
+    };
+    const { note, ed, flow, type } = await open('Compost basics', api);
+    // Emacs edits the last paragraph after the editor opened (the editor's base is stale).
+    await fx.remote.emacs.commit(
+      note.file,
+      note.text.replace('Missing link to', 'Still missing: a link to'),
+    );
+    await type(ed.text.replace('for the soil', 'for the garden soil'));
+    // Typing continues while the save is in flight.
+    duringSave = () => {
+      ed.text = ed.text.replace('* Ratios', '* Ratios by volume');
+    };
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('saved');
+    const sent = JSON.parse(posts()[0]!.body as string) as { baseRev: string; text: string };
+    expect(sent.baseRev).toBe(note.rev);
+    expect(sent.text).not.toContain('Still missing');
+    // The upstream line appeared in the editor; the typing made during the save is kept.
+    expect(ed.applied).toHaveLength(1);
+    expect(ed.text).toContain('Still missing: a link to');
+    expect(ed.text).toContain('for the garden soil');
+    expect(ed.text).toContain('* Ratios by volume');
+    const server = await remoteText(note.file);
+    expect(server).toContain('Still missing: a link to');
+    expect(server).toContain('for the garden soil');
+    expect(server).not.toContain('Ratios by volume');
+    // Unsaved typing remains: the draft is kept, based on the new rev.
+    const draft = readDraft(localStorage, note.id);
+    expect(draft?.text).toBe(ed.text);
+    expect(draft?.baseRev).toBe(await fx.remoteHead());
+    expect(draft?.baseText.trimEnd()).toBe(server);
+    // The next save sends only that typing.
+    await act(() => flow().saveNow());
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+});
+
+describe('failures keep the draft (AC16)', () => {
+  it('202 → Not synced, draft kept', async () => {
+    const { note, ed, flow, type } = await open('Raised bed layout');
+    await type(ed.text.replace('no-dig', 'no-dig (sheet mulch)'));
+    const parked = `${fx.remote.bare}.away`;
+    renameSync(fx.remote.bare, parked);
+    try {
+      await act(() => flow().saveNow());
+    } finally {
+      renameSync(parked, fx.remote.bare);
+    }
+    expect(flow().status.kind).toBe('not-synced');
+    expect(flow().message).toBeTruthy();
+    const draft = readDraft(localStorage, note.id);
+    expect(draft?.text).toBe(ed.text);
+    // The local commit is the new base.
+    expect(draft?.baseRev).not.toBe(note.rev);
+    // Retried on the next trigger, with no new typing.
+    await act(() => flow().saveNow());
+    expect(posts()).toHaveLength(2);
+    expect(flow().status.kind).toBe('saved');
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+
+  it('network failure retried on online', async () => {
+    const { note, ed, flow, type } = await open('Seed starting indoors');
+    await type(ed.text.replace('room temperature', 'a warm room temperature'));
+    fx.setOffline(true);
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('not-synced');
+    expect(flow().message).toBe(OFFLINE_MESSAGE);
+    expect(readDraft(localStorage, note.id)?.text).toBe(ed.text);
+    fx.setOffline(false);
+    await act(() => window.dispatchEvent(new Event('online')));
+    await vi.waitFor(() => expect(flow().status.kind).toBe('saved'), WAIT);
+    expect(posts()).toHaveLength(2);
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+
+  it('403 shows Not synced with sentence', async () => {
+    const ro = await startFixtureApi(READ_VIEW, {
+      writes: {
+        enabled: false,
+        reason: 'no deploy key',
+        message: 'Writes disabled: no deploy key',
+      },
+    });
+    try {
+      const before = await ro.remoteHead();
+      const { note, ed, flow, type } = await open('Compost basics', ro.api, ro);
+      await type(ed.text.replace('slow', 'very slow'));
+      await act(() => flow().saveNow());
+      expect(flow().status.kind).toBe('not-synced');
+      expect(flow().message).toBe('Writes disabled: no deploy key');
+      expect(readDraft(localStorage, note.id)?.text).toBe(ed.text);
+      expect(await ro.remoteHead()).toBe(before);
+    } finally {
+      cleanup();
+      await ro.close();
+    }
+  });
+});
+
+describe('restore (AC13)', () => {
+  it('restore: identical draft deleted silently', async () => {
+    const note = await fx.api.getNote(fx.idOf('Compost basics'));
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: note.text,
+      updatedAt: 0,
+    });
+    const { flow } = await open('Compost basics');
+    expect(flow().restoreDraft(note)).toEqual({ kind: 'identical' });
+    expect(readDraft(localStorage, note.id)).toBeNull();
+    expect(flow().status.kind).toBe('saved');
+  });
+
+  it('restore offers draft', async () => {
+    const note = await fx.api.getNote(fx.idOf('Raised bed layout'));
+    const text = note.text.replace('wide enough', 'just wide enough');
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text,
+      updatedAt: 0,
+    });
+    const { ed, flow, type } = await open('Raised bed layout');
+    const found = flow().restoreDraft(note);
+    expect(found.kind).toBe('restore');
+    if (found.kind !== 'restore') return;
+    expect(found.draft.text).toBe(text);
+    ed.text = found.draft.text;
+    // No idle save, no leave save until the user types or taps Save.
+    await act(() => vi.advanceTimersByTime(20_000));
+    await act(() => flow().leave());
+    await act(() => window.dispatchEvent(new Event('online')));
+    expect(posts()).toHaveLength(0);
+    expect(readDraft(localStorage, note.id)?.text).toBe(text);
+    // Typing makes it an ordinary edit again.
+    await type(ed.text.replace('just wide enough', 'just about wide enough'));
+    await act(() => vi.advanceTimersByTime(5000));
+    await vi.waitFor(() => expect(flow().status.kind).toBe('saved'), WAIT);
+    expect(posts()).toHaveLength(1);
+    expect(await remoteText(note.file)).toContain('just about wide enough');
+  });
+
+  it('discard deletes the draft', async () => {
+    const note = await fx.api.getNote(fx.idOf('Raised bed layout'));
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: note.text + 'extra\n',
+      updatedAt: 0,
+    });
+    const { flow } = await open('Raised bed layout');
+    expect(flow().restoreDraft(note).kind).toBe('restore');
+    act(() => flow().discardDraft());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+    await act(() => flow().leave());
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('unknown base sentence', async () => {
+    const note = await fx.api.getNote(fx.idOf('Seed starting indoors'));
+    const text = note.text.replace('damp mix', 'damp seed mix');
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: 'f'.repeat(40),
+      baseText: note.text,
+      text,
+      updatedAt: 0,
+    });
+    const { ed, flow } = await open('Seed starting indoors');
+    expect(flow().restoreDraft(note).kind).toBe('restore');
+    ed.text = text;
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('not-synced');
+    expect(flow().message).toBe(UNKNOWN_BASE_MESSAGE);
+    expect(readDraft(localStorage, note.id)?.text).toBe(text);
+  });
+});
+
+describe('foldRemote', () => {
+  const sent = 'alpha\nbeta\ngamma\n';
+
+  it('returns nothing when the server kept the sent text', () => {
+    const r = foldRemote(sent, sent, sent + 'x');
+    expect(r.changes.empty).toBe(true);
+    expect(r.text).toBe(sent + 'x');
+  });
+
+  it('applies the server change when nothing was typed since', () => {
+    const server = 'alpha\nbeta (upstream)\ngamma\n';
+    const r = foldRemote(sent, server, sent);
+    expect(r.text).toBe(server);
+  });
+
+  it('maps the server change through typing made since the save', () => {
+    const server = 'alpha\nbeta\ngamma (upstream)\n';
+    const current = 'ALPHA first\nalpha\nbeta\ngamma\n';
+    const r = foldRemote(sent, server, current);
+    expect(r.text).toBe('ALPHA first\nalpha\nbeta\ngamma (upstream)\n');
+    expect(r.changes.apply(Text.of(current.split('\n'))).toString()).toBe(r.text);
+  });
+
+  it('keeps CR bytes and a missing final newline', () => {
+    const crlf = 'one\r\ntwo\r\nthree';
+    const server = 'one\r\ntwo (upstream)\r\nthree';
+    const current = 'one typed\r\ntwo\r\nthree';
+    expect(foldRemote(crlf, server, current).text).toBe('one typed\r\ntwo (upstream)\r\nthree');
+  });
+
+  it('a server insertion inside text deleted locally lands at the deletion point', () => {
+    const server = 'alpha\nbeta and more\ngamma\n';
+    const current = 'alpha\ngamma\n';
+    const r = foldRemote(sent, server, current);
+    expect(r.text.startsWith('alpha\n')).toBe(true);
+    expect(r.text).toContain(' and more');
+    expect(r.text.endsWith('gamma\n')).toBe(true);
+    expect(r.text).not.toContain('beta');
+  });
+});

@@ -1,0 +1,477 @@
+/**
+ * The editor's save flow (batch 6, task 6.4): local drafts, the save triggers
+ * (5 s idle, Done / Mod-s, leaving the note, page hidden), one save in flight
+ * per note with one follow-up queued, the response → status mapping, and
+ * folding server-merged text back into the editor.
+ *
+ * The flow itself is `SaveController` (plain TypeScript, no React); the
+ * `useSaveFlow` hook owns one per note and wires the window listeners.
+ */
+import { diff } from '@codemirror/merge';
+import { ChangeSet, Text } from '@codemirror/state';
+import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import type { NoteResponse, NotesApi, SaveResult } from '../api/client';
+import type { SyncStatus } from '../sync/status';
+import { currentDevice } from './device';
+import {
+  classifyDraft,
+  createDraftWriter,
+  defaultStorage,
+  deleteDraft,
+  type Draft,
+  type DraftRestore,
+  type DraftStorage,
+  type DraftWriter,
+} from './drafts';
+
+/** Idle time after the last change before a save starts. */
+export const IDLE_SAVE_MS = 5000;
+/** Bodies larger than this skip `keepalive` on unload (browser limit 64 KB). */
+export const KEEPALIVE_MAX_BYTES = 60 * 1024;
+
+// Sentences shown with Not synced (wording is open item 13).
+export const OFFLINE_MESSAGE = 'No connection. Your text is kept on this device.';
+export const UNKNOWN_BASE_MESSAGE =
+  'This draft was started from a version the server no longer has.';
+export const STORAGE_MESSAGE = 'This device could not keep a draft copy. Saving now.';
+
+// --- folding server text back in -------------------------------------------
+
+/** Line separator: `\n` only, so a `\r` stays in the line text (byte preservation). */
+const SEP = '\n';
+
+function changesBetween(a: string, b: string): ChangeSet {
+  if (a === b) return ChangeSet.empty(a.length);
+  const specs = diff(a, b).map((c) => ({
+    from: c.fromA,
+    to: c.toA,
+    insert: b.slice(c.fromB, c.toB),
+  }));
+  return ChangeSet.of(specs, a.length, SEP);
+}
+
+export interface FoldResult {
+  /** The editor text after folding the server's changes in. */
+  text: string;
+  /** The changes to apply to `current` (empty when the server took `sent` as is). */
+  changes: ChangeSet;
+}
+
+/**
+ * The server saved `sent` and holds `server` (upstream edits merged in); the
+ * editor meanwhile moved on to `current`. Returns the server's own changes
+ * (sent → server), mapped through the local edits (sent → current), so they
+ * can be applied to `current` without undoing any typing.
+ */
+export function foldRemote(sent: string, server: string, current: string): FoldResult {
+  const remote = changesBetween(sent, server);
+  if (remote.empty) return { text: current, changes: ChangeSet.empty(current.length) };
+  const local = changesBetween(sent, current);
+  const changes = remote.map(local);
+  const text = changes.apply(Text.of(current.split(SEP))).toString();
+  return { text, changes };
+}
+
+// --- the controller ----------------------------------------------------------
+
+/** The note as the editor opened it. */
+export interface SaveFlowNote {
+  id: string;
+  file: string;
+  rev: string;
+  text: string;
+}
+
+export interface SaveFlowState {
+  status: SyncStatus;
+  /** The sentence shown with Not synced; null otherwise. */
+  message: string | null;
+  /** True after a conflict: the editor must not accept typing. */
+  readOnly: boolean;
+  conflictId: string | null;
+}
+
+export interface SaveFlowDeps {
+  api: Pick<NotesApi, 'saveNote' | 'getNote'>;
+  /** The editor's current text. */
+  getText: () => string;
+  /**
+   * Applies merged server changes to the editor (dispatch with the `remote`
+   * annotation, outside undo history). `text` is the editor text afterwards.
+   */
+  applyRemote: (changes: ChangeSet, text: string) => void;
+}
+
+export interface SaveControllerOptions extends SaveFlowDeps {
+  note: SaveFlowNote;
+  now?: () => number;
+  storage?: DraftStorage | null;
+  device?: string;
+  idleMs?: number;
+  draftIntervalMs?: number;
+}
+
+const INITIAL: SaveFlowState = {
+  status: { kind: 'saved' },
+  message: null,
+  readOnly: false,
+  conflictId: null,
+};
+
+export class SaveController {
+  private deps: SaveFlowDeps;
+  private readonly note: SaveFlowNote;
+  private readonly now: () => number;
+  private readonly storage: DraftStorage | null;
+  private readonly device: string;
+  private readonly idleMs: number;
+  private readonly writer: DraftWriter;
+
+  /** The commit and text the next save is based on. */
+  private base: { rev: string; text: string };
+  /** The text the server is known to hold (last 200). */
+  private savedText: string;
+  /** The last save did not reach the remote: retry even with no new typing. */
+  private needsRetry = false;
+  /** A restored draft waits for typing or an explicit save. */
+  private restoredIdle = false;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private inFlight: Promise<void> | null = null;
+  private queued = false;
+  private state: SaveFlowState = INITIAL;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(opts: SaveControllerOptions) {
+    this.deps = { api: opts.api, getText: opts.getText, applyRemote: opts.applyRemote };
+    this.note = opts.note;
+    this.now = opts.now ?? Date.now;
+    this.storage = opts.storage === undefined ? defaultStorage() : opts.storage;
+    this.device = opts.device ?? currentDevice();
+    this.idleMs = opts.idleMs ?? IDLE_SAVE_MS;
+    this.base = { rev: opts.note.rev, text: opts.note.text };
+    this.savedText = opts.note.text;
+    this.writer = createDraftWriter({
+      storage: this.storage,
+      noteId: opts.note.id,
+      ...(opts.draftIntervalMs === undefined ? {} : { intervalMs: opts.draftIntervalMs }),
+      onError: () => this.storageFailed(),
+    });
+  }
+
+  /** Replaces the callbacks (the hook keeps them current every render). */
+  setDeps(deps: SaveFlowDeps): void {
+    this.deps = deps;
+  }
+
+  // State for React (useSyncExternalStore).
+  getState = (): SaveFlowState => this.state;
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  private set(next: Partial<SaveFlowState>): void {
+    this.state = { ...this.state, ...next };
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  /** True when there is something to send. */
+  get dirty(): boolean {
+    return this.needsRetry || this.deps.getText() !== this.savedText;
+  }
+
+  /** The draft for the current text, or null when there is nothing to keep. */
+  private buildDraft = (): Draft | null => {
+    const text = this.deps.getText();
+    const conflictId = this.state.conflictId;
+    if (text === this.savedText && !this.needsRetry && conflictId === null) return null;
+    return {
+      v: 1,
+      noteId: this.note.id,
+      file: this.note.file,
+      baseRev: this.base.rev,
+      baseText: this.base.text,
+      text,
+      updatedAt: this.now(),
+      ...(conflictId === null ? {} : { conflictId }),
+    };
+  };
+
+  /** Writes (or deletes) the draft now. */
+  private persistNow(): void {
+    this.writer.schedule(this.buildDraft);
+    this.writer.flush();
+  }
+
+  private storageFailed(): void {
+    // The draft stays in memory (the writer keeps it pending); save at once.
+    if (this.inFlight || this.state.conflictId !== null) return;
+    this.set({ status: { kind: 'not-synced' }, message: STORAGE_MESSAGE });
+    void this.save();
+  }
+
+  private clearIdle(): void {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
+  /** Every document change (not the ones `applyRemote` makes). */
+  onChange(): void {
+    if (this.state.readOnly) return;
+    this.restoredIdle = false;
+    this.writer.schedule(this.buildDraft);
+    this.clearIdle();
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      void this.save();
+    }, this.idleMs);
+  }
+
+  /** Done or Mod-s: save at once. */
+  saveNow(): Promise<void> {
+    this.restoredIdle = false;
+    this.clearIdle();
+    this.persistNow();
+    return this.save();
+  }
+
+  /**
+   * Leaving the note (route change, Back, Read, unmount, page hidden): flush
+   * the draft synchronously and start a save, with `keepalive` when the body
+   * is small enough. A restored draft nobody touched stays a draft.
+   */
+  leave(): Promise<void> {
+    this.clearIdle();
+    if (this.writer.pending || this.dirty) this.persistNow();
+    if (this.restoredIdle || this.state.conflictId !== null || !this.dirty) {
+      return this.inFlight ?? Promise.resolve();
+    }
+    const body = JSON.stringify({
+      text: this.deps.getText(),
+      baseRev: this.base.rev,
+      device: this.device,
+    });
+    const keepalive = new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES;
+    return this.save({ keepalive });
+  }
+
+  /** Back online: retry a save that did not get through. */
+  onOnline(): void {
+    if (this.restoredIdle || this.state.conflictId !== null || !this.dirty) return;
+    void this.save();
+  }
+
+  /**
+   * Starts a save unless one is in flight, in which case one follow-up is
+   * queued. Resolves when the save (and any follow-up) has finished.
+   */
+  save(opts: { keepalive?: boolean } = {}): Promise<void> {
+    if (this.state.conflictId !== null) return Promise.resolve();
+    if (this.inFlight) {
+      this.queued = true;
+      return this.inFlight;
+    }
+    if (!this.dirty) return Promise.resolve();
+    const run = this.loop(opts.keepalive ?? false).finally(() => {
+      this.inFlight = null;
+    });
+    this.inFlight = run;
+    return run;
+  }
+
+  private async loop(keepalive: boolean): Promise<void> {
+    let ka = keepalive;
+    do {
+      this.queued = false;
+      await this.saveOnce(ka);
+      ka = false;
+    } while (this.queued && this.state.conflictId === null && this.dirty);
+    this.queued = false;
+  }
+
+  private async saveOnce(keepalive: boolean): Promise<void> {
+    const sent = this.deps.getText();
+    const baseRev = this.base.rev;
+    this.set({ status: { kind: 'saving' }, message: null });
+    let res: SaveResult;
+    try {
+      res = await this.deps.api.saveNote(
+        this.note.id,
+        { text: sent, baseRev, device: this.device },
+        keepalive ? { keepalive: true } : {},
+      );
+    } catch {
+      res = { kind: 'offline' };
+    }
+    switch (res.kind) {
+      case 'saved':
+        return this.saved(sent, res.rev);
+      case 'conflict':
+        this.clearIdle();
+        this.set({
+          status: { kind: 'conflict' },
+          message: null,
+          readOnly: true,
+          conflictId: res.conflictId,
+        });
+        this.persistNow();
+        return;
+      case 'not-synced':
+        // Committed on the server, not pushed: the commit is the new base.
+        if (res.rev) this.base = { rev: res.rev, text: sent };
+        return this.notSynced(res.message);
+      case 'offline':
+        return this.notSynced(OFFLINE_MESSAGE);
+      case 'refused':
+        return this.notSynced(
+          res.status === 400 && /baseRev is not a known commit/.test(res.message)
+            ? UNKNOWN_BASE_MESSAGE
+            : res.message,
+        );
+    }
+  }
+
+  private notSynced(message: string): void {
+    this.needsRetry = true;
+    this.set({ status: { kind: 'not-synced' }, message });
+    this.persistNow();
+  }
+
+  private async saved(sent: string, rev: string): Promise<void> {
+    let server = { rev, text: sent };
+    try {
+      const fresh: NoteResponse = await this.deps.api.getNote(this.note.id);
+      server = { rev: fresh.rev, text: fresh.text };
+    } catch {
+      // Keep what was sent; the next save's three-way merge still uses `rev`.
+    }
+    if (server.text !== sent) {
+      const fold = foldRemote(sent, server.text, this.deps.getText());
+      if (!fold.changes.empty) this.deps.applyRemote(fold.changes, fold.text);
+    }
+    this.base = server;
+    this.savedText = server.text;
+    this.needsRetry = false;
+    this.set({ status: { kind: 'saved' }, message: null });
+    if (this.deps.getText() === this.savedText) {
+      this.writer.cancel();
+      deleteDraft(this.storage, this.note.id);
+    } else {
+      this.persistNow();
+    }
+  }
+
+  /**
+   * On opening the note: an identical draft is deleted silently; any other
+   * draft becomes the base of this flow (its original `baseRev`, so the
+   * server's three-way merge decides) and waits for typing or `saveNow`.
+   * The caller then shows `draft.text` in the editor.
+   */
+  restoreDraft(note: { id: string; text: string } = this.note): DraftRestore {
+    const found = classifyDraft(this.storage, note);
+    if (found.kind !== 'restore') return found;
+    const { draft } = found;
+    this.base = { rev: draft.baseRev, text: draft.baseText };
+    this.savedText = draft.baseText;
+    this.restoredIdle = true;
+    if (draft.conflictId !== undefined) {
+      this.set({
+        status: { kind: 'conflict' },
+        message: null,
+        readOnly: true,
+        conflictId: draft.conflictId,
+      });
+    }
+    return found;
+  }
+
+  /** Discard: deletes the draft; the caller shows the server text again. */
+  discardDraft(): void {
+    this.clearIdle();
+    this.writer.cancel();
+    deleteDraft(this.storage, this.note.id);
+    this.base = { rev: this.note.rev, text: this.note.text };
+    this.savedText = this.note.text;
+    this.needsRetry = false;
+    this.restoredIdle = false;
+    this.set(INITIAL);
+  }
+
+  /** Stops the idle timer (unmount); a save in flight still completes. */
+  dispose(): void {
+    this.clearIdle();
+  }
+}
+
+// --- the hook ------------------------------------------------------------------
+
+export interface UseSaveFlowOptions extends SaveFlowDeps {
+  note: SaveFlowNote;
+  now?: () => number;
+  storage?: DraftStorage | null;
+  device?: string;
+}
+
+export interface SaveFlow extends SaveFlowState {
+  onChange(): void;
+  saveNow(): Promise<void>;
+  leave(): Promise<void>;
+  restoreDraft(note?: { id: string; text: string }): DraftRestore;
+  discardDraft(): void;
+}
+
+/**
+ * One save flow per note. Listens for `visibilitychange` → hidden and
+ * `pagehide` (leave), `online` (retry), and leaves on unmount.
+ */
+export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
+  const { note, now, storage, device, api, getText, applyRemote } = opts;
+  const controller = useMemo(
+    () =>
+      new SaveController({
+        note,
+        api,
+        getText,
+        applyRemote,
+        ...(now ? { now } : {}),
+        ...(storage === undefined ? {} : { storage }),
+        ...(device ? { device } : {}),
+      }),
+    // A new controller per note; the callbacks are kept current below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [note.id],
+  );
+  useLayoutEffect(() => {
+    controller.setDeps({ api, getText, applyRemote });
+  });
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') void controller.leave();
+    };
+    const onPageHide = () => void controller.leave();
+    const onOnline = () => controller.onOnline();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('online', onOnline);
+      void controller.leave();
+      controller.dispose();
+    };
+  }, [controller]);
+
+  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  return useMemo(
+    () => ({
+      ...state,
+      onChange: () => controller.onChange(),
+      saveNow: () => controller.saveNow(),
+      leave: () => controller.leave(),
+      restoreDraft: (n?: { id: string; text: string }) => controller.restoreDraft(n),
+      discardDraft: () => controller.discardDraft(),
+    }),
+    [state, controller],
+  );
+}
