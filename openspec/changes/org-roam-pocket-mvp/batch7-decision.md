@@ -156,8 +156,17 @@ replaced (the committed one had been captured before the MOCs chip showed as sel
 
 Round 3 (multi-review b7r3): every change of query or type (back to an earlier one, or clearing
 the field) makes the first row active again. The results never shrink below 110 px (or their own
-height, when less); past that the whole sheet scrolls. A popover needs 300 px above or below the
-cursor, otherwise the centred dialog opens (a short window, such as a phone held sideways).
+height, when less); past that the whole sheet scrolls. (Round 3 also opened the centred dialog
+when neither side of the cursor had 300 px; round 4 removed that, see below.)
+
+Round 4 (multi-review b7r4): as the note-editor spec says, Mod-k on a wide screen always opens a
+popover anchored to the cursor, on the side with more room and as tall as that side (at most
+560 px); in a very short window it is small and its content scrolls (open item 16). The 110 px
+minimum is CSS only (`min-h-[110px]` with two rows or more, otherwise `shrink-0`), with no
+measuring effect. Keyboard navigation reveals the active row in every scrolling box between it
+and the sheet (the results, then the sheet or popover content when that overflows), so at
+ordinary sizes the field never moves and in a very short window the active row is still seen
+before Enter picks it. One mechanism resets the active row (the key stored with it).
 
 Bundle (`vite build`, apps/web): `main` 75.99 kB (gzip 26.42); the lazy `EditorScreen` chunk,
 which now carries the picker, 340.73 kB (gzip 112.13) (batch 6 record: 320.51 kB / gzip 105.52).
@@ -166,9 +175,9 @@ The read view's first paint does not load the picker.
 Review kit: the picker is client-side (index snapshot already loaded with GET), so **no new write
 route and no proxy change**; `npm run review` saves inserted links through the existing save path,
 `npm run dev:fixtures` shows the picker read-only (saves are refused as before). The checklist is
-section 4b of `docs/review-batches-4-6.md`, questions 49 to 63.
+section 4b of `docs/review-batches-4-6.md`, questions 49 to 64.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 63)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 64)
 
 1. What "recently opened" counts (now: any note opened in the app, the Recent store; edited note
    left out).
@@ -192,6 +201,11 @@ section 4b of `docs/review-batches-4-6.md`, questions 49 to 63.
     stays on one line (a quoted `ROAM_ALIASES` entry can decode `\n`); the description then
     differs from the alias as written. Test: "a quoted alias with escaped newlines is written on
     one line" in `apps/web/src/editor/link-insert.test.ts` (re-review finding spec-1).
+16. In very short windows the popover is small and scrolls (it stays at the cursor, as the
+    note-editor spec says: e.g. 1280 x 400 with the cursor mid-window gives a popover of about
+    170 px, 820 x 320 about 130 px, its field, chips and rows scrolling inside); the alternative is
+    the centred dialog when the room at the cursor is short (round 3 did that below 300 px; round
+    4 removed it to follow the spec). Review finding b7r4 spec-1.
 
 ## Decision log
 

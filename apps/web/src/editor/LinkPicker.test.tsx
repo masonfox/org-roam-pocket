@@ -99,41 +99,50 @@ describe('link picker sheet (task 7.1)', () => {
     });
   });
 
-  it('a short window (too little room above and below the cursor): the dialog, not a popover', () => {
-    // 844 x 390 (phone landscape) with the cursor mid-height: 161 px either side.
-    expect(popoverPlacement({ left: 200, top: 185, bottom: 205 }, 844, 390)).toBeNull();
-    expect(popoverPlacement({ left: 200, top: 190, bottom: 210 }, 820, 400)).toBeNull();
+  it('a short window keeps the popover at the cursor: on the roomier side, as tall as that side', () => {
+    // 1280 x 400 with the cursor mid-window: 166 px above and below.
+    expect(popoverPlacement({ left: 200, top: 190, bottom: 210 }, 1280, 400)).toEqual({
+      '--pop-left': '200px',
+      '--pop-top': '218px',
+      '--pop-max': '166px',
+    });
+    // Lower down, more room above: the popover sits above the cursor's line.
+    expect(popoverPlacement({ left: 200, top: 300, bottom: 320 }, 1280, 400)).toEqual({
+      '--pop-left': '200px',
+      '--pop-bottom': '108px',
+      '--pop-max': '276px',
+    });
     const height = Object.getOwnPropertyDescriptor(window, 'innerHeight');
-    Object.defineProperty(window, 'innerHeight', { value: 390, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true });
     onTestFinished(() => {
       if (height) Object.defineProperty(window, 'innerHeight', height);
     });
-    open({ anchor: { left: 200, top: 185, bottom: 205 } });
+    open({ anchor: { left: 200, top: 190, bottom: 210 } });
     const dialog = screen.getByRole('dialog', { name: 'Insert link' });
-    expect(dialog.dataset.presentation).toBe('dialog');
-    expect(dialog.style.getPropertyValue('--pop-top')).toBe('');
+    expect(dialog.dataset.presentation).toBe('popover');
+    expect(dialog.style.getPropertyValue('--pop-max')).toBe('166px');
   });
 
-  it('the results never shrink below about two rows (or their own height, when less)', async () => {
-    let content = 290;
-    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this.hasAttribute('data-picker-results') ? content : 0;
-      },
-    });
-    onTestFinished(() => {
-      // jsdom keeps scrollHeight on Element.prototype: removing this shadow restores it.
-      Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight');
-    });
+  it('the results never shrink below 110 px with two rows or more, nor below their own height', async () => {
     const { field } = open();
-    const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
-    expect(results.style.minHeight).toBe('110px');
-    // The reduced-motion rule must not animate this height from zero.
-    expect(results.className).toMatch(/(^|\s)transition-none(\s|$)/);
-    content = 73;
+    const results = () =>
+      screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
+    const classes = () => results().className.split(/\s+/);
+    // Recent and related: several rows, so the minimum is two rows' worth.
+    expect(options().length).toBeGreaterThan(1);
+    expect(classes()).toContain('min-h-[110px]');
+    expect(classes()).not.toContain('shrink-0');
+    // One row: it does not shrink at all (its own height is less than 110 px).
+    await userEvent.type(field, 'Sample Note');
+    expect(options()).toHaveLength(1);
+    expect(classes()).toContain('shrink-0');
+    expect(classes()).not.toContain('min-h-[110px]');
+    // No match: the Create row block does not shrink either.
+    await userEvent.clear(field);
     await userEvent.type(field, 'Mulch depth');
-    expect(results.style.minHeight).toBe('73px');
+    expect(screen.getByRole('button', { name: /Create note/ })).toBeTruthy();
+    expect(results().contains(screen.getByRole('button', { name: /Create note/ }))).toBe(true);
+    expect(classes()).toContain('shrink-0');
   });
 
   it('phones: the sheet sits on the on-screen keyboard (visualViewport)', () => {
@@ -222,52 +231,72 @@ describe('link picker sheet (task 7.1)', () => {
   });
 
   /**
-   * jsdom has no layout: give each option a 56px box at its list position, and
-   * the results container room for two rows.
+   * jsdom has no layout: a small model of the picker. The sheet content shows
+   * `contentHeight` px; the field, chips and heading take the first 130 px of it,
+   * then the results (`resultsHeight` px tall) with 56 px rows. Both scroll.
    */
-  function fakeLayout() {
+  function fakeLayout({ contentHeight = 600, resultsHeight = 112 } = {}) {
     const row = 56;
-    const props = ['offsetTop', 'offsetHeight', 'clientHeight'] as const;
-    // jsdom keeps clientHeight on Element.prototype: own descriptors are restored, others removed.
-    const saved = props.map((k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)]);
-    const indexOf = (el: HTMLElement) =>
-      el.getAttribute('role') === 'option' ? [...el.parentElement!.children].indexOf(el) : -1;
-    Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+    const head = 130;
+    const style = document.createElement('style');
+    style.textContent = '[data-sheet-content], [data-picker-results] { overflow-y: auto; }';
+    document.head.append(style);
+    const content = () => document.querySelector<HTMLElement>('[data-sheet-content]')!;
+    const results = () => document.querySelector<HTMLElement>('[data-picker-results]')!;
+    const count = () => results().querySelectorAll('[role="option"]').length;
+    const rect = (top: number, height: number) => new DOMRect(0, top, 400, height);
+    const resultsTop = () => head - content().scrollTop;
+    const saved = (['scrollHeight', 'clientHeight'] as const).map(
+      (k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)] as const,
+    );
+    const originalRect = Element.prototype.getBoundingClientRect;
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
       configurable: true,
       get(this: HTMLElement) {
-        return Math.max(0, indexOf(this)) * row;
-      },
-    });
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return indexOf(this) >= 0 ? row : 0;
+        if (this.hasAttribute('data-picker-results')) return count() * row;
+        if (this.hasAttribute('data-sheet-content')) return head + resultsHeight;
+        return 0;
       },
     });
     Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
       configurable: true,
       get(this: HTMLElement) {
-        return this.hasAttribute('data-picker-results') ? 2 * row : 0;
+        if (this.hasAttribute('data-picker-results')) return resultsHeight;
+        if (this.hasAttribute('data-sheet-content')) return contentHeight;
+        return 0;
       },
     });
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute('data-sheet-content')) return rect(0, contentHeight);
+      if (this.hasAttribute('data-picker-results')) return rect(resultsTop(), resultsHeight);
+      if (this.getAttribute('role') === 'option') {
+        const i = [...this.parentElement!.children].indexOf(this);
+        return rect(resultsTop() + i * row - results().scrollTop, row);
+      }
+      return rect(0, 0);
+    };
     onTestFinished(() => {
+      style.remove();
+      Element.prototype.getBoundingClientRect = originalRect;
       for (const [k, d] of saved) {
-        if (d) Object.defineProperty(HTMLElement.prototype, k as string, d);
-        else Reflect.deleteProperty(HTMLElement.prototype, k as string);
+        if (d) Object.defineProperty(HTMLElement.prototype, k, d);
+        else Reflect.deleteProperty(HTMLElement.prototype, k);
       }
     });
-    return row;
+    /** The active row lies inside both the results and the sheet content, as drawn. */
+    const activeShown = () => {
+      const active = options().find((o) => o.getAttribute('aria-selected') === 'true')!;
+      const r = active.getBoundingClientRect();
+      const box = results().getBoundingClientRect();
+      return r.top >= Math.max(0, box.top) && r.bottom <= Math.min(contentHeight, box.bottom);
+    };
+    return { row, content, results, activeShown };
   }
 
   it('the results scroll by themselves: the field and chips stay outside that scroll', () => {
     const { field } = open();
     const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
     expect(results.className).toContain('overflow-y-auto');
-    expect(results.className).toContain('min-h-0');
-    // Positioned, so it is the options' offsetParent: revealRow measures a row's
-    // offsetTop against the results' own scrollTop (jsdom has no offsetParent; the
-    // real-browser check is recorded in the r3-correctness-2 commit).
-    expect(results.className).toMatch(/(^|\s)relative(\s|$)/);
     expect(results.contains(screen.getByRole('listbox'))).toBe(true);
     expect(results.contains(field)).toBe(false);
     expect(results.contains(screen.getByRole('group', { name: 'Note type' }))).toBe(false);
@@ -277,30 +306,45 @@ describe('link picker sheet (task 7.1)', () => {
   });
 
   it('keyboard navigation scrolls only the results to the active row, wrapping too', async () => {
-    const row = fakeLayout();
-    const scroll = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scroll;
-    onTestFinished(() => {
-      Element.prototype.scrollIntoView = original;
-    });
+    const { row, content, results, activeShown } = fakeLayout();
     const { field } = open();
     await userEvent.type(field, 'o');
-    const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
     const n = options().length;
     expect(n).toBeGreaterThan(3);
     // ArrowUp from the first row wraps to the last: the results scroll to its bottom.
     fireEvent.keyDown(field, { key: 'ArrowUp' });
     expect(options()[n - 1]!.getAttribute('aria-selected')).toBe('true');
-    expect(results.scrollTop).toBe(n * row - 2 * row);
+    expect(results().scrollTop).toBe(n * row - 112);
+    expect(activeShown()).toBe(true);
     // Back to the first row: the results scroll to the top.
     fireEvent.keyDown(field, { key: 'ArrowDown' });
-    expect(results.scrollTop).toBe(0);
+    expect(results().scrollTop).toBe(0);
+    for (let i = 1; i < n; i++) {
+      fireEvent.keyDown(field, { key: 'ArrowDown' });
+      expect(activeShown()).toBe(true);
+    }
+    // The sheet content fits, so it never scrolls: the field stays in view.
+    expect(content().scrollTop).toBe(0);
+  });
+
+  it('in a window too short for the whole picker the content scrolls too, so the active row is seen and picked', async () => {
+    // 187 px of content: the results start at 130 px, so most of them are below its edge.
+    const { content, activeShown } = fakeLayout({ contentHeight: 187 });
+    const { field, onPick } = open();
+    await userEvent.type(field, 'o');
+    const n = options().length;
+    for (let i = 1; i < n; i++) {
+      fireEvent.keyDown(field, { key: 'ArrowDown' });
+      expect(activeShown()).toBe(true);
+    }
+    expect(content().scrollTop).toBeGreaterThan(0);
+    const last = titlesOf()[n - 1];
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const picked = PICKER_NODES.find((x) => x.title === last)!;
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: picked.id }));
+    // Back up to the first row: shown again.
     fireEvent.keyDown(field, { key: 'ArrowDown' });
-    fireEvent.keyDown(field, { key: 'ArrowDown' });
-    expect(results.scrollTop).toBe(row);
-    // Nothing else is scrolled: no scrollIntoView, which would move the sheet too.
-    expect(scroll).not.toHaveBeenCalled();
+    expect(activeShown()).toBe(true);
   });
 
   it('a new query or type shows the new first (active) row: the results return to the top', async () => {

@@ -104,35 +104,30 @@ const EDGE = 16;
 /** The popover's tallest height, and the room below the cursor that keeps it there. */
 const POPOVER_MAX = 560;
 const POPOVER_MIN_ROOM = 360;
-/**
- * The least room (above or below the cursor) a popover needs for its field,
- * chips and a few rows; with less (a short window) it is the centred dialog.
- */
-const POPOVER_MIN_FIT = 300;
 
 /**
  * CSS variables placing the popover under the anchor (`--pop-top`), or above it
- * (`--pop-bottom`) when there is more room there, inside the viewport; null
- * when neither side has room for one (the dialog is used instead).
+ * (`--pop-bottom`) when there is more room there, inside the viewport. It
+ * takes at most that side's room: in a short window it is short and its
+ * content scrolls (spec: a popover anchored to the cursor, whatever the height).
  */
 export function popoverPlacement(
   anchor: SheetAnchor,
   vw: number = window.innerWidth,
   vh: number = window.innerHeight,
-): Record<string, string> | null {
+): Record<string, string> {
   const left = Math.max(EDGE, Math.min(anchor.left, vw - POPOVER_WIDTH - EDGE));
   const below = vh - anchor.bottom - 8 - EDGE;
   const above = anchor.top - 8 - EDGE;
-  if (Math.max(below, above) < POPOVER_MIN_FIT) return null;
   if (below >= POPOVER_MIN_ROOM || below >= above) {
     const top = anchor.bottom + 8;
     return {
       '--pop-left': `${left}px`,
       '--pop-top': `${top}px`,
-      '--pop-max': `${Math.max(160, Math.min(POPOVER_MAX, below))}px`,
+      '--pop-max': `${Math.max(0, Math.min(POPOVER_MAX, below))}px`,
     };
   }
-  const height = Math.min(POPOVER_MAX, above);
+  const height = Math.max(0, Math.min(POPOVER_MAX, above));
   return {
     '--pop-left': `${left}px`,
     // Its bottom edge just above the cursor's line, however tall the content is.

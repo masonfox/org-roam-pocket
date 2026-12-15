@@ -215,7 +215,9 @@ each, so there is something recent.
       focus (keyboard stays up), and after closing it the cursor is where you left it.
 - [ ] **Open on a wide screen**: on the Mac/PC (or iPad with a hardware keyboard) press **⌘K /
       Ctrl+K**: a popover opens at the cursor (below it, or above it near the bottom of the window);
-      the link button in the toolbar opens the same.
+      the link button in the toolbar opens the same. In a very short window (make it about 400 px
+      tall) it is still a popover at the cursor, just small, and its content scrolls; arrow keys
+      keep the highlighted row in view. See question 64.
 - [ ] **Recent and related** (empty search): headed "Recent and related", at most 12 rows, each with
       a type label and title: the two notes you opened, the parent MOC **Sample Garden (MOC)**
       (from `#+parent`), the notes Compost basics already links to, and yesterday's journal day
@@ -494,3 +496,8 @@ the decision records; nothing here is decided yet.
     `Garden * New heading`, not the alias exactly as written. OK, or something else (drop the
     rest after the first line, or refuse the pick)? _Look:_ the test "a quoted alias with escaped
     newlines is written on one line" in `apps/web/src/editor/link-insert.test.ts`.
+64. **Very short windows.** In a very short window the popover is small and scrolls: it stays at
+    the cursor (as the spec says) on the side with more room, e.g. about 170 px tall at 1280 x 400
+    with the cursor mid-window, with the field, chips and rows scrolling inside it. The alternative
+    is the centred dialog whenever the room at the cursor is short. Which? _Look:_ step 4b "Open on
+    a wide screen", with the browser window made short.

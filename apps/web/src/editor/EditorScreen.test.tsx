@@ -214,6 +214,26 @@ describe('editor screen', () => {
     expect(dialog.style.getPropertyValue('--pop-top')).toBe('228px');
   });
 
+  it('spec: Insert link by shortcut: in a short wide window (1280 x 400) Mod-k still opens the popover at the cursor', async () => {
+    const width = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    const height = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true });
+    onTestFinished(() => {
+      if (width) Object.defineProperty(window, 'innerWidth', width);
+      if (height) Object.defineProperty(window, 'innerHeight', height);
+    });
+    const view = await openEditor('Compost basics');
+    // The cursor mid-window: 166 px of room above and below its line.
+    vi.spyOn(view, 'coordsAtPos').mockReturnValue({ left: 300, right: 300, top: 190, bottom: 210 });
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    expect(dialog.dataset.presentation).toBe('popover');
+    expect(dialog.style.getPropertyValue('--pop-top')).toBe('218px');
+    // As tall as the room below the cursor; its content scrolls.
+    expect(dialog.style.getPropertyValue('--pop-max')).toBe('166px');
+  });
+
   it('spec: Open from the accessory bar: link button opens the picker, focus in its field, selection kept', async () => {
     const view = await openEditor('Compost basics');
     const pos = view.state.doc.toString().indexOf('\n* ') + 4;

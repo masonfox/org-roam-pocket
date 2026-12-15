@@ -112,15 +112,22 @@ export function LinkPicker({
   );
 }
 
-/** Two and a half 44px rows (two full result rows): the least the results shrink to. */
-const RESULTS_MIN_PX = 110;
-
-/** Scroll `list` (the row's offset parent) just enough to show `row`. */
-function revealRow(list: HTMLElement, row: HTMLElement): void {
-  const top = row.offsetTop;
-  const bottom = top + row.offsetHeight;
-  if (top < list.scrollTop) list.scrollTop = top;
-  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+/**
+ * Scroll every scrolling box between `row` and `stop` (innermost first) just
+ * enough to show `row`: the results, and in a window too short for the whole
+ * picker the sheet or popover content too. A box that does not overflow is left
+ * alone, so at ordinary sizes the field and chips never move.
+ */
+function revealRow(row: HTMLElement, stop: HTMLElement): void {
+  for (let box = row.parentElement; box && box !== stop; box = box.parentElement) {
+    if (box.scrollHeight <= box.clientHeight) continue;
+    const overflowY = getComputedStyle(box).overflowY;
+    if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
+    const view = box.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (r.top < view.top) box.scrollTop -= view.top - r.top;
+    else if (r.bottom > view.bottom) box.scrollTop += r.bottom - view.bottom;
+  }
 }
 
 type CreateState =
@@ -241,26 +248,15 @@ function PickerBody({
   };
 
   const optionId = (i: number) => `${id}-opt-${i}`;
-  // Keyboard navigation keeps the highlighted row visible, scrolling the
-  // results only (never the field above them).
+  // Keyboard navigation keeps the highlighted row visible: in the results and,
+  // in a very short window, in the scrolling sheet or popover content too.
   useEffect(() => {
     if (!revealActive.current) return;
     revealActive.current = false;
-    const list = results.current;
     const row = document.getElementById(`${id}-opt-${activeIx}`);
-    if (list && row) revealRow(list, row);
+    const dialog = row?.closest('dialog');
+    if (row && dialog) revealRow(row, dialog);
   }, [activeIx, id]);
-  // The results may shrink to scroll inside a short sheet, but never below
-  // RESULTS_MIN_PX (or their own height, when less): past that the whole sheet
-  // scrolls, so a row or the Create row can always be reached.
-  // (`transition-none` on the results: the reduced-motion rule's transition on
-  // every property would otherwise animate this min-height from zero.)
-  useLayoutEffect(() => {
-    const list = results.current;
-    if (!list) return;
-    list.style.minHeight = '';
-    list.style.minHeight = `${Math.min(list.scrollHeight, RESULTS_MIN_PX)}px`;
-  });
   // A new query or type starts at the top, where the active (first) row is
   // (the active index is reset with it, above).
   useLayoutEffect(() => {
@@ -375,7 +371,10 @@ function PickerBody({
           <div
             ref={results}
             data-picker-results
-            className="relative min-h-0 overflow-y-auto transition-none"
+            // Shrinks to scroll by itself, but never below 110 px (two rows; past
+            // that the content around it scrolls). Shorter results (one row,
+            // the no-match block) never shrink: their own height is the minimum.
+            className={`overflow-y-auto ${rows.length >= 2 ? 'min-h-[110px]' : 'shrink-0'}`}
           >
             {rows.length > 0 && (
               <ul
