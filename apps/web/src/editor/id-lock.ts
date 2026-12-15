@@ -58,8 +58,6 @@ interface OrgLine {
   to: number;
 }
 
-const HEADING_LINE_RE = /^\*+ /u;
-
 /**
  * The lines of a document given as its `\n`-separated pieces, split the way
  * the indexer splits a file (`\r\n`, a lone `\r` and `\n` each end a line),
@@ -86,15 +84,44 @@ function* orgLines(pieces: Iterable<string>, docLength: number): Generator<OrgLi
   }
 }
 
+/*
+ * When to stop reading lines. `findFileIdDrawer` looks only at the leading
+ * blank and comment lines, then at a `:PROPERTIES:` line and the lines up to
+ * the first `:END:` or the first line that cannot be in a drawer. These tests
+ * are deliberately looser than the indexer's (a superset of blank, comment,
+ * `:PROPERTIES:` and drawer lines), so reading may go on a line longer than
+ * needed but never stops early; `:END:` is the indexer's exact closer.
+ * `findFileIdDrawer` itself still decides on the lines read.
+ */
+/** True for every line Python's `str.strip()` empties (and a few more): JS whitespace plus U+001C..U+001F and U+0085. */
+function maybeBlank(text: string): boolean {
+  for (const c of text.replace(/\s+/gu, '')) {
+    if (c !== '\u0085' && (c < '\u001c' || c > '\u001f')) return false;
+  }
+  return true;
+}
+const MAYBE_COMMENT_RE = /^[ \t]*#/u;
+const MAYBE_PROPERTIES_RE = /:PROPERTIES:/iu;
+const MAYBE_DRAWER_LINE_RE = /^[ \t]*:/u;
+const DRAWER_END_RE = /^[ \t]*:END:[ \t]*$/iu;
+
 /**
- * Locked lines from the document's leading lines (stopping at the first
- * heading: a file-level drawer always comes before it).
+ * Locked lines from the document's leading lines: only as many lines are
+ * read as the leading drawer needs (it is complete, or it cannot be there).
  */
 function lockFromLines(lines: Iterable<OrgLine>): Locked[] {
   const collected: OrgLine[] = [];
+  let state: 'lead' | 'drawer' = 'lead';
   for (const line of lines) {
-    if (HEADING_LINE_RE.test(line.text)) break;
     collected.push(line);
+    const { text } = line;
+    if (state === 'lead') {
+      if (maybeBlank(text) || MAYBE_COMMENT_RE.test(text)) continue;
+      if (!MAYBE_PROPERTIES_RE.test(text)) break; // a first content line that cannot open a drawer
+      state = 'drawer';
+    } else if (DRAWER_END_RE.test(text) || !MAYBE_DRAWER_LINE_RE.test(text)) {
+      break; // the drawer is closed, or this line ends it unclosed
+    }
   }
   const drawer = findFileIdDrawer(collected.map((l) => l.text));
   if (!drawer) return [];
@@ -118,13 +145,21 @@ function* splitLf(doc: string): Generator<string> {
   yield doc.slice(a);
 }
 
-/** The file-level `:PROPERTIES:`, `:ID:` and `:END:` lines of `doc` (empty when the file has no file-level ID). */
-export function fileIdLockRanges(doc: string): LockedLine[] {
-  return lockFromLines(orgLines(splitLf(doc), doc.length)).map(({ from, to, kind }) => ({
+/**
+ * `fileIdLockRanges` for a document given as its `\n`-separated pieces (read
+ * lazily, and only as far as needed) and its length.
+ */
+export function fileIdLockRangesOf(pieces: Iterable<string>, docLength: number): LockedLine[] {
+  return lockFromLines(orgLines(pieces, docLength)).map(({ from, to, kind }) => ({
     from,
     to,
     kind,
   }));
+}
+
+/** The file-level `:PROPERTIES:`, `:ID:` and `:END:` lines of `doc` (empty when the file has no file-level ID). */
+export function fileIdLockRanges(doc: string): LockedLine[] {
+  return fileIdLockRangesOf(splitLf(doc), doc.length);
 }
 
 function* textLines(doc: Text): Generator<string> {

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { findFileIdDrawer } from '@org-roam-pocket/org';
-import { REMOTE, fileIdLockRanges, idLock } from './id-lock';
+import { REMOTE, fileIdLockRanges, fileIdLockRangesOf, idLock } from './id-lock';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
 
@@ -124,6 +124,66 @@ describe('fileIdLockRanges', () => {
       const want = drawer ? [drawer.start, ...drawer.idLines, drawer.end].map((i) => lines[i]) : [];
       const got = fileIdLockRanges(doc).map((l) => doc.slice(l.from, l.to).replace(/\r?\n?$/u, ''));
       expect(got).toEqual(want);
+    }
+  });
+
+  it('reads only as many lines as the leading drawer needs', () => {
+    const body = Array.from({ length: 50_000 }, (_, i) => `Body line ${i}`).join('\n');
+    const count = (doc: string) => {
+      let read = 0;
+      const pieces = function* () {
+        for (const p of doc.split('\n')) {
+          read++;
+          yield p;
+        }
+      };
+      const ranges = fileIdLockRangesOf(pieces(), doc.length);
+      return { read, ranges };
+    };
+    expect(count(`${DRAWER}${body}`)).toMatchObject({ read: 4 });
+    expect(count(`${DRAWER}${body}`).ranges).toEqual(fileIdLockRanges(`${DRAWER}${body}`));
+    expect(count(`# one\n\n# two\n${DRAWER}${body}`).read).toBe(7);
+    expect(count(`Prose first\n${DRAWER}${body}`)).toEqual({ read: 1, ranges: [] });
+    expect(count(body)).toEqual({ read: 1, ranges: [] });
+    // An unclosed drawer: reading stops at the first line that cannot be in it.
+    expect(count(`:PROPERTIES:\n${ID}\n${body}`)).toEqual({ read: 3, ranges: [] });
+    // Lone-CR files are one editor line: still cut short inside it.
+    expect(count(`${DRAWER}${body}`.replace(/\n/gu, '\r')).ranges).toHaveLength(3);
+  });
+
+  it('gives the indexer rules answer on malformed and unusual drawers', () => {
+    const body = '\nBody.\n* Heading\n:PROPERTIES:\n:ID: h\n:END:\n';
+    const docs = [
+      DRAWER,
+      `# c\n#\n \t\n${DRAWER}`,
+      `#not-a-comment\n${DRAWER}`,
+      `\u0085\n\u001c\u001f\n\u00a0\u3000\n${DRAWER}`,
+      `\ufeff\n${DRAWER}`, // U+FEFF is not Python whitespace
+      `x :PROPERTIES:\n${ID}\n:END:\n`,
+      `  :properties:  \n${ID}\n  :end:\t\n`,
+      `:PROPERTIES:\n${ID}\n\n:END:\n`, // blank line inside
+      `:PROPERTIES:\n${ID}\nnot a property\n:END:\n`,
+      `:PROPERTIES:\n${ID}\n:END: x\n:END:\n`,
+      `:PROPERTIES:\n${ID}\n`, // unclosed
+      `:PROPERTIES:\n:ID:\n:END:\n`, // empty ID
+      `:PROPERTIES:\n:ID: a\n:ID+: b\n:id: c\n:END:\n`,
+      `:PROPERTIES:\n:ID+: a\n:END:\n`,
+      `* Heading first\n${DRAWER}`,
+      `:PROPERTIES:\n:ROAM_ALIASES: x\n:END:\n`,
+      '',
+    ];
+    for (const head of docs) {
+      for (const doc of [head, `${head}${body}`, `${head}${body}`.replace(/\n/gu, '\r\n')]) {
+        const lines = doc.replace(/\r\n?/gu, '\n').split('\n');
+        const drawer = findFileIdDrawer(lines);
+        const want = drawer
+          ? [drawer.start, ...drawer.idLines, drawer.end].map((i) => lines[i])
+          : [];
+        const got = fileIdLockRanges(doc).map((l) =>
+          doc.slice(l.from, l.to).replace(/\r?\n?$/u, ''),
+        );
+        expect(got, JSON.stringify(doc)).toEqual(want);
+      }
     }
   });
 
