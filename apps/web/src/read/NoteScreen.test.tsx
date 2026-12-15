@@ -24,15 +24,15 @@ afterEach(() => {
 });
 
 describe('outline column and Read/Edit toggle (task 4.4)', () => {
-  it('opens in Read mode; Edit shows the placeholder and Read returns', async () => {
+  it('opens in Read mode; Edit shows the editor and Read returns', async () => {
     await renderNote();
     expect((screen.getByRole('radio', { name: 'Read' }) as HTMLInputElement).checked).toBe(true);
     const body = () => document.querySelector('[data-note-body]');
     expect(body()).not.toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
     expect(body()).toBeNull();
-    expect(screen.getByText('Editing arrives in a later build.')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+    await screen.findByRole('textbox', { name: 'Note text' });
+    await userEvent.click(screen.getByRole('radio', { name: 'Read' }));
     expect(body()).not.toBeNull();
   });
 

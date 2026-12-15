@@ -160,7 +160,7 @@ describe('read view against the API: read-view fixtures', () => {
     expect(screen.queryByText(/Linked from/u)).toBeNull();
   });
 
-  it('is read-only: only GET requests, the remote does not move, files are unchanged', async () => {
+  it('is read-only: only GET requests, the remote does not move, files are unchanged (Edit without typing included)', async () => {
     const before = await fx.remoteHead();
     const files = [
       'people/pat_sample.org',
@@ -171,9 +171,11 @@ describe('read view against the API: read-view fixtures', () => {
     fx.calls.length = 0;
     for (const title of ['Pat Sample', 'Sample Garden (MOC)', 'Compost basics']) {
       await openNote(fx, title);
-      // Switch to Edit and back: still nothing is sent.
+      // Switch to Edit (the editor loads) and back without typing: still nothing is sent.
       await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
-      await userEvent.click(screen.getByRole('radio', { name: 'Read' }));
+      await screen.findByRole('textbox', { name: 'Note text' });
+      await userEvent.click(await screen.findByRole('radio', { name: 'Read' }));
+      await screen.findByRole('heading', { level: 1, name: title });
       cleanup();
     }
     expect(fx.calls.length).toBeGreaterThan(0);

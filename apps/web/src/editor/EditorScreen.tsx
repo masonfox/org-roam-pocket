@@ -1,0 +1,307 @@
+import { outlineOf, parseOrgDocument } from '@org-roam-pocket/org';
+import {
+  Compartment,
+  EditorSelection,
+  EditorState,
+  Transaction,
+  type ChangeSet,
+} from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { NoteResponse, NotesApi } from '../api/client';
+import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
+import { relativeTime } from '../search/relative-time';
+import type { SyncStatus } from '../sync/status';
+import { Outline } from '../read/Sections';
+import { AccessoryBar, useKeyboardOpen } from './AccessoryBar';
+import { addTag, runAction, runTransform, type ActionId } from './commands';
+import type { Draft } from './drafts';
+import { REMOTE } from './id-lock';
+import { InlineToolbar } from './InlineToolbar';
+import { LinkPlaceholder } from './LinkPlaceholder';
+import { createEditorState } from './setup';
+import { TagPrompt } from './TagPrompt';
+import { useSaveFlow } from './useSaveFlow';
+
+export const CONFLICT_PLACEHOLDER =
+  'This note changed elsewhere while you were editing. The conflict view arrives in a later build. Your text is kept on this device and on the server.';
+
+const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
+
+/** Renders the header with the editor's exit (a component, so `exit` stays an event handler). */
+function HeaderSlot({
+  render,
+  exit,
+}: {
+  render: (exit: () => void) => ReactNode;
+  exit: () => void;
+}) {
+  return <>{render(exit)}</>;
+}
+
+export interface EditorScreenProps {
+  note: NoteResponse;
+  api: NotesApi;
+  /** Existing tags (index snapshot), suggested by the `:#:` prompt. */
+  tags: readonly string[];
+  /** A draft found when the note was opened: shown with Save and Discard. */
+  restored?: Draft | null;
+  /** The note header above the editor; `exit` is what its Read/Edit toggle calls for Read. */
+  header: (exit: () => void) => ReactNode;
+  /** The Linked from section (wide layout only). */
+  backlinks: ReactNode;
+  /**
+   * Leaving the editor for Read (Done or the toggle) with the editor text.
+   * `saved` settles once the save started on the way out has finished.
+   */
+  onExit: (text: string, saved: Promise<void>) => void;
+  onStatus?: (status: SyncStatus, message: string | null) => void;
+}
+
+/**
+ * Edit mode (tasks 6.1 to 6.6): the raw org text in CodeMirror with the org
+ * mode, ID lock, accessory bar (on-screen keyboard) or inline toolbar (wide),
+ * drafts and the save flow. Loaded lazily, so the read view does not carry
+ * CodeMirror.
+ */
+export default function EditorScreen({
+  note,
+  api,
+  tags,
+  restored = null,
+  header,
+  backlinks,
+  onExit,
+  onStatus,
+}: EditorScreenProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const editable = useRef(new Compartment());
+  const view = useRef<EditorView | null>(null);
+  const [linkQuery, setLinkQuery] = useState<string | null>(null);
+  const [tagOpen, setTagOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [banner, setBanner] = useState<Draft | null>(restored);
+  const [liveText, setLiveText] = useState(restored?.text ?? note.text);
+  const keyboard = useKeyboardOpen();
+
+  const getText = useCallback(() => view.current?.state.doc.toString() ?? note.text, [note.text]);
+  const applyRemote = useCallback((changes: ChangeSet) => {
+    view.current?.dispatch({
+      changes,
+      annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
+    });
+  }, []);
+  const flow = useSaveFlow({
+    api,
+    note: { id: note.id, file: note.file, rev: note.rev, text: note.text },
+    getText,
+    applyRemote,
+  });
+  const flowRef = useRef(flow);
+  useLayoutEffect(() => {
+    flowRef.current = flow;
+  });
+
+  useEffect(() => {
+    onStatus?.(flow.status, flow.message);
+  }, [flow.status, flow.message, onStatus]);
+
+  // The restored draft is decided by the note screen; the controller only needs to know.
+  useEffect(() => {
+    if (restored) flowRef.current.restoreDraft({ id: note.id, text: note.text });
+    // Once per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Mount CodeMirror once per note.
+  useEffect(() => {
+    if (!host.current) return;
+    let outline: ReturnType<typeof setTimeout> | undefined;
+    const v = new EditorView({
+      parent: host.current,
+      state: createEditorState(restored?.text ?? note.text, {
+        onLink: (q) => setLinkQuery(q),
+        onSave: () => void flowRef.current.saveNow(),
+        extra: editable.current.of(editableExt(!flowRef.current.readOnly)),
+      }),
+      dispatchTransactions(trs, ed) {
+        ed.update(trs);
+        if (!trs.some((t) => t.docChanged)) return;
+        // Server text folded in is not the user's edit: no draft, no idle timer.
+        if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) {
+          flowRef.current.onChange();
+          setBanner(null);
+        }
+        clearTimeout(outline);
+        outline = setTimeout(() => setLiveText(ed.state.doc.toString()), 300);
+      },
+    });
+    view.current = v;
+    const onFocus = () => setFocused(true);
+    const onBlur = () => setFocused(false);
+    v.contentDOM.addEventListener('focus', onFocus);
+    v.contentDOM.addEventListener('blur', onBlur);
+    return () => {
+      clearTimeout(outline);
+      v.contentDOM.removeEventListener('focus', onFocus);
+      v.contentDOM.removeEventListener('blur', onBlur);
+      view.current = null;
+      v.destroy();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note.id]);
+
+  // After a conflict the editor refuses typing until the conflict view (batch 10).
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    v.dispatch({ effects: editable.current.reconfigure(editableExt(!flow.readOnly)) });
+  }, [flow.readOnly]);
+
+  const onAction = useCallback((id: ActionId) => {
+    const v = view.current;
+    if (!v || flowRef.current.readOnly) return;
+    runAction(v, id, { onLink: () => setLinkQuery(''), onTag: () => setTagOpen(true) });
+  }, []);
+
+  // Done and the toggle: save now; back to Read once saved (or kept as a
+  // draft when it could not be sent), but stay on a conflict so it is seen.
+  const exit = useCallback(() => {
+    const flow = flowRef.current;
+    if (flow.current().status.kind === 'conflict') {
+      onExit(getText(), Promise.resolve());
+      return;
+    }
+    void flow.saveNow().then(() => {
+      if (flow.current().status.kind !== 'conflict') onExit(getText(), Promise.resolve());
+    });
+  }, [getText, onExit]);
+
+  const doc = useMemo(() => parseOrgDocument(liveText), [liveText]);
+  const outline = outlineOf(doc);
+  const jump = (anchor: string) => {
+    const v = view.current;
+    // A heading block's `from` is its 0-based line in the text.
+    const h = outline.find((o) => o.anchor === anchor) as { from?: number } | undefined;
+    if (!v || h?.from === undefined) return;
+    const pos = v.state.doc.line(Math.min(h.from + 1, v.state.doc.lines)).from;
+    v.dispatch({ selection: EditorSelection.cursor(pos), scrollIntoView: true });
+    v.focus();
+  };
+
+  const conflict = flow.status.kind === 'conflict';
+  const showBar = !conflict && focused && keyboard;
+  // The inline toolbar whenever no on-screen keyboard is in use (wide screens,
+  // and narrow desktop windows too); the accessory bar with the keyboard.
+  const showToolbar = !conflict && !keyboard;
+
+  return (
+    <div
+      data-note={note.type}
+      data-editor-screen
+      className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
+    >
+      <article className="min-w-0">
+        <HeaderSlot render={header} exit={exit} />
+        <div className="mb-2 flex items-center justify-end gap-2">
+          {flow.status.kind === 'not-synced' && flow.message && (
+            <p role="status" className="type-ui m-0 mr-auto text-muted">
+              {flow.message}
+            </p>
+          )}
+          <Button variant="primary" onClick={exit}>
+            Done
+          </Button>
+        </div>
+        {banner && (
+          <div
+            role="region"
+            aria-label="Unsaved changes"
+            className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-solid border-border bg-sunken px-3 py-2"
+          >
+            <p className="type-ui m-0 mr-auto text-ink">
+              Unsaved changes from {relativeTime(new Date(banner.updatedAt), new Date())}
+            </p>
+            <Button
+              onClick={() => {
+                setBanner(null);
+                void flowRef.current.saveNow();
+              }}
+            >
+              Save
+            </Button>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setBanner(null);
+                flowRef.current.discardDraft();
+                const v = view.current;
+                if (v) {
+                  v.dispatch({
+                    changes: { from: 0, to: v.state.doc.length, insert: note.text },
+                    annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
+                  });
+                }
+              }}
+            >
+              Discard
+            </Button>
+          </div>
+        )}
+        {conflict && (
+          <EmptyState
+            message={CONFLICT_PLACEHOLDER}
+            action={
+              <Button onClick={() => onExit(getText(), Promise.resolve())}>Back to Read</Button>
+            }
+          />
+        )}
+        {showToolbar && <InlineToolbar onAction={onAction} />}
+        <div
+          ref={host}
+          data-editor
+          className="min-h-[50vh]"
+          style={showBar ? { paddingBottom: '64px' } : undefined}
+        />
+      </article>
+      <aside
+        aria-label="About this note"
+        className="hidden lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto"
+      >
+        {outline.length > 0 && <Outline headings={outline} onJump={jump} />}
+        {backlinks}
+      </aside>
+      {showBar && <AccessoryBar onAction={onAction} />}
+      <LinkPlaceholder
+        open={linkQuery !== null}
+        query={linkQuery ?? ''}
+        onClose={() => {
+          setLinkQuery(null);
+          view.current?.focus();
+        }}
+      />
+      <TagPrompt
+        open={tagOpen}
+        tags={tags}
+        onPick={(tag) => {
+          setTagOpen(false);
+          const v = view.current;
+          if (v) {
+            runTransform(v, addTag(tag));
+            v.focus();
+          }
+        }}
+        onClose={() => setTagOpen(false)}
+      />
+    </div>
+  );
+}

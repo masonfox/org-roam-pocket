@@ -5,7 +5,16 @@ import {
   type Block,
   type ListItem,
 } from '@org-roam-pocket/org';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { NoteResponse, NotesApi } from '../api/client';
 import { ApiError } from '../api/client';
 import { useOnline } from '../api/useOnline';
@@ -13,11 +22,16 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
+import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
+import type { SyncStatus } from '../sync/status';
 import type { NoteLookup } from './lookup';
 import { MissingLinkSheet } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { Backlinks, MocEntries, Outline } from './Sections';
+
+/** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
+const EditorScreen = lazy(() => import('../editor/EditorScreen'));
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
 
@@ -46,13 +60,20 @@ interface NoteScreenProps {
    */
   focusOnOpen?: boolean;
   onFocused?: () => void;
+  /** Existing tags (index snapshot), suggested by the editor's tag prompt. */
+  tags?: readonly string[];
+  /** The editor's save status (Saving, Saved, Not synced, Conflict). */
+  onStatus?: (status: SyncStatus, message: string | null) => void;
 }
+
+const NO_TAGS: readonly string[] = [];
 
 /**
  * The read view (tasks 4.1 to 4.4): header, rendered body, MOC entries,
- * backlinks, and on wide screens an outline column. Opens in Read mode; Edit
- * is a placeholder until the editor lands (batch 6). Strictly read-only: it
- * only issues GET requests and never changes or sends back the note text.
+ * backlinks, and on wide screens an outline column. Opens in Read mode, or in
+ * Edit when this device holds an unsaved draft of the note. Read never changes
+ * or sends back the note text; Edit (batch 6, lazy-loaded) saves through the
+ * save flow.
  */
 export function NoteScreen({
   id,
@@ -63,12 +84,22 @@ export function NoteScreen({
   heading,
   focusOnOpen = false,
   onFocused,
+  tags = NO_TAGS,
+  onStatus,
 }: NoteScreenProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [mode, setMode] = useState<NoteMode>('read');
   const [missingTitle, setMissingTitle] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [restored, setRestored] = useState<Draft | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const online = useOnline();
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
@@ -80,6 +111,13 @@ export function NoteScreen({
       (note) => {
         if (ctl.signal.aborted) return;
         setLoad({ state: 'ready', note });
+        // A draft of this note on this device opens in Edit, offered for saving.
+        const storage = defaultStorage();
+        const draft = storage ? classifyDraft(storage, note) : { kind: 'none' as const };
+        if (draft.kind === 'restore') {
+          setRestored(draft.draft);
+          setMode('edit');
+        }
         onLoaded?.(note);
       },
       (err: unknown) => {
@@ -93,6 +131,25 @@ export function NoteScreen({
   }, [api, id, attempt]);
 
   const note = load.state === 'ready' ? load.note : null;
+
+  // Back to Read with the editor's text; once the save on the way out settles,
+  // reload the note quietly so Read and a later Edit start from the server's rev.
+  const exitEditor = useCallback(
+    (text: string, saved: Promise<void>) => {
+      setRestored(null);
+      setMode('read');
+      setLoad((l) => (l.state === 'ready' ? { state: 'ready', note: { ...l.note, text } } : l));
+      void saved
+        .then(() => api.getNote(id))
+        .then(
+          (fresh) => {
+            if (alive.current) setLoad({ state: 'ready', note: fresh });
+          },
+          () => undefined,
+        );
+    },
+    [api, id],
+  );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
 
   // `?h=<n>` opens the file at its nth heading; otherwise a heading node opens
@@ -207,54 +264,86 @@ export function NoteScreen({
     }
   }
   const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();
+  const header = (actions: ReactNode) => (
+    <NoteHeader
+      type={fileNode.type}
+      title={title}
+      aliases={fileNode.aliases}
+      created={doc.created}
+      parent={parentOf(doc.parent, lookup)}
+      backlinkCount={note.backlinks.length}
+      fileTags={doc.fileTags}
+      actions={actions}
+    />
+  );
+  // Edit needs a connection (offline edits arrive with the queue, batch 11),
+  // except to look at a draft this device already holds.
+  const editing = mode === 'edit' && (online || restored !== null);
 
   return (
     <OrgProvider
       lookup={lookup}
       actions={{ onMissingRoam: setMissingTitle, onMissingId: () => setToast(NOTE_NOT_FOUND) }}
     >
-      <div
-        data-note={note.type}
-        className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
-      >
-        <article ref={article} className="min-w-0">
-          <NoteHeader
-            type={fileNode.type}
-            title={title}
-            aliases={fileNode.aliases}
-            created={doc.created}
-            parent={parentOf(doc.parent, lookup)}
-            backlinkCount={note.backlinks.length}
-            fileTags={doc.fileTags}
-            actions={<ReadEditToggle mode={mode} onChange={setMode} />}
-          />
-          {mode === 'read' ? (
-            <div data-note-body className="type-body text-ink">
-              <OrgBlocks blocks={doc.blocks} replace={replace} />
-              {mocEmpty}
-            </div>
-          ) : (
-            <EmptyState
-              message="Editing arrives in a later build."
-              detail={
-                online ? 'Switch back to Read to keep reading.' : 'Editing needs a connection'
-              }
-              action={<Button onClick={() => setMode('read')}>Back to Read</Button>}
-            />
-          )}
-        </article>
-        <aside
-          aria-label="About this note"
-          className="mt-10 lg:sticky lg:top-24 lg:mt-0 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto"
+      {editing ? (
+        <Suspense
+          fallback={
+            <p role="status" className="type-ui text-muted">
+              Loading editor…
+            </p>
+          }
         >
-          {outline.length > 0 && (
-            <div className="hidden lg:block">
-              <Outline headings={outline} onJump={jump} />
-            </div>
-          )}
-          <Backlinks rows={note.backlinks} onOpen={onOpen} />
-        </aside>
-      </div>
+          <EditorScreen
+            note={note}
+            api={api}
+            tags={tags}
+            restored={restored}
+            header={(exit) =>
+              header(
+                <ReadEditToggle
+                  mode="edit"
+                  onChange={(m) => (m === 'read' ? exit() : undefined)}
+                />,
+              )
+            }
+            backlinks={<Backlinks rows={note.backlinks} onOpen={onOpen} />}
+            onExit={exitEditor}
+            {...(onStatus ? { onStatus } : {})}
+          />
+        </Suspense>
+      ) : (
+        <div
+          data-note={note.type}
+          className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
+        >
+          <article ref={article} className="min-w-0">
+            {header(<ReadEditToggle mode={mode} onChange={setMode} />)}
+            {mode === 'read' ? (
+              <div data-note-body className="type-body text-ink">
+                <OrgBlocks blocks={doc.blocks} replace={replace} />
+                {mocEmpty}
+              </div>
+            ) : (
+              <EmptyState
+                message="Editing needs a connection"
+                detail="Adding to today's journal instead arrives in a later build."
+                action={<Button onClick={() => setMode('read')}>Back to Read</Button>}
+              />
+            )}
+          </article>
+          <aside
+            aria-label="About this note"
+            className="mt-10 lg:sticky lg:top-24 lg:mt-0 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto"
+          >
+            {outline.length > 0 && (
+              <div className="hidden lg:block">
+                <Outline headings={outline} onJump={jump} />
+              </div>
+            )}
+            <Backlinks rows={note.backlinks} onOpen={onOpen} />
+          </aside>
+        </div>
+      )}
       <MissingLinkSheet
         title={missingTitle}
         online={online}

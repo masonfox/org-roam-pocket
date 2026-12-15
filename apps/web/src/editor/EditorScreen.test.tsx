@@ -1,0 +1,309 @@
+/** @vitest-environment jsdom */
+/**
+ * The editor screen in the app (tasks 6.3, 6.4 and 6.6; AC3, AC10, AC11,
+ * AC13, AC14, AC15, AC18) against the REAL API over a temporary fixture remote.
+ */
+import { EditorView } from '@codemirror/view';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { commitInfo } from '../../../api/test/bare-remote';
+import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
+import { App } from '../App';
+import { installDialogPolyfill } from '../test-utils';
+import { ThemeProvider } from '../theme/ThemeProvider';
+import { readDraft, writeDraft } from './drafts';
+import { CONFLICT_PLACEHOLDER } from './EditorScreen';
+
+/** A controllable `window.visualViewport` (jsdom has none). */
+class FakeVisualViewport extends EventTarget {
+  height = 800;
+  offsetTop = 0;
+  set(height: number) {
+    this.height = height;
+    this.dispatchEvent(new Event('resize'));
+  }
+}
+
+let fx: FixtureApi;
+let vv: FakeVisualViewport;
+let restoreDialog: () => void;
+let wide = true;
+
+beforeAll(async () => {
+  fx = await startFixtureApi(READ_VIEW);
+  // jsdom has no layout: CodeMirror measures ranges when scrolling the cursor into view.
+  const rect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => rect() as DOMRect;
+});
+afterAll(async () => {
+  await fx.close();
+});
+beforeEach(() => {
+  localStorage.clear();
+  fx.calls.length = 0;
+  wide = true;
+  vv = new FakeVisualViewport();
+  Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('min-width: 1024px') ? wide : false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+  })) as unknown as typeof window.matchMedia;
+  restoreDialog = installDialogPolyfill();
+});
+afterEach(() => {
+  cleanup();
+  restoreDialog();
+  window.location.hash = '';
+});
+
+const WAIT = { timeout: 20_000 };
+
+async function openNote(title: string) {
+  act(() => {
+    window.location.hash = `#/note/${encodeURIComponent(fx.idOf(title))}`;
+  });
+  render(
+    <ThemeProvider>
+      <App api={fx.api} />
+    </ThemeProvider>,
+  );
+  await screen.findByRole('heading', { level: 1, name: title }, WAIT);
+}
+
+async function openEditor(title: string): Promise<EditorView> {
+  await openNote(title);
+  await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+  return editorView();
+}
+
+async function editorView(): Promise<EditorView> {
+  const content = await screen.findByRole('textbox', { name: 'Note text' }, WAIT);
+  const view = EditorView.findFromDOM(content);
+  if (!view) throw new Error('no editor');
+  return view;
+}
+
+function typeAt(view: EditorView, pos: number, text: string) {
+  act(() => {
+    view.dispatch({ changes: { from: pos, insert: text }, userEvent: 'input.type' });
+  });
+}
+
+const posts = () => fx.calls.filter((c) => c.method === 'POST');
+
+describe('editor screen', () => {
+  it('shows raw tags and drawers', async () => {
+    const view = await openEditor('Compost basics');
+    const text = view.state.doc.toString();
+    expect(text.startsWith(':PROPERTIES:\n:ID:')).toBe(true);
+    expect(view.contentDOM.textContent).toContain('#+filetags: :garden:soil:');
+    expect(view.contentDOM.textContent).toContain(':PROPERTIES:');
+    expect(screen.getByText('ID locked')).toBeTruthy();
+    // No chips in Edit: tags are text.
+    expect(document.querySelector('[data-editor-screen] [data-chip]')).toBeNull();
+  });
+
+  it('wide layout: toolbar, outline, backlinks', async () => {
+    await openEditor('Compost basics');
+    const toolbar = screen.getByRole('toolbar', { name: 'Formatting' });
+    expect(
+      within(toolbar)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual([
+      'Insert link',
+      'Heading level down',
+      'Heading level up',
+      'New sibling heading',
+      'List item',
+      'Toggle TODO',
+      'Add tag',
+    ]);
+    const aside = screen.getByRole('complementary', { name: 'About this note' });
+    expect(within(aside).getByRole('navigation', { name: 'Outline' })).toBeTruthy();
+    expect(within(aside).getByText(/Linked from/u)).toBeTruthy();
+    expect(aside.className).toContain('lg:block');
+  });
+
+  it('outline click moves the cursor to the heading', async () => {
+    const view = await openEditor('Compost basics');
+    const outline = screen.getByRole('navigation', { name: 'Outline' });
+    const first = within(outline).getAllByRole('button')[0]!;
+    await userEvent.click(first);
+    const line = view.state.doc.lineAt(view.state.selection.main.head);
+    expect(line.text.startsWith('*')).toBe(true);
+    expect(line.text).toContain(first.textContent ?? '');
+  });
+
+  it('shortcuts: Mod-k opens the link placeholder; Alt-ArrowRight demotes a heading', async () => {
+    const view = await openEditor('Compost basics');
+    const heading = view.state.doc.toString().indexOf('\n* ') + 1;
+    act(() => {
+      view.dispatch({ selection: { anchor: heading + 3 } });
+    });
+    fireEvent.keyDown(view.contentDOM, { key: 'ArrowRight', altKey: true });
+    expect(view.state.doc.lineAt(heading).text.startsWith('** ')).toBe(true);
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    expect(await screen.findByText('Link picker arrives in batch 7')).toBeTruthy();
+  });
+
+  it('link button opens placeholder', async () => {
+    await openEditor('Compost basics');
+    await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    expect(await screen.findByText('Link picker arrives in batch 7')).toBeTruthy();
+  });
+
+  it('typing [[ opens placeholder with query', async () => {
+    const view = await openEditor('Compost basics');
+    const at = view.state.doc.length;
+    act(() => {
+      const insert = () =>
+        view.state.update({
+          changes: { from: at, insert: '[[comp' },
+          selection: { anchor: at + 6 },
+          userEvent: 'input.type',
+        });
+      const handled = view.state
+        .facet(EditorView.inputHandler)
+        .some((h) => h(view, at, at, '[[comp', insert));
+      if (!handled) view.dispatch(insert());
+    });
+    expect(await screen.findByText('Link picker arrives in batch 7')).toBeTruthy();
+    expect(screen.getByTestId('link-query').textContent).toBe('comp');
+    expect(view.state.doc.toString().endsWith('[[comp')).toBe(true);
+  });
+
+  it('tag prompt suggests existing tags and appends the pick to the heading', async () => {
+    const view = await openEditor('Compost basics');
+    const heading = view.state.doc.toString().indexOf('\n* ') + 1;
+    act(() => {
+      view.dispatch({ selection: { anchor: heading + 2 } });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    const dialog = await screen.findByRole('dialog');
+    // Tags from the index snapshot are offered.
+    expect(within(dialog).getByRole('button', { name: /person/u })).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: /person/u }));
+    expect(view.state.doc.lineAt(heading).text).toMatch(/:person:$/u);
+  });
+
+  it('keyboard open uses accessory bar', async () => {
+    wide = false;
+    const view = await openEditor('Compost basics');
+    expect(document.querySelector('[data-inline-toolbar]')).not.toBeNull();
+    act(() => {
+      view.focus();
+      view.contentDOM.dispatchEvent(new FocusEvent('focus'));
+      vv.set(464);
+    });
+    const bar = await waitFor(() => {
+      const el = document.querySelector('[data-accessory-bar]');
+      if (!el) throw new Error('no bar');
+      return el as HTMLElement;
+    });
+    expect(bar.style.bottom).toBe('336px');
+    expect(document.querySelector('[data-inline-toolbar]')).toBeNull();
+  });
+
+  it('Done saves and returns to Read', async () => {
+    const view = await openEditor('Raised bed layout');
+    const before = await fx.remoteHead();
+    typeAt(view, view.state.doc.length, '\nA line typed in the editor.\n');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(
+      () =>
+        expect((screen.getByRole('radio', { name: 'Read' }) as HTMLInputElement).checked).toBe(
+          true,
+        ),
+      WAIT,
+    );
+    expect(await screen.findByText('A line typed in the editor.')).toBeTruthy();
+    await waitFor(async () => expect(await fx.remoteHead()).not.toBe(before), WAIT);
+    const info = await commitInfo(fx.remote, await fx.remoteHead());
+    expect(info.subject).toMatch(/^#pocket: UPDATE/u);
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]!.url).toMatch(/\/api\/notes\/[^/]+\/save$/u);
+  });
+
+  it('spec: restore after reload offers Save and Discard', async () => {
+    const note = await fx.api.getNote(fx.idOf('Seed starting indoors'));
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: `${note.text}A draft line from before the reload.\n`,
+      updatedAt: Date.now() - 60_000,
+    });
+    await openNote('Seed starting indoors');
+    // Opens in Edit with the draft text and the banner.
+    const view = await editorView();
+    expect((screen.getByRole('radio', { name: 'Edit' }) as HTMLInputElement).checked).toBe(true);
+    expect(view.state.doc.toString()).toContain('A draft line from before the reload.');
+    const banner = screen.getByRole('region', { name: 'Unsaved changes' });
+    expect(within(banner).getByText(/^Unsaved changes from /u)).toBeTruthy();
+    expect(within(banner).getByRole('button', { name: 'Save' })).toBeTruthy();
+    // No save until the user chooses.
+    expect(posts()).toHaveLength(0);
+    await userEvent.click(within(banner).getByRole('button', { name: 'Discard' }));
+    expect(view.state.doc.toString()).toBe(note.text);
+    expect(readDraft(localStorage, note.id)).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('identical draft deleted silently', async () => {
+    const note = await fx.api.getNote(fx.idOf('Pat Sample'));
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: note.text,
+      updatedAt: Date.now(),
+    });
+    await openNote('Pat Sample');
+    expect((screen.getByRole('radio', { name: 'Read' }) as HTMLInputElement).checked).toBe(true);
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+
+  it('spec: overlapping upstream change → Conflict placeholder, read-only', async () => {
+    const view = await openEditor('A Sample Garden Book');
+    const note = await fx.api.getNote(fx.idOf('A Sample Garden Book'));
+    // Emacs rewrites the last line of the note at the same time.
+    const lines = note.text.split('\n');
+    const last = lines.length - 2;
+    const emacs = [...lines];
+    emacs[last] = 'Changed in Emacs.';
+    await fx.remote.emacs.commit(note.file, emacs.join('\n'));
+    // The editor changes the same line.
+    const line = view.state.doc.line(last + 1);
+    act(() => {
+      view.dispatch({
+        changes: { from: line.from, to: line.to, insert: 'Changed in the pocket.' },
+        userEvent: 'input.type',
+      });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    // Done stays in Edit on a conflict: placeholder, Conflict status, read-only.
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER, {}, WAIT)).toBeTruthy();
+    expect(screen.getAllByText('Conflict').length).toBeGreaterThan(0);
+    expect(view.state.facet(EditorView.editable)).toBe(false);
+    const draft = readDraft(localStorage, note.id);
+    expect(draft?.conflictId).toBeTruthy();
+    // Reopening offers the kept draft read-only with the placeholder.
+    cleanup();
+    await openNote('A Sample Garden Book');
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER, {}, WAIT)).toBeTruthy();
+    const again = await editorView();
+    expect(again.state.facet(EditorView.editable)).toBe(false);
+  });
+});

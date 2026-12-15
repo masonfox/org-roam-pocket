@@ -417,6 +417,8 @@ export interface SaveFlow extends SaveFlowState {
   leave(): Promise<void>;
   restoreDraft(note?: { id: string; text: string }): DraftRestore;
   discardDraft(): void;
+  /** The state right now (not the last rendered one). */
+  current(): SaveFlowState;
 }
 
 /**
@@ -471,6 +473,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
       leave: () => controller.leave(),
       restoreDraft: (n?: { id: string; text: string }) => controller.restoreDraft(n),
       discardDraft: () => controller.discardDraft(),
+      current: () => controller.getState(),
     }),
     [state, controller],
   );

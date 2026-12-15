@@ -14,8 +14,8 @@ export interface EditorSetupOptions {
   onSave?: () => void;
   /** Every document change (draft, idle timer). */
   onChange?: (text: string) => void;
-  /** The editor refuses every edit (after a conflict). */
-  readOnly?: boolean;
+  /** More extensions (for example a compartment for read-only after a conflict). */
+  extra?: Extension;
 }
 
 /**
@@ -48,14 +48,14 @@ const editorTheme = EditorView.theme({
   '.cm-cursor': { borderLeftColor: 'var(--ink)' },
 });
 
+const noop = (): void => undefined;
+
 /**
  * Every extension the editor uses, in one place, so the app and the
  * byte-preservation test (6.5) run the same set. Nothing here rewrites text:
  * the line separator is `\n` only, so CRLF and lone-LF lines, trailing
  * whitespace and a missing final newline survive byte for byte.
  */
-const noop = (): void => undefined;
-
 export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
   const onLink = opts.onLink ?? noop;
   return [
@@ -71,8 +71,7 @@ export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
     EditorView.lineWrapping,
     editorTheme,
     EditorView.contentAttributes.of({ 'aria-label': 'Note text', autocapitalize: 'sentences' }),
-    EditorState.readOnly.of(opts.readOnly ?? false),
-    EditorView.editable.of(!(opts.readOnly ?? false)),
+    opts.extra ?? [],
     EditorView.updateListener.of((u) => {
       if (u.docChanged) opts.onChange?.(u.state.doc.toString());
     }),
