@@ -30,6 +30,7 @@ let fx: FixtureApi;
 let vv: FakeVisualViewport;
 let restoreDialog: () => void;
 let wide = true;
+let coarse = false;
 
 beforeAll(async () => {
   fx = await startFixtureApi(READ_VIEW);
@@ -45,11 +46,16 @@ beforeEach(() => {
   localStorage.clear();
   fx.calls.length = 0;
   wide = true;
+  coarse = false;
   vv = new FakeVisualViewport();
   Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
   Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
   window.matchMedia = ((query: string) => ({
-    matches: query.includes('min-width: 1024px') ? wide : false,
+    matches: query.includes('min-width: 1024px')
+      ? wide
+      : query.includes('pointer: coarse')
+        ? coarse
+        : false,
     media: query,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
@@ -211,6 +217,31 @@ describe('editor screen', () => {
     });
     expect(bar.style.bottom).toBe('336px');
     expect(document.querySelector('[data-inline-toolbar]')).toBeNull();
+  });
+
+  it('C22: a hardware keyboard on a touch device can Tab into the accessory bar and Escape back', async () => {
+    wide = false;
+    coarse = true;
+    const view = await openEditor('Compost basics');
+    act(() => view.focus());
+    const bar = await waitFor(() => {
+      const el = document.querySelector('[data-accessory-bar]');
+      if (!el) throw new Error('no bar');
+      return el as HTMLElement;
+    });
+    await userEvent.tab();
+    const first = within(bar).getAllByRole('button')[0]!;
+    expect(document.activeElement).toBe(first);
+    // Focus moved into the bar: it stays.
+    expect(document.querySelector('[data-accessory-bar]')).toBe(bar);
+    await userEvent.tab();
+    expect(bar.contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(view.hasFocus).toBe(true);
+    expect(document.querySelector('[data-accessory-bar]')).not.toBeNull();
+    // Focus leaving both: the bar goes.
+    act(() => (document.activeElement as HTMLElement).blur());
+    await waitFor(() => expect(document.querySelector('[data-accessory-bar]')).toBeNull());
   });
 
   it('Done saves and returns to Read', async () => {

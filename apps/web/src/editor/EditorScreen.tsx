@@ -104,7 +104,9 @@ export default function EditorScreen({
   const view = useRef<EditorView | null>(null);
   const [linkQuery, setLinkQuery] = useState<string | null>(null);
   const [tagOpen, setTagOpen] = useState(false);
+  /** Focus is in the editor text or in the accessory bar (C22). */
   const [focused, setFocused] = useState(false);
+  const barHost = useRef<HTMLDivElement>(null);
   // A conflict draft gets the conflict placeholder only: no Save or Discard
   // (it stays read-only until the conflict view, batch 10).
   const [banner, setBanner] = useState<Draft | null>(
@@ -193,7 +195,12 @@ export default function EditorScreen({
     });
     view.current = v;
     const onFocus = () => setFocused(true);
-    const onBlur = () => setFocused(false);
+    // Tabbing from the text into the accessory bar keeps the bar (C22).
+    const onBlur = (e: FocusEvent) => {
+      const to = e.relatedTarget;
+      if (to instanceof Node && barHost.current?.contains(to)) return;
+      setFocused(false);
+    };
     v.contentDOM.addEventListener('focus', onFocus);
     v.contentDOM.addEventListener('blur', onBlur);
     return () => {
@@ -384,6 +391,27 @@ export default function EditorScreen({
               : undefined
           }
         />
+        {/* Placed right after the text (it is fixed above the keyboard), so Tab
+            from the text reaches it next; Escape goes back to the text (C22). */}
+        {showBar && (
+          <div
+            ref={barHost}
+            onBlur={(e) => {
+              const to = e.relatedTarget;
+              const inside =
+                to instanceof Node &&
+                (barHost.current?.contains(to) === true || view.current?.contentDOM === to);
+              if (!inside) setFocused(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return;
+              e.preventDefault();
+              view.current?.focus();
+            }}
+          >
+            <AccessoryBar onAction={onAction} />
+          </div>
+        )}
       </article>
       <aside
         aria-label="About this note"
@@ -392,7 +420,6 @@ export default function EditorScreen({
         {outline.length > 0 && <Outline headings={outline} onJump={jump} />}
         {backlinks}
       </aside>
-      {showBar && <AccessoryBar onAction={onAction} />}
       {/* Both sheets close when the editor turns read-only (a conflict). */}
       <LinkPlaceholder
         open={linkQuery !== null && !flow.readOnly}
