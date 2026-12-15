@@ -282,6 +282,37 @@ describe('link picker sheet (task 7.1)', () => {
     expect(results.scrollTop).toBe(0);
   });
 
+  it('returning to an earlier query, type or an empty field makes the first row active again', async () => {
+    const { field, onPick } = open();
+    const first = () => {
+      expect(field.getAttribute('aria-activedescendant')).toBe(options()[0]!.id);
+      expect(options()[0]!.getAttribute('aria-selected')).toBe('true');
+    };
+    await userEvent.type(field, 'o');
+    const firstTitle = titlesOf()[0];
+    expect(options().length).toBeGreaterThan(2);
+    // Wrap to the last row, refine, then go back to the same query.
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(options().at(-1)!.getAttribute('aria-selected')).toBe('true');
+    await userEvent.type(field, 'r');
+    await userEvent.type(field, '{Backspace}');
+    first();
+    // Away to another type and back to All.
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    await userEvent.click(screen.getByRole('button', { name: 'People' }));
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    first();
+    // Clearing the field and typing the same query again.
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    await userEvent.type(field, 'o');
+    first();
+    // Enter picks the visible first row, not the one that was active before.
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const picked = PICKER_NODES.find((n) => n.title === firstTitle)!;
+    expect(onPick).toHaveBeenCalledWith({ id: picked.id, description: picked.title });
+  });
+
   it('Enter and arrows during an IME composition are left to the composition', async () => {
     const { field, onPick } = open();
     await userEvent.type(field, 'o');

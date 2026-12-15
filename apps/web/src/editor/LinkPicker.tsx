@@ -155,6 +155,14 @@ function PickerBody({
   const results = useRef<HTMLDivElement>(null);
   const q = query.trim();
   const key = `${filter}\u0000${q}`;
+  // Every change of query or type (back to an earlier one, or clearing the
+  // field, too) makes the first row active again, as the results scroll back
+  // to the top below: Enter never picks a row scrolled out of sight.
+  const [activeFor, setActiveFor] = useState(key);
+  if (activeFor !== key) {
+    setActiveFor(key);
+    setActive({ key, i: 0 });
+  }
 
   const result = useMemo(
     () => (nodes ? pickerResults(nodes, q, filter) : { rows: [], allCount: 0 }),
@@ -243,7 +251,8 @@ function PickerBody({
     const row = document.getElementById(`${id}-opt-${activeIx}`);
     if (list && row) revealRow(list, row);
   }, [activeIx, id]);
-  // A new query or type starts at the top, where the active (first) row is.
+  // A new query or type starts at the top, where the active (first) row is
+  // (the active index is reset with it, above).
   useLayoutEffect(() => {
     if (results.current) results.current.scrollTop = 0;
   }, [key]);
