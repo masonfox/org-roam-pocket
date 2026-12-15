@@ -504,3 +504,66 @@ check is removed.
 | ---------- | -------------------- | ------- | ----- |
 | 2026-12-14 | Implementer (Step A) | Proceed | Plan, ACs, test plan, review-mode confinement, `--lan` and draft designs above; no blocking product question. |
 | 2026-12-14 | Coordinator (dev bot) | Proceed | Joint proceed decision on reviewed revision 91e4811. Requirements: the R3 checklist lists every open item (1 to 18, with 18 expanded into its individual batch 4/5 questions) as question + current behaviour + where to look, plus a "what was NOT verified by an agent" section; the review banner also prints the temp root path and `git -C <bare> log` to confirm where saves landed; `npm run dev:fixtures` stays read-only exactly as today. |
+
+## Review fixes C03 and C07: Mason's decisions (2026-12-14) and plan
+
+The batch 6 multi-review (35 clusters, `.multi-review/mr-b6-204058/`, local only) left six open
+items. Mason decided the two blocking ones (C03, C07) on 2026-12-14. This section records those
+decisions as given and the plan that implements them. (It is appended here, the batch 6 decision
+record, rather than to `decision.md`, which holds batches 1 to 4.)
+
+### C03 overlapping edits (decision)
+
+When the remote change (from Emacs, merged in by the server) and the user's typed change
+overlap, they are never joined. Before this fix `foldRemote` mapped one through the other, so
+`red -> blue` upstream and `red -> green` typed during the save gave `gblueen`, which the next save
+committed on the adopted base without a stale-base check. Now **any overlap is a Conflict**:
+
+- the draft is kept intact (the editor text as typed, nothing folded in);
+- the existing conflict placeholder shows (the full conflict view is batch 10);
+- nothing is committed.
+
+The existing 409 path is reused. Changes that do not overlap still merge automatically, as
+before. No save may commit text built from an overlap without a stale-base check.
+
+### C07 unpushed saves across reload (decision)
+
+A save that was committed but not pushed (202, Not synced), or whose commit could not be
+verified, must survive a reload:
+
+- the pending state is stored with the draft;
+- on reload the draft is restored and marked **Not synced**; it is never deleted as "identical";
+- it is not retried silently after the reload. It waits for an explicit Save or the next normal
+  save trigger (idle after typing, Done, leaving).
+
+### Plan
+
+- **C03** (`useSaveFlow.ts`). `foldRemote(sent, server, current)` returns `null` when the server's
+  changes (sent -> server) and the local changes (sent -> current) overlap. Overlap is judged by
+  **line**, the unit the server's `git merge-file` uses: each change covers the lines of `sent` it
+  touches (an insertion covers the line it is inserted in), and two changes overlap when they
+  share a line. So two edits on one line are a conflict even if the characters differ, and edits on
+  different lines (adjacent ones included) still merge. On `null`, `foldIn` (after a 200 or 202
+  whose refresh serves the commit, and in `verify` before a later save) folds nothing and keeps
+  the base it had before the save. It enters the same state a 409 does: status Conflict,
+  read-only, the draft written with a `conflictId`, no further save. The conflict has no server
+  conflict record, so its id is `local:<rev>` (batch 10's conflict view must accept it; open
+  item). The `foldRemote` test "a server insertion inside text deleted locally" is now a conflict
+  (the deletion and the insertion share a line).
+- **C07** (`drafts.ts`, `useSaveFlow.ts`). Two optional draft fields, readable by older code
+  (still `v: 1`): `notSynced: true` while a retry is owed (any Not synced), and
+  `unverified: { rev, sent }` while a commit made by this flow has not been served by a refresh.
+  `classifyDraft` never deletes a draft carrying either as identical. `adoptDraft` restores both:
+  status Not synced with "This change was saved on this device but not synced. Save sends it
+  again." (wording open item); the next save refreshes first when `unverified` is set. The
+  restored draft stays idle: no idle save, no `online` retry, until typing, Save, Done or leaving
+  (leaving retries a restored pending draft; it does not send an ordinary untouched restored
+  draft, as before).
+- **C18** (cheap). Leaving does not repeat a save that has just failed when nothing was typed
+  since (Done ending in 202, 403 or offline, then unmount). The draft is still flushed, and
+  `online`, Done and idle after typing still retry.
+- **C21** (cheap, partly). The controller reports every status change to the app itself, so a
+  save started on the way out (Back) still updates the global status when it ends. Aggregating
+  status across notes (another clean editor resets it to Saved) is left to batch 10's sync state
+  machine (open item).
+- **C22**, flaky tests: decided after investigating; outcomes in the PR report.
