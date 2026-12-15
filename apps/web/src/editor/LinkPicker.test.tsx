@@ -184,6 +184,18 @@ describe('link picker sheet (task 7.1)', () => {
     expect(onPick).toHaveBeenCalledWith({ id: picked.id, description: picked.title });
   });
 
+  it('Enter and arrows during an IME composition are left to the composition', async () => {
+    const { field, onPick } = open();
+    await userEvent.type(field, 'o');
+    fireEvent.keyDown(field, { key: 'ArrowDown', isComposing: true });
+    expect(options()[0]!.getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onPick).toHaveBeenCalledOnce();
+  });
+
   it('Escape cancels without picking', async () => {
     const { onPick, onClose } = open();
     const dialog = screen.getByRole('dialog', { name: 'Insert link' });

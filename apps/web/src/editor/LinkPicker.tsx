@@ -182,6 +182,8 @@ function PickerBody({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // An IME composition (Japanese, Chinese, …) owns Enter and the arrows.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (rows.length === 0) return;
       e.preventDefault();
