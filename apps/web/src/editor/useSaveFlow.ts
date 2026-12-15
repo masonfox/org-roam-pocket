@@ -135,6 +135,12 @@ export interface SaveFlowDeps {
    * annotation, outside undo history). `text` is the editor text afterwards.
    */
   applyRemote: (changes: ChangeSet, text: string) => void;
+  /**
+   * Told of every status change, by the controller itself: also after the
+   * editor unmounted, so a save started on the way out (Back) still reports
+   * how it ended (C21).
+   */
+  onStatus?: (status: SyncStatus, message: string | null) => void;
 }
 
 export interface SaveControllerOptions extends SaveFlowDeps {
@@ -198,7 +204,12 @@ export class SaveController {
   private readonly listeners = new Set<() => void>();
 
   constructor(opts: SaveControllerOptions) {
-    this.deps = { api: opts.api, getText: opts.getText, applyRemote: opts.applyRemote };
+    this.deps = {
+      api: opts.api,
+      getText: opts.getText,
+      applyRemote: opts.applyRemote,
+      ...(opts.onStatus ? { onStatus: opts.onStatus } : {}),
+    };
     this.note = opts.note;
     this.now = opts.now ?? Date.now;
     this.storage = opts.storage === undefined ? defaultStorage() : opts.storage;
@@ -229,8 +240,13 @@ export class SaveController {
     return () => this.listeners.delete(fn);
   };
   private set(next: Partial<SaveFlowState>): void {
+    const before = this.state;
     this.state = { ...this.state, ...next };
     for (const fn of [...this.listeners]) fn();
+    const { status, message } = this.state;
+    if (status !== before.status || message !== before.message) {
+      this.deps.onStatus?.(status, message);
+    }
   }
 
   /** True when there is something to send. */
@@ -625,7 +641,7 @@ export interface SaveFlow extends SaveFlowState {
  * `pagehide` (leave), `online` (retry), and leaves on unmount.
  */
 export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
-  const { note, now, storage, device, api, getText, applyRemote } = opts;
+  const { note, now, storage, device, api, getText, applyRemote, onStatus } = opts;
   const controller = useMemo(
     () =>
       new SaveController({
@@ -633,6 +649,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
         api,
         getText,
         applyRemote,
+        ...(onStatus ? { onStatus } : {}),
         ...(now ? { now } : {}),
         ...(storage === undefined ? {} : { storage }),
         ...(device ? { device } : {}),
@@ -642,7 +659,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
     [note.id],
   );
   useLayoutEffect(() => {
-    controller.setDeps({ api, getText, applyRemote });
+    controller.setDeps({ api, getText, applyRemote, ...(onStatus ? { onStatus } : {}) });
   });
 
   useEffect(() => {

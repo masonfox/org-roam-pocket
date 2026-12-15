@@ -401,4 +401,27 @@ describe('leaving while a save is in flight (the editor is gone)', () => {
     expect((await fx.api.getNote(note.id)).text).toBe(second);
     expect(readDraft(localStorage, note.id)).toBeNull();
   });
+
+  it('C21: the app status follows a save that ends after Back (not stuck at Saving)', async () => {
+    const held = heldSaves();
+    const view = await openEditor('Compost basics', held.api);
+    typeAt(view, view.state.doc.length, 'Typed before Back.\n');
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(held.sent).toHaveLength(1), WAIT);
+    const statuses = () =>
+      [...document.querySelectorAll('[data-status]')].map((e) => e.getAttribute('data-status'));
+    await waitFor(() => expect(statuses()).toContain('saving'), WAIT);
+    // Back: the editor unmounts while its save is in flight; the app stays.
+    act(() => {
+      window.location.hash = '#/';
+    });
+    await waitFor(
+      () => expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull(),
+      WAIT,
+    );
+    await held.release(true);
+    await held.idle();
+    await waitFor(() => expect(statuses()).not.toContain('saving'), WAIT);
+    expect(statuses()).toContain('saved');
+  });
 });

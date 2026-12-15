@@ -139,15 +139,19 @@ export default function EditorScreen({
     note: { id: note.id, file: note.file, rev: note.rev, text: note.text },
     getText,
     applyRemote,
+    ...(onStatus ? { onStatus } : {}),
   });
   const flowRef = useRef(flow);
   useLayoutEffect(() => {
     flowRef.current = flow;
   });
 
+  // The status as this editor opens; later changes are reported by the save
+  // flow itself, also once the editor is gone (a save started by Back, C21).
   useEffect(() => {
-    onStatus?.(flow.status, flow.message);
-  }, [flow.status, flow.message, onStatus]);
+    const now = flowRef.current.current();
+    onStatus?.(now.status, now.message);
+  }, [onStatus]);
 
   // The restored draft is decided by the note screen (against the server's
   // text); the controller takes it as is.
