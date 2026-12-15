@@ -116,6 +116,22 @@ export function foldRemote(sent: string, server: string, current: string): FoldR
 
 // --- the controller ----------------------------------------------------------
 
+/** The same draft: every field but `updatedAt`. */
+function sameDraft(a: Draft, b: Draft): boolean {
+  return (
+    a.v === b.v &&
+    a.noteId === b.noteId &&
+    a.file === b.file &&
+    a.baseRev === b.baseRev &&
+    a.baseText === b.baseText &&
+    a.text === b.text &&
+    a.conflictId === b.conflictId &&
+    a.notSynced === b.notSynced &&
+    a.unverified?.rev === b.unverified?.rev &&
+    a.unverified?.sent === b.unverified?.sent
+  );
+}
+
 /** The note as the editor opened it. */
 export interface SaveFlowNote {
   id: string;
@@ -556,19 +572,13 @@ export class SaveController {
   /**
    * Deletes the stored draft only when it is absent or still the one this
    * controller last wrote: another tab, or the note reopened, may have stored
-   * a newer draft meanwhile (text alone does not tell; base and conflict too).
+   * a newer draft meanwhile (text alone does not tell: every field counts,
+   * the pending markers too).
    */
   private deleteOwnDraft(): void {
     const stored = readDraft(this.storage, this.note.id);
     const own = this.ownDraft;
-    if (
-      stored === null ||
-      (own !== null &&
-        stored.text === own.text &&
-        stored.baseRev === own.baseRev &&
-        stored.baseText === own.baseText &&
-        stored.conflictId === own.conflictId)
-    ) {
+    if (stored === null || (own !== null && sameDraft(stored, own))) {
       deleteDraft(this.storage, this.note.id);
       this.ownDraft = null;
     }

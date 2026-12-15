@@ -140,6 +140,31 @@ describe('a finished save and drafts written by others', () => {
     expect(readDraft(storage, NOTE.id)).toEqual(other);
   });
 
+  it("keeps another controller's draft with the same text whose save is still owed", async () => {
+    const storage = memoryStorage();
+    const TEXT_B = 'alpha\nbeta (B)\ngamma\n';
+    const a = editor(storage);
+    a.type(TEXT_B);
+    const doneA = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    // A's refresh is held while B saves the same text: 202, its refresh fails.
+    const b = editor(storage);
+    b.type(TEXT_B);
+    const doneB = b.ctl.saveNow();
+    b.saves[0]!.answer.resolve({ kind: 'not-synced', rev: 'r3', message: 'not pushed' });
+    await tick();
+    b.gets[0]!.reject(new TypeError('Failed to fetch'));
+    await doneB;
+    expect(readDraft(storage, NOTE.id)?.unverified?.rev).toBe('r3');
+    a.gets[0]!.resolve(a.fresh('r2', TEXT_B));
+    await doneA;
+    expect(readDraft(storage, NOTE.id)).toMatchObject({
+      notSynced: true,
+      unverified: { rev: 'r3', sent: TEXT_B },
+    });
+  });
+
   it('deletes its own draft after the save', async () => {
     const storage = memoryStorage();
     const a = editor(storage);
