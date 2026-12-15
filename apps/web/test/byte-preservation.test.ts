@@ -12,6 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fileIdLockRanges } from '../src/editor/id-lock';
@@ -114,6 +115,84 @@ function typeAt(text: string, pos: number): string {
   }
 }
 
+/** Runs `steps` in a real EditorView on `text` with the cursor at `cursor`. */
+function withView<T>(text: string, cursor: number, steps: (view: EditorView) => T): T {
+  const parent = document.createElement('div');
+  document.body.appendChild(parent);
+  const view = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: text,
+      selection: { anchor: cursor },
+      extensions: editorExtensions(),
+    }),
+  });
+  try {
+    return steps(view);
+  } finally {
+    view.destroy();
+    parent.remove();
+  }
+}
+
+const docOf = (view: EditorView) => view.state.doc.toString();
+
+/**
+ * Real commands on the target line: End then typing, Backspace, Delete at
+ * the line end (a join), paste over the line, and undo after each.
+ */
+function expectCommandsKeepBytes(text: string, t: { index: number; pos: number }) {
+  const lineStart = lines(text)
+    .slice(0, t.index)
+    .reduce((n, l) => n + l.length + 1, 0);
+  const typed = `${text.slice(0, t.pos)}${TYPED}${text.slice(t.pos)}`;
+  withView(text, lineStart, (view) => {
+    cursorLineEnd(view);
+    view.dispatch(view.state.replaceSelection(TYPED), { userEvent: 'input.type' });
+    expect(docOf(view)).toBe(typed);
+    undo(view);
+    expect(docOf(view)).toBe(text);
+  });
+  // Backspace at the line end removes text before the cursor only.
+  withView(text, lineStart, (view) => {
+    cursorLineEnd(view);
+    deleteCharBackward(view);
+    const doc = docOf(view);
+    const tail = text.slice(t.pos);
+    expect(doc.length).toBeLessThan(text.length);
+    expect(doc.endsWith(tail)).toBe(true);
+    expect(text.startsWith(doc.slice(0, doc.length - tail.length))).toBe(true);
+    undo(view);
+    expect(docOf(view)).toBe(text);
+  });
+  const ending = /^(\r\n|\n|\r)/.exec(text.slice(t.pos))?.[1];
+  if (ending) {
+    // A join that would glue the next line, a locked :PROPERTIES: line, to
+    // this one is refused by the ID lock.
+    const next = t.pos + ending.length;
+    const joined = fileIdLockRanges(text).some((l) => l.from === next)
+      ? text
+      : text.slice(0, t.pos) + text.slice(next);
+    withView(text, lineStart, (view) => {
+      cursorLineEnd(view);
+      deleteCharForward(view);
+      expect(docOf(view)).toBe(joined);
+      undo(view);
+      expect(docOf(view)).toBe(text);
+    });
+  }
+  // Paste over the line up to the editor's line end (after any \r): the ending
+  // stays. A comment line keeps a leading drawer file-level.
+  withView(text, lineStart, (view) => {
+    const lineEnd = view.state.doc.lineAt(lineStart).to;
+    view.dispatch({ selection: { anchor: lineStart, head: lineEnd } });
+    view.dispatch(view.state.replaceSelection('# P'), { userEvent: 'input.paste' });
+    expect(docOf(view)).toBe(`${text.slice(0, lineStart)}# P${text.slice(t.pos)}`);
+    undo(view);
+    expect(docOf(view)).toBe(text);
+  });
+}
+
 function expectOnlyLineChanged(original: string, edited: string, index: number) {
   const a = lines(original);
   const b = lines(edited);
@@ -155,6 +234,12 @@ describe('byte preservation (6.5)', () => {
         expectOnlyLineChanged(text, edited, t.index);
         expect(edited.slice(0, t.pos)).toBe(text.slice(0, t.pos));
         expect(edited.slice(t.pos + TYPED.length)).toBe(text.slice(t.pos));
+      });
+
+      it(`${name} (${v.name}): End, typing, Backspace, Delete, paste and undo keep every other byte`, () => {
+        const text = v.make(readFileSync(file, 'utf8'));
+        const t = target(text);
+        if (t) expectCommandsKeepBytes(text, t);
       });
     }
   }
