@@ -250,7 +250,11 @@ the decision records; nothing here is decided yet.
     nothing? _Now:_ turns it into a heading. _Look:_ Edit, cursor on body text, tap H+.
 18. **New sibling heading position.** After the current heading's whole subtree (children stay
     with their parent), or directly below the heading's own body as the spec words it?
-    _Now:_ after the subtree. _Look:_ Edit Compost basics, cursor on a heading with children, `*`.
+    _Now:_ after the subtree. _Look:_ Compost basics has no child headings, so add one first: in
+    Edit, on the blank line after the Ratios table (before `* TODO Turn the pile`), type
+    `** Child` and a body line below it. Put the cursor back on `* Ratios` and tap `*` (or
+    `⌘/Ctrl-Enter`): the new level-one heading comes after the child's body line, just before
+    `* TODO Turn the pile`.
 19. **List item button rules.** Empty line → `- `; list line → next item with the same indent and
     bullet; other text → prefixed with `- `. Right? _Look:_ Edit, `-` on each kind of line.
 20. **TODO keywords.** Only `TODO`/`DONE` cycle; custom `#+TODO:` sequences are ignored. Enough?
