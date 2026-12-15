@@ -161,6 +161,33 @@ Simulator, tap into the text so the on-screen keyboard opens.
         read-only; keyboard focus moves to that explanation, and **Back to Read** leaves it.
         Reopening the note, or switching to Edit again, shows the same read-only placeholder with
         no **Save** or **Discard** (the draft is kept until the batch 10 conflict view).
+  - [ ] **Overlap while a save is under way** (review fix C03): the two changes are never
+        joined into one line. Open **Raised bed layout** in Edit and run the Emacs command with
+        that file (`git -C <temp root>/emacs desktop-edit permanent/raised_beds.org`); it adds
+        `# edited in the Emacs clone` as a new last line. In dev tools → Network set throttling to
+        **Slow 3G** (so the save takes a few seconds). Change a word near the top and press
+        `⌘/Ctrl-S`. While the status still shows **Saving**, click at the very end of the note
+        (the empty line after the last line) and type a line of your own. When the save finishes
+        the status shows **Conflict**, the same placeholder appears, and the editor is read-only
+        and still shows exactly what you typed (no `# edited in the Emacs clone` line, nothing
+        mixed). `git -C <temp root>/notes.git log --oneline -3 main` shows your top-of-note change
+        as one `#pocket: UPDATE …` commit and nothing after it. Edits on different lines (for
+        example at the end of the last line of text, not on the empty line after it) still merge
+        as in "Disjoint change". Turn throttling off afterwards.
+- [ ] **Not synced survives a reload** (review fix C07): a save committed on the server but not
+      pushed keeps its draft. Open **Raised bed layout** in Edit and type something. In a second
+      terminal move the temporary remote away: `mv <temp root>/notes.git <temp root>/notes.git.away`
+      (PowerShell: `Rename-Item <temp root>\notes.git notes.git.away`). Press `⌘/Ctrl-S`: the
+      status shows **Not synced** with the server's sentence. Reload the page: the note opens in
+      Edit with your text, the status shows **Not synced** with "This change has not synced yet.
+      Save sends it again.", and the "Unsaved changes from …" banner offers **Save** and
+      **Discard** (before this fix the draft was deleted as "identical" and the note showed
+      Saved). Move the remote back (`mv <temp root>/notes.git.away <temp root>/notes.git`), wait a
+      few seconds, then go offline and online again (dev tools): nothing is sent, and
+      `git -C <temp root>/notes.git log --oneline -3 main` shows no new commit. Tap **Save**: the
+      status goes **Saving** then **Saved**, and the log now shows your `#pocket: UPDATE …`
+      commit. (Typing, **Done**, Back or leaving the page also send it. A save of any other note
+      pushes it too: the server pushes every commit it holds.)
 - [ ] **Wide layout** (1024 px or wider, Mac/PC browser or iPad landscape with a hardware
       keyboard): an inline toolbar with the seven actions above the editor, **Outline** (tap a
       heading: the cursor moves there) and **Linked from** beside it. A narrower desktop window
@@ -274,7 +301,9 @@ the decision records; nothing here is decided yet.
     **Done**, the Read toggle or `⌘/Ctrl-S`) or by an edit (any change to the text, typed or
     made with the toolbar, starts autosave); leaving the note and going offline/online do not send
     it (spec: "offered for saving"). One exception: if this device cannot store the draft (storage
-    full or refused), the app saves at once instead. Should it save on its own?
+    full or refused), the app saves at once instead. A draft restored as **Not synced** (its save
+    had not reached the remote, review fix C07) is also sent by leaving the note, as decided on
+    2026-12-14, but still not by going offline/online. Should it save on its own?
     _Look:_ step 4 "Reload restore".
 25. **Upstream text merged silently.** When a change from elsewhere merges into the open editor it
     appears with no notice. Add a notice? _Look:_ step 4 "Change made elsewhere".
@@ -329,7 +358,9 @@ the decision records; nothing here is decided yet.
     only by an explicit save (**Save**, **Done**, the Read toggle or `⌘/Ctrl-S`) or by an edit
     (any change to the text, typed or made with the toolbar, starts autosave); until then it stays
     a draft. The exception: if this device cannot store the draft (storage full or refused), the
-    app saves at once instead (see question 42). OK? _Look:_ step 4 "Reload restore", then Back.
+    app saves at once instead (see question 42). A draft restored as **Not synced** (step 4 "Not
+    synced survives a reload") is the other exception: leaving sends it. OK? _Look:_ step 4
+    "Reload restore", then Back.
 42. **New wording**: "No connection. Your text is kept on this device." (offline save) and "This
     device could not keep a draft copy. Saving now." (storage full), and "Loading editor…".
     _Look:_ Edit offline.
@@ -338,3 +369,17 @@ the decision records; nothing here is decided yet.
 44. **Inline toolbar on narrow desktop windows.** Without an on-screen keyboard the inline toolbar
     shows at every width (the decision record placed it at 1024 px and wider), so a narrow desktop
     window has the actions too. OK? _Look:_ a desktop browser narrower than 1024 px, Edit.
+45. **What counts as an overlap** (review fix C03). Two changes overlap when they touch a common
+    line, the unit git merges by: two edits of one line are a conflict even when they change
+    different words, and edits on neighbouring lines merge. (The server's own merge of a save on
+    an old base is stricter: git also stops at changes on neighbouring lines.) Right?
+    _Look:_ step 4 "Overlap while a save is under way".
+46. **The placeholder after an overlap found in the app** says "Your text is kept on this device
+    and on the server". After C03 the server holds the save that was under way, but what was typed
+    after it is kept on this device only. Reword it for that case? _Look:_ step 4 "Overlap while
+    a save is under way".
+47. **Retrying after a failed save.** Leaving the note does not send again a save that has just
+    failed (Done ending in Not synced, then Read) while nothing was typed since (review fix C18);
+    going back online, **Done**, **Save** or typing still retry. OK? _Look:_ step 4 "Offline".
+48. **New wording**: "This change has not synced yet. Save sends it again." (a draft restored as
+    Not synced). _Look:_ step 4 "Not synced survives a reload".

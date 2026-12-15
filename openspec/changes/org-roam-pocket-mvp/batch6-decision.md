@@ -554,7 +554,7 @@ verified, must survive a reload:
   (still `v: 1`): `notSynced: true` while a retry is owed (any Not synced), and
   `unverified: { rev, sent }` while a commit made by this flow has not been served by a refresh.
   `classifyDraft` never deletes a draft carrying either as identical. `adoptDraft` restores both:
-  status Not synced with "This change was saved on this device but not synced. Save sends it
+  status Not synced with "This change has not synced yet. Save sends it
   again." (wording open item); the next save refreshes first when `unverified` is set. The
   restored draft stays idle: no idle save, no `online` retry, until typing, Save, Done or leaving
   (leaving retries a restored pending draft; it does not send an ordinary untouched restored
@@ -567,3 +567,18 @@ verified, must survive a reload:
   status across notes (another clean editor resets it to Saved) is left to batch 10's sync state
   machine (open item).
 - **C22**, flaky tests: decided after investigating; outcomes in the PR report.
+
+### Outcome (2026-12-15)
+
+- C03, C07 implemented as planned. C18 and C21 (status reported by the controller itself) done;
+  C21's aggregation across notes stays open for batch 10. C22 done as well: the accessory bar
+  stays while focus is in the editor text or the bar, follows the text in tab order, and Escape
+  in the bar returns to the text.
+- Flaky tests, root causes: `git-repo.test.ts` time limit: `runGit` resolved a timed-out run
+  before the killed git had exited, so the test's cleanup raced it (EPERM); `runGit` now waits for
+  git's exit (at most 2 s). NoteScreen "opened from Find" and EditorScreen "overlapping upstream":
+  both asserted state set by an effect after the render they had waited for; they now wait for
+  that state. `vitest.config.ts` also skips the git-ignored `.multi-review/` scratch folder,
+  whose old repro tests ran (and added load) in local full runs.
+- Review doc: step 4 has "Overlap while a save is under way" and "Not synced survives a
+  reload"; questions 24 and 41 updated; new questions 45 to 48.
