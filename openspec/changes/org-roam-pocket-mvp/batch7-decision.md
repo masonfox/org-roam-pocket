@@ -154,6 +154,11 @@ stay in view; a new query or type returns the results to the top, where the acti
 Re-running the picker harness changed no layout; only `7-picker-moc-desktop-1280-light.png` was
 replaced (the committed one had been captured before the MOCs chip showed as selected).
 
+Round 3 (multi-review b7r3): every change of query or type (back to an earlier one, or clearing
+the field) makes the first row active again. The results never shrink below 110 px (or their own
+height, when less); past that the whole sheet scrolls. A popover needs 300 px above or below the
+cursor, otherwise the centred dialog opens (a short window, such as a phone held sideways).
+
 Bundle (`vite build`, apps/web): `main` 75.99 kB (gzip 26.42); the lazy `EditorScreen` chunk,
 which now carries the picker, 340.73 kB (gzip 112.13) (batch 6 record: 320.51 kB / gzip 105.52).
 The read view's first paint does not load the picker.

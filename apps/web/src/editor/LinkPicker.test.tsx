@@ -99,6 +99,43 @@ describe('link picker sheet (task 7.1)', () => {
     });
   });
 
+  it('a short window (too little room above and below the cursor): the dialog, not a popover', () => {
+    // 844 x 390 (phone landscape) with the cursor mid-height: 161 px either side.
+    expect(popoverPlacement({ left: 200, top: 185, bottom: 205 }, 844, 390)).toBeNull();
+    expect(popoverPlacement({ left: 200, top: 190, bottom: 210 }, 820, 400)).toBeNull();
+    const height = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    Object.defineProperty(window, 'innerHeight', { value: 390, configurable: true });
+    onTestFinished(() => {
+      if (height) Object.defineProperty(window, 'innerHeight', height);
+    });
+    open({ anchor: { left: 200, top: 185, bottom: 205 } });
+    const dialog = screen.getByRole('dialog', { name: 'Insert link' });
+    expect(dialog.dataset.presentation).toBe('dialog');
+    expect(dialog.style.getPropertyValue('--pop-top')).toBe('');
+  });
+
+  it('the results never shrink below about two rows (or their own height, when less)', async () => {
+    let content = 290;
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-picker-results') ? content : 0;
+      },
+    });
+    onTestFinished(() => {
+      // jsdom keeps scrollHeight on Element.prototype: removing this shadow restores it.
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight');
+    });
+    const { field } = open();
+    const results = screen.getByRole('dialog').querySelector<HTMLElement>('[data-picker-results]')!;
+    expect(results.style.minHeight).toBe('110px');
+    // The reduced-motion rule must not animate this height from zero.
+    expect(results.className).toMatch(/(^|\s)transition-none(\s|$)/);
+    content = 73;
+    await userEvent.type(field, 'Mulch depth');
+    expect(results.style.minHeight).toBe('73px');
+  });
+
   it('phones: the sheet sits on the on-screen keyboard (visualViewport)', () => {
     const vv = Object.assign(new EventTarget(), { height: 500, offsetTop: 0 });
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });

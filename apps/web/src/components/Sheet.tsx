@@ -104,19 +104,26 @@ const EDGE = 16;
 /** The popover's tallest height, and the room below the cursor that keeps it there. */
 const POPOVER_MAX = 560;
 const POPOVER_MIN_ROOM = 360;
+/**
+ * The least room (above or below the cursor) a popover needs for its field,
+ * chips and a few rows; with less (a short window) it is the centred dialog.
+ */
+const POPOVER_MIN_FIT = 300;
 
 /**
  * CSS variables placing the popover under the anchor (`--pop-top`), or above it
- * (`--pop-bottom`) when there is more room there, inside the viewport.
+ * (`--pop-bottom`) when there is more room there, inside the viewport; null
+ * when neither side has room for one (the dialog is used instead).
  */
 export function popoverPlacement(
   anchor: SheetAnchor,
   vw: number = window.innerWidth,
   vh: number = window.innerHeight,
-): Record<string, string> {
+): Record<string, string> | null {
   const left = Math.max(EDGE, Math.min(anchor.left, vw - POPOVER_WIDTH - EDGE));
   const below = vh - anchor.bottom - 8 - EDGE;
   const above = anchor.top - 8 - EDGE;
+  if (Math.max(below, above) < POPOVER_MIN_FIT) return null;
   if (below >= POPOVER_MIN_ROOM || below >= above) {
     const top = anchor.bottom + 8;
     return {
@@ -198,6 +205,7 @@ export function Sheet({
   }, [open]);
 
   if (!open) return null;
+  const placement = adaptive && anchor ? popoverPlacement(anchor) : null;
   return createPortal(
     // A click whose target is the dialog itself landed on the backdrop: the
     // panel fills the dialog box, so everything inside targets the panel. A
@@ -227,14 +235,14 @@ export function Sheet({
         releasedBackdrop.current = false;
         if (onBackdrop && e.target === e.currentTarget) onClose();
       }}
-      data-presentation={adaptive ? (anchor ? 'popover' : 'dialog') : 'sheet'}
+      data-presentation={adaptive ? (placement ? 'popover' : 'dialog') : 'sheet'}
       style={
         {
-          ...(adaptive && anchor ? popoverPlacement(anchor) : {}),
+          ...placement,
           ...(keyboardInset > 0 ? { '--kb': `${keyboardInset}px` } : {}),
         } as CSSProperties
       }
-      className={`${SHEET_CLASSES} ${adaptive ? (anchor ? POPOVER_CLASSES : DIALOG_CLASSES) : ''}`}
+      className={`${SHEET_CLASSES} ${adaptive ? (placement ? POPOVER_CLASSES : DIALOG_CLASSES) : ''}`}
     >
       <SheetPanel
         title={title}

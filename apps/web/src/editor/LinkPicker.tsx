@@ -112,6 +112,9 @@ export function LinkPicker({
   );
 }
 
+/** Two and a half 44px rows (two full result rows): the least the results shrink to. */
+const RESULTS_MIN_PX = 110;
+
 /** Scroll `list` (the row's offset parent) just enough to show `row`. */
 function revealRow(list: HTMLElement, row: HTMLElement): void {
   const top = row.offsetTop;
@@ -251,6 +254,17 @@ function PickerBody({
     const row = document.getElementById(`${id}-opt-${activeIx}`);
     if (list && row) revealRow(list, row);
   }, [activeIx, id]);
+  // The results may shrink to scroll inside a short sheet, but never below
+  // RESULTS_MIN_PX (or their own height, when less): past that the whole sheet
+  // scrolls, so a row or the Create row can always be reached.
+  // (`transition-none` on the results: the reduced-motion rule's transition on
+  // every property would otherwise animate this min-height from zero.)
+  useLayoutEffect(() => {
+    const list = results.current;
+    if (!list) return;
+    list.style.minHeight = '';
+    list.style.minHeight = `${Math.min(list.scrollHeight, RESULTS_MIN_PX)}px`;
+  });
   // A new query or type starts at the top, where the active (first) row is
   // (the active index is reset with it, above).
   useLayoutEffect(() => {
@@ -362,7 +376,11 @@ function PickerBody({
           <h3 id={`${id}-label`} className="type-label m-0 mb-1 shrink-0 text-muted uppercase">
             {noMatch ? 'No match' : label}
           </h3>
-          <div ref={results} data-picker-results className="relative min-h-0 overflow-y-auto">
+          <div
+            ref={results}
+            data-picker-results
+            className="relative min-h-0 overflow-y-auto transition-none"
+          >
             {rows.length > 0 && (
               <ul
                 id={listId}
