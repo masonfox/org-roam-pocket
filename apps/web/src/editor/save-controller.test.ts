@@ -581,6 +581,23 @@ describe('leaving after a failed save (C18)', () => {
     expect(a.saves[1]!.body.text).toBe('alpha\nbeta (B)\ngamma\n');
   });
 
+  it('a draft storage that fails does not send it again either', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage);
+    a.type('alpha\nbeta (A)\ngamma\n');
+    const done = a.ctl.saveNow();
+    // The device storage fails from now on (quota).
+    storage.setItem = () => {
+      throw new Error('quota');
+    };
+    a.saves[0]!.answer.resolve({ kind: 'offline' });
+    await done;
+    expect(a.ctl.getState().status.kind).toBe('not-synced');
+    void a.ctl.leave();
+    await tick();
+    expect(a.saves).toHaveLength(1);
+  });
+
   it('online still retries it', async () => {
     const a = editor(memoryStorage());
     a.type('alpha\nbeta (A)\ngamma\n');

@@ -295,8 +295,10 @@ export class SaveController {
   }
 
   private storageFailed(): void {
-    // The draft stays in memory (the writer keeps it pending); save at once.
+    // The draft stays in memory (the writer keeps it pending); save at once,
+    // unless that save has just failed with nothing typed since (C18).
     if (this.inFlight || this.state.conflictId !== null) return;
+    if (this.failedAt === this.edits) return;
     this.set({ status: { kind: 'not-synced' }, message: STORAGE_MESSAGE });
     void this.save();
   }
