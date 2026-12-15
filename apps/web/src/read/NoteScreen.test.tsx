@@ -102,7 +102,9 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-      expect(scrolled).toEqual(['h-marginal']);
+      // The scroll runs in an effect after the commit: wait for it, so it never
+      // runs after `finally` restores scrollIntoView.
+      await waitFor(() => expect(scrolled).toEqual(['h-marginal']));
       cleanup();
       // An ordinal past the last heading scrolls nowhere.
       scrolled.length = 0;
@@ -124,7 +126,10 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
 
   it('opened from Find, focus moves to the heading, or to the note without one', async () => {
     const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = () => undefined;
+    let scrolls = 0;
+    Element.prototype.scrollIntoView = () => {
+      scrolls++;
+    };
     try {
       const onFocused = vi.fn();
       render(
@@ -159,7 +164,9 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
       await waitFor(() => expect(document.activeElement?.tagName).toBe('ARTICLE'));
       cleanup();
-      // Not from Find: focus stays where it was.
+      // Not from Find: focus stays where it was, once the effect has run (its
+      // scroll is the sign).
+      scrolls = 0;
       render(
         <NoteScreen
           id="note-1"
@@ -170,6 +177,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
         />,
       );
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      await waitFor(() => expect(scrolls).toBe(1));
       expect(document.activeElement).toBe(document.body);
     } finally {
       Element.prototype.scrollIntoView = original;
@@ -204,9 +212,10 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       back.focus();
       await act(async () => release(NOTE));
       await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      // The intent is used up all the same, by the effect that scrolls: wait
+      // for it, so it never runs after `finally` restores scrollIntoView.
+      await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
       expect(document.activeElement).toBe(back);
-      // The intent is used up all the same.
-      expect(onFocused).toHaveBeenCalledTimes(1);
     } finally {
       Element.prototype.scrollIntoView = original;
     }
