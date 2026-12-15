@@ -329,8 +329,9 @@ export class SaveController {
         this.persistNow();
         return;
       case 'not-synced':
-        // Committed on the server, not pushed: the commit is the new base.
-        if (res.rev) this.base = { rev: res.rev, text: sent };
+        // Committed on the server, not pushed: that commit becomes the base
+        // only once its text is known (see `adopt`).
+        if (res.rev) await this.adopt(sent, res.rev);
         return this.notSynced(res.message);
       case 'offline':
         return this.notSynced(OFFLINE_MESSAGE);
@@ -349,20 +350,36 @@ export class SaveController {
     this.persistNow();
   }
 
-  private async saved(sent: string, rev: string): Promise<void> {
-    let server = { rev, text: sent };
+  /**
+   * The server committed `sent` as `rev`, possibly merged with upstream
+   * edits. A base must pair a revision with that revision's own text, so
+   * `rev` becomes the base only when a refresh serves exactly `rev`: its text
+   * is folded into the editor and taken as the base text. When the refresh
+   * fails or serves another revision, the previous base stays, and the next
+   * save is merged three-way against it again on the server (never sent as a
+   * whole text against `rev`, which would undo the upstream edits).
+   * Returns true when `rev` was adopted.
+   */
+  private async adopt(sent: string, rev: string): Promise<boolean> {
+    let fresh: NoteResponse;
     try {
-      const fresh: NoteResponse = await this.deps.api.getNote(this.note.id);
-      server = { rev: fresh.rev, text: fresh.text };
+      fresh = await this.deps.api.getNote(this.note.id);
     } catch {
-      // Keep what was sent; the next save's three-way merge still uses `rev`.
+      return false;
     }
-    if (server.text !== sent) {
-      const fold = foldRemote(sent, server.text, this.deps.getText());
+    if (fresh.rev !== rev) return false;
+    if (fresh.text !== sent) {
+      const fold = foldRemote(sent, fresh.text, this.deps.getText());
       if (!fold.changes.empty) this.deps.applyRemote(fold.changes, fold.text);
     }
-    this.base = server;
-    this.savedText = server.text;
+    this.base = { rev, text: fresh.text };
+    return true;
+  }
+
+  private async saved(sent: string, rev: string): Promise<void> {
+    // Not adopted: the server holds at least what was sent (merged), so the
+    // sent text is what needs no new save.
+    this.savedText = (await this.adopt(sent, rev)) ? this.base.text : sent;
     this.needsRetry = false;
     this.set({ status: { kind: 'saved' }, message: null });
     if (this.deps.getText() === this.savedText) {

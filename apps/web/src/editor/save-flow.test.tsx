@@ -300,6 +300,51 @@ describe('stale base (AC15)', () => {
   });
 });
 
+describe('the base after a save (revision and text kept together)', () => {
+  it('a failed refresh keeps the previous base: the next save merges, upstream edit kept', async () => {
+    let failGets = 0;
+    const api: NotesApi = {
+      ...fx.api,
+      getNote(...a) {
+        if (failGets > 0) {
+          failGets--;
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+        return fx.api.getNote(...a);
+      },
+    };
+    const { note, ed, flow, type } = await open('Compost basics', api);
+    // Emacs edits the last paragraph after the editor opened.
+    await fx.remote.emacs.commit(
+      note.file,
+      note.text.replace('(an invented line)', '(an invented line, kept upstream)'),
+    );
+    await type(ed.text.replace('Kitchen scraps', 'Kitchen peels '));
+    failGets = 1;
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('saved');
+    // The merged commit's text is unknown here: nothing folded, base unchanged.
+    expect(ed.applied).toHaveLength(0);
+    expect(ed.text).not.toContain('kept upstream');
+    expect(await remoteText(note.file)).toContain('kept upstream');
+    // More typing on another line: sent against the previous base, merged again.
+    await type(ed.text.replace('Build the second bay', 'Build the second bay (base kept)'));
+    await act(() => vi.advanceTimersByTime(250));
+    expect(readDraft(localStorage, note.id)?.baseRev).toBe(note.rev);
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('saved');
+    const second = JSON.parse(posts()[1]!.body as string) as { baseRev: string };
+    expect(second.baseRev).toBe(note.rev);
+    const server = await remoteText(note.file);
+    expect(server).toContain('kept upstream');
+    expect(server).toContain('Kitchen peels ');
+    expect(server).toContain('(base kept)');
+    // That refresh served the new commit: the upstream line is folded in now.
+    expect(ed.text.trimEnd()).toBe(server);
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+});
+
 describe('failures keep the draft (AC16)', () => {
   it('202 → Not synced, draft kept', async () => {
     const { note, ed, flow, type } = await open('Raised bed layout');
@@ -321,6 +366,28 @@ describe('failures keep the draft (AC16)', () => {
     await act(() => flow().saveNow());
     expect(posts()).toHaveLength(2);
     expect(flow().status.kind).toBe('saved');
+    expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+
+  it('202, then more typing: the retry sends it against the local commit', async () => {
+    const { note, ed, flow, type } = await open('Raised bed layout');
+    await type(ed.text.replace('no-dig', 'no-dig (cardboard)'));
+    const parked = `${fx.remote.bare}.away`;
+    renameSync(fx.remote.bare, parked);
+    try {
+      await act(() => flow().saveNow());
+    } finally {
+      renameSync(parked, fx.remote.bare);
+    }
+    expect(flow().status.kind).toBe('not-synced');
+    const local = readDraft(localStorage, note.id)?.baseRev;
+    expect(local).not.toBe(note.rev);
+    await type(ed.text.replace('Three beds', 'Three long beds'));
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('saved');
+    const retry = JSON.parse(posts()[1]!.body as string) as { baseRev: string; text: string };
+    expect(retry.baseRev).toBe(local);
     expect(await remoteText(note.file)).toBe(ed.text.trimEnd());
     expect(readDraft(localStorage, note.id)).toBeNull();
   });

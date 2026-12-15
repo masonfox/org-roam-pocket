@@ -200,3 +200,54 @@ describe('discard after a conflict', () => {
     expect(a.ctl.getState()).toMatchObject({ readOnly: true, conflictId: 'c-1' });
   });
 });
+
+describe('the base after a save', () => {
+  async function saveWith(answer: SaveResult, refresh: (a: ReturnType<typeof editor>) => void) {
+    const storage = memoryStorage();
+    const a = editor(storage);
+    const textA = 'alpha\nbeta (A)\ngamma\n';
+    a.type(textA);
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve(answer);
+    await tick();
+    refresh(a);
+    await done;
+    a.type(a.ed.text.replace('gamma\n', 'gamma (more)\n'));
+    void a.ctl.saveNow();
+    return { a, storage, second: a.saves[1]!.body };
+  }
+
+  it('200, refresh serves another revision: the previous base stays, nothing folded', async () => {
+    const { a, second } = await saveWith({ kind: 'saved', rev: 'r2', changed: true }, (e) =>
+      e.gets[0]!.resolve(e.fresh('r3', 'alpha\nbeta (A)\ngamma\nlater\n')),
+    );
+    expect(second.baseRev).toBe('r1');
+    expect(a.ed.text).not.toContain('later');
+  });
+
+  it('200, refresh serves that revision: its text is folded in and becomes the base', async () => {
+    const { a, second, storage } = await saveWith(
+      { kind: 'saved', rev: 'r2', changed: true },
+      (e) => e.gets[0]!.resolve(e.fresh('r2', 'upstream\nalpha\nbeta (A)\ngamma\n')),
+    );
+    expect(second.baseRev).toBe('r2');
+    expect(a.ed.text).toBe('upstream\nalpha\nbeta (A)\ngamma (more)\n');
+    expect(readDraft(storage, NOTE.id)?.baseText).toBe('upstream\nalpha\nbeta (A)\ngamma\n');
+  });
+
+  it('202, refresh fails: the previous base stays', async () => {
+    const { second } = await saveWith(
+      { kind: 'not-synced', rev: 'r2', message: 'not pushed' },
+      (e) => e.gets[0]!.reject(new TypeError('Failed to fetch')),
+    );
+    expect(second.baseRev).toBe('r1');
+  });
+
+  it('202, refresh serves that revision: it becomes the base', async () => {
+    const { second } = await saveWith(
+      { kind: 'not-synced', rev: 'r2', message: 'not pushed' },
+      (e) => e.gets[0]!.resolve(e.fresh('r2', 'alpha\nbeta (A)\ngamma\n')),
+    );
+    expect(second.baseRev).toBe('r2');
+  });
+});
