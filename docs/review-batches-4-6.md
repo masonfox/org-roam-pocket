@@ -23,8 +23,9 @@ temporary folder it prints; nothing else can be written. The start banner prints
 
 - the web URL (normally `http://127.0.0.1:5173/`) and a direct link to every fixture note;
 - the temporary root folder, and the command that shows what your saves committed:
-  `git -C <temp root>/notes.git log --oneline` (run it in a second terminal after a save; each save
-  is one `#pocket: UPDATE …` commit);
+  `git -C <temp root>/notes.git log --oneline main` (run it in a second terminal after a save; each
+  save is one `#pocket: UPDATE …` commit, while `#desktop: …` commits are the fixture seed and the
+  "Emacs" clone below);
 - the path of a temporary "Emacs" clone and a one-line git command,
   `git -C <temp root>/emacs desktop-edit permanent/compost_basics.org`, that appends the comment
   line `# edited in the Emacs clone` to the end of that note, commits it as `#desktop: UPDATE …` and
@@ -161,8 +162,12 @@ Simulator, tap into the text so the on-screen keyboard opens.
       also shows the inline toolbar, without the side column. Shortcuts: `⌘/Ctrl-K` link placeholder, `Alt-←` / `Alt-→` heading
       up/down, `⌘/Ctrl-Enter` new sibling heading, `⌘/Ctrl-Alt-T` TODO, `⌘/Ctrl-S` save now.
 - [ ] **iPad with the on-screen keyboard**: the accessory bar is used instead of the toolbar.
-- [ ] **Check where saves went**: `git -C <temp root>/notes.git log --stat -5` lists only your
-      `#pocket:` commits in the temporary remote. `git status` in this repository is clean.
+- [ ] **Check where saves went**: `git -C <temp root>/notes.git log --stat main` shows two
+      kinds of commit in the temporary remote: your saves as `#pocket: UPDATE …`, and `#desktop:`
+      commits from the "Emacs" clone (`#desktop: seed from fixtures` at the start and one
+      `#desktop: UPDATE …` per desktop-edit run). To see the app's saves alone run
+      `git -C <temp root>/notes.git log --stat main --grep="^#pocket:"`: each names only the
+      fixture note you edited. `git status` in this repository is clean.
 - [ ] **Stop**: Ctrl+C (answer `Y` on Windows), and the printed temporary folder no longer
       exists.
 
