@@ -178,3 +178,25 @@ describe('a reversion during a save', () => {
     expect(draft?.baseText).toBe(textB);
   });
 });
+
+describe('discard after a conflict', () => {
+  it('is refused: the conflict draft and the read-only state stay', () => {
+    const storage = memoryStorage();
+    const draft = {
+      v: 1 as const,
+      noteId: NOTE.id,
+      file: NOTE.file,
+      baseRev: NOTE.rev,
+      baseText: NOTE.text,
+      text: `${NOTE.text}conflicting\n`,
+      updatedAt: 1,
+      conflictId: 'c-1',
+    };
+    writeDraft(storage, draft);
+    const a = editor(storage);
+    expect(a.ctl.restoreDraft().kind).toBe('restore');
+    a.ctl.discardDraft();
+    expect(readDraft(storage, NOTE.id)).toEqual(draft);
+    expect(a.ctl.getState()).toMatchObject({ readOnly: true, conflictId: 'c-1' });
+  });
+});

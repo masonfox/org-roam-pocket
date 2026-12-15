@@ -98,7 +98,11 @@ export default function EditorScreen({
   const [linkQuery, setLinkQuery] = useState<string | null>(null);
   const [tagOpen, setTagOpen] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [banner, setBanner] = useState<Draft | null>(restored);
+  // A conflict draft gets the conflict placeholder only: no Save or Discard
+  // (it stays read-only until the conflict view, batch 10).
+  const [banner, setBanner] = useState<Draft | null>(
+    restored && restored.conflictId === undefined ? restored : null,
+  );
   const [liveText, setLiveText] = useState(restored?.text ?? note.text);
   const keyboard = useKeyboardOpen();
   const keyboardHeight = useBarBottom();

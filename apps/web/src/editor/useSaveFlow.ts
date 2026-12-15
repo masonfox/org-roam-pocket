@@ -425,8 +425,12 @@ export class SaveController {
     }
   }
 
-  /** Discard: deletes the draft; the caller shows the server text again. */
+  /**
+   * Discard: deletes the draft; the caller shows the server text again.
+   * Refused after a conflict: that draft stays until the conflict is resolved.
+   */
   discardDraft(): void {
+    if (this.state.conflictId !== null) return;
     this.clearIdle();
     this.writer.cancel();
     deleteDraft(this.storage, this.note.id);

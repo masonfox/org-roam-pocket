@@ -11,7 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
 import { CONFLICT_PLACEHOLDER } from '../editor/EditorScreen';
-import { readDraft } from '../editor/drafts';
+import { readDraft, writeDraft } from '../editor/drafts';
 import { NoteScreen } from './NoteScreen';
 import { NOTE, lookup } from './note-fixture';
 
@@ -199,6 +199,39 @@ describe('entering Edit again keeps a stored draft', () => {
       expect(mem.saves.every((b) => b.text === typed)).toBe(true);
       mem.releaseGets();
       await waitFor(() => expect(readDraft(localStorage, NOTE.id)?.text).toBe(typed));
+    });
+  }
+});
+
+describe('a stored conflict draft', () => {
+  for (const same of [false, true]) {
+    it(`opens read-only with the conflict placeholder only (${same ? 'same' : 'other'} text)`, async () => {
+      const text = same ? NOTE.text : `${NOTE.text}\nKept after a conflict.`;
+      writeDraft(localStorage, {
+        v: 1,
+        noteId: NOTE.id,
+        file: NOTE.file,
+        baseRev: NOTE.rev,
+        baseText: NOTE.text,
+        text,
+        updatedAt: Date.now(),
+        conflictId: 'c-1',
+      });
+      const mem = memoryApi();
+      render(<NoteScreen id="note-1" api={mem.api} lookup={lookup} onOpen={() => undefined} />);
+      for (let round = 0; round < 2; round++) {
+        expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+        const view = await editorView();
+        expect(view.state.doc.toString()).toBe(text);
+        expect(view.state.facet(EditorView.editable)).toBe(false);
+        expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+        // Back to Read, then Edit again: the same.
+        await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+        await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+      }
+      expect(readDraft(localStorage, NOTE.id)?.conflictId).toBe('c-1');
+      expect(mem.saves).toHaveLength(0);
     });
   }
 });
