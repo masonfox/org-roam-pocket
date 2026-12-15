@@ -608,13 +608,14 @@ describe('a pending save across reload (C07)', () => {
    * Saves an edit of `title` while the remote is unreachable (202: committed
    * on the server's clone, not pushed), then "reloads": the editor unmounts
    * (its leave runs, still unreachable) and the note is opened again. Returns
-   * the new editor, its restore result, and a function that brings the
-   * remote back.
+   * the new editor, its restore result, the remote head before the save
+   * (`head`), and a function that brings the remote back.
    */
   async function reloadAfter202(title: string, api: NotesApi = fx.api) {
     const first = await open(title, api);
     await first.type(first.ed.text.replace('no-dig', 'no-dig (leaf mould)'));
     const typed = first.ed.text;
+    const head = await fx.remoteHead();
     const parked = `${fx.remote.bare}.away`;
     renameSync(fx.remote.bare, parked);
     let back = false;
@@ -634,7 +635,7 @@ describe('a pending save across reload (C07)', () => {
       act(() => {
         found = again.flow().restoreDraft(again.note);
       });
-      return { ...again, found, typed, unpark, note: first.note };
+      return { ...again, found, typed, head, unpark, note: first.note };
     } catch (e) {
       unpark();
       throw e;
@@ -656,7 +657,7 @@ describe('a pending save across reload (C07)', () => {
       await act(() => vi.advanceTimersByTime(20_000));
       await act(() => window.dispatchEvent(new Event('online')));
       expect(posts()).toHaveLength(0);
-      expect(await remoteText(r.note.file)).not.toContain('leaf mould');
+      expect(await fx.remoteHead()).toBe(r.head);
       // An explicit Save pushes it.
       await act(() => r.flow().saveNow());
       expect(posts()).toHaveLength(1);
@@ -699,6 +700,7 @@ describe('a pending save across reload (C07)', () => {
       await act(() => vi.advanceTimersByTime(20_000));
       await act(() => window.dispatchEvent(new Event('online')));
       expect(posts()).toHaveLength(0);
+      expect(await fx.remoteHead()).toBe(r.head);
       expect(readDraft(localStorage, r.note.id)?.unverified).toBeDefined();
       await act(() => r.flow().saveNow());
       expect(posts()).toHaveLength(1);
