@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -177,6 +178,29 @@ describe('review mode', () => {
     expect(server.webHost).toBe('127.0.0.1');
     expect(server.apiHost).toBe('127.0.0.1');
     expect(server.lanUrls).toEqual([]);
+  });
+
+  it('serves only apps/web, packages and dependencies (no /@fs into the rest of the checkout)', async () => {
+    const fsUrl = (...parts: string[]) => {
+      const p = realpathSync.native(join(REPO_ROOT, ...parts)).replace(/\\/g, '/');
+      return `${server.webUrl}/@fs${p.startsWith('/') ? '' : '/'}${encodeURI(p)}`;
+    };
+    for (const denied of [
+      ['package.json'],
+      ['README.md'],
+      ['fixtures', 'read-view', ...server.notes[0]!.file.split('/')],
+      ['apps', 'api', 'package.json'],
+    ]) {
+      expect((await fetch(fsUrl(...denied))).status, denied.join('/')).toBe(403);
+    }
+    // The app still loads, through /@fs too, and the proxy still answers.
+    expect((await fetch(`${server.webUrl}/`)).status).toBe(200);
+    expect((await fetch(`${server.webUrl}/src/main.tsx`)).status).toBe(200);
+    expect((await fetch(fsUrl('packages', 'org', 'src', 'index.ts'))).status).toBe(200);
+    expect((await fetch(fsUrl('node_modules', 'vite', 'dist', 'client', 'env.mjs'))).status).toBe(
+      200,
+    );
+    expect((await fetch(`${server.webUrl}/api/index`)).status).toBe(200);
   });
 
   it('desktop-edit commits and pushes one fixture file to the temp bare remote', async () => {

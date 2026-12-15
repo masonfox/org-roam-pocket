@@ -177,6 +177,9 @@ mini and open `http://127.0.0.1:5173/` in Safari inside the Simulator.
    (`0.0.0.0`); the API stays on `127.0.0.1` and is reached only through the proxy above. The
    banner lists one `http://<address>:5173/` URL per network address and prints exactly one line:
    `Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.`
+   The web server serves files only from `apps/web`, `packages/` and the installed dependencies
+   (`server.fs.strict`, `server.fs.allow`; Vite's default deny list still applies): a `/@fs/`
+   request for anything else in the checkout (notes, `data/`, `*.db`, docs) gets `403`.
 3. Open the `http://192.168.x.y:5173/` URL (your Wi-Fi address; ignore `169.254.*` and virtual
    adapter addresses) in Safari on the iPhone.
 4. Allow the firewall prompt the first time: macOS "Accept incoming connections" for `node`;

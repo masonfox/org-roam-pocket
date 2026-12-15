@@ -21,7 +21,7 @@
  * scripts/desktop-edit.ts, which refuses anything but one tracked fixture file
  * and runs its git without inherited configuration, against the bare path.
  */
-import { realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -195,6 +195,21 @@ export async function assertConfined(remote: Remote, appDir: string): Promise<vo
   }
 }
 
+/**
+ * The only directories review mode's Vite server reads (`server.fs.allow`),
+ * as real paths: apps/web, packages/ and the dependency folders.
+ */
+export function reviewFsAllow(): string[] {
+  const repo = join(WEB_ROOT, '..', '..');
+  const dirs = [
+    WEB_ROOT,
+    join(repo, 'packages'),
+    join(repo, 'node_modules'),
+    join(WEB_ROOT, 'node_modules'),
+  ];
+  return dirs.filter((d) => existsSync(d)).map((d) => realpathSync.native(d));
+}
+
 /** The checked-in helper behind the {@link EMACS_ALIAS} alias. */
 export const DESKTOP_EDIT = join(WEB_ROOT, 'scripts', 'desktop-edit.ts');
 
@@ -293,6 +308,11 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
           server: {
             ...listen,
             cors: false,
+            // Serve only what the app imports: its own folder, the workspace
+            // packages and the installed dependencies. Not the rest of the
+            // checkout (git-ignored notes, data/, *.db, docs) over --lan.
+            // Vite's default deny list (.env, *.pem, ...) still applies.
+            fs: { strict: true, allow: reviewFsAllow() },
             proxy: { '/api': apiProxy(apiUrl, { allowSave: true }) },
           },
         })
