@@ -17,7 +17,7 @@ import {
 } from './link-insert';
 import { createEditorState } from './setup';
 
-const ID = 'cccccccc-0000-4000-8000-000000000001';
+const ID = 'watering-log-id';
 /** An invented note in CRLF, with a file-level ID drawer. */
 const CRLF_DOC = [
   ':PROPERTIES:',
