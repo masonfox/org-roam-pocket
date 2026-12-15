@@ -145,9 +145,9 @@ export default function EditorScreen({
   const trigger = useRef<LinkTrigger | null>(null);
   /** Give the editor focus back once the picker has closed. */
   const refocus = useRef(false);
-  const pickerInputs = useRef({ index, viewed, now, noteId: note.id, file: note.file });
+  const pickerInputs = useRef({ viewed, now });
   useLayoutEffect(() => {
-    pickerInputs.current = { index, viewed, now, noteId: note.id, file: note.file };
+    pickerInputs.current = { viewed, now };
   });
   const [tagOpen, setTagOpen] = useState(false);
   /** Focus is in the editor text or in the accessory bar (C22). */
