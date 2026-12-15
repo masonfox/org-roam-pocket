@@ -77,15 +77,27 @@ function splitLines(doc: string): Line[] {
   }
 }
 
+/** `arr[i]`, for indexes known to be in range. */
+function get<T>(arr: readonly T[], i: number): T {
+  const v = arr[i];
+  if (v === undefined) throw new RangeError(`index ${i} out of range`);
+  return v;
+}
+
+/** Offset of the line after `line` (only for a line that has a `\n`). */
+function nextLineFrom(line: Line): number {
+  return line.contentEnd + (line.cr ? 1 : 0) + 1;
+}
+
 function lineAt(lines: Line[], pos: number): Line {
   let lo = 0;
   let hi = lines.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if (lines[mid].from <= pos) lo = mid;
+    if (get(lines, mid).from <= pos) lo = mid;
     else hi = mid - 1;
   }
-  return lines[lo];
+  return get(lines, lo);
 }
 
 /** Line ending for a new line placed next to `line`. */
@@ -111,13 +123,14 @@ function indentOf(content: string): number {
 /** Heading level of a line (number of stars), or 0 when it is not a heading. */
 export function headingLevel(content: string): number {
   const m = HEADING.exec(content);
-  return m ? m[1].length : 0;
+  return m?.[1]?.length ?? 0;
 }
 
 /** The line itself when it is a heading, else the nearest heading above it. */
 function enclosingHeading(lines: Line[], line: Line): Line | undefined {
   for (let i = line.index; i >= 0; i--) {
-    if (headingLevel(lines[i].content) > 0) return lines[i];
+    const l = get(lines, i);
+    if (headingLevel(l.content) > 0) return l;
   }
   return undefined;
 }
@@ -212,7 +225,7 @@ export const headingDown: Transform = (doc, sel) => {
 
 /** Inserts a new line `text` at the end of the document; cursor after `text`. */
 function appendLine(doc: string, lines: Line[], text: string): TransformResult {
-  const last = lines[lines.length - 1];
+  const last = get(lines, lines.length - 1);
   const end = doc.length;
   if (doc.length === 0) return cursorAt([{ from: 0, to: 0, insert: text }], text.length);
   if (last.content === '' && !last.cr && lines.length > 1) {
@@ -280,13 +293,13 @@ export const listItem: Transform = (doc, sel) => {
   if (item || heading) {
     let prefix = '- ';
     if (item) {
-      const [, indent, bullet, space, box] = item;
+      const [, indent = '', bullet = '-', space = ' ', box] = item;
       const num = /^(\d+)([.)])$/.exec(bullet);
-      const next = num ? `${Number(num[1]) + 1}${num[2]}` : bullet;
+      const next = num ? `${Number(num[1]) + 1}${num[2] ?? '.'}` : bullet;
       prefix = `${indent}${next}${space}${box ? '[ ] ' : ''}`;
     }
     if (line.hasNewline) {
-      const at = lines[line.index + 1].from;
+      const at = nextLineFrom(line);
       return cursorAt([{ from: at, to: at, insert: prefix + eol(line) }], at + prefix.length);
     }
     const nl = eolAfter(lines, line);
@@ -311,7 +324,7 @@ export const cycleTodo: Transform = (doc, sel) => {
   if (!heading) return unchanged(sel);
   const m = /^(\*+)( +)?(.*)$/.exec(heading.content);
   if (!m) return unchanged(sel);
-  const [, stars, spaces, rest] = m;
+  const [, stars = '', spaces, rest = ''] = m;
   if (!spaces) {
     // `*` with nothing after it.
     const at = heading.from + stars.length;
@@ -324,7 +337,7 @@ export const cycleTodo: Transform = (doc, sel) => {
   }
   if (kw[1] === 'TODO') return mapped([{ from: at, to: at + 4, insert: 'DONE' }], sel);
   // DONE: remove the keyword and one following space.
-  const len = 4 + Math.min(kw[2].length, 1);
+  const len = 4 + Math.min(kw[2]?.length ?? 0, 1);
   return mapped([{ from: at, to: at + len, insert: '' }], sel);
 };
 
@@ -358,9 +371,10 @@ export function addTag(rawTag: string): Transform {
     const heading = enclosingHeading(lines, lineAt(lines, sel.head));
     if (heading) {
       const m = HEADING_TAGS.exec(heading.content);
-      if (m) {
-        if (tagList(m[1]).includes(tag)) return unchanged(sel);
-        const at = heading.from + m.index + 1 + m[1].length;
+      const tags = m?.[1];
+      if (m && tags) {
+        if (tagList(tags).includes(tag)) return unchanged(sel);
+        const at = heading.from + m.index + 1 + tags.length;
         return mapped([{ from: at, to: at, insert: `${tag}:` }], sel);
       }
       const at = heading.contentEnd;
@@ -400,7 +414,7 @@ function addFileTag(doc: string, lines: Line[], tag: string, sel: Selection): Tr
     return mapped([{ from: 0, to: 0, insert: text + eol(lines[0]) }], sel);
   }
   if (after.hasNewline) {
-    const at = lines[after.index + 1].from;
+    const at = nextLineFrom(after);
     return mapped([{ from: at, to: at, insert: text + eol(after) }], sel);
   }
   // Appended at the very end: a cursor there stays on its own line.

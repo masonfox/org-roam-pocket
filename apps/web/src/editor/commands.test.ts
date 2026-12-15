@@ -201,7 +201,7 @@ describe('CRLF', () => {
         ).toBe(true);
         // A common prefix and suffix cover everything outside the changes.
         for (const c of r.changes) {
-          expect(out.startsWith(doc.slice(0, r.changes[0].from))).toBe(true);
+          expect(out.startsWith(doc.slice(0, r.changes[0]?.from))).toBe(true);
           expect(out.endsWith(doc.slice(c.to))).toBe(true);
         }
         expect(r.selection.head).toBeLessThanOrEqual(out.length);
