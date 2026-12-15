@@ -375,3 +375,135 @@ describe('focus after switching Read and Edit', () => {
     expect(document.activeElement).toBe(radio('Read'));
   });
 });
+
+describe('focus on a conflict', () => {
+  const region = () => screen.getByRole('region', { name: CONFLICT_PLACEHOLDER });
+  let scrolled: Element[];
+  beforeEach(() => {
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  async function typeInEditor(mem: ReturnType<typeof memoryApi>) {
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <NoteScreen id="note-1" api={mem.api} lookup={lookup} onOpen={() => undefined} />
+      </>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    const view = await editorView();
+    act(() => view.focus());
+    return view;
+  }
+
+  it('an idle 409 focuses the labelled explanation once and scrolls it into view', async () => {
+    const mem = memoryApi();
+    mem.state.answer = { kind: 'conflict', conflictId: 'c-1' };
+    const view = await typeInEditor(mem);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nTyped here.' },
+        userEvent: 'input.type',
+      });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(document.activeElement).toBe(region()));
+    expect(region().tabIndex).toBe(-1);
+    expect(region().getAttribute('aria-live')).toBeNull();
+    const back = screen.getByRole('button', { name: 'Back to Read' });
+    expect(region().getAttribute('aria-describedby')).toBe(back.id);
+    expect(scrolled).toEqual([region()]);
+    // Once: a later render keeps focus where the user puts it.
+    act(() => view.focus());
+    act(() => view.dispatch({ selection: { anchor: 0 } }));
+    expect(document.activeElement).toBe(view.contentDOM);
+    // Keyboard: Tab from the explanation reaches Back to Read; Enter goes back to Read.
+    act(() => region().focus());
+    await userEvent.tab();
+    expect(document.activeElement).toBe(back);
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('radio', { name: 'Read' })).toHaveProperty('checked', true);
+  });
+
+  it('a conflict with the tag prompt open focuses the explanation after the prompt closes', async () => {
+    const mem = memoryApi();
+    let answer!: (r: SaveResult) => void;
+    mem.state.answer = new Promise<SaveResult>((r) => (answer = r));
+    const view = await typeInEditor(mem);
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nTyped here.' },
+        userEvent: 'input.type',
+      });
+    });
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(mem.saves).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    await screen.findByRole('dialog');
+    await act(async () => {
+      answer({ kind: 'conflict', conflictId: 'c-1' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(region());
+  });
+
+  it('focus the user moved outside the editor is not taken', async () => {
+    const mem = memoryApi();
+    let answer!: (r: SaveResult) => void;
+    mem.state.answer = new Promise<SaveResult>((r) => (answer = r));
+    const view = await typeInEditor(mem);
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\nTyped here.' },
+        userEvent: 'input.type',
+      });
+    });
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(mem.saves).toHaveLength(1));
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    act(() => elsewhere.focus());
+    await act(async () => {
+      answer({ kind: 'conflict', conflictId: 'c-1' });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('a restored conflict draft: focused on open; entering Edit again keeps the Edit radio', async () => {
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: NOTE.id,
+      file: NOTE.file,
+      baseRev: NOTE.rev,
+      baseText: NOTE.text,
+      text: `${NOTE.text}\nKept after a conflict.`,
+      updatedAt: Date.now(),
+      conflictId: 'c-1',
+    });
+    const mem = memoryApi();
+    render(<NoteScreen id="note-1" api={mem.api} lookup={lookup} onOpen={() => undefined} />);
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(region()));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Read' }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Read' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    expect(await screen.findByText(CONFLICT_PLACEHOLDER)).toBeTruthy();
+    await editorView();
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Edit' }));
+  });
+});

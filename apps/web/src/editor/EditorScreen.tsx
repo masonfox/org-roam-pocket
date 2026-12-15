@@ -11,6 +11,7 @@ import { EditorView } from '@codemirror/view';
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -19,7 +20,6 @@ import {
 } from 'react';
 import type { NoteResponse, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
-import { EmptyState } from '../components/EmptyState';
 import { relativeTime } from '../search/relative-time';
 import type { SyncStatus } from '../sync/status';
 import { Outline } from '../read/Sections';
@@ -231,6 +231,37 @@ export default function EditorScreen({
   };
 
   const conflict = flow.status.kind === 'conflict';
+  const conflictId = useId();
+  const screenRef = useRef<HTMLDivElement>(null);
+  const conflictRegion = useRef<HTMLDivElement>(null);
+  /** Whether the shown conflict already took focus (once per conflict). */
+  const conflictSeen = useRef(false);
+  /** The first conflict is the restored conflict draft's, not one that just happened. */
+  const restoredConflict = useRef(restored?.conflictId !== undefined);
+  // A conflict turns the editor read-only: focus its explanation and Back to
+  // Read, once, and bring them into view (the status indicator already
+  // announces "Conflict"; this region is not live). Runs after the sheets'
+  // cleanup has closed them and handed focus back. Focus elsewhere on the page
+  // (outside this screen) is left alone, and a conflict draft restored on
+  // mount takes focus only when nothing has it (entering Edit keeps the toggle).
+  useEffect(() => {
+    if (!conflict) {
+      conflictSeen.current = false;
+      return;
+    }
+    if (conflictSeen.current) return;
+    conflictSeen.current = true;
+    const quiet = restoredConflict.current;
+    restoredConflict.current = false;
+    const region = conflictRegion.current;
+    if (!region) return;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !active.isConnected;
+    const inside = !lost && !quiet && screenRef.current?.contains(active) === true;
+    if (!lost && !inside) return;
+    region.focus({ preventScroll: true });
+    region.scrollIntoView?.({ block: 'nearest' });
+  }, [conflict]);
   const showBar = !conflict && focused && keyboard;
   // The inline toolbar whenever no on-screen keyboard is in use (wide screens,
   // and narrow desktop windows too); the accessory bar with the keyboard.
@@ -246,6 +277,7 @@ export default function EditorScreen({
 
   return (
     <div
+      ref={screenRef}
       data-note={note.type}
       data-editor-screen
       className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
@@ -293,12 +325,26 @@ export default function EditorScreen({
           </div>
         )}
         {conflict && (
-          <EmptyState
-            message={CONFLICT_PLACEHOLDER}
-            action={
-              <Button onClick={() => onExit(getText(), Promise.resolve())}>Back to Read</Button>
-            }
-          />
+          <div
+            ref={conflictRegion}
+            role="region"
+            tabIndex={-1}
+            aria-labelledby={`${conflictId}-message`}
+            aria-describedby={`${conflictId}-back`}
+            className="flex flex-col items-center gap-3 rounded-lg bg-sunken px-6 py-8 text-center"
+          >
+            <p id={`${conflictId}-message`} className="type-body m-0 text-ink">
+              {CONFLICT_PLACEHOLDER}
+            </p>
+            <div className="mt-1">
+              <Button
+                id={`${conflictId}-back`}
+                onClick={() => onExit(getText(), Promise.resolve())}
+              >
+                Back to Read
+              </Button>
+            </div>
+          </div>
         )}
         {showToolbar && <InlineToolbar onAction={onAction} />}
         <div
