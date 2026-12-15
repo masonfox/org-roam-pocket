@@ -27,7 +27,8 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, lstatSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BRANCH = 'main';
 const ROOT_PREFIX = 'orp-remote-';
@@ -167,7 +168,27 @@ export function desktopEdit(paths: Paths, args: string[]): string {
   return git(['log', '--oneline', '-1']).stdout.trim();
 }
 
-if (import.meta.main) {
+/**
+ * Whether this module is the script node was started with. Not
+ * `import.meta.main`, which Node has only from 24.2 (package.json allows any
+ * Node 24): the resolved `process.argv[1]` is compared with this file.
+ */
+function isEntryPoint(): boolean {
+  const script = process.argv[1];
+  if (!script) return false;
+  const real = (path: string): string => {
+    let out: string;
+    try {
+      out = realpathSync.native(path);
+    } catch {
+      out = resolve(path);
+    }
+    return process.platform === 'win32' ? out.toLowerCase() : out;
+  };
+  return real(script) === real(fileURLToPath(import.meta.url));
+}
+
+if (isEntryPoint()) {
   const [clone, bare, emptyConfig, ...rest] = process.argv.slice(2);
   try {
     if (!clone || !bare || !emptyConfig) throw new Refused('missing baked-in paths');

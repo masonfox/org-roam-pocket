@@ -492,6 +492,26 @@ it('lanUrls lists non-internal IPv4 addresses of the given interfaces', () => {
   ).toEqual(['http://192.168.1.20:5174', 'http://172.20.0.1:5174']);
 });
 
+it('desktop-edit runs its CLI on every Node 24 (no import.meta.main), by any path to it', async () => {
+  const source = readFileSync(join(SCRIPTS, 'desktop-edit.ts'), 'utf8');
+  // (Mentioned in its comment only, never tested in code.)
+  expect(source).not.toMatch(/[(!&|=]\s*import\.meta\.main/);
+  // Started by a relative path from another folder: the CLI still runs and
+  // refuses the missing baked-in paths (exit 2), rather than exiting 0 silently.
+  const r = await new Promise<{ code: number | null; err: string }>((resolve, reject) => {
+    const child = spawn(process.execPath, [join('scripts', 'desktop-edit.ts')], {
+      cwd: join(import.meta.dirname, '..'),
+      windowsHide: true,
+    });
+    let err = '';
+    child.stderr.on('data', (d: Buffer) => (err += d.toString()));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, err }));
+  });
+  expect(r.code, r.err).toBe(2);
+  expect(r.err).toMatch(/desktop-edit: missing baked-in paths/);
+});
+
 it('review.ts prints the LAN URL and exactly one warning line, and refuses other arguments', async () => {
   const bad = await runReview(['--remote', 'x'], () => true);
   expect(bad.code).toBe(2);
