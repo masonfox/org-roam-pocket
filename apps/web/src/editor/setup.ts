@@ -3,7 +3,7 @@ import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, highlightSpecialChars, keymap } from '@codemirror/view';
 import { cursorAboveBar } from './AccessoryBar';
 import { editorKeymap } from './commands';
-import { idLock } from './id-lock';
+import { idLock, lockedHistoryKeymap } from './id-lock';
 import { linkTrigger } from './link-trigger';
 import { orgLanguage } from './org-language';
 
@@ -63,7 +63,7 @@ export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
     highlightSpecialChars({ render: renderSpecial, addSpecialChars: /\r/ }),
     history(),
     editorKeymap({ onLink: () => onLink(''), onSave: opts.onSave ?? noop }),
-    keymap.of([...defaultKeymap, ...historyKeymap]),
+    keymap.of([...defaultKeymap, ...lockedHistoryKeymap(historyKeymap)]),
     orgLanguage(),
     idLock(),
     linkTrigger(onLink),

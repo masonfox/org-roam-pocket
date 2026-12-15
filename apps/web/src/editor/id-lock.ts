@@ -18,15 +18,21 @@
  *   `:PROPERTIES:` line at the very start of the file, or a prose line
  *   inserted above the drawer, which would stop it being file-level).
  *
+ * Undo and redo dispatch with `filter: false`, which skips change filters, so
+ * history commands are wrapped (`lockHistory`, `lockedHistoryKeymap` and the
+ * native `historyUndo` / `historyRedo` input events): a history step that would
+ * change the locked lines is refused as a whole.
+ *
  * Transactions annotated with `REMOTE` (server text folded in, task 6.4)
  * bypass the lock. Lines may end in `\r\n`: the editor splits lines on `\n`
  * only, so a trailing `\r` is part of the line text and is accepted here.
  */
 import { findFileIdDrawer } from '@org-roam-pocket/org';
-import { Annotation, EditorState, StateField } from '@codemirror/state';
-import type { ChangeSet, Extension, Text } from '@codemirror/state';
+import { redo, redoSelection, undo, undoSelection } from '@codemirror/commands';
+import { Annotation, EditorState, Prec, StateField } from '@codemirror/state';
+import type { ChangeSet, Extension, StateCommand, Text, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
-import type { DecorationSet } from '@codemirror/view';
+import type { Command, DecorationSet, KeyBinding } from '@codemirror/view';
 
 /** A locked line: `from` is its start, `to` is after its line break (or the document end). */
 export interface LockedLine {
@@ -160,6 +166,59 @@ const lockFilter = EditorState.changeFilter.of((tr) => {
   }
 });
 
+/** Whether `tr` leaves the locked lines of its start document as they were (or none were locked). */
+function keepsLock(tr: Transaction): boolean {
+  if (!tr.docChanged || tr.annotation(REMOTE)) return true;
+  const start = tr.startState.doc;
+  const locked = lockedLinesOf(start);
+  return locked.length === 0 || sameLock(start, locked, tr.newDoc);
+}
+
+/**
+ * `command` (undo, redo, ...) with the ID lock applied to what it dispatches:
+ * when a resulting transaction would change the locked lines, nothing is
+ * dispatched (the command still counts as handled).
+ */
+export function lockHistory(command: StateCommand): StateCommand {
+  return ({ state, dispatch }) => {
+    const out: Transaction[] = [];
+    if (!command({ state, dispatch: (tr) => out.push(tr) })) return false;
+    if (out.every(keepsLock)) for (const tr of out) dispatch(tr);
+    return true;
+  };
+}
+
+const HISTORY_COMMANDS: readonly StateCommand[] = [undo, redo, undoSelection, redoSelection];
+
+/** A history command wrapped by `lockHistory`; any other command is a setup error. */
+function lockedCommand(command: Command): Command {
+  const known = HISTORY_COMMANDS.find((c) => (c as unknown) === command);
+  if (!known) throw new Error('lockedHistoryKeymap: not a history command');
+  return lockHistory(known);
+}
+
+/** `bindings` (`historyKeymap`) with every history command wrapped by `lockHistory`. */
+export function lockedHistoryKeymap(bindings: readonly KeyBinding[]): KeyBinding[] {
+  return bindings.map((b) => ({
+    ...b,
+    ...(b.run ? { run: lockedCommand(b.run) } : {}),
+    ...(b.shift ? { shift: lockedCommand(b.shift) } : {}),
+  }));
+}
+
+/** Native undo / redo (`beforeinput` historyUndo / historyRedo), ahead of `history()`'s own handler. */
+const lockedHistoryInput = Prec.highest(
+  EditorView.domEventHandlers({
+    beforeinput(e, view) {
+      const command =
+        e.inputType === 'historyUndo' ? undo : e.inputType === 'historyRedo' ? redo : null;
+      if (!command) return false;
+      e.preventDefault();
+      return lockHistory(command)(view);
+    },
+  }),
+);
+
 class IdLockedWidget extends WidgetType {
   override eq(): boolean {
     return true;
@@ -206,7 +265,10 @@ const lockTheme = EditorView.baseTheme({
   },
 });
 
-/** The ID lock: change filter, muted ID line and its "ID locked" label. */
+/**
+ * The ID lock: change filter, native undo / redo guard, muted ID line and its
+ * "ID locked" label. Key bindings for history commands go through `lockedHistoryKeymap`.
+ */
 export function idLock(): Extension {
-  return [lockFilter, lockDecorationField, lockTheme];
+  return [lockFilter, lockedHistoryInput, lockDecorationField, lockTheme];
 }
