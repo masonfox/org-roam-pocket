@@ -309,3 +309,85 @@ describe('the base after a save', () => {
     expect(readDraft(storage, NOTE.id)).toBeNull();
   });
 });
+
+describe('overlapping edits during a save (C03)', () => {
+  const OPEN: SaveFlowNote = { ...NOTE, text: 'A\nred\nz\n' };
+
+  it('red -> blue upstream, red -> green typed during the refresh: Conflict, draft intact, nothing sent', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage, OPEN);
+    a.type('A\nred\nz (typed)\n');
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    a.type('A\ngreen\nz (typed)\n');
+    a.gets[0]!.resolve(a.fresh('r2', 'A\nblue\nz (typed)\n'));
+    await done;
+    expect(a.ed.text).toBe('A\ngreen\nz (typed)\n');
+    expect(a.ctl.getState()).toMatchObject({
+      status: { kind: 'conflict' },
+      readOnly: true,
+      conflictId: 'local:r2',
+    });
+    expect(readDraft(storage, NOTE.id)).toMatchObject({
+      text: 'A\ngreen\nz (typed)\n',
+      baseRev: 'r1',
+      baseText: OPEN.text,
+      conflictId: 'local:r2',
+    });
+    await a.ctl.saveNow();
+    await a.ctl.leave();
+    a.ctl.onOnline();
+    await tick();
+    expect(a.saves).toHaveLength(1);
+  });
+
+  it('a 202 whose refresh overlaps the typing is a conflict too', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage, OPEN);
+    a.type('A\nred\nz (typed)\n');
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'not-synced', rev: 'r2', message: 'not pushed' });
+    await tick();
+    a.type('A\ngreen\nz (typed)\n');
+    a.gets[0]!.resolve(a.fresh('r2', 'A\nblue\nz (typed)\n'));
+    await done;
+    expect(a.ctl.getState().conflictId).toBe('local:r2');
+    expect(a.ed.text).toBe('A\ngreen\nz (typed)\n');
+    expect(readDraft(storage, NOTE.id)?.conflictId).toBe('local:r2');
+  });
+
+  it('the refresh before a later save (unverified commit) overlapping the typing: Conflict, nothing sent', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage, OPEN);
+    a.type('A\nred\nz (typed)\n');
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    a.gets[0]!.reject(new TypeError('Failed to fetch'));
+    await done;
+    a.type('A\ngreen\nz (typed)\n');
+    const again = a.ctl.saveNow();
+    await tick();
+    a.gets[1]!.resolve(a.fresh('r3', 'A\nblue\nz (typed)\n'));
+    await again;
+    expect(a.saves).toHaveLength(1);
+    expect(a.ctl.getState().conflictId).toBe('local:r3');
+    expect(readDraft(storage, NOTE.id)?.text).toBe('A\ngreen\nz (typed)\n');
+  });
+
+  it('typing on another line still merges', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage, OPEN);
+    a.type('A\nred\nz (typed)\n');
+    const done = a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'saved', rev: 'r2', changed: true });
+    await tick();
+    a.type('A (typed)\nred\nz (typed)\n');
+    a.gets[0]!.resolve(a.fresh('r2', 'A\nblue\nz (typed)\n'));
+    await done;
+    expect(a.ed.text).toBe('A (typed)\nblue\nz (typed)\n');
+    expect(a.ctl.getState().status.kind).toBe('saved');
+    expect(readDraft(storage, NOTE.id)).toMatchObject({ baseRev: 'r2', text: a.ed.text });
+  });
+});

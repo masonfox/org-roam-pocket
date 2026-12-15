@@ -300,6 +300,62 @@ describe('stale base (AC15)', () => {
   });
 });
 
+describe('overlapping edits during a save (C03)', () => {
+  it('upstream and typing on one line during the refresh: Conflict, draft intact, no commit', async () => {
+    let releaseGet: (() => void) | null = null;
+    let hold = false;
+    const api: NotesApi = {
+      ...fx.api,
+      async getNote(...a) {
+        if (hold) {
+          hold = false;
+          await new Promise<void>((r) => (releaseGet = r));
+        }
+        return fx.api.getNote(...a);
+      },
+    };
+    const { note, ed, flow, type } = await open('A Sample Garden Book', api);
+    // Emacs changes one line (red -> blue) after the editor opened.
+    await fx.remote.emacs.commit(note.file, note.text.replace('Lent to me by', 'Given to me by'));
+    // An edit of another line is saved and merged on the server.
+    await type(ed.text.replace('#+source:', '#+source: a shelf'));
+    hold = true;
+    let first!: Promise<void>;
+    act(() => {
+      first = flow().saveNow();
+    });
+    await vi.waitFor(() => expect(releaseGet).not.toBeNull(), WAIT);
+    const merged = await fx.remoteHead();
+    // Before the refresh lands, the same line is typed over (red -> green).
+    await type(ed.text.replace('Lent to me by', 'Borrowed from'));
+    const typed = ed.text;
+    await act(async () => {
+      releaseGet!();
+      await first;
+    });
+    expect(flow().status.kind).toBe('conflict');
+    expect(flow().readOnly).toBe(true);
+    expect(flow().conflictId).toBe(`local:${merged}`);
+    // Nothing folded in, nothing joined: the editor and the draft hold the typing as is.
+    expect(ed.applied).toHaveLength(0);
+    expect(ed.text).toBe(typed);
+    const draft = readDraft(localStorage, note.id);
+    expect(draft?.text).toBe(typed);
+    expect(draft?.conflictId).toBe(flow().conflictId);
+    expect(draft?.baseRev).toBe(note.rev);
+    // No further commit, whatever the trigger.
+    await act(() => vi.advanceTimersByTime(10_000));
+    await act(() => flow().saveNow());
+    await act(() => flow().leave());
+    await act(() => window.dispatchEvent(new Event('online')));
+    expect(posts()).toHaveLength(1);
+    expect(await fx.remoteHead()).toBe(merged);
+    const server = await remoteText(note.file);
+    expect(server).toContain('Given to me by');
+    expect(server).not.toContain('Borrowed');
+  });
+});
+
 describe('the base after a save (revision and text kept together)', () => {
   it('a failed refresh: nothing folded; the next save refreshes first and goes on the merged commit', async () => {
     let failGets = 0;
@@ -639,23 +695,29 @@ describe('restore (AC13)', () => {
 
 describe('foldRemote', () => {
   const sent = 'alpha\nbeta\ngamma\n';
+  /** The fold, which these cases expect to merge. */
+  const fold = (a: string, b: string, c: string) => {
+    const r = foldRemote(a, b, c);
+    expect(r).not.toBeNull();
+    return r!;
+  };
 
   it('returns nothing when the server kept the sent text', () => {
-    const r = foldRemote(sent, sent, sent + 'x');
+    const r = fold(sent, sent, sent + 'x');
     expect(r.changes.empty).toBe(true);
     expect(r.text).toBe(sent + 'x');
   });
 
   it('applies the server change when nothing was typed since', () => {
     const server = 'alpha\nbeta (upstream)\ngamma\n';
-    const r = foldRemote(sent, server, sent);
+    const r = fold(sent, server, sent);
     expect(r.text).toBe(server);
   });
 
   it('maps the server change through typing made since the save', () => {
     const server = 'alpha\nbeta\ngamma (upstream)\n';
     const current = 'ALPHA first\nalpha\nbeta\ngamma\n';
-    const r = foldRemote(sent, server, current);
+    const r = fold(sent, server, current);
     expect(r.text).toBe('ALPHA first\nalpha\nbeta\ngamma (upstream)\n');
     expect(r.changes.apply(Text.of(current.split('\n'))).toString()).toBe(r.text);
   });
@@ -664,16 +726,28 @@ describe('foldRemote', () => {
     const crlf = 'one\r\ntwo\r\nthree';
     const server = 'one\r\ntwo (upstream)\r\nthree';
     const current = 'one typed\r\ntwo\r\nthree';
-    expect(foldRemote(crlf, server, current).text).toBe('one typed\r\ntwo (upstream)\r\nthree');
+    expect(fold(crlf, server, current).text).toBe('one typed\r\ntwo (upstream)\r\nthree');
   });
 
-  it('a server insertion inside text deleted locally lands at the deletion point', () => {
-    const server = 'alpha\nbeta and more\ngamma\n';
-    const current = 'alpha\ngamma\n';
-    const r = foldRemote(sent, server, current);
-    expect(r.text.startsWith('alpha\n')).toBe(true);
-    expect(r.text).toContain(' and more');
-    expect(r.text.endsWith('gamma\n')).toBe(true);
-    expect(r.text).not.toContain('beta');
+  it('C03: changes on adjacent lines still merge', () => {
+    const server = 'alpha\nbeta (upstream)\ngamma\n';
+    const current = 'alpha (typed)\nbeta\ngamma (typed)\n';
+    expect(fold(sent, server, current).text).toBe(
+      'alpha (typed)\nbeta (upstream)\ngamma (typed)\n',
+    );
+  });
+
+  it('C03: red -> blue upstream and red -> green typed is a conflict, never joined', () => {
+    // Before the fix this gave 'A\ngblueen\n'.
+    expect(foldRemote('A\nred\n', 'A\nblue\n', 'A\ngreen\n')).toBeNull();
+  });
+
+  it('C03: two edits of one line at different places are a conflict (by line, as git merges)', () => {
+    const line = 'the quick brown fox\n';
+    expect(foldRemote(line, 'the slow brown fox\n', 'the quick brown dog\n')).toBeNull();
+  });
+
+  it('C03: a server insertion inside a line deleted locally is a conflict', () => {
+    expect(foldRemote(sent, 'alpha\nbeta and more\ngamma\n', 'alpha\ngamma\n')).toBeNull();
   });
 });

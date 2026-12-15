@@ -59,15 +59,46 @@ export interface FoldResult {
 }
 
 /**
+ * The lines of `doc` (1-based, first and last) each change of `set` touches.
+ * An insertion touches the line it is inserted in; a change ending just after
+ * a line break does not touch the line after it.
+ */
+function touchedLines(set: ChangeSet, doc: Text): [number, number][] {
+  const lines: [number, number][] = [];
+  set.iterChangedRanges((fromA, toA) => {
+    const first = doc.lineAt(fromA).number;
+    lines.push([first, toA > fromA ? doc.lineAt(toA - 1).number : first]);
+  });
+  return lines;
+}
+
+/**
+ * True when a change of `a` and a change of `b` (both over `doc`) touch a
+ * common line. Lines, not characters: the server's three-way merge
+ * (`git merge-file`) also works by line, so two edits of one line are never
+ * joined here either.
+ */
+function overlap(a: ChangeSet, b: ChangeSet, doc: Text): boolean {
+  const la = touchedLines(a, doc);
+  const lb = touchedLines(b, doc);
+  return la.some(([f1, l1]) => lb.some(([f2, l2]) => f1 <= l2 && f2 <= l1));
+}
+
+/**
  * The server saved `sent` and holds `server` (upstream edits merged in); the
  * editor meanwhile moved on to `current`. Returns the server's own changes
  * (sent → server), mapped through the local edits (sent → current), so they
  * can be applied to `current` without undoing any typing.
+ *
+ * Returns null when a server change and a local change touch a common line
+ * (review decision C03): the two are never joined (red → blue upstream and
+ * red → green typed gave "gblueen"); the caller treats it as a conflict.
  */
-export function foldRemote(sent: string, server: string, current: string): FoldResult {
+export function foldRemote(sent: string, server: string, current: string): FoldResult | null {
   const remote = changesBetween(sent, server);
   if (remote.empty) return { text: current, changes: ChangeSet.empty(current.length) };
   const local = changesBetween(sent, current);
+  if (overlap(remote, local, Text.of(sent.split(SEP)))) return null;
   const changes = remote.map(local);
   const text = changes.apply(Text.of(current.split(SEP))).toString();
   return { text, changes };
@@ -312,7 +343,9 @@ export class SaveController {
     if (this.unverified) {
       // Never sent on the older base: that would merge as if this commit
       // had not happened (an undo of it would be lost, yet reported Saved).
-      if (!(await this.verify())) return this.notSynced(OFFLINE_MESSAGE);
+      const verified = await this.verify();
+      if (verified === 'conflict') return;
+      if (verified === 'offline') return this.notSynced(OFFLINE_MESSAGE);
       if (!this.dirty) return this.markSaved();
     }
     const sent = this.deps.getText();
@@ -331,19 +364,11 @@ export class SaveController {
       case 'saved':
         return this.saved(sent, res.rev);
       case 'conflict':
-        this.clearIdle();
-        this.set({
-          status: { kind: 'conflict' },
-          message: null,
-          readOnly: true,
-          conflictId: res.conflictId,
-        });
-        this.persistNow();
-        return;
+        return this.conflict(res.conflictId);
       case 'not-synced':
         // Committed on the server, not pushed: that commit becomes the base
         // only once its text is known (see `adopt`).
-        if (res.rev) await this.adopt(sent, res.rev);
+        if (res.rev && (await this.adopt(sent, res.rev)) === 'conflict') return;
         return this.notSynced(res.message);
       case 'offline':
         return this.notSynced(OFFLINE_MESSAGE);
@@ -354,6 +379,19 @@ export class SaveController {
             : res.message,
         );
     }
+  }
+
+  /**
+   * A conflict: read-only, the draft kept (marked with `conflictId`), nothing
+   * more sent until the conflict view (batch 10). A 409 gives the server's id;
+   * an overlap found while folding server text in (`foldIn`) has no server
+   * record and uses `local:<rev>`.
+   */
+  private conflict(conflictId: string): void {
+    this.clearIdle();
+    this.unverified = null;
+    this.set({ status: { kind: 'conflict' }, message: null, readOnly: true, conflictId });
+    this.persistNow();
   }
 
   private notSynced(message: string): void {
@@ -371,59 +409,72 @@ export class SaveController {
    * and nothing is folded; the next save first refreshes (`verify`), and is
    * never sent on the older base (which would merge as if the commit had not
    * happened) nor as a whole text against `rev` (which would undo upstream
-   * edits). Returns true when `rev` was adopted.
+   * edits). Returns 'adopted' when `rev` was adopted, 'conflict' when its
+   * text overlaps typing done since (see `foldIn`).
    */
-  private async adopt(sent: string, rev: string): Promise<boolean> {
+  private async adopt(sent: string, rev: string): Promise<'adopted' | 'unverified' | 'conflict'> {
     let fresh: NoteResponse;
     try {
       fresh = await this.deps.api.getNote(this.note.id);
     } catch {
       this.unverified = { rev, sent };
-      return false;
+      return 'unverified';
     }
     if (fresh.rev !== rev) {
       this.unverified = { rev, sent };
-      return false;
+      return 'unverified';
     }
-    this.foldIn(sent, fresh);
-    return true;
+    return this.foldIn(sent, fresh) ? 'adopted' : 'conflict';
   }
 
-  /** Folds `fresh` (which holds `sent` as committed) into the editor; it becomes the base. */
-  private foldIn(sent: string, fresh: { rev: string; text: string }): void {
+  /**
+   * Folds `fresh` (which holds `sent` as committed) into the editor; it
+   * becomes the base. When the server's changes and the typing done since
+   * touch a common line (C03) nothing is folded, the base stays the one the
+   * save was sent on, and the flow enters the conflict state: returns false.
+   */
+  private foldIn(sent: string, fresh: { rev: string; text: string }): boolean {
     if (fresh.text !== sent) {
       const fold = foldRemote(sent, fresh.text, this.deps.getText());
+      if (!fold) {
+        this.conflict(`local:${fresh.rev}`);
+        return false;
+      }
       if (!fold.changes.empty) this.deps.applyRemote(fold.changes, fold.text);
     }
     this.base = { rev: fresh.rev, text: fresh.text };
     this.unverified = null;
+    return true;
   }
 
   /**
    * Before a save after an unverified commit: a refresh now. When it serves
    * that commit, or a later one (the server only moves forward from it),
    * its text is folded in and becomes the base, as `adopt` does, and the
-   * server is known to hold it. Returns false when no refresh is possible:
-   * the caller keeps the draft and sends nothing.
+   * server is known to hold it. Returns 'offline' when no refresh is
+   * possible (the caller keeps the draft and sends nothing), 'conflict' when
+   * the refreshed text overlaps typing done since (nothing sent either).
    */
-  private async verify(): Promise<boolean> {
+  private async verify(): Promise<'ok' | 'offline' | 'conflict'> {
     const pending = this.unverified;
-    if (!pending) return true;
+    if (!pending) return 'ok';
     let fresh: NoteResponse;
     try {
       fresh = await this.deps.api.getNote(this.note.id);
     } catch {
-      return false;
+      return 'offline';
     }
-    this.foldIn(pending.sent, fresh);
+    if (!this.foldIn(pending.sent, fresh)) return 'conflict';
     this.savedText = fresh.text;
-    return true;
+    return 'ok';
   }
 
   private async saved(sent: string, rev: string): Promise<void> {
+    const adopted = await this.adopt(sent, rev);
+    if (adopted === 'conflict') return;
     // Not adopted: the server holds at least what was sent (merged), so the
     // sent text is what needs no new save.
-    this.savedText = (await this.adopt(sent, rev)) ? this.base.text : sent;
+    this.savedText = adopted === 'adopted' ? this.base.text : sent;
     this.markSaved();
   }
 
