@@ -301,7 +301,7 @@ describe('stale base (AC15)', () => {
 });
 
 describe('the base after a save (revision and text kept together)', () => {
-  it('a failed refresh keeps the previous base: the next save merges, upstream edit kept', async () => {
+  it('a failed refresh: nothing folded; the next save refreshes first and goes on the merged commit', async () => {
     let failGets = 0;
     const api: NotesApi = {
       ...fx.api,
@@ -327,20 +327,79 @@ describe('the base after a save (revision and text kept together)', () => {
     expect(ed.applied).toHaveLength(0);
     expect(ed.text).not.toContain('kept upstream');
     expect(await remoteText(note.file)).toContain('kept upstream');
-    // More typing on another line: sent against the previous base, merged again.
+    const merged = await fx.remoteHead();
+    // More typing on another line: before it is sent, a refresh serves the
+    // merged commit, folded in as the base (never sent on the older base).
     await type(ed.text.replace('Build the second bay', 'Build the second bay (base kept)'));
     await act(() => vi.advanceTimersByTime(250));
     expect(readDraft(localStorage, note.id)?.baseRev).toBe(note.rev);
     await act(() => flow().saveNow());
     expect(flow().status.kind).toBe('saved');
+    expect(ed.applied).toHaveLength(1);
     const second = JSON.parse(posts()[1]!.body as string) as { baseRev: string };
-    expect(second.baseRev).toBe(note.rev);
+    expect(second.baseRev).toBe(merged);
     const server = await remoteText(note.file);
     expect(server).toContain('kept upstream');
     expect(server).toContain('Kitchen peels ');
     expect(server).toContain('(base kept)');
-    // That refresh served the new commit: the upstream line is folded in now.
+    // The upstream line is folded in.
     expect(ed.text.trimEnd()).toBe(server);
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+});
+
+describe('an undo after a commit whose refresh failed', () => {
+  /** `fx.api` with its next `n` refreshes (GETs) failing. */
+  function flaky() {
+    const state = { failGets: 0 };
+    const api: NotesApi = {
+      ...fx.api,
+      getNote(...a) {
+        if (state.failGets > 0) {
+          state.failGets--;
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+        return fx.api.getNote(...a);
+      },
+    };
+    return { api, state };
+  }
+
+  it('the undo is sent on that commit and wins', async () => {
+    const { api, state } = flaky();
+    const { note, flow, type } = await open('Compost basics', api);
+    await type(note.text.replace('Dry leaves', 'Dry oak leaves'));
+    state.failGets = 1;
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('saved');
+    const first = await fx.remoteHead();
+    await type(note.text);
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('saved');
+    expect(posts()).toHaveLength(2);
+    const second = JSON.parse(posts()[1]!.body as string) as { baseRev: string };
+    expect(second.baseRev).toBe(first);
+    expect(await remoteText(note.file)).toBe(note.text.trimEnd());
+    expect(readDraft(localStorage, note.id)).toBeNull();
+  });
+
+  it('no refresh before the undo is sent: Not synced, the draft kept, nothing sent', async () => {
+    const { api, state } = flaky();
+    const { note, flow, type } = await open('Compost basics', api);
+    await type(note.text.replace('Dry leaves', 'Dry oak leaves'));
+    state.failGets = 2;
+    await act(() => flow().saveNow());
+    await type(note.text);
+    await act(() => flow().saveNow());
+    expect(flow().status.kind).toBe('not-synced');
+    expect(posts()).toHaveLength(1);
+    expect(readDraft(localStorage, note.id)?.text).toBe(note.text);
+    expect(await remoteText(note.file)).toContain('Dry oak leaves');
+    // Back online: refreshed, then sent; the undo wins.
+    await act(() => window.dispatchEvent(new Event('online')));
+    await vi.waitFor(() => expect(flow().status.kind).toBe('saved'), WAIT);
+    expect(posts()).toHaveLength(2);
+    expect(await remoteText(note.file)).toBe(note.text.trimEnd());
     expect(readDraft(localStorage, note.id)).toBeNull();
   });
 });

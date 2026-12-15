@@ -132,6 +132,12 @@ export class SaveController {
   private base: { rev: string; text: string };
   /** The text the server is known to hold (last 200). */
   private savedText: string;
+  /**
+   * A commit this controller made whose text no refresh has served yet (the
+   * refresh after it failed or served another revision). The next save is
+   * not sent on a base older than it: see `verify`.
+   */
+  private unverified: { rev: string; sent: string } | null = null;
   /** The last save did not reach the remote: retry even with no new typing. */
   private needsRetry = false;
   /** A restored draft waits for typing or an explicit save. */
@@ -302,9 +308,15 @@ export class SaveController {
   }
 
   private async saveOnce(keepalive: boolean): Promise<void> {
+    this.set({ status: { kind: 'saving' }, message: null });
+    if (this.unverified) {
+      // Never sent on the older base: that would merge as if this commit
+      // had not happened (an undo of it would be lost, yet reported Saved).
+      if (!(await this.verify())) return this.notSynced(OFFLINE_MESSAGE);
+      if (!this.dirty) return this.markSaved();
+    }
     const sent = this.deps.getText();
     const baseRev = this.base.rev;
-    this.set({ status: { kind: 'saving' }, message: null });
     let res: SaveResult;
     try {
       res = await this.deps.api.saveNote(
@@ -355,24 +367,56 @@ export class SaveController {
    * edits. A base must pair a revision with that revision's own text, so
    * `rev` becomes the base only when a refresh serves exactly `rev`: its text
    * is folded into the editor and taken as the base text. When the refresh
-   * fails or serves another revision, the previous base stays, and the next
-   * save is merged three-way against it again on the server (never sent as a
-   * whole text against `rev`, which would undo the upstream edits).
-   * Returns true when `rev` was adopted.
+   * fails or serves another revision, the commit is remembered as unverified
+   * and nothing is folded; the next save first refreshes (`verify`), and is
+   * never sent on the older base (which would merge as if the commit had not
+   * happened) nor as a whole text against `rev` (which would undo upstream
+   * edits). Returns true when `rev` was adopted.
    */
   private async adopt(sent: string, rev: string): Promise<boolean> {
     let fresh: NoteResponse;
     try {
       fresh = await this.deps.api.getNote(this.note.id);
     } catch {
+      this.unverified = { rev, sent };
       return false;
     }
-    if (fresh.rev !== rev) return false;
+    if (fresh.rev !== rev) {
+      this.unverified = { rev, sent };
+      return false;
+    }
+    this.foldIn(sent, fresh);
+    return true;
+  }
+
+  /** Folds `fresh` (which holds `sent` as committed) into the editor; it becomes the base. */
+  private foldIn(sent: string, fresh: { rev: string; text: string }): void {
     if (fresh.text !== sent) {
       const fold = foldRemote(sent, fresh.text, this.deps.getText());
       if (!fold.changes.empty) this.deps.applyRemote(fold.changes, fold.text);
     }
-    this.base = { rev, text: fresh.text };
+    this.base = { rev: fresh.rev, text: fresh.text };
+    this.unverified = null;
+  }
+
+  /**
+   * Before a save after an unverified commit: a refresh now. When it serves
+   * that commit, or a later one (the server only moves forward from it),
+   * its text is folded in and becomes the base, as `adopt` does, and the
+   * server is known to hold it. Returns false when no refresh is possible:
+   * the caller keeps the draft and sends nothing.
+   */
+  private async verify(): Promise<boolean> {
+    const pending = this.unverified;
+    if (!pending) return true;
+    let fresh: NoteResponse;
+    try {
+      fresh = await this.deps.api.getNote(this.note.id);
+    } catch {
+      return false;
+    }
+    this.foldIn(pending.sent, fresh);
+    this.savedText = fresh.text;
     return true;
   }
 
@@ -380,6 +424,10 @@ export class SaveController {
     // Not adopted: the server holds at least what was sent (merged), so the
     // sent text is what needs no new save.
     this.savedText = (await this.adopt(sent, rev)) ? this.base.text : sent;
+    this.markSaved();
+  }
+
+  private markSaved(): void {
     this.needsRetry = false;
     this.set({ status: { kind: 'saved' }, message: null });
     if (this.deps.getText() === this.savedText) {

@@ -202,7 +202,18 @@ describe('discard after a conflict', () => {
 });
 
 describe('the base after a save', () => {
-  async function saveWith(answer: SaveResult, refresh: (a: ReturnType<typeof editor>) => void) {
+  type Ed = ReturnType<typeof editor>;
+  /**
+   * Saves one change (answered `answer`, its refresh by `refresh`), then
+   * types `next` (by default one more line changed) and saves again; a
+   * refresh asked for before that second save is answered by `verify`.
+   */
+  async function saveWith(
+    answer: SaveResult,
+    refresh: (a: Ed) => void,
+    verify?: (a: Ed) => void,
+    next?: string,
+  ) {
     const storage = memoryStorage();
     const a = editor(storage);
     const textA = 'alpha\nbeta (A)\ngamma\n';
@@ -212,17 +223,27 @@ describe('the base after a save', () => {
     await tick();
     refresh(a);
     await done;
-    a.type(a.ed.text.replace('gamma\n', 'gamma (more)\n'));
-    void a.ctl.saveNow();
-    return { a, storage, second: a.saves[1]!.body };
+    a.type(next ?? a.ed.text.replace('gamma\n', 'gamma (more)\n'));
+    const again = a.ctl.saveNow();
+    await tick();
+    if (verify) {
+      verify(a);
+      await tick();
+    }
+    return { a, storage, again, second: a.saves[1]?.body };
   }
 
-  it('200, refresh serves another revision: the previous base stays, nothing folded', async () => {
-    const { a, second } = await saveWith({ kind: 'saved', rev: 'r2', changed: true }, (e) =>
-      e.gets[0]!.resolve(e.fresh('r3', 'alpha\nbeta (A)\ngamma\nlater\n')),
+  it('200, refresh serves another revision: nothing folded until the next save refreshes first', async () => {
+    const later = 'alpha\nbeta (A)\ngamma\nlater\n';
+    const { a, second } = await saveWith(
+      { kind: 'saved', rev: 'r2', changed: true },
+      (e) => e.gets[0]!.resolve(e.fresh('r3', later)),
+      (e) => e.gets[1]!.resolve(e.fresh('r3', later)),
     );
-    expect(second.baseRev).toBe('r1');
-    expect(a.ed.text).not.toContain('later');
+    // Never sent on r1, older than the commit r2 this controller made.
+    expect(second?.baseRev).toBe('r3');
+    expect(second?.text).toBe('alpha\nbeta (A)\ngamma (more)\nlater\n');
+    expect(a.ed.text).toBe(second?.text);
   });
 
   it('200, refresh serves that revision: its text is folded in and becomes the base', async () => {
@@ -230,17 +251,19 @@ describe('the base after a save', () => {
       { kind: 'saved', rev: 'r2', changed: true },
       (e) => e.gets[0]!.resolve(e.fresh('r2', 'upstream\nalpha\nbeta (A)\ngamma\n')),
     );
-    expect(second.baseRev).toBe('r2');
+    expect(a.gets).toHaveLength(1);
+    expect(second?.baseRev).toBe('r2');
     expect(a.ed.text).toBe('upstream\nalpha\nbeta (A)\ngamma (more)\n');
     expect(readDraft(storage, NOTE.id)?.baseText).toBe('upstream\nalpha\nbeta (A)\ngamma\n');
   });
 
-  it('202, refresh fails: the previous base stays', async () => {
+  it('202, refresh fails: the next save refreshes first and goes on that commit', async () => {
     const { second } = await saveWith(
       { kind: 'not-synced', rev: 'r2', message: 'not pushed' },
       (e) => e.gets[0]!.reject(new TypeError('Failed to fetch')),
+      (e) => e.gets[1]!.resolve(e.fresh('r2', 'alpha\nbeta (A)\ngamma\n')),
     );
-    expect(second.baseRev).toBe('r1');
+    expect(second?.baseRev).toBe('r2');
   });
 
   it('202, refresh serves that revision: it becomes the base', async () => {
@@ -248,6 +271,41 @@ describe('the base after a save', () => {
       { kind: 'not-synced', rev: 'r2', message: 'not pushed' },
       (e) => e.gets[0]!.resolve(e.fresh('r2', 'alpha\nbeta (A)\ngamma\n')),
     );
-    expect(second.baseRev).toBe('r2');
+    expect(second?.baseRev).toBe('r2');
+  });
+
+  it('200, refresh fails, then an undo: sent on that commit, so the undo is kept', async () => {
+    const { a, second } = await saveWith(
+      { kind: 'saved', rev: 'r2', changed: true },
+      (e) => e.gets[0]!.reject(new TypeError('Failed to fetch')),
+      (e) => e.gets[1]!.resolve(e.fresh('r2', 'alpha\nbeta (A)\ngamma\n')),
+      NOTE.text,
+    );
+    expect(second).toEqual({ text: NOTE.text, baseRev: 'r2', device: 'Browser' });
+    expect(a.ed.text).toBe(NOTE.text);
+  });
+
+  it('200, refresh fails twice: Not synced, nothing sent, the draft kept; the next trigger retries', async () => {
+    const { a, again, storage } = await saveWith(
+      { kind: 'saved', rev: 'r2', changed: true },
+      (e) => e.gets[0]!.reject(new TypeError('Failed to fetch')),
+      (e) => e.gets[1]!.reject(new TypeError('Failed to fetch')),
+      NOTE.text,
+    );
+    await again;
+    expect(a.saves).toHaveLength(1);
+    expect(a.ctl.getState().status.kind).toBe('not-synced');
+    expect(readDraft(storage, NOTE.id)?.text).toBe(NOTE.text);
+    const retry = a.ctl.saveNow();
+    await tick();
+    a.gets[2]!.resolve(a.fresh('r2', 'alpha\nbeta (A)\ngamma\n'));
+    await tick();
+    expect(a.saves[1]?.body).toMatchObject({ text: NOTE.text, baseRev: 'r2' });
+    a.saves[1]!.answer.resolve({ kind: 'saved', rev: 'r3', changed: true });
+    await tick();
+    a.gets[3]!.resolve(a.fresh('r3', NOTE.text));
+    await retry;
+    expect(a.ctl.getState().status.kind).toBe('saved');
+    expect(readDraft(storage, NOTE.id)).toBeNull();
   });
 });
