@@ -413,8 +413,15 @@ export class SaveController {
         return this.conflict(res.conflictId);
       case 'not-synced':
         // Committed on the server, not pushed: that commit becomes the base
-        // only once its text is known (see `adopt`).
-        if (res.rev && (await this.adopt(sent, res.rev)) === 'conflict') return;
+        // only once its text is known (see `adopt`). Until the refresh
+        // answers the commit is pending and unverified, stored with the draft
+        // at once, so a reload meanwhile still owes it (C07).
+        if (res.rev) {
+          this.needsRetry = true;
+          this.unverified = { rev: res.rev, sent };
+          this.persistNow();
+          if ((await this.adopt(sent, res.rev)) === 'conflict') return;
+        }
         return this.notSynced(res.message);
       case 'offline':
         return this.notSynced(OFFLINE_MESSAGE);

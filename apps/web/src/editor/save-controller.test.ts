@@ -450,6 +450,30 @@ describe('a pending save across reload (C07)', () => {
     expect(readDraft(storage, NOTE.id)).toBeNull();
   });
 
+  it('202, reload while its refresh is still pending: the stored draft already owes the save', async () => {
+    const storage = memoryStorage();
+    const a = editor(storage);
+    a.type(TEXT_A);
+    void a.ctl.saveNow();
+    a.saves[0]!.answer.resolve({ kind: 'not-synced', rev: 'r2', message: 'not pushed' });
+    await tick();
+    expect(a.gets).toHaveLength(1); // the refresh is held
+    expect(readDraft(storage, NOTE.id)).toMatchObject({
+      text: TEXT_A,
+      baseRev: 'r1',
+      notSynced: true,
+      unverified: { rev: 'r2', sent: TEXT_A },
+    });
+    a.ctl.dispose();
+    // Reload now: the server serves its own unpushed commit, same text.
+    const b = editor(storage, { ...NOTE, rev: 'r2', text: TEXT_A });
+    expect(b.ctl.restoreDraft().kind).toBe('restore');
+    expect(b.ctl.getState()).toMatchObject({
+      status: { kind: 'not-synced' },
+      message: PENDING_MESSAGE,
+    });
+  });
+
   it('202, verified commit: reopened as Not synced; leaving (a normal trigger) retries it', async () => {
     const storage = memoryStorage();
     await pending202(storage, (a) => a.gets[0]!.resolve(a.fresh('r2', TEXT_A)));
