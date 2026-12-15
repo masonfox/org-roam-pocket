@@ -13,7 +13,8 @@
  * - a deletion that removes only the `\r` or only the `\n` of an ending
  *   removes both (the lines are joined); a replaced range that ends at a split
  *   point keeps the ending;
- * - line moves, line copies and Ctrl-T (`crlfKeymap`) work on whole endings.
+ * - line moves, line copies and Ctrl-T (`crlfKeymap`) work on whole endings,
+ *   and change nothing if the ID lock would keep only part of them.
  *
  * `REMOTE` transactions (server text) are untouched. An adjusted transaction
  * is built again with filtering on, so the ID lock still applies to it.
@@ -131,6 +132,24 @@ function lineBlocks(state: EditorState) {
 }
 
 /**
+ * Dispatches `spec` with the `intended` changes only if the filters (the ID
+ * lock above all) keep all of them, as CodeMirror's own line commands leave
+ * the document unchanged when the lock refuses them: a line move kept only in
+ * part would drop or duplicate a line. Returns true either way (the key is
+ * taken).
+ */
+function dispatchWhole(
+  state: EditorState,
+  dispatch: (tr: Transaction) => void,
+  intended: ChangeSet,
+  spec: TransactionSpec,
+): boolean {
+  const tr = state.update({ ...spec, changes: intended });
+  if (JSON.stringify(tr.changes.toJSON()) === JSON.stringify(intended.toJSON())) dispatch(tr);
+  return true;
+}
+
+/**
  * Alt-Up / Alt-Down: the selected lines swap with the line above or below,
  * each line keeping its own ending; only the document's last line, which has
  * none, swaps endings with the line that takes its place. No change touches a
@@ -179,15 +198,11 @@ function moveLines(forward: boolean): StateCommand {
       for (const r of rs) ranges.push(EditorSelection.range(at(r.anchor), at(r.head)));
     }
     if (changes.length === 0) return false;
-    dispatch(
-      state.update({
-        changes,
-        selection: EditorSelection.create(ranges, state.selection.mainIndex),
-        scrollIntoView: true,
-        userEvent: 'move.line',
-      }),
-    );
-    return true;
+    return dispatchWhole(state, dispatch, state.changes(changes), {
+      selection: EditorSelection.create(ranges, state.selection.mainIndex),
+      scrollIntoView: true,
+      userEvent: 'move.line',
+    });
   };
 }
 
@@ -211,15 +226,11 @@ function copyLines(forward: boolean): StateCommand {
         : { from: last.end, insert: ending + lines };
     });
     const set = state.changes(changes);
-    dispatch(
-      state.update({
-        changes: set,
-        selection: state.selection.map(set, forward ? 1 : -1),
-        scrollIntoView: true,
-        userEvent: 'input.copyline',
-      }),
-    );
-    return true;
+    return dispatchWhole(state, dispatch, set, {
+      selection: state.selection.map(set, forward ? 1 : -1),
+      scrollIntoView: true,
+      userEvent: 'input.copyline',
+    });
   };
 }
 
@@ -269,8 +280,12 @@ const crlfTransposeChars: StateCommand = ({ state, dispatch }) => {
     };
   });
   if (changes.changes.empty) return consumed;
-  dispatch(state.update(changes, { scrollIntoView: true, userEvent: 'move.character' }));
-  return true;
+  return dispatchWhole(state, dispatch, changes.changes, {
+    selection: changes.selection,
+    effects: changes.effects,
+    scrollIntoView: true,
+    userEvent: 'move.character',
+  });
 };
 
 /** CodeMirror's commands that would split a CRLF ending, and what runs instead. */

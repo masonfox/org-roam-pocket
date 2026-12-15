@@ -2,6 +2,8 @@
  * @vitest-environment jsdom
  */
 import {
+  copyLineDown,
+  copyLineUp,
   cursorCharLeft,
   cursorCharRight,
   cursorLineBoundaryForward,
@@ -10,15 +12,19 @@ import {
   defaultKeymap,
   deleteCharForward,
   insertNewlineAndIndent,
+  moveLineDown,
+  moveLineUp,
   selectAll,
   selectLineBoundaryForward,
+  transposeChars,
   undo,
 } from '@codemirror/commands';
 import { EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
+import type { Command } from '@codemirror/view';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { crlfKeymap, isSplitPoint } from './crlf';
-import { REMOTE } from './id-lock';
+import { crlfKeymap, crlfLineBreaks, isSplitPoint } from './crlf';
+import { REMOTE, idLock } from './id-lock';
 import { editorExtensions } from './setup';
 
 // jsdom has no layout: line-boundary moves with line wrapping ask for client rects.
@@ -316,4 +322,65 @@ describe('line moves, line copies and transpose keep CRLF endings whole', () => 
     expect(ctrlT('abc\ndef', 3)).toEqual(['ab\ncdef', 4, true]);
     expect(ctrlT('abc\ndef', 4)).toEqual(['abcd\nef', 5, true]);
   });
+});
+
+describe('line moves, line copies and transpose are all or nothing under the ID lock', () => {
+  const COMMANDS = { moveLineUp, moveLineDown, copyLineUp, copyLineDown, transposeChars };
+  type Name = keyof typeof COMMANDS;
+  /** Runs `name` as the app's keymap does (through crlfKeymap), with or without the lock. */
+  function run(name: Name, doc: string, at: number, lock = true): string {
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: at },
+      extensions: [EditorState.lineSeparator.of('\n'), lock ? idLock() : [], crlfLineBreaks()],
+    });
+    let out = doc;
+    const command = crlfKeymap([{ run: COMMANDS[name] }])[0]!.run as Command;
+    const target = { state, dispatch: (tr: Transaction) => (out = tr.newDoc.toString()) };
+    command(target as unknown as EditorView);
+    return out;
+  }
+
+  for (const [label, eol] of [
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ] as const) {
+    const doc = [':PROPERTIES:', ':ID: abc-1', ':KEY: value', ':END:', 'Body', 'Tail'].join(eol);
+    const lineStart = (s: string) => doc.indexOf(s);
+    const lineEnd = (s: string) => doc.indexOf(eol, doc.indexOf(s));
+
+    it(`${label}: a change the lock would keep only in part changes nothing`, () => {
+      const unchanged: [Name, number][] = [
+        ['moveLineDown', lineStart(':PROPERTIES:')],
+        ['moveLineDown', lineStart(':ID:')],
+        ['moveLineUp', lineStart(':ID:')],
+        ['moveLineUp', lineStart(':KEY:')],
+        ['moveLineDown', lineStart(':KEY:')],
+        ['moveLineDown', lineStart(':END:')],
+        ['moveLineUp', lineStart('Body')],
+        ['copyLineUp', lineStart(':ID:')],
+        ['transposeChars', lineStart('Body')],
+        ['transposeChars', lineStart(':END:')],
+        ['transposeChars', lineEnd(':ID:')],
+      ];
+      for (const [name, at] of unchanged)
+        expect([name, at, run(name, doc, at)]).toEqual([name, at, doc]);
+    });
+
+    it(`${label}: every command on every line applies all of its change or none`, () => {
+      const locked = `:PROPERTIES:${eol}:ID: abc-1${eol}`;
+      for (const name of Object.keys(COMMANDS) as Name[]) {
+        for (const line of [':PROPERTIES:', ':ID:', ':KEY:', ':END:', 'Body', 'Tail']) {
+          for (const at of [lineStart(line), lineStart(line) + 1, lineEnd(line)]) {
+            if (at < 0) continue;
+            const out = run(name, doc, at);
+            expect([doc, run(name, doc, at, false)], `${name} at ${at}`).toContain(out);
+            // The editable property is never lost (Ctrl-T may edit its value).
+            expect(out, `${name} at ${at}`).toContain(':KEY: val');
+            expect(out, `${name} at ${at}`).toContain(locked);
+          }
+        }
+      }
+    });
+  }
 });
