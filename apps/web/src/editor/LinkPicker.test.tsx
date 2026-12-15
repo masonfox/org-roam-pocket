@@ -248,14 +248,15 @@ describe('create from the picker (task 7.3)', () => {
 
   it('spec: Create from the picker: the new note is handed over as an id link', async () => {
     const createNote = vi.fn<CreateNoteHandler>(() =>
-      Promise.resolve({ kind: 'created', id: 'new-1', title: 'Mulch depth' }),
+      // Creation may settle on another title than the query (the template step).
+      Promise.resolve({ kind: 'created', id: 'new-1', title: 'Mulch depth (beds)' }),
     );
     const { field, onPick } = open({ createNote });
     await userEvent.type(field, 'Mulch depth');
     await userEvent.click(screen.getByRole('button', { name: 'Create note “Mulch depth”' }));
     expect(createNote).toHaveBeenCalledWith('Mulch depth');
     await vi.waitFor(() =>
-      expect(onPick).toHaveBeenCalledWith({ id: 'new-1', description: 'Mulch depth' }),
+      expect(onPick).toHaveBeenCalledWith({ id: 'new-1', description: 'Mulch depth (beds)' }),
     );
   });
 
