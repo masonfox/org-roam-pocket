@@ -2201,6 +2201,25 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(log.join('\n')).toContain('index not built');
     });
 
+    it('a git directory path that is not UTF-8 blocks, never checked under a lossy decoding (review round 11)', async () => {
+      await start();
+      // As on POSIX, a parent directory whose name holds byte 0xff.
+      const raw = Buffer.concat([
+        Buffer.from(join(r.root, 'odd')),
+        Buffer.from([0xff]),
+        Buffer.from('/separate.git\n'),
+      ]);
+      const log = await restart(undefined, () => {
+        gitSpy((args) =>
+          args[0] === 'rev-parse' && args[1] === '--absolute-git-dir'
+            ? { code: 0, stdout: raw.toString('utf8'), stderr: '', raw }
+            : undefined,
+        );
+      });
+      expect(repo.worktreeBlocked).toBe(true);
+      expect(log.join('\n')).toContain('index not built');
+    });
+
     /** A clone whose work tree holds a commit's files with HEAD one behind (all in a commit). */
     async function recoverableMixedTree() {
       await start();

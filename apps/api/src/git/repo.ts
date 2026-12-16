@@ -1108,6 +1108,23 @@ export class NotesRepo {
   }
 
   /**
+   * `rev-parse --absolute-git-dir` from its raw bytes (review round 11): a
+   * path that does not round-trip as UTF-8 throws, so it blocks, rather than
+   * checking markers under a lossy decoding of it. Any git error throws.
+   */
+  private async absoluteGitDir(): Promise<string> {
+    const args = ['rev-parse', '--absolute-git-dir'];
+    const r = await this.git(args);
+    if (r.code !== 0 || r.raw === undefined) throw new GitError(args[0] ?? '', r);
+    const bytes = r.raw.subarray(0, r.raw.length - (r.raw.at(-1) === 0x0a ? 1 : 0));
+    const path = bytes.toString('utf8');
+    if (!Buffer.from(path, 'utf8').equals(bytes)) {
+      throw new Error('the git directory path is not UTF-8');
+    }
+    return path;
+  }
+
+  /**
    * What the checkout holds beyond HEAD (step 1 of settleWorktreeHeld):
    * whether a git operation is in progress (any marker in OPERATION_MARKERS,
    * in the git directory `rev-parse --absolute-git-dir` names,
@@ -1123,10 +1140,7 @@ export class NotesRepo {
     // The real git directory, even when .git is a file naming another
     // (review round 10); an error throws and so blocks. Asked once per
     // process: nothing moves it while the server runs.
-    this.gitDirPath ??= (await this.gitOk(['rev-parse', '--absolute-git-dir'])).replace(
-      /\r?\n$/u,
-      '',
-    );
+    this.gitDirPath ??= await this.absoluteGitDir();
     const gitDir = this.gitDirPath;
     const markers = OPERATION_MARKERS.filter((m) => existsSync(join(gitDir, m)));
     const staged = await this.stagedEntries([]);
