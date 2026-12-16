@@ -208,7 +208,7 @@ export function TitleStep({
               : `A file named ${state.path} already exists. Nothing was created.`}
           </p>
           {state.existing && (
-            <Button onClick={() => onOpenExisting(state.existing!.id)}>
+            <Button onClick={() => state.existing && onOpenExisting(state.existing.id)}>
               Open “{state.existing.title}”
             </Button>
           )}

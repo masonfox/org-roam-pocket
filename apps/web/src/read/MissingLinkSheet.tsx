@@ -137,7 +137,7 @@ function MissingLinkBody({
                 : `A file named ${state.path} already exists. Nothing was created.`}
             </p>
             {state.existing && (
-              <Button block onClick={() => onOpen(state.existing!.id)}>
+              <Button block onClick={() => state.existing && onOpen(state.existing.id)}>
                 Open “{state.existing.title}”
               </Button>
             )}
