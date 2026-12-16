@@ -16,9 +16,10 @@ import { routerPath } from './nav';
  * note), and plain hash changes (a link's `href`, `location.hash = ...`),
  * which the router follows through popstate. Both are numbered here.
  *
- * A hash history like TanStack's `createHashHistory`, except that the router
- * reads each hash through the app's own parser (`routerPath`), never the raw
- * hash, and the page's `?query` (before the `#`) is ignored, as before.
+ * A hash history like TanStack's `createHashHistory`, except that each hash
+ * reaches the router through the app's own parser (`routerPath`: unchanged
+ * when already in the router's form, else canonical), and the page's `?query`
+ * (before the `#`) is ignored, as before.
  */
 const DEPTH_KEY = 'orpDepth';
 

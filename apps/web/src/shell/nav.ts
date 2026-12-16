@@ -100,19 +100,61 @@ export function validateNoteSearch(raw: Record<string, unknown>): NoteSearch {
 }
 
 /**
- * The path the router matches for a hash: what `parseLocation` reads it as,
- * written in the router's own form (the note ID as one encoded segment, `h`
- * only when valid). The router never sees the raw hash, so a form its own
- * normalisation would read differently (`#/note/abc/`, `#/note/abc#x`,
- * `#/note//abc`, `#//note/abc`) still opens what it opened before, and the
- * address bar keeps the hash as typed.
+ * Search strings as plain strings, first value wins (as `URLSearchParams.get`
+ * read them before), not the router's default JSON parsing.
+ */
+export function parseSearch(search: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of new URLSearchParams(search)) if (!(k in out)) out[k] = v;
+  return out;
+}
+
+export function stringifySearch(search: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(search)) {
+    if (v !== undefined && v !== null) params.set(k, String(v as string | number));
+  }
+  const s = params.toString();
+  return s ? `?${s}` : '';
+}
+
+/**
+ * The path the router matches for a hash: what `parseLocation` reads it as.
+ *
+ * A hash already in the router's own form passes through unchanged, search
+ * included: its path is the one `parseLocation` reads (a registered route),
+ * it has no second `#`, and the router reads its search back as typed (for a
+ * note, with the same heading). So a route's search params reach the router.
+ *
+ * Any other form is rewritten to the router's form of what `parseLocation`
+ * reads (the note ID as one encoded segment, `h` only when valid, an area
+ * without the rest): `#find`, `#/find/extra`, `#/note/abc/`, `#/note/a/b`,
+ * `#/note/abc#x`, `?h=002`, `#//note/abc`. The router never sees those raw,
+ * so it opens what the old parser opened, and the address bar keeps the hash
+ * as typed (the router rewrites an address whose search it reads otherwise).
+ *
+ * A nested path such as `#/today/2026-12-15` is a rewritten form (the old
+ * parser reads it as Today): a route that gives such a path a meaning of its
+ * own must extend this function (design.md D14).
  */
 export function routerPath(hash: string): string {
   const at = parseLocation(hash);
+  let path: string;
+  let validate: (raw: Record<string, string>) => Record<string, unknown> = (raw) => raw;
   if (at.noteId !== null) {
-    const h = at.heading !== undefined ? `?h=${at.heading}` : '';
-    return `/note/${encodeURIComponent(at.noteId)}${h}`;
+    path = `/note/${encodeURIComponent(at.noteId)}`;
+    validate = (raw) => ({ ...raw, ...validateNoteSearch(raw) });
+  } else if (/^#?\/?$/u.test(hash)) {
+    return '/';
+  } else {
+    path = `/${at.route ?? 'today'}`;
   }
-  if (/^#?\/?$/u.test(hash)) return '/';
-  return `/${at.route ?? 'today'}`;
+  const typed = /^#(\/[^?#]*)(\?[^#]*)?$/u.exec(hash);
+  if (typed?.[1] === path && typed[2] !== undefined) {
+    const raw = parseSearch(typed[2]);
+    const same = at.noteId === null || noteHeading(raw.h) === at.heading;
+    if (same && stringifySearch(validate(raw)) === typed[2]) return `${path}${typed[2]}`;
+  }
+  const h = at.heading !== undefined ? `?h=${at.heading}` : '';
+  return `${path}${h}`;
 }

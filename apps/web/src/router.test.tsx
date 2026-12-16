@@ -12,7 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi } from './api/client';
 import { App, createApp } from './App';
 import { goBack, markOpenedEntry } from './shell/history';
-import { NAV_ITEMS, parseLocation, ROUTES, SCREEN_TITLES, type AppLocation } from './shell/nav';
+import {
+  NAV_ITEMS,
+  parseLocation,
+  ROUTES,
+  routerPath,
+  SCREEN_TITLES,
+  type AppLocation,
+} from './shell/nav';
 import { appReady, installMatchMedia, type FakeDarkQuery } from './test-utils';
 import { ThemeProvider } from './theme/ThemeProvider';
 
@@ -301,5 +308,64 @@ describe('the shell reads its area from the typed routes', () => {
     for (const route of ROUTES) expect(leaf(`/${route}`).staticData).toEqual({ area: route });
     expect(leaf('/').staticData).toEqual({ area: 'today' });
     expect(leaf('/note/abc').staticData).toEqual({ note: true });
+  });
+});
+
+describe('the history adapter (routerPath)', () => {
+  it.each([
+    // In the router's own form: passed through, search included.
+    ['#/find?q=abc', '/find?q=abc'],
+    ['#/more?x=1', '/more?x=1'],
+    ['#/find?h=1', '/find?h=1'],
+    ['#/note/abc?h=2', '/note/abc?h=2'],
+    ['#/note/abc?h=2&x=1', '/note/abc?h=2&x=1'],
+    ['#/note/a%2Fb', '/note/a%2Fb'],
+    ['#/today', '/today'],
+    // Any other form: the router's form of what the old parser reads.
+    ['#find', '/find'],
+    ['#/find/extra', '/find'],
+    ['#/today/2026-12-15', '/today'],
+    ['#/more?x=1&x=2', '/more'],
+    ['#/find?q=a b', '/find'],
+    ['#/find?', '/find'],
+    ['#/note/abc?h=002', '/note/abc?h=2'],
+    ['#/note/abc?h=x', '/note/abc'],
+    ['#/note/abc?h=1#x', '/note/abc'],
+    ['#/note/a/b', '/note/a%2Fb'],
+    ['#note/abc', '/note/abc'],
+    ['#//note/abc', '/today'],
+    ['', '/'],
+  ])('%s → %s', (hash, path) => {
+    expect(routerPath(hash)).toBe(path);
+  });
+
+  it('a search the router reads as typed reaches it; the screen and address stay as before', async () => {
+    window.history.replaceState(null, '', '#/find?q=abc');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.search).toEqual({ q: 'abc' });
+    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('Find');
+    expect(screen.queryByDisplayValue('abc')).toBeNull();
+    expect(window.location.hash).toBe('#/find?q=abc');
+    // A hash change and Back through the browser's history keep it so.
+    await act(async () => {
+      window.location.hash = '#/more?x=1';
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(app.router.state.location.search).toEqual({ x: '1' });
+    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('More');
+    await act(async () => {
+      window.history.back();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(window.location.hash).toBe('#/find?q=abc');
+    expect(app.router.state.location.search).toEqual({ q: 'abc' });
+    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('Find');
   });
 });

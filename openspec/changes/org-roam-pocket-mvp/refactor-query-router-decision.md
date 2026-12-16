@@ -117,10 +117,14 @@ note opened from Find, or adds entries. Not strictly better without a visible ch
 | `#//note/abc`                                    | Today                        | unchanged                             |
 | `#/find?h=1`                                     | Find                         | unchanged                             |
 
-How (review round 1): the router never sees the raw hash. The history (`shell/history.ts`) reads
-each hash with the old parser and hands the router that location in canonical form
-(`routerPath` in `nav.ts`: `/note/<encodeURIComponent(id)>?h=<n>` with `h` only when valid,
-`/<area>`, or `/` for an empty hash). So the router, the shell and the note screen all use the
+How (review rounds 1 and 2): the history (`shell/history.ts`) reads each hash with the old
+parser (`routerPath` in `nav.ts`). A hash already in the router's own form passes through
+unchanged, search included: its path is the one the old parser reads, it has no second `#`, and
+the router's `parseSearch`/`stringifySearch` (and, for a note, `validateNoteSearch` with the same
+heading) give back the search as typed, so the router does not rewrite the address on mount
+(`#/find?q=abc` reaches it as `/find?q=abc`). Any other form is handed over in canonical form
+(`/note/<encodeURIComponent(id)>?h=<n>` with `h` only when valid, `/<area>`, or `/` for an
+empty hash). So the router, the shell and the note screen all use the
 old parser's note ID, including forms the router's own matching reads differently (a trailing or
 doubled slash, a second `#`, `#//note/…`), and the address bar keeps the hash as typed (round 0
 rewrote `#find`, `#note/abc` and `?h=002` in place; no longer). The page's `?query` before the
@@ -154,7 +158,9 @@ location; opening a note at another form of its own address does the same.
   current tab at the canonical address adds no entry`; `tapping the current tab at %s adds the
   canonical address as an entry; Back returns to the form typed` (five hand-typed forms);
   `never scrolls the window`; `after tab pushes, Back steps back within the app, then goes to
-  Today`.
+  Today`; `the history adapter (routerPath)` (20 hashes: passed through or rewritten); `a search
+  the router reads as typed reaches it; the screen and address stay as before` (opened, a hash
+  change, and Back).
 - `src/shell/history.test.tsx` (ported `useHashRoute.test.tsx`): `goes back within the app, then
   to Today from the deep-linked entry`.
 - `src/api/queries.test.tsx`: `a failed index shows the failure and Retry on Find; Retry loads
@@ -215,6 +221,13 @@ full-text search on Query if batch 11 caches it.
 - Hash history: TanStack's `createBrowserHistory` configured as a hash history (as
   `createHashHistory` does) with its location read through the old parser (round 1), which also
   ignores the page's `?query` as before.
+- History adapter (review round 2): hashes already in the router's form pass through unchanged
+  (search included), other forms are canonicalised. Chosen over only documenting the
+  constraint because search params on existing routes then need no adapter change, and the
+  check is small (same path, no second `#`, search read back as typed). A new nested path
+  (`/today/$date`) cannot pass through on its own: the old parser reads it as an area, so it
+  is a disagreement by definition and the batch that gives it a meaning extends `routerPath`
+  (rule 2 in D14, tested through the browser's history on reload, hash change and Back).
 - Back depth kept in `history.state` rather than the router's own `__TSR_index`: the router does
   not number entries made by plain hash changes (links in note text), and entries recorded by the
   previous build keep working.

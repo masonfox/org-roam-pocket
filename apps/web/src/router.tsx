@@ -3,7 +3,13 @@ import { createRootRouteWithContext, createRoute, createRouter } from '@tanstack
 import type { NotesApi } from './api/client';
 import { AppFrame, AreaScreen, NoteRouteScreen, useLegacyLocation } from './shell/AppFrame';
 import { appHistory } from './shell/history';
-import { noteHeading, validateNoteSearch, type Route } from './shell/nav';
+import {
+  noteHeading,
+  parseSearch,
+  stringifySearch,
+  validateNoteSearch,
+  type Route,
+} from './shell/nav';
 
 /**
  * The screens as typed routes (design.md D14), on the hash history: every URL
@@ -72,25 +78,6 @@ const routeTree = rootRoute.addChildren([
   area('more'),
   noteRoute,
 ]);
-
-/**
- * Search strings as plain strings, first value wins (as `URLSearchParams.get`
- * read them before), not the router's default JSON parsing.
- */
-export function parseSearch(search: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of new URLSearchParams(search)) if (!(k in out)) out[k] = v;
-  return out;
-}
-
-export function stringifySearch(search: Record<string, unknown>): string {
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(search)) {
-    if (v !== undefined && v !== null) params.set(k, String(v as string | number));
-  }
-  const s = params.toString();
-  return s ? `?${s}` : '';
-}
 
 export function createAppRouter(context: RouterContext) {
   const router = createRouter({
