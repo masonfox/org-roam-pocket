@@ -100,6 +100,30 @@ export function porcelainRefStatus(
   return null;
 }
 
+/**
+ * Whether a porcelain status line for the pushed ref proves the remote did
+ * not take it (review U). Only two summaries do, each with its reason:
+ * `[rejected] (<reason>)`, refused before sending (the remote branch moved:
+ * retryable for non-fast-forward, fetch first and stale info), and
+ * `[remote rejected] (<reason>)`, refused by the remote (retryable when the
+ * ref was locked or could not be updated in a race). Anything else, even
+ * with the `!` flag (`[remote failure] (remote failed to report status)`
+ * when the report went missing, an unknown or cut-off summary), proves
+ * nothing and returns null.
+ */
+export function definiteRefusal(
+  status: { flag: string; summary: string } | null,
+): { retryable: boolean } | null {
+  if (status?.flag !== '!') return null;
+  const m = /^\[(rejected|remote rejected)\] \((.+)\)$/.exec(status.summary);
+  if (!m) return null;
+  const [, kind, reason = ''] = m;
+  if (kind === 'rejected') {
+    return { retryable: /^(?:non-fast-forward|fetch first|stale info)$/.test(reason) };
+  }
+  return { retryable: /^(?:cannot lock ref|failed to update ref)/.test(reason) };
+}
+
 /** What the other side of a conflict looked like, for the conflict view. */
 export interface ConflictInput {
   /** File path relative to the notes root. */
@@ -717,9 +741,8 @@ export class NotesRepo {
   /**
    * Pushes a create commit and classifies the result by git's porcelain ref
    * status for the branch only (never by diagnostic text, which a remote
-   * hook can print): exit 0 accepted; a `!` line for the branch refused
-   * (retryable when the remote moved or the ref was locked); anything else,
-   * a throw included, ambiguous.
+   * hook can print): exit 0 accepted; a definite refusal of the branch
+   * (definiteRefusal) refused; anything else, a throw included, ambiguous.
    */
   private async pushCommit(
     sha: string,
@@ -739,15 +762,8 @@ export class NotesRepo {
       this.lastError = null;
       return { kind: 'accepted' };
     }
-    const status = porcelainRefStatus(r.stdout, `refs/heads/${this.branch}`);
-    if (status?.flag === '!') {
-      return {
-        kind: 'refused',
-        retryable:
-          /^\[rejected\]/.test(status.summary) ||
-          /^\[remote rejected\] \((?:cannot lock ref|failed to update ref)/.test(status.summary),
-      };
-    }
+    const refusal = definiteRefusal(porcelainRefStatus(r.stdout, `refs/heads/${this.branch}`));
+    if (refusal) return { kind: 'refused', retryable: refusal.retryable };
     return { kind: 'ambiguous', cause: classifyFailure(r.stderr) };
   }
 

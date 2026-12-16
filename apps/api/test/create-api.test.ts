@@ -1225,3 +1225,139 @@ describe('an interrupted create can never be published later (review T)', () => 
     expect(leftovers()).toEqual([]);
   });
 });
+
+describe('only a definite refusal of the branch is "nothing written" (review U)', () => {
+  const MAIN = `refs/heads/${BRANCH}`;
+  /** The porcelain output of a push whose branch line is `line` (src taken from the push). */
+  const porcelain = (args: readonly string[], flag: string, summary: string, dst = MAIN) => {
+    const src = String(args[3] ?? '').split(':')[0];
+    return {
+      code: 1,
+      stdout: `To ${r.bare}\n${flag}\t${src}:${dst}\t${summary}\nDone\n`,
+      stderr: 'error: failed to push some refs\n',
+    };
+  };
+  /** Each push in turn: 'real' runs it, a function answers instead (after running it when landed). */
+  function pushes(
+    plan: (
+      | 'real'
+      | { land: boolean; answer: (args: readonly string[], real: GitResult | null) => GitResult }
+    )[],
+  ) {
+    let n = 0;
+    const spy = gitSpy((args, real) => {
+      if (args[0] !== 'push') return undefined;
+      const step = plan[n++] ?? 'real';
+      if (step === 'real') return undefined;
+      return step.land
+        ? real().then((r) => step.answer(args, r))
+        : Promise.resolve(step.answer(args, null));
+    });
+    return { spy, count: () => n };
+  }
+
+  it('the push landed, the report went missing ([remote failure]): checked, 201', async () => {
+    await start();
+    const p = pushes([
+      {
+        land: true,
+        answer: (args) => porcelain(args, '!', '[remote failure] (remote failed to report status)'),
+      },
+    ]);
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    p.spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    expect(p.count()).toBe(1);
+    expect(await filesOf(await remoteHead(r))).toEqual(['permanent/garden_plan.org']);
+  });
+
+  it('[remote failure] and the remote takes it only after the check: 504 uncertain', async () => {
+    await start();
+    const baseRev = await repo.head();
+    let late: (() => Promise<GitResult>) | null = null;
+    let pushArgs: readonly string[] = [];
+    const spy = gitSpy((args, real) => {
+      if (args[0] === 'push') {
+        late = real;
+        pushArgs = args;
+        return porcelain(args, '!', '[remote failure] (remote failed to report status)');
+      }
+      if (args[0] === 'fetch' && late) {
+        const finish = late;
+        late = null;
+        return real().then(async (fetched) => {
+          const tracking = (await git(r.appDir, ['rev-parse', `origin/${BRANCH}`])).trim();
+          await finish();
+          await git(r.appDir, ['update-ref', `refs/remotes/origin/${BRANCH}`, tracking]);
+          return fetched;
+        });
+      }
+      return undefined;
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(pushArgs[0]).toBe('push');
+    expect(res.statusCode).toBe(504);
+    expect(res.json()).toMatchObject({ error: 'uncertain' });
+    expect(await repo.head()).toBe(baseRev);
+    expect(await filesOf(await remoteHead(r))).toEqual(['permanent/garden_plan.org']);
+  });
+
+  it('the remote declines the branch (pre-receive hook): one attempt, 502, nothing written', async () => {
+    await start();
+    const baseRev = await remoteHead(r);
+    const p = pushes([
+      {
+        land: false,
+        answer: (args) => porcelain(args, '!', '[remote rejected] (pre-receive hook declined)'),
+      },
+    ]);
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    p.spy.mockRestore();
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: 'unreachable', cause: 'rejected' });
+    expect(p.count()).toBe(1);
+    expect(await remoteHead(r)).toBe(baseRev);
+  });
+
+  for (const summary of [
+    "[remote rejected] (cannot lock ref 'refs/heads/main': is at 0000 but expected 1111)",
+    '[rejected] (non-fast-forward)',
+  ]) {
+    it(`a race on the branch (${summary.slice(0, 30)}…): retried, then 201`, async () => {
+      await start();
+      const baseRev = await remoteHead(r);
+      const p = pushes([{ land: false, answer: (args) => porcelain(args, '!', summary) }, 'real']);
+      const res = await create({ kind: 'note', title: 'Garden Plan' });
+      p.spy.mockRestore();
+      expect(res.statusCode).toBe(201);
+      expect(p.count()).toBe(2);
+      const head = await remoteHead(r);
+      expect((await commitInfo(r, head)).parents).toEqual([baseRev]);
+      expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
+    });
+  }
+
+  for (const [name, answer] of [
+    [
+      'another ref refused, the branch line missing',
+      (args: readonly string[]) =>
+        porcelain(args, '!', '[remote rejected] (hook declined)', 'refs/heads/other'),
+    ],
+    [
+      'a cut-off summary',
+      (args: readonly string[]) => porcelain(args, '!', '[remote rejected] (pre-rec'),
+    ],
+    ['an unknown summary', (args: readonly string[]) => porcelain(args, '!', '[no match]')],
+  ] as const) {
+    it(`${name}, the branch landed unreported: checked, 201`, async () => {
+      await start();
+      const p = pushes([{ land: true, answer }]);
+      const res = await create({ kind: 'note', title: 'Garden Plan' });
+      p.spy.mockRestore();
+      expect(res.statusCode).toBe(201);
+      expect(p.count()).toBe(1);
+      expect(await filesOf(await remoteHead(r))).toEqual(['permanent/garden_plan.org']);
+    });
+  }
+});
