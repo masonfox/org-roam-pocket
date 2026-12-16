@@ -19,8 +19,13 @@ import { DatabaseSync } from 'node:sqlite';
 import type { RoamNode, SourceFile } from '@org-roam-pocket/org';
 import { MARK_END, MARK_START, sectionsOf } from './extract';
 
-/** Bump when the table layout or the extraction changes: a stored index is then rebuilt. */
-export const FTS_SCHEMA = '1';
+/**
+ * Bump when the table layout, the extraction or the source of the texts
+ * changes: a stored index is then rebuilt. 2: texts come from the commit,
+ * never the work tree (review rounds 8 and 9), so a schema-1 cache, which
+ * may hold uncommitted text under the current HEAD, is rebuilt once.
+ */
+export const FTS_SCHEMA = '2';
 export const FTS_FILE = 'fts.sqlite';
 /** Up to this many hits (sections) are returned per note. */
 export const HITS_PER_GROUP = 3;

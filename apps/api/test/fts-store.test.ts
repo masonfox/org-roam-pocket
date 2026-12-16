@@ -91,6 +91,26 @@ describe('FtsStore', () => {
     expect(store.rev).toBeNull();
   });
 
+  it('rebuilds a cache from before the HEAD-only index once, even at the same rev (review round 9)', () => {
+    const cache = join(dir, 'cache');
+    // Schema 1 indexed the work tree: a draft's text could sit in a cache stored for H.
+    const stale = corpus(3, 'Zanzibar quokka.');
+    open(cache).sync(REV_A, stale.files, stale.nodes);
+    for (const s of stores.splice(0)) s.close();
+    const raw = new DatabaseSync(join(cache, FTS_FILE));
+    raw.prepare("UPDATE meta SET value = '1' WHERE key = 'schema'").run();
+    raw.close();
+
+    const committed = corpus(3);
+    const store = open(cache);
+    expect(store.sync(REV_A, committed.files, committed.nodes)).toBe('rebuilt');
+    expect(total(store, 'quokka')).toBe(0);
+    expect(total(store, 'lanterns')).toBe(3);
+    for (const s of stores.splice(0)) s.close();
+    // Rebuilt once: the new cache is reused at that rev from then on.
+    expect(open(cache).sync(REV_A, [], [])).toBe('reused');
+  });
+
   it('recreates corrupt file', () => {
     const cache = join(dir, 'cache');
     const { files, nodes } = corpus(2);
