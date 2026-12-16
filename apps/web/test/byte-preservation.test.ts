@@ -26,12 +26,7 @@ import { basename, join, relative } from 'node:path';
 import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  linkDisplayFormat,
-  locateRoamLink,
-  parseOrgDocument,
-  roamLinkSites,
-} from '@org-roam-pocket/org';
+import { linkDisplayFormat } from '@org-roam-pocket/org';
 import { fileIdLockRanges, idLockRanges } from '../src/editor/id-lock';
 import { insertLink, orgIdLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
@@ -414,7 +409,6 @@ describe('byte preservation end to end through the API (6.5)', () => {
       if (!run) return;
       {
         const { set, variant, source, fx } = run;
-        const index = await fx.api.getIndex();
         const nodes = index.nodes.filter((n) => n.level === 0);
         const where = `${set} (${variant})`;
         expect(nodes.map((n) => n.file).sort(), where).toEqual(SAVEABLE[set]);
@@ -508,50 +502,134 @@ describe('byte preservation through note creation (batch 8)', () => {
         expect(added, `${where} ${kind}`).toEqual([res.json().path]);
         for (const [path, blob] of before) expect(after.get(path), `${where} ${path}`).toBe(blob);
       }
-      // Every roam link the read view renders, in every note: create its note
-      // from the missing-link sheet's request and check the source's bytes.
-      const index = await fx.api.getIndex();
-      let rewritten = 0;
-      for (const node of index.nodes.filter((n) => n.level === 0)) {
-        const note = await fx.api.getNote(node.id);
-        const sites = roamLinkSites(parseOrgDocument(note.text));
-        if (sites.length === 0) continue;
-        const ordinal = sites.length - 1;
-        const site = sites[ordinal]!;
-        const at = locateRoamLink(note.text, ordinal, site.link.raw);
-        if (!at) continue;
+      const blobOf = (file: string) =>
+        execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${file}`]).toString('utf8');
+      /**
+       * Creates the note for site `ordinal` of `file` and checks the source
+       * became `want(id)` (computed by the caller, not by the production
+       * locator), one file was added and every other blob is unchanged.
+       */
+      const rewrite = async (
+        file: string,
+        kind: 'note' | 'literature',
+        title: string,
+        ordinal: number,
+        raw: string,
+        want: (id: string) => string,
+      ) => {
+        const at = `${where} ${file} #${ordinal}`;
+        const node = (await fx.api.getIndex()).nodes.find((n) => n.level === 0 && n.file === file);
+        expect(node, at).toBeDefined();
+        const note = await fx.api.getNote(node!.id);
         const before = treeOf(fx.remote.bare);
-        const src = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
         const res = await post({
-          kind: 'note',
-          title: site.link.target,
-          roam: { sourceId: node.id, baseRev: note.rev, ordinal, raw: site.link.raw },
+          kind,
+          title,
+          roam: { sourceId: node!.id, baseRev: note.rev, ordinal, raw },
         });
-        const after = treeOf(fx.remote.bare);
-        if (res.statusCode === 409) {
-          expect(after, `${where} ${node.file}`).toEqual(before);
-          continue;
-        }
-        expect(res.statusCode, `${where} ${node.file}`).toBe(201);
+        expect(res.statusCode, `${at}: ${res.body}`).toBe(201);
         const { id, path } = res.json();
-        const bytesBefore = Buffer.byteLength(note.text.slice(0, at.from), 'utf8');
-        const want = Buffer.concat([
-          src.subarray(0, bytesBefore),
-          Buffer.from(
-            `[[id:${id}][${site.link.desc ? linkDisplayFormat(site.link.raw) : site.link.target}]]`,
-            'utf8',
-          ),
-          src.subarray(bytesBefore + Buffer.byteLength(site.link.raw, 'utf8')),
-        ]);
-        const blob = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
-        expect(blob.equals(want), `${where} ${node.file}`).toBe(true);
-        for (const [p, b] of before) {
-          if (p !== node.file) expect(after.get(p), `${where} ${p}`).toBe(b);
+        expect(blobOf(file), at).toBe(want(id));
+        const after = treeOf(fx.remote.bare);
+        for (const [pth, blob] of before) {
+          if (pth !== file) expect(after.get(pth), `${at} ${pth}`).toBe(blob);
         }
-        expect([...after.keys()].filter((p) => !before.has(p))).toEqual([path]);
-        rewritten++;
+        expect(
+          [...after.keys()].filter((pth) => !before.has(pth)),
+          at,
+        ).toEqual([path]);
+      };
+      /** `text` with its one occurrence of `from` replaced (asserts it is there once). */
+      const once = (text: string, from: string, to: string) => {
+        expect(text.split(from).length - 1, from).toBe(1);
+        return text.replace(from, () => to);
+      };
+
+      // Pinned roam links of the fixtures: ordinal, link text and a unique context.
+      const PINNED: Record<string, [string, number, string, string, string, string][]> = {
+        'edge-notes': [
+          [
+            'aliases.org',
+            0,
+            '[[roam:Some Roam Title]]',
+            'Some Roam Title',
+            '- list [[roam:Some Roam Title]]',
+            '- list [[id:%][Some Roam Title]]',
+          ],
+        ],
+        'read-view': [
+          [
+            'people/pat_sample.org',
+            0,
+            '[[roam:Soil Test Kit][soil test kit]]',
+            'Soil Test Kit',
+            'Lend the [[roam:Soil Test Kit][soil test kit]]',
+            'Lend the [[id:%][soil test kit]]',
+          ],
+          // A later link of the file first, then the first one.
+          [
+            'permanent/compost_basics.org',
+            1,
+            '[[roam:Worm Bin]]',
+            'Worm Bin',
+            'Missing link to [[roam:Worm Bin]] and',
+            'Missing link to [[id:%][Worm Bin]] and',
+          ],
+          [
+            'permanent/compost_basics.org',
+            0,
+            '[[roam:Leaf Mould][leaf mould]]',
+            'Leaf Mould',
+            '[[roam:Leaf Mould][leaf mould]] for the',
+            '[[id:%][leaf mould]] for the',
+          ],
+        ],
+      };
+      const pinned = PINNED[set] ?? [];
+      expect(pinned.length, where).toBeGreaterThan(0);
+      for (const [file, ordinal, raw, title, context, replaced] of pinned) {
+        const src = blobOf(file);
+        await rewrite(file, 'note', title, ordinal, raw, (id) =>
+          once(src, context, replaced.replace('%', id)),
+        );
       }
-      expect(rewritten, where).toBeGreaterThan(0);
+
+      // The same link twice in one paragraph of a fresh source, in this variant's line endings:
+      // the later occurrence, then (source restored) the first one.
+      const make = API_VARIANTS.find((v) => v.name === variant)!.make;
+      const TWICE = make(
+        [
+          ':PROPERTIES:',
+          ':ID:       twice-source-1',
+          ':END:',
+          '#+title: Twice Source',
+          '',
+          // Both in one paragraph, so the locator must tell them apart.
+          'First [[roam:Twice Target]] here and',
+          'second [[roam:Twice Target]] there.',
+          '',
+        ].join('\n'),
+      );
+      const LINK = '[[roam:Twice Target]]';
+      const first = TWICE.indexOf(LINK);
+      const second = TWICE.indexOf(LINK, first + LINK.length);
+      expect(first, where).toBeGreaterThan(0);
+      expect(second, where).toBeGreaterThan(first);
+      const splice = (at: number, id: string) =>
+        TWICE.slice(0, at) + `[[id:${id}][Twice Target]]` + TWICE.slice(at + LINK.length);
+      const fresh = async () => {
+        await fx.remote.emacs.commit('permanent/twice_source.org', TWICE);
+        const synced = await fx.app.inject({ method: 'POST', url: '/api/sync' });
+        expect(synced.statusCode, where).toBe(200);
+      };
+      await fresh();
+      await rewrite('permanent/twice_source.org', 'note', 'Twice Target', 1, LINK, (id) =>
+        splice(second, id),
+      );
+      await fresh();
+      await rewrite('permanent/twice_source.org', 'literature', 'Twice Target', 0, LINK, (id) =>
+        splice(first, id),
+      );
     },
   );
 });

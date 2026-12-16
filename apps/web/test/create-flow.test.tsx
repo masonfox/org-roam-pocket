@@ -10,7 +10,7 @@ import { EditorView } from '@codemirror/view';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NotesApi } from '../src/api/client';
+import { httpApi, type NotesApi } from '../src/api/client';
 import { App } from '../src/App';
 import { PREVIEW_ID } from '../src/create/CreateFlow';
 import { markOpenedEntry } from '../src/shell/history';
@@ -185,6 +185,53 @@ describe('New tab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(window.location.hash).toBe('#/new'));
     expect(await screen.findByRole('button', { name: /Map of content/u })).toBeTruthy();
+  });
+
+  it('a create answered 202 (not pushed): the editor opens and Not synced stays, with no second creation', async () => {
+    // The real API over HTTP, with the create's 201 turned into the 202 a
+    // rejected push gives, so client.ts reads it as the app would.
+    let creates = 0;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const res = await fx.app.inject({
+        method: method as 'GET',
+        url,
+        headers: Object.fromEntries(new Headers(init?.headers).entries()),
+        ...(init?.body ? { payload: init.body as string } : {}),
+      });
+      let status = res.statusCode;
+      let body: string | null = status === 204 ? null : res.body;
+      if (method === 'POST' && url === '/api/notes') {
+        creates++;
+        if (status === 201 && body) {
+          status = 202;
+          body = JSON.stringify({
+            ...JSON.parse(body),
+            status: 'not-synced',
+            cause: 'rejected',
+            message: 'Created, not pushed yet (test).',
+          });
+        }
+      }
+      return new Response(body, {
+        status,
+        headers: { 'content-type': String(res.headers['content-type'] ?? 'application/json') },
+      });
+    };
+    const t = tracked(httpApi('', fetchImpl));
+    await openApp('#/new/note?title=Sample+Hotbed', t.api);
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await t.created();
+    const view = await editorView();
+    expect(view.state.doc.toString()).toMatch(/#\+title: Sample Hotbed\n/u);
+    await fx.settled();
+    await waitFor(() =>
+      expect(document.querySelector('[data-status="not-synced"]')).not.toBeNull(),
+    );
+    expect(document.querySelector('[data-status="saved"]')).toBeNull();
+    expect(creates).toBe(1);
+    expect(fileOnRemote('permanent/sample_hotbed.org')).toContain('#+title: Sample Hotbed');
   });
 
   it('spec: Duplicate title: nothing written, the existing note named and offered', async () => {

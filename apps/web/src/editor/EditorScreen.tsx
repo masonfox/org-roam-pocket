@@ -24,7 +24,7 @@ import type { SheetAnchor } from '../components/Sheet';
 import { Toast } from '../components/Toast';
 import type { Viewed } from '../read/recent';
 import { relativeTime } from '../search/relative-time';
-import type { SyncStatus } from '../sync/status';
+import { isActionable, type StatusUpdate, type SyncStatus } from '../sync/status';
 import { Outline } from '../read/Sections';
 import { ACCESSORY_BAR_HEIGHT, AccessoryBar, useBarBottom, useKeyboardOpen } from './AccessoryBar';
 import { addTag, runAction, runTransform, type ActionId } from './commands';
@@ -104,7 +104,7 @@ export interface EditorScreenProps {
    * `saved` settles once the save started on the way out has finished.
    */
   onExit: (text: string, saved: Promise<void>) => void;
-  onStatus?: (status: SyncStatus, message: string | null) => void;
+  onStatus?: (status: StatusUpdate, message: string | null) => void;
   /** The index snapshot (link picker search); null while it loads. */
   index?: IndexSnapshot | null;
   /** The snapshot request failed (and none is loaded): the picker offers Retry. */
@@ -280,9 +280,17 @@ export default function EditorScreen({
 
   // The status as this editor opens; later changes are reported by the save
   // flow itself, also once the editor is gone (a save started by Back, C21).
+  // An editor with nothing of its own to report (Saved) leaves an actionable
+  // status the shell shows alone: Not synced or Conflict from another write
+  // (a just-created note not pushed yet, say) is still true.
   useEffect(() => {
     const now = flowRef.current.current();
-    onStatus?.(now.status, now.message);
+    onStatus?.(
+      now.status.kind === 'saved'
+        ? (current) => (isActionable(current) ? current : now.status)
+        : now.status,
+      now.message,
+    );
   }, [onStatus]);
 
   // The restored draft is decided by the note screen (against the server's
