@@ -33,6 +33,7 @@ import {
   EMPTY_TODAY,
   firstLineNote,
   COMPOSER_HINT,
+  TOUCH_COMPOSER_HINT,
   subtopicLabel,
   TODAY_OFFLINE,
   DAY_DRAFT_ELSEWHERE,
@@ -734,6 +735,66 @@ describe('days, midnight and stepping (review round 1)', () => {
     expect(
       (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement).value,
     ).toBe('Carry over');
+  });
+});
+
+describe("touch: Return is a new line, the Add button adds (Mason's decision on Q119)", () => {
+  /** A coarse pointer, as a phone or tablet reports it (the editor's touch test). */
+  function touchPointer() {
+    const fake = window.matchMedia;
+    window.matchMedia = ((query: string) => {
+      const m = fake(query);
+      if (!query.includes('pointer: coarse')) return m;
+      return Object.assign(Object.create(Object.getPrototypeOf(m) as object), m, { matches: true });
+    }) as typeof window.matchMedia;
+  }
+
+  it('the "Add to today…" composer: Return inserts a line and sends nothing; the button sends heading and body', async () => {
+    touchPointer();
+    now = new Date(2026, 11, 14, 18, 0);
+    const before = blob('journal/2026-12-14.org') as string;
+    const t = tracked();
+    await openApp('#/', t.api);
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', {
+      name: 'New topic for today',
+    }) as HTMLTextAreaElement;
+    await user.click(field);
+    await user.keyboard('Seed order{Enter}Onions and leeks.');
+    expect(field.value).toBe('Seed order\nOnions and leeks.');
+    expect(t.sent).toEqual([]);
+    expect(screen.getByText(TOUCH_COMPOSER_HINT)).toBeTruthy();
+    const add = screen.getByRole('button', { name: 'Add to today' });
+    // Visible and at least 44 px while the field holds text.
+    expect(add.className).toContain('min-h-11');
+    expect(add.className).toContain('min-w-11');
+    expect((add as HTMLButtonElement).disabled).toBe(false);
+    await user.click(add);
+    await t.written();
+    expect(t.sent[0]?.topic).toEqual({ heading: 'Seed order', body: 'Onions and leeks.' });
+    expect(blob('journal/2026-12-14.org')).toBe(
+      appendTopic(before, { heading: 'Seed order', body: 'Onions and leeks.' }),
+    );
+  });
+
+  it('the subtopic composer: Return inserts a line; Add sends the subtopic with its text', async () => {
+    touchPointer();
+    now = new Date(2026, 11, 14, 18, 0);
+    const t = tracked();
+    await openApp('#/', t.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    const field = screen.getByRole('textbox', {
+      name: subtopicLabel('Kitchen'),
+    }) as HTMLTextAreaElement;
+    await user.keyboard('Soup{Enter}Leek and potato.');
+    expect(field.value).toBe('Soup\nLeek and potato.');
+    expect(t.sent).toEqual([]);
+    const add = screen.getByRole('button', { name: 'Add' });
+    expect(add.className).toContain('min-h-11');
+    await user.click(add);
+    await t.written();
+    expect(t.sent[0]?.under?.text).toBe('Soup\nLeek and potato.');
   });
 });
 

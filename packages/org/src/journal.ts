@@ -116,6 +116,19 @@ export function journalPath(dayId: string): string {
   return `${JOURNAL_FOLDER}${dayId}.org`;
 }
 
+/**
+ * The ID a link to `node` uses (Mason's decision on Q108): a journal day,
+ * the file at `journal/<date>.org`, is always linked by its date, also while
+ * its file still has a UUID ID (the link shows as missing until Emacs's hook
+ * repairs that ID); any other node by its own ID. Reading, opening and
+ * resolving a day are unchanged (by path, and by the date ID when present).
+ */
+export function linkIdOf(node: { id: string; file: string; level: number }): string {
+  if (node.level !== 0 || !node.file.startsWith(JOURNAL_FOLDER)) return node.id;
+  const day = node.file.slice(JOURNAL_FOLDER.length, -'.org'.length);
+  return node.file.endsWith('.org') && isDayId(day) ? day : node.id;
+}
+
 // ---------------------------------------------------------------------------
 // What the user typed
 

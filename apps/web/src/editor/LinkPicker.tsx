@@ -1,4 +1,4 @@
-import { SEARCH_FILTERS, type NoteType, type SearchFilter } from '@org-roam-pocket/org';
+import { linkIdOf, SEARCH_FILTERS, type NoteType, type SearchFilter } from '@org-roam-pocket/org';
 import {
   useEffect,
   useId,
@@ -219,9 +219,10 @@ function PickerBody({
 
   // A journal day is always described by its title (journal-today "Journal
   // link target"), also when the query matched an alias it has (batch 9).
+  // A journal day is linked by its date, whatever its file's ID (Q108).
   const pick = (row: PickerRow) =>
     onPick({
-      id: row.node.id,
+      id: linkIdOf(row.node),
       description: row.node.type === 'journal' ? row.node.title : (row.alias ?? row.node.title),
     });
 

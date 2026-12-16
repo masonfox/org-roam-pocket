@@ -13,6 +13,7 @@ import {
   findTopic,
   indexCorpus,
   dayOutline,
+  linkIdOf,
   journalHeadings,
   journalPath,
   journalTitle,
@@ -510,5 +511,22 @@ describe('dayOutline (review round 1: one parse, one pass)', () => {
     expect(o.heads[0]?.endLine).toBe(3);
     expect(o.heads[2997]?.endLine).toBe(3000);
     expect(o.heads[1]?.endLine).toBe(3);
+  });
+});
+
+describe('linkIdOf (Q108: a journal day is linked by its date)', () => {
+  it('the date for the file at journal/<date>.org, whatever its ID; any other node its own ID', () => {
+    const uuid = `cccccccc-0000-4000-8000-${'000000000011'}`;
+    expect(linkIdOf({ id: uuid, file: 'journal/2026-12-11.org', level: 0 })).toBe('2026-12-11');
+    expect(linkIdOf({ id: '2026-12-11', file: 'journal/2026-12-11.org', level: 0 })).toBe(
+      '2026-12-11',
+    );
+    // A heading in a day, a day filed elsewhere (its own ID), and other notes keep their IDs.
+    expect(linkIdOf({ id: uuid, file: 'journal/2026-12-11.org', level: 1 })).toBe(uuid);
+    expect(linkIdOf({ id: '2026-12-02', file: 'daily/2026-12-02.org', level: 0 })).toBe(
+      '2026-12-02',
+    );
+    expect(linkIdOf({ id: uuid, file: 'journal/notes.org', level: 0 })).toBe(uuid);
+    expect(linkIdOf({ id: uuid, file: 'permanent/2026-12-11.org', level: 0 })).toBe(uuid);
   });
 });

@@ -964,8 +964,10 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       connection too, until offline capture arrives." OK?
 107.  **Journal days in the picker** are always described by their title, even when an alias
       matched the query. OK?
-108.  **A day whose file has a UUID ID** keeps it (never rewritten); a link to it uses the UUID,
-      which goes missing once Emacs repairs the ID to the date. OK, or link by date ID?
+108.  **A day whose file has a UUID ID** keeps it (never rewritten). _Decided 2026-12-16:_ a link
+      to a journal day always uses the date ID (`[[id:YYYY-MM-DD][<journal title>]]`), also while
+      the file still has a UUID ID; such a link shows as missing until Emacs's hook repairs that
+      file's ID. Reading, opening and resolving a day are unchanged.
 109.  **New tab shortcut**: it opens Today with the field focused after the navigation; iOS may
       not open the keyboard then (one more tap). OK?
 110.  **Recently edited** stays on Today below the day. Keep?
@@ -997,11 +999,11 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
 118.  **"Add under <heading>".** _Decided 2026-12-16:_ a plus on every heading named "Add under
       <heading>" (no quotes) replaces the per-topic text button; its composer is named and
       placeholdered "New subtopic under <heading>".
-119.  **Shift+Enter on a phone.** Enter adds, Shift+Enter starts the text below the heading (your
-      decision). The iPhone's on-screen keyboard has no Shift+Enter, so on the phone a topic or
-      subtopic can only be one line (its text then goes in through the pencil, or with a hardware
-      keyboard). OK, or a different key on touch (for example Return is a new line and the button
-      adds)?
+119.  **Shift+Enter on a phone.** _Decided 2026-12-16:_ on touch (a coarse pointer or an
+      on-screen keyboard, as the editor decides) Return in either composer is a new line and the
+      Add button sends; the hint says "The first line is the heading; Return starts its text. Tap
+      Add to add." With a hardware keyboard nothing changes: Enter adds, Shift+Enter is a new
+      line. The first line is the heading, further lines its body.
 120.  **One at a time.** A subtopic composer holding text makes the other pluses and the pencils
       wait; an empty one closes when another opens. An open section always makes the pluses and
       the "Add to today…" composer wait (even with no change in it). The "Add to today…" composer

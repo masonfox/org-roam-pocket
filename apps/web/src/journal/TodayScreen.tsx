@@ -59,6 +59,7 @@ import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
 import type { SectionClose } from './SectionEditor';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
+import { useKeyboardOpen } from '../editor/keyboard';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
 import { captureDay, topicRequest, underRequest } from './requests';
@@ -84,6 +85,9 @@ export const finishEditingFirst = (name: string) => `Finish editing â€œ${name}â€
 export const EMPTY_DAY = 'Nothing written on this day yet';
 /** The composers' hint: what the typed lines become, and how to type them. */
 export const COMPOSER_HINT = 'Enter adds. Shift+Enter starts its text on a new line.';
+/** On touch (Mason, Q119): Return is a new line, the Add button adds. */
+export const TOUCH_COMPOSER_HINT =
+  'The first line is the heading; Return starts its text. Tap Add to add.';
 /** The subtopic composer's name and placeholder. */
 export const subtopicLabel = (name: string) => `New subtopic under ${name}`;
 /** While a subtopic composer holds text, other edits wait (one at a time). */
@@ -161,11 +165,19 @@ const newSession = () => ++sessionCount;
 const FIELD =
   'min-h-11 w-full resize-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] leading-[1.4] text-ink';
 
-/** Enter sends, Shift+Enter is a new line, Escape leaves (not while composing text). */
-function composerKeys(send: () => void, leave: (field: HTMLTextAreaElement) => void) {
+/**
+ * Enter sends, Shift+Enter is a new line, Escape leaves (not while composing
+ * text). On touch (Mason's decision on Q119: a coarse pointer or an on-screen
+ * keyboard, as the editor decides) Return is a new line and the Add button sends.
+ */
+function composerKeys(
+  send: () => void,
+  leave: (field: HTMLTextAreaElement) => void,
+  touch: boolean,
+) {
   return (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !touch) {
       e.preventDefault();
       send();
     } else if (e.key === 'Escape') {
@@ -205,6 +217,8 @@ export function TodayScreen(props: TodayScreenProps) {
   /** The day an entry is captured on: the day shown when pinned, else D12's. */
   const captureTarget = () => (pinned ? day : captureDay(clock, date));
   const online = useOnline();
+  const touch = useKeyboardOpen();
+  const hint = touch ? TOUCH_COMPOSER_HINT : COMPOSER_HINT;
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
   const write = useJournalWrite(api, props.claimStatus);
@@ -452,17 +466,17 @@ export function TodayScreen(props: TodayScreenProps) {
             aria-label={label}
             aria-describedby={`${whyId}-under`}
             placeholder={label}
-            enterKeyHint="send"
+            enterKeyHint={touch ? 'enter' : 'send'}
             readOnly={pending && sentFrom === 'under'}
             aria-busy={pending && sentFrom === 'under'}
             value={underText}
             onChange={(e) => setUnderText(e.target.value)}
-            onKeyDown={composerKeys(() => void submitUnder(), closeUnder)}
+            onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch)}
             className={FIELD}
           />
         </div>
         <p id={`${whyId}-under`} className="type-ui m-0 text-[13px] text-muted">
-          {pinned ? `Adds to ${journalTitle(under.day)}.` : COMPOSER_HINT}
+          {pinned ? `Adds to ${journalTitle(under.day)}.` : hint}
         </p>
         {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
         <div className="flex flex-wrap items-center gap-2">
@@ -575,9 +589,7 @@ export function TodayScreen(props: TodayScreenProps) {
         className="mx-auto flex max-w-2xl flex-col gap-1.5 lg:max-w-none"
       >
         {(topicShown || topicHint || (topicFocused && topicText !== '')) && (
-          <p className="type-ui m-0 text-[13px] text-muted">
-            {topicShown ?? topicHint ?? COMPOSER_HINT}
-          </p>
+          <p className="type-ui m-0 text-[13px] text-muted">{topicShown ?? topicHint ?? hint}</p>
         )}
         {writeError('topic')}
         <div className="flex items-end gap-2">
@@ -589,7 +601,7 @@ export function TodayScreen(props: TodayScreenProps) {
             aria-label={topicLabel}
             aria-describedby={online ? undefined : whyId}
             placeholder={topicPlaceholder}
-            enterKeyHint="send"
+            enterKeyHint={touch ? 'enter' : 'send'}
             disabled={editing !== null}
             readOnly={pending && sentFrom === 'topic'}
             aria-busy={pending && sentFrom === 'topic'}
@@ -605,6 +617,7 @@ export function TodayScreen(props: TodayScreenProps) {
             onKeyDown={composerKeys(
               () => void submitTopic(),
               (field) => field.blur(),
+              touch,
             )}
             className={FIELD}
           />

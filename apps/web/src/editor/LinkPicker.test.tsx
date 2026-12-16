@@ -277,6 +277,25 @@ describe('link picker sheet (task 7.1)', () => {
     });
   });
 
+  it('a journal day whose file still has a UUID ID is linked by its date (Q108)', async () => {
+    const uuidDay = {
+      ...PICKER_NODES.find((n) => n.id === '2026-12-09')!,
+      id: `cccccccc-0000-4000-8000-${'000000000011'}`,
+      title: 'December, 11 2026 (Fri)',
+      file: 'journal/2026-12-11.org',
+    };
+    const { field, onPick } = open({ nodes: [...PICKER_NODES, uuidDay] });
+    await userEvent.type(field, 'December, 11');
+    await userEvent.click(options()[0]!);
+    expect(onPick).toHaveBeenCalledWith({
+      id: '2026-12-11',
+      description: 'December, 11 2026 (Fri)',
+    });
+    expect(orgIdLink({ id: '2026-12-11', description: 'December, 11 2026 (Fri)' })).toBe(
+      '[[id:2026-12-11][December, 11 2026 (Fri)]]',
+    );
+  });
+
   it('arrow keys move through the rows and Enter picks', async () => {
     const { field, onPick } = open();
     await userEvent.type(field, 'o');

@@ -345,6 +345,21 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
   is held at the push hook, the journal write is shown waiting, then both commits (save first,
   each touching only its file) and both blobs are checked against the captured base.
 
+## Round 1: Mason's decisions on Q108 and Q119 (FF)
+
+- **Q108, journal links by date.** The picker links a journal day (the file at
+  `journal/<date>.org`, level 0) by its date, `[[id:YYYY-MM-DD][<journal title>]]`, also while
+  the file still has a UUID ID (`linkIdOf`, packages/org). Such a link shows as missing until
+  Emacs's hook repairs that file's ID to the date. The picker is the only place the app writes a
+  link to an existing note (the missing-link create writes the new note's own ID). Reading,
+  opening and resolving a day are unchanged: by path, and by the date ID when present.
+- **Q119, Return on touch.** On touch (a coarse pointer or an on-screen keyboard: the editor's
+  `useKeyboardOpen`, moved to `editor/keyboard.ts` without CodeMirror so Today's chunk does not
+  grow by the editor) Return in either composer inserts a new line and the Add button sends,
+  with the hint "The first line is the heading; Return starts its text. Tap Add to add." and
+  `enterkeyhint="enter"`. With a hardware keyboard Enter adds and Shift+Enter is a new line, as
+  before. Both Add buttons are always shown, at least 44 px.
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded
@@ -377,8 +392,8 @@ Question 94 is reserved for the batch 8 blocked-server question.
 12. **Offline needs a connection** until batch 11; the note view's offline detail now reads
     "Adding to today's journal needs a connection too, until offline capture arrives." (Q106).
 13. **Journal days in the picker described by their title**, even when an alias matched (Q107).
-14. **A UUID-ID day is linked by its UUID** (Q108); the link goes missing once Emacs repairs the
-    ID to the date.
+14. **A UUID-ID day is linked by its UUID** (Q108). _Decided 2026-12-16 (Mason):_ a journal day
+    is always linked by its date ID; see "Round 1: Mason's decisions on Q108 and Q119".
 15. **New tab shortcut** focuses after a navigation; iOS may keep the keyboard closed (Q109).
 16. **Recently edited kept on Today** (Q110).
 17. **Missing links in Today's read view open the day as a note** (Q111).
@@ -404,9 +419,8 @@ Question 94 is reserved for the batch 8 blocked-server question.
 24. **"Add under <heading>"** (Q118). _Decided by Mason, 2026-12-16:_ a plus on every heading,
     named "Add under <heading>", replaces the per-topic button; its composer is "New subtopic
     under <heading>".
-25. **Shift+Enter on a phone** (Q119): the iPhone keyboard has no Shift+Enter, so on the phone a
-    topic or subtopic from the composers is one line (its text goes in with the pencil, or a
-    hardware keyboard). Recorded, not changed.
+25. **Shift+Enter on a phone** (Q119). _Decided 2026-12-16 (Mason):_ on touch Return is a new line
+    and the Add button sends; see "Round 1: Mason's decisions on Q108 and Q119".
 26. **One at a time** (Q120): a subtopic composer with text blocks the pluses and pencils; an empty
     one closes; an open section blocks the pluses and the "Add to today…" composer even with no
     change; the "Add to today…" composer is independent of a subtopic composer.
