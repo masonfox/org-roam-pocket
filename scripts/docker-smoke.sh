@@ -2,7 +2,8 @@
 # Smoke test for the production image (task 2.6), used by the `docker-build` CI job.
 #   scripts/docker-smoke.sh <image>
 # Checks: the image runs as a non-root user; it holds no `.org` files outside
-# fixtures and no `*.db` files; the container serves GET /healthz with HTTP 200
+# fixtures and no `*.db` files; no key files, private key armor, env files or
+# data (task 14.2); the container serves GET /healthz with HTTP 200
 # when started against a bare remote built from fixtures/edge-notes inside a
 # throwaway volume (no deploy key: read-only mode), and GET /api/search (SQLite
 # FTS5 from node:sqlite) answers 200 with result groups. Prints the image size.
@@ -51,6 +52,34 @@ if [ -n "$found" ]; then
   exit 1
 fi
 echo "image listing: no .org files outside fixtures, no .db files"
+
+# No keys or env files (task 14.2, spec "Image contains no notes"): no file named like
+# key material or an env file anywhere, no private key armor in the app, home, ssh or
+# secret directories (system libraries like libcrypto carry the armor as strings, so
+# they are not searched), /data empty and nothing under /run/secrets.
+key_status=0
+keys="$(docker run --rm --user 0 --entrypoint sh "$image" -c '
+  find / \( -path /proc -o -path /sys -o -path /dev -o -path /etc/ssl \
+    -o -path /usr/share/ca-certificates \) -prune -o -type f \( \
+    -name "*deploy_key*" -o -name "id_rsa*" -o -name "id_ed25519*" -o -name "id_ecdsa*" \
+    -o -name "id_dsa*" -o -name "*.pem" -o -name "*.key" -o -name "*.p12" -o -name ".env" \
+    -o -name ".env.*" -o -name ".orgids" \) -print 2>/dev/null
+  for d in /app /data /home /root /etc/ssh /run; do
+    [ -d "$d" ] && grep -rlE "PRIVATE KEY( BLOCK)?-----" "$d" 2>/dev/null
+  done
+  [ -z "$(ls -A /data)" ] || echo "/data is not empty"
+  [ ! -d /run/secrets ] || [ -z "$(ls -A /run/secrets)" ] || echo "/run/secrets is not empty"
+  true')" || key_status=$?
+if [ "$key_status" -ne 0 ]; then
+  echo "smoke: FAIL the image key scan exited with status $key_status" >&2
+  exit 1
+fi
+if [ -n "$keys" ]; then
+  echo "smoke: FAIL the image contains key material, an env file or data:" >&2
+  echo "$keys" | sed 's/^/  /' >&2
+  exit 1
+fi
+echo "image listing: no key files, no private key armor, no env files, /data empty"
 
 if [ "${SMOKE_SSH:-0}" = "1" ]; then
   out="$(docker run --rm --entrypoint ssh "$image" -T -o BatchMode=yes -o IdentitiesOnly=yes \

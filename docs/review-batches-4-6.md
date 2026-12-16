@@ -387,6 +387,22 @@ with 0 mismatches. The slug table checked against `org-roam-node-slug` is
       back to what it was (question 90). Hard to time by hand; test: "overlapping creates from two
       mounts (review M)" in `apps/web/src/create/useCreateNote.test.tsx`.
 
+## 4z. Batch 14: deployment (reference compose file, image publication)
+
+Nothing in the app changed. What to check (no real values in the repo; use your own copies):
+
+- [ ] Read the README section **Deployment**: run steps, volume layout, read-only mode, restart
+      policy, `/healthz`, tunnel and Access, the manual `rebase --abort` (until batch 10) and
+      the 14.3 hand-off checklist.
+- [ ] Read `deploy/compose.yaml` and `.env.example`: placeholders only (`example-tunnel`,
+      `git@github.com:example/notes.git`), no `ports:`, `restart: unless-stopped`.
+- [ ] After the merge: the **publish** workflow run on `main` is green and
+      `ghcr.io/masonfox/org-roam-pocket` has the merge commit's SHA tag and `latest`. Make the
+      package public (question D3).
+- [ ] Optional, on any Docker host: copy `deploy/compose.yaml` and `.env.example` (as `.env`)
+      into an empty directory, `docker network create example-tunnel`, then
+      `docker compose config` prints the resolved file. Remove the network afterwards.
+
 ## 5. Still placeholders (expected, not bugs)
 
 - The journal shortcut on the New tab (batch 9).
@@ -811,3 +827,22 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     `docker restart <container>`; the restarted server sends those saves again. Is a manual step
     acceptable here? _Look:_ open item 29 and "Review round 9 fixes" in
     `openspec/changes/org-roam-pocket-mvp/batch8-decision.md`.
+
+### From batch 14 (deployment)
+
+Numbered D1 to D3 so they do not collide with batch 9's numbers; the coordinator may renumber.
+
+D1. **The image does not serve the app yet.** The container answers the API and `/healthz`
+only; the built PWA is not in the image and the server has no route for it, so opening the
+tunnel address in Safari would show nothing usable. The deployment spec says the image serves
+the PWA and the API on one port. Fixing it changes the Dockerfile and the API server (app code
+batch 9 is changing now), so it was left for a follow-up task. Hand-off (14.3) should wait for
+it. OK to add it as a task before 14.3? _Look:_ `Dockerfile`, `apps/api/src/server.ts`
+(routes), open item 1 in `openspec/changes/org-roam-pocket-mvp/batch14-decision.md`.
+D2. **Which CPU the NAS has.** The image is published for x86-64 (amd64) only, the GitHub runner's
+own architecture. An ARM NAS (arm64) cannot run it. Is the NAS x86-64? _Look:_
+`.github/workflows/publish.yml`.
+D3. **Public package.** The spec says a public registry. GHCR creates the package private on the
+first push; someone with admin rights must set it to public once (Package settings). Until
+then the NAS needs a GHCR login to pull. Make it public? _Look:_ the 14.3 checklist in the
+README.

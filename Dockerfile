@@ -42,5 +42,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
 # Run with a restart policy (--restart unless-stopped): the server exits 1 on
 # purpose when a note it created on the remote cannot be applied to its checkout,
 # and the startup pull of the restarted container takes it (batch 8, review round 7).
+# OCI labels (task 14.2). `source` links the GHCR package to the repository; the
+# publish workflow adds `revision` and `created`.
+LABEL org.opencontainers.image.source="https://github.com/masonfox/org-roam-pocket" \
+      org.opencontainers.image.title="org-roam-pocket" \
+      org.opencontainers.image.description="Self-hosted PWA for reading and editing org-roam notes from a phone"
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "/app/server.mjs"]

@@ -1,0 +1,176 @@
+# Batch 14 decision record: deployment (tasks 14.1 and 14.2; 14.3 left to the owner and ops)
+
+Status: implemented, 2026-12-16. Branch `masonfox/batch14-deployment` from freshly fetched
+`origin/main` **a4e8a31428e8c8785f8f916435ec5d5a0d88bbfd** (batch 8 merge). Runs in parallel
+with batch 9, so it touches deployment files only: no app code changed.
+Classification: **ops / CI** (no user-facing change; no screenshots).
+
+Sources read: `tasks.md` section 14, `specs/deployment/spec.md`, `design.md` D11,
+`batch8-decision.md` ("Review round 7 fixes": the restart policy; open item 29: the manual
+`rebase --abort`), `decision.md` item 2 (configuration), and the code and files: `Dockerfile`,
+`.dockerignore`, `deploy/github_known_hosts`, `.env.example`, `apps/api/src/config.ts`,
+`apps/api/src/main.ts`, `apps/api/src/server.ts` (`/healthz`, routes), `scripts/docker-smoke.sh`,
+`.github/workflows/ci.yml`, `README.md`.
+
+## Plan per task
+
+### 14.1 Reference compose file, `.env.example`, README
+
+- **`deploy/compose.yaml`.** One service `org-roam-pocket`, image
+  `ghcr.io/masonfox/org-roam-pocket:latest` (what 14.2 publishes), `container_name` the same so
+  the README's `docker exec` commands and the tunnel URL `http://org-roam-pocket:8080` work as
+  written. No `ports:`. One network `tunnel`, `external: true`, `name: example-tunnel`
+  (placeholder, documented in the file and the README). `restart: unless-stopped` with a comment
+  on the deliberate exit 1 (batch 8 round 7). `env_file: .env` (required). Named volume
+  `org-roam-pocket-data` at `/data`: a named volume is initialised from the image's `/data`
+  (owner `node`, mode 700), so no host `chown` is needed; a bind mount would need one. Compose
+  file secret `notes_deploy_key` from `./notes_deploy_key`, mounted at the default
+  `/run/secrets/notes_deploy_key`.
+- **Healthcheck.** The Dockerfile already has `HEALTHCHECK ... wget /healthz` (busybox wget), and
+  compose inherits it, so the compose file adds none (a comment says so). Verified: the container
+  became `healthy` in the local compose run.
+- **`.env.example`.** Every key `config.ts` reads: `NOTES_REMOTE`, `NOTES_BRANCH`,
+  `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `ROOT_NOTE_PATH`, `PORT`, `TZ`,
+  `NOTES_DEPLOY_KEY_FILE`, `DATA_DIR`, `CONFLICTS_DIR`, `SSH_KNOWN_HOSTS_FILE`. Remote changed to
+  the placeholder `git@github.com:example/notes.git`. `ENV_FILE` is left out on purpose: it names
+  the env file itself (dev and tests), it is not set inside it.
+- **Key-match check.** `scripts/env-example.test.ts` (in `npm test`, so in the required `unit`
+  check) reads the key names from the source of `config.ts` (`get('X')`, `required('X')`,
+  `nonEmpty(env, 'X')`) and compares the set with `.env.example` exactly; it also asserts the
+  spec's named keys are among them, so a broken regex cannot pass with an empty set.
+- **Compose check in CI.** `scripts/compose-check.mjs` copies the compose file into a temp dir
+  with `.env.example` as `.env` and a dummy secret (`dummy, not a key`), runs
+  `docker compose config --format json` and asserts on the resolved model. Plain Node, so it runs
+  in the `docker-build` job (no npm install there) with the runner's Node. Added as a step of
+  `docker-build`, named after the scenario; no job added or renamed.
+- **README.** New section "Deployment" (replaces the batch 8 restart paragraph under "Run it
+  locally", now a link): run steps (compose and plain `docker run`), volume layout, read-only
+  mode, restart policy, `/healthz`, network and Access, the manual abort "until batch 10", and the
+  14.3 hand-off checklist.
+
+### 14.2 Image publication
+
+- **`.github/workflows/publish.yml`**, a separate workflow, `on: push: branches: [main]` only (no
+  `pull_request`, no `workflow_dispatch`), so the 7 required PR checks and their names are
+  unchanged and PRs keep only building (ci.yml `docker-build`). Workflow permissions `{}`; the one
+  job `publish` asks for `contents: read` and `packages: write`. Token: `GITHUB_TOKEN`; no new
+  secret. Guard `if: github.repository == 'masonfox/org-roam-pocket'` (forks cannot push there).
+  `concurrency: publish-main`, not cancelled, so `latest` ends on the newest push.
+- **Steps.** checkout, setup-buildx, build-push-action with `load: true` (same pins as ci.yml),
+  tag `ghcr.io/masonfox/org-roam-pocket:<sha>`, labels `source`, `revision`, `created`, cache read
+  from the `docker-build` scope (no `cache-to`, so the two workflows never write one scope at the
+  same time); `scripts/docker-smoke.sh` on that image; `docker login ghcr.io` with the token on
+  stdin; `docker tag` to `latest` and `docker push` both tags; print the digest; `docker logout`
+  (always). The image pushed is the exact image that passed the smoke test, not a rebuild.
+- **Login without a new action.** `docker login --password-stdin` instead of
+  `docker/login-action`, so no new third-party action (or pin) is added.
+- **OCI labels.** Static labels in the Dockerfile (`source` =
+  `https://github.com/masonfox/org-roam-pocket`, `title`, `description`), so local and CI builds
+  carry them too; the workflow adds `revision` and `created` (the head commit's timestamp). No
+  `licenses` label: the repository has no licence file.
+- **Image contents.** `scripts/docker-smoke.sh` (run by `docker-build` on every PR and by publish
+  before pushing) already failed on `.db` files and on `.org` files outside fixtures; it now also
+  fails on any file named like key material or an env file (`*deploy_key*`, `id_rsa*`,
+  `id_ed25519*`, `id_ecdsa*`, `id_dsa*`, `*.pem`, `*.key`, `*.p12`, `.env`, `.env.*`, `.orgids`;
+  `/etc/ssl` and `/usr/share/ca-certificates` pruned, CA bundles are not keys), on private key
+  armor under `/app`, `/data`, `/home`, `/root`, `/etc/ssh`, `/run` (system libraries carry the
+  armor as strings, so the whole filesystem is not grepped), on a non-empty `/data` and on
+  anything under `/run/secrets`.
+
+## Acceptance criteria
+
+- **AC1** `deploy/compose.yaml`: one service, the published image, no published port, an
+  external tunnel network (placeholder), `restart: unless-stopped` with the reason, `/data`
+  volume, `.env`, the key as a secret at `/run/secrets/notes_deploy_key`.
+- **AC2** `docker compose config` passes with a dummy `.env` and secret, in CI (`docker-build`).
+- **AC3** `.env.example` lists exactly the keys `config.ts` reads, placeholders only; checked by
+  a test.
+- **AC4** README deployment section with every item in the task, and the 14.3 checklist.
+- **AC5** A publish workflow on pushes to `main` only, `GITHUB_TOKEN` with `packages: write` on
+  that job only, SHA and `latest` tags, pinned actions, OCI `source` label; `actionlint` clean.
+- **AC6** The image scan fails on notes, `.db` files, keys and env files.
+- **AC7** No real remote, key or host in any file; hygiene green; no app behaviour changed.
+
+## Test plan (spec scenarios this batch can test; all exist and pass)
+
+| Spec scenario | Test or CI check |
+| --- | --- |
+| Compose file | `docker-build` step "Compose file: no published port, tunnel network (docker compose config)" (`scripts/compose-check.mjs`); also run locally, and with a mutation (a `ports:` entry and `restart: always`: both reported, exit 1) |
+| Example file | `scripts/env-example.test.ts`, "Example file (deployment spec)": "lists exactly the keys apps/api/src/config.ts reads", "has placeholder values only: an example remote, an example.com email, no key", "loads as a valid configuration" |
+| Image scan | `scripts/docker-smoke.sh` (in `docker-build` and in publish): "image listing: no .org files outside fixtures, no .db files" and "image listing: no key files, no private key armor, no env files, /data empty"; negative run against a throwaway image with `/app/.env` and `/app/notes_deploy_key` planted: both listed, FAIL |
+| PR build | unchanged: `docker-build` builds on every PR (publish never runs on PRs) |
+| Start the container, Healthy, Key missing (API side) | `docker-smoke.sh` (`/healthz` 200, ready line, `Writes disabled: no deploy key`), unchanged; plus a local compose run (below) |
+| Missing required key, Clone missing, Log inspection, First start, Replace the container | unchanged, covered by earlier batches (`config.test.ts`, `api.test.ts`, `git-repo.test.ts`) |
+
+Not testable here: publication itself (no push to `main` from a worker). Proven by `actionlint`
+1.7.12 (with shellcheck; 0 errors in both workflows) and by the reasoning above; the coordinator
+adds the real run URL and the pulled image's file listing to the PR after merge.
+
+**Local compose run** (Windows, Docker 29.8.2, Compose v5.6.0; throwaway image `orp-b14:local`
+via an override file, a fixture bare remote seeded into the volume, `example-tunnel` created and
+removed): container `healthy`, `restart=unless-stopped`, no host ports, only on `example-tunnel`,
+`.env` values in the environment, secret at `/run/secrets/notes_deploy_key`, `/data` got `cache`,
+`conflicts`, `notes`; `/healthz` 200. Docker Desktop on Windows mounts the dummy secret as root
+0777, so the app said `Writes disabled: key file permissions` (correct: on Linux the host file's
+owner and mode are kept; the README says uid 1000, mode 600). A second run with no secret file:
+Docker created an empty directory `notes_deploy_key/` in its place and the app started read-only
+with `key file unusable` (documented in the README).
+
+## What was built, and deviations
+
+- Files: `deploy/compose.yaml`, `scripts/compose-check.mjs`, `scripts/env-example.test.ts`,
+  `.github/workflows/publish.yml` (new); `.env.example`, `.github/workflows/ci.yml` (one step in
+  `docker-build`), `Dockerfile` (labels only), `scripts/docker-smoke.sh` (key scan), `README.md`,
+  `docs/review-batches-4-6.md` (section 4z and questions D1 to D3), `tasks.md`.
+- **Deviation: the image does not serve the PWA** (open item 1). Found while writing the run
+  steps: the image holds only `/app/server.mjs`, and the server has no static route. The spec's
+  "Start the container" ("serves the PWA and API on one port") is not met. Not fixed here: it
+  needs a web build stage in the Dockerfile and a static route with an SPA fallback in
+  `apps/api/src/server.ts`, which is app code batch 9 is changing, and the task says not to change
+  app behaviour. The README says not to hand off until it is fixed, and the 14.3 checklist starts
+  with it.
+- Read-only on purpose needs the `secrets:` entries removed: compose cannot make a file secret
+  optional, and a missing file becomes an empty directory (documented).
+- `publish` re-runs the smoke test without `SMOKE_SSH=1`: the SSH host-key check against
+  github.com already runs in `docker-build` on the same commit, and a network hiccup there should
+  not block publishing.
+
+## Known debt (out of scope by the threat model)
+
+- The image is single-architecture (amd64, the runner's). Multi-arch needs QEMU and a
+  `platforms:` list; not added until the NAS's CPU is known (open item 2).
+- `docker login` stores the token in the runner's `~/.docker/config.json` for the job's
+  duration; the runner is ephemeral and the job logs out at the end.
+- No image signing or SBOM/provenance attestation.
+
+## OPEN ITEMS (also in the review doc, questions D1 to D3)
+
+1. **The image does not serve the PWA** (blocks 14.3). Needs a task: web build stage in the
+   Dockerfile, a static route with SPA fallback in the API server, and a smoke check that `/`
+   answers the app shell. Technical, but its timing (before 14.3, after batch 9) is a
+   coordinator/Mason call.
+2. **NAS architecture.** Published for amd64 only. Is the NAS x86-64?
+3. **GHCR package visibility.** The first push creates the package private; the spec says a
+   public registry. Someone with admin rights must set it public once (in the 14.3 checklist).
+
+## 14.3 hand-off checklist (for the owner and ops; not done here)
+
+The same list is in the README, "Hand-off to ops (task 14.3)":
+
+- [ ] Open item 1 fixed and published.
+- [ ] GHCR package public and linked to the repository.
+- [ ] Dockge stack from `deploy/compose.yaml`, real tunnel network name, `.env` filled in.
+- [ ] Deploy key made on the host for this only; public half added as a write deploy key on the
+      notes repository; private half as `notes_deploy_key` (uid 1000, mode 600). Blind check:
+      nobody pastes, prints or copies it; confirm with `ls -ln` and the ready line / `/healthz`
+      saying writes are enabled.
+- [ ] Tunnel public hostname to `http://org-roam-pocket:8080`.
+- [ ] Cloudflare Access application limited to the owner; a private window gets the Access page.
+- [ ] `docker port org-roam-pocket` prints nothing; restart policy `unless-stopped`; `healthy`.
+- [ ] Ops card id recorded in the PR.
+
+## Decision log
+
+| Date | Who | Verdict | Notes |
+| --- | --- | --- | --- |
+| 2026-12-16 | Implementer | Proceed | No blocking product question. PWA-not-served gap recorded as open item 1, not fixed (app code, batch 9 overlap). |

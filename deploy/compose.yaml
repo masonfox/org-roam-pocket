@@ -1,0 +1,54 @@
+# Reference compose file for org-roam-pocket (task 14.1; deployment spec, design D11).
+# Placeholders only: copy it into a Dockge stack (or any compose project directory)
+# next to a `.env` made from `.env.example`, and replace `example-tunnel` below.
+#
+#   <stack dir>/compose.yaml         this file
+#   <stack dir>/.env                 settings (see .env.example); read by the app
+#   <stack dir>/notes_deploy_key     the notes repo's deploy key: owned by uid 1000
+#                                    (the image's `node` user), mode 600
+#
+# Reachable only through the Cloudflare tunnel, behind a Cloudflare Access policy
+# limited to the owner. The app has no login of its own, so it publishes no host
+# port: cloudflared reaches it at http://org-roam-pocket:8080 on the tunnel network.
+name: org-roam-pocket
+
+services:
+  org-roam-pocket:
+    image: ghcr.io/masonfox/org-roam-pocket:latest
+    container_name: org-roam-pocket
+    # Required. The server exits with status 1 on purpose in one rare case: a note
+    # it created is on the remote but cannot be applied to its own checkout (batch 8,
+    # review round 7). The restart pulls the note in. Without a restart policy it
+    # stays down. The image's HEALTHCHECK (GET /healthz) only marks the container
+    # unhealthy; it never restarts it.
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    volumes:
+      # All mutable state: /data/notes (the clone), /data/cache (index caches),
+      # /data/conflicts (pending conflict copies). Keep this volume when replacing
+      # the container: it holds unpushed commits.
+      - org-roam-pocket-data:/data
+    secrets:
+      # Mounted at /run/secrets/notes_deploy_key (NOTES_DEPLOY_KEY_FILE). Without a
+      # usable key (missing, empty, not mode 600) the app starts read-only.
+      - notes_deploy_key
+    networks:
+      - tunnel
+    # No `ports:` on purpose (spec "No in-app authentication").
+    # Health: the image's own HEALTHCHECK calls /healthz every 30 s; nothing to add here.
+
+volumes:
+  org-roam-pocket-data:
+
+secrets:
+  notes_deploy_key:
+    file: ./notes_deploy_key
+
+networks:
+  tunnel:
+    # The network cloudflared is attached to, created outside this stack.
+    # Replace the placeholder with its real name on the host.
+    external: true
+    name: example-tunnel
