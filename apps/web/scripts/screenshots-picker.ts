@@ -11,7 +11,8 @@
  * this device (the Recent store is seeded), and the device clock is fixed to
  * 2026-12-13 so "yesterday" is a fixture journal day. States: the picker with
  * an empty query (Recent and related), a query matching only an alias, the MOCs
- * chip, and a query with no match (the create row, batch 8 stub).
+ * chip, and a query with no match (the create row; since batch 8 it creates a
+ * real note, so the harness does not tap it: see docs/screenshots/batch8/).
  *
  * 390 px is a phone with an EMULATED on-screen keyboard (the picker field has
  * focus, so the keyboard would be up): the sheet sits on it. 820 and 1280 px
@@ -157,11 +158,10 @@ const STATES: State[] = [
     slug: 'create',
     task: '7.3',
     shows:
-      'query with no match: `Create note “Mulch depth”` (tapped: the batch 7 stub says creation arrives in batch 8)',
+      'query with no match: `Create note “Mulch depth”` (not tapped: since batch 8 it opens note creation)',
     run: async (page) => {
       await field(page).fill('Mulch depth');
-      await page.getByRole('button', { name: 'Create note “Mulch depth”' }).click();
-      await page.getByRole('alert').waitFor();
+      await page.getByRole('button', { name: 'Create note “Mulch depth”' }).waitFor();
     },
   },
 ];

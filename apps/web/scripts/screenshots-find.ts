@@ -77,7 +77,7 @@ const STATES: State[] = [
   {
     slug: 'no-result',
     shows:
-      'No title match for "worm bin": the sentence, "Search full text for …" and the disabled "Create note …" with its reason',
+      'No title match for "worm bin": the sentence, "Search full text for …" and "Create note …" (enabled since batch 8: it opens the title step)',
     mode: 'titles',
     query: 'worm bin',
     ready: 'No titles or aliases match',
