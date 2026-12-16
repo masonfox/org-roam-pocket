@@ -15,7 +15,9 @@
  * the bytes of the link. Review decisions 4–7: a link replacing a selection
  * (decision 54) changes only the selected bytes, and select all then paste
  * (decision 35) leaves exactly the file drawer's locked lines, byte for byte,
- * with the pasted text below them.
+ * with the pasted text below them. Batch 8: creating a note (each template)
+ * adds exactly one file and leaves every other file byte-identical; creating
+ * from a missing `roam:` link changes only that link's bytes in its note.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,7 +26,12 @@ import { basename, join, relative } from 'node:path';
 import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { linkDisplayFormat } from '@org-roam-pocket/org';
+import {
+  linkDisplayFormat,
+  locateRoamLink,
+  parseOrgDocument,
+  roamLinkSites,
+} from '@org-roam-pocket/org';
 import { fileIdLockRanges, idLockRanges } from '../src/editor/id-lock';
 import { insertLink, orgIdLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
@@ -439,6 +446,112 @@ describe('byte preservation end to end through the API (6.5)', () => {
           expect(blob.equals(want), at).toBe(true);
         }
       }
+    },
+  );
+});
+
+/** `path → blob id` of every file on the remote's main branch. */
+function treeOf(bare: string): Map<string, string> {
+  const out = execFileSync('git', ['-C', bare, 'ls-tree', '-r', '-z', 'main'], {
+    encoding: 'utf8',
+  });
+  const m = new Map<string, string>();
+  for (const entry of out.split('\0').filter(Boolean)) {
+    const [meta = '', path = ''] = entry.split('\t');
+    m.set(path, meta.split(' ')[2] ?? '');
+  }
+  return m;
+}
+
+describe('byte preservation through note creation (batch 8)', () => {
+  const runs: { set: string; variant: string; source: string; fx: FixtureApi }[] = [];
+  const cleanups: (() => void)[] = [];
+  beforeAll(async () => {
+    for (const set of [EDGE_NOTES, READ_VIEW]) {
+      for (const v of API_VARIANTS) {
+        const copy = variantCopy(set, v.make);
+        cleanups.push(copy.cleanup);
+        const fx = await startFixtureApi(copy.dir);
+        runs.push({ set: basename(set), variant: v.name, source: copy.dir, fx });
+      }
+    }
+  }, 120_000);
+  afterAll(async () => {
+    for (const r of runs) await r.fx.close();
+    for (const c of cleanups) c();
+  });
+
+  const CASES = [EDGE_NOTES, READ_VIEW].flatMap((dir) =>
+    API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
+  );
+  it.for(CASES)(
+    '$set ($variant): each template adds one file and every other file stays byte-identical; a roam link rewrite changes only that link',
+    { timeout: 120_000 },
+    async (c) => {
+      const run = runs.find((r) => r.set === c.set && r.variant === c.variant);
+      expect(run).toBeDefined();
+      if (!run) return;
+      const { fx, set, variant } = run;
+      const where = `${set} (${variant})`;
+      const post = (payload: Record<string, unknown>) =>
+        fx.app.inject({
+          method: 'POST',
+          url: '/api/notes',
+          payload: { now: '2026-12-15T09:30', device: 'Browser', ...payload },
+        });
+      for (const kind of ['note', 'literature', 'moc', 'person'] as const) {
+        const before = treeOf(fx.remote.bare);
+        const res = await post({ kind, title: `Byte Check ${kind}` });
+        expect(res.statusCode, `${where} ${kind}`).toBe(201);
+        const after = treeOf(fx.remote.bare);
+        const added = [...after.keys()].filter((p) => !before.has(p));
+        expect(added, `${where} ${kind}`).toEqual([res.json().path]);
+        for (const [path, blob] of before) expect(after.get(path), `${where} ${path}`).toBe(blob);
+      }
+      // Every roam link the read view renders, in every note: create its note
+      // from the missing-link sheet's request and check the source's bytes.
+      const index = await fx.api.getIndex();
+      let rewritten = 0;
+      for (const node of index.nodes.filter((n) => n.level === 0)) {
+        const note = await fx.api.getNote(node.id);
+        const sites = roamLinkSites(parseOrgDocument(note.text));
+        if (sites.length === 0) continue;
+        const ordinal = sites.length - 1;
+        const site = sites[ordinal]!;
+        const at = locateRoamLink(note.text, ordinal, site.link.raw);
+        if (!at) continue;
+        const before = treeOf(fx.remote.bare);
+        const src = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
+        const res = await post({
+          kind: 'note',
+          title: site.link.target,
+          roam: { sourceId: node.id, baseRev: note.rev, ordinal, raw: site.link.raw },
+        });
+        const after = treeOf(fx.remote.bare);
+        if (res.statusCode === 409) {
+          expect(after, `${where} ${node.file}`).toEqual(before);
+          continue;
+        }
+        expect(res.statusCode, `${where} ${node.file}`).toBe(201);
+        const { id, path } = res.json();
+        const bytesBefore = Buffer.byteLength(note.text.slice(0, at.from), 'utf8');
+        const want = Buffer.concat([
+          src.subarray(0, bytesBefore),
+          Buffer.from(
+            `[[id:${id}][${site.link.desc ? linkDisplayFormat(site.link.raw) : site.link.target}]]`,
+            'utf8',
+          ),
+          src.subarray(bytesBefore + Buffer.byteLength(site.link.raw, 'utf8')),
+        ]);
+        const blob = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
+        expect(blob.equals(want), `${where} ${node.file}`).toBe(true);
+        for (const [p, b] of before) {
+          if (p !== node.file) expect(after.get(p), `${where} ${p}`).toBe(b);
+        }
+        expect([...after.keys()].filter((p) => !before.has(p))).toEqual([path]);
+        rewritten++;
+      }
+      expect(rewritten, where).toBeGreaterThan(0);
     },
   );
 });

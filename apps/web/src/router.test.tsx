@@ -306,6 +306,8 @@ describe('the shell reads its area from the typed routes', () => {
     for (const route of ROUTES) expect(leaf(`/${route}`).staticData).toEqual({ area: route });
     expect(leaf('/').staticData).toEqual({ area: 'today' });
     expect(leaf('/note/abc').staticData).toEqual({ note: true });
+    // Batch 8: the title step belongs to New.
+    expect(leaf('/new/note').staticData).toEqual({ area: 'new' });
   });
 });
 
@@ -336,6 +338,15 @@ describe('the history adapter (routerPath)', () => {
     ['#/?q=a b', '/'],
     ['#?q=abc', '/today'],
     ['', '/'],
+    // Batch 8: New's title step has a route of its own; New takes ?title=.
+    ['#/new/note', '/new/note'],
+    ['#/new/moc?title=Sample+Topic', '/new/moc?title=Sample+Topic'],
+    ['#/new/person?title=Robin%20Sample', '/new/person?title=Robin+Sample'],
+    ['#/new/note?x=1', '/new/note'],
+    ['#/new/journal', '/new'],
+    ['#/new/note/extra', '/new'],
+    ['#/new?title=Sample+Topic', '/new?title=Sample+Topic'],
+    ['#/new?x=1', '/new'],
   ])('%s → %s', (hash, path) => {
     expect(routerPath(hash)).toBe(path);
   });
@@ -364,6 +375,36 @@ describe('the history adapter (routerPath)', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/find?q=abc'));
     await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
     await waitFor(() => expect(currentTab()).toBe('Find'));
+  });
+
+  it('batch 8: #/new/<template>?title= opens the title step on reload, on a hash change and on Back', async () => {
+    window.history.replaceState(null, '', '#/new/person?title=Robin+Sample');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.pathname).toBe('/new/person');
+    expect(currentTab()).toBe('New');
+    expect(screen.getByLabelText('Person title')).toHaveProperty('value', 'Robin Sample');
+    act(() => {
+      window.location.hash = '#/new/moc';
+    });
+    await waitFor(() => expect(screen.getByLabelText('Map of content title')).toBeTruthy());
+    expect(currentTab()).toBe('New');
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/new/person?title=Robin+Sample'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Person title')).toHaveProperty('value', 'Robin Sample'),
+    );
+    // An unknown template shows the cards.
+    act(() => {
+      window.location.hash = '#/new/journal';
+    });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Templates' })).toBeTruthy());
   });
 
   it('the index route takes its search as typed too: #/?q=abc opens Today, on reload and Back', async () => {
