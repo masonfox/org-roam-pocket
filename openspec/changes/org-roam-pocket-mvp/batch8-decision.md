@@ -661,7 +661,8 @@ Codex) on 2c40820..af262f6.
   on POSIX) read as the fixture's. Now exactly one git terminator per record is stripped and any
   remaining CR or LF, a blank record or an extra record is refused before comparing.
 - **CC. A separate git directory** (correctness-2). Markers were looked for under `.git` only;
-  with `.git` a file they were missed. Recovery now asks `git rev-parse --absolute-git-dir`
+  with `.git` a file they were missed. Recovery now asks `git rev-parse --absolute-git-dir`, once
+  per process
   (checked; an error blocks). `sequencer` was already in the list.
 - **CD. HEAD read once** (maintainability-2). Settling read HEAD's tree twice; it now reads it
   once and passes it to the commit check.
