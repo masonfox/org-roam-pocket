@@ -7,6 +7,8 @@
  * overlapping edits.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -1526,13 +1528,20 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
   };
   const quiet = () => undefined;
 
-  /** The app rebuilt over a fresh index (search store `fts`) with an onFatal spy. */
-  async function serve(fts: FtsStore | undefined = FtsStore.open(null, quiet)) {
+  /**
+   * The app rebuilt over a fresh index (search store `fts`) with an onFatal
+   * spy; `hooks` adds Fastify hooks before it is ready.
+   */
+  async function serve(
+    fts: FtsStore | undefined = FtsStore.open(null, quiet),
+    hooks?: (a: FastifyInstance) => void,
+  ) {
     await app?.close();
     const onFatal = vi.fn();
     index = new ServedIndex(fts);
     await refreshIndex(repo, index, true);
     app = buildApp({ repo, index, writes: WRITES_ON, onFatal });
+    hooks?.(app);
     await app.ready();
     return onFatal;
   }
@@ -1701,6 +1710,73 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     ff.restore();
     // The clone was left as the failed fast-forwards left it: nothing pushed or lost.
     expect(await remoteHead(r)).toBe(rev);
+  });
+
+  /** Resolves once `check` is true (polled), or fails after `ms`. */
+  async function until(check: () => boolean, ms = 10_000) {
+    const end = Date.now() + ms;
+    while (!check()) {
+      if (Date.now() > end) throw new Error('timed out waiting');
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  }
+
+  /** POSTs a create over a real socket to the listening app; never rejects. */
+  function postCreate(port: number, body: Record<string, unknown>) {
+    const req = request({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: '/api/notes',
+      headers: { 'content-type': 'application/json' },
+    });
+    const answered = new Promise<number | null>((done) => {
+      req.on('response', (res) => {
+        res.resume();
+        res.on('end', () => done(res.statusCode ?? null));
+      });
+      req.on('error', () => done(null));
+    });
+    req.end(JSON.stringify({ now: NOW_TEXT, ...body }));
+    return { req, answered };
+  }
+
+  it('the client disconnects before the push is released: onFatal still runs, exactly once (review round 8)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    let atPush = false;
+    await start({
+      hooks: {
+        beforePush: async () => {
+          atPush = true;
+          await gate;
+        },
+      },
+    });
+    let closed = false;
+    const onFatal = await serve(undefined, (a) =>
+      a.addHook('onRequest', async (_req, reply) => {
+        reply.raw.once('close', () => (closed = true));
+      }),
+    );
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const ff = ffFails();
+    const { req, answered } = postCreate((app.server.address() as AddressInfo).port, {
+      kind: 'note',
+      title: 'Worm Bin',
+    });
+    await until(() => atPush);
+    req.destroy();
+    expect(await answered).toBeNull();
+    await until(() => closed);
+    release();
+    await until(() => onFatal.mock.calls.length > 0);
+    ff.restore();
+    expect(repo.halted).toBe(true);
+    // The remote has the create; the halted server restarts to take it.
+    expect(await show(await remoteHead(r), NEW_PATH)).toContain('Worm Bin');
+    await new Promise((done) => setTimeout(done, 200));
+    expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
   it('a restart against that clone (startup path) serves the note and the rewritten source, and saves the new note', async () => {

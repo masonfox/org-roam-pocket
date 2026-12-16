@@ -78,6 +78,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import {
   isTemplateKind,
   parseWallClock,
@@ -320,8 +321,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (repo.halted) return reply.code(503).send({ error: 'restarting', message: RESTARTING });
   });
   let fatalArmed = false;
-  /** Runs onFatal once, after `reply` is flushed (or its connection closed). */
-  const fatalAfter = (raw: { once(e: string, f: () => void): unknown }) => {
+  /**
+   * Runs onFatal once, after `raw` is flushed or its connection closed. A
+   * response already closed (the client went away during the push, review
+   * round 8) emits neither event again: onFatal runs right away.
+   */
+  const fatalAfter = (raw: ServerResponse) => {
     if (fatalArmed) return;
     fatalArmed = true;
     let done = false;
@@ -332,6 +337,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     };
     raw.once('finish', fire);
     raw.once('close', fire);
+    if (raw.closed || raw.destroyed || raw.writableFinished) fire();
   };
 
   app.get('/healthz', async (_req, reply) => {
