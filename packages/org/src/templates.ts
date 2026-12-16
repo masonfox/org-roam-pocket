@@ -69,7 +69,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
   {
     kind: 'note',
     label: 'Note',
-    detail: 'Title and created date',
+    detail: 'title and created date',
     // Proposal open question 1: Mason confirms the folder on the golden check.
     folder: 'permanent/',
     titleSuffix: '',
@@ -80,7 +80,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
   {
     kind: 'literature',
     label: 'Literature',
-    detail: 'With a source line',
+    detail: 'with a source line',
     folder: 'literature/',
     titleSuffix: '',
     created: 'datetime',
@@ -95,7 +95,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
   {
     kind: 'moc',
     label: 'Map of content',
-    detail: 'Adds (MOC) and a Notes heading',
+    detail: 'adds (MOC) and a Notes heading',
     folder: 'maps/',
     titleSuffix: ' (MOC)',
     created: 'datetime',
@@ -105,7 +105,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
   {
     kind: 'person',
     label: 'Person',
-    detail: 'Created date only',
+    detail: 'created date only',
     folder: 'people/',
     titleSuffix: '',
     created: 'date',

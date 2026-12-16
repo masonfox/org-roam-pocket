@@ -68,6 +68,7 @@ function api() {
     getIndex: () => Promise.resolve(INDEX),
     getNote,
     search: () => Promise.reject(new Error('unused')),
+    createNote: () => Promise.reject(new Error('unused')),
     saveNote: () => Promise.reject(new Error('unused')),
   };
   return { value, getNote };

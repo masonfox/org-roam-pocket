@@ -1,12 +1,21 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter } from '@tanstack/react-router';
 import type { NotesApi } from './api/client';
-import { AppFrame, AreaScreen, NoteRouteScreen, useLegacyLocation } from './shell/AppFrame';
+import { isTemplateKind } from '@org-roam-pocket/org';
+import {
+  AppFrame,
+  AreaScreen,
+  NewArea,
+  NewTitleArea,
+  NoteRouteScreen,
+  useLegacyLocation,
+} from './shell/AppFrame';
 import { appHistory } from './shell/history';
 import {
   noteHeading,
   parseSearch,
   stringifySearch,
+  validateNewSearch,
   validateNoteSearch,
   type Route,
 } from './shell/nav';
@@ -16,6 +25,8 @@ import {
  * the app used before keeps its meaning (`#/today`, `#/find`, `#/new`,
  * `#/more`, `#/note/<id>`, `#/note/<id>?h=<n>`; anything else is Today). The
  * table is in `refactor-query-router-decision.md`; `router.test.tsx` checks it.
+ * Batch 8 adds `#/new?title=<t>` (cards, title from Find) and
+ * `#/new/<template>?title=<t>` (the title step; `routerPath` knows the path).
  */
 export interface RouterContext {
   api: NotesApi;
@@ -56,6 +67,39 @@ const area = <R extends Route>(route: R) =>
     component: () => <AreaScreen route={route} />,
   });
 
+/** New: the template cards; `?title=` carries a title from Find's "Create note". */
+const newRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/new',
+  staticData: { area: 'new' },
+  validateSearch: validateNewSearch,
+  component: NewRoute,
+});
+
+function NewRoute() {
+  const { title } = newRoute.useSearch();
+  return <NewArea title={title ?? ''} />;
+}
+
+/** New, title step for one template (an unknown template shows the cards). */
+const newKindRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/new/$kind',
+  staticData: { area: 'new' },
+  validateSearch: validateNewSearch,
+  component: NewKindRoute,
+});
+
+function NewKindRoute() {
+  const { kind } = newKindRoute.useParams();
+  const { title } = newKindRoute.useSearch();
+  return isTemplateKind(kind) ? (
+    <NewTitleArea kind={kind} title={title ?? ''} />
+  ) : (
+    <NewArea title={title ?? ''} />
+  );
+}
+
 const noteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/note/$id',
@@ -74,7 +118,8 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   area('today'),
   area('find'),
-  area('new'),
+  newRoute,
+  newKindRoute,
   area('more'),
   noteRoute,
 ]);

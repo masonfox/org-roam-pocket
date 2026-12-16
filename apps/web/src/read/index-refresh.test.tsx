@@ -59,12 +59,19 @@ afterEach(() => {
   window.history.replaceState(null, '', '#');
 });
 
-async function renderApp(api: Omit<NotesApi, 'search' | 'saveNote'>) {
+async function renderApp(api: Omit<NotesApi, 'search' | 'saveNote' | 'createNote'>) {
   const { App } = await import('../App');
   const search: NotesApi['search'] = () => Promise.reject(new Error('unused'));
   render(
     <ThemeProvider>
-      <App api={{ ...api, search, saveNote: () => Promise.reject(new Error('unused')) }} />
+      <App
+        api={{
+          ...api,
+          search,
+          saveNote: () => Promise.reject(new Error('unused')),
+          createNote: () => Promise.reject(new Error('unused')),
+        }}
+      />
     </ThemeProvider>,
   );
 }

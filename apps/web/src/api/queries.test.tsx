@@ -74,7 +74,13 @@ describe('the index query', () => {
       .fn<NotesApi['getIndex']>()
       .mockRejectedValueOnce(new Error('index down'))
       .mockResolvedValueOnce(INDEX);
-    await openApp('#/find', { getIndex, getNote: unused, search: unused, saveNote: unused });
+    await openApp('#/find', {
+      getIndex,
+      getNote: unused,
+      search: unused,
+      saveNote: unused,
+      createNote: unused,
+    });
     const main = document.getElementById('main')!;
     expect(await within(main).findByText('Could not load the note list.', ON_SCREEN)).toBeTruthy();
     await userEvent.click(within(main).getByRole('button', { name: 'Retry' }));
@@ -87,7 +93,13 @@ describe('the index query', () => {
     onlineManager.setOnline(false);
     try {
       const getIndex = vi.fn<NotesApi['getIndex']>(() => Promise.reject(new TypeError('offline')));
-      await openApp('#/find', { getIndex, getNote: unused, search: unused, saveNote: unused });
+      await openApp('#/find', {
+        getIndex,
+        getNote: unused,
+        search: unused,
+        saveNote: unused,
+        createNote: unused,
+      });
       const main = document.getElementById('main')!;
       expect(
         await within(main).findByText('Could not load the note list.', ON_SCREEN),
@@ -102,7 +114,13 @@ describe('the index query', () => {
   /** Opens Find on an index that keeps failing: a query the defaults would refetch. */
   async function failedIndex() {
     const getIndex = vi.fn<NotesApi['getIndex']>(() => Promise.reject(new Error('index down')));
-    await openApp('#/find', { getIndex, getNote: unused, search: unused, saveNote: unused });
+    await openApp('#/find', {
+      getIndex,
+      getNote: unused,
+      search: unused,
+      saveNote: unused,
+      createNote: unused,
+    });
     await within(document.getElementById('main')!).findByText(
       'Could not load the note list.',
       ON_SCREEN,
@@ -152,6 +170,7 @@ describe('the note query', () => {
       getIndex: () => Promise.resolve(INDEX),
       getNote,
       search: unused,
+      createNote: unused,
       saveNote: unused,
     });
     await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
@@ -173,6 +192,7 @@ describe('the note query', () => {
     const api: NotesApi = {
       getIndex: unused,
       search: unused,
+      createNote: unused,
       getNote: () => Promise.resolve(note),
       saveNote: (_id, body): Promise<SaveResult> => {
         note = { ...note, rev: 'r2', text: body.text };
@@ -220,6 +240,7 @@ describe('the note query', () => {
     const api: NotesApi = {
       getIndex: unused,
       search: unused,
+      createNote: unused,
       getNote: () => {
         state.gets += 1;
         const snapshot = note;

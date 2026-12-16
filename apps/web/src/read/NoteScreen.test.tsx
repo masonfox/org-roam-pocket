@@ -73,6 +73,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       getIndex: () => Promise.reject(new Error('unused')),
       getNote,
       search: () => Promise.reject(new Error('unused')),
+      createNote: () => Promise.reject(new Error('unused')),
       saveNote: () => Promise.reject(new Error('unused')),
     };
     render(<NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />);
@@ -239,6 +240,7 @@ describe('MOC Notes section', () => {
     const mocApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
       search: () => Promise.reject(new Error('unused')),
+      createNote: () => Promise.reject(new Error('unused')),
       saveNote: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };
@@ -296,6 +298,7 @@ describe('empty MOC', () => {
     const mapApi: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
       search: () => Promise.reject(new Error('unused')),
+      createNote: () => Promise.reject(new Error('unused')),
       saveNote: () => Promise.reject(new Error('unused')),
       getNote: () => Promise.resolve(note),
     };

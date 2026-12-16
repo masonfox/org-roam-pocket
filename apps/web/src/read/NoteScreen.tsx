@@ -2,7 +2,9 @@ import {
   mocEntries,
   outlineOf,
   parseOrgDocument,
+  roamLinkSites,
   type Block,
+  type Inline,
   type ListItem,
 } from '@org-roam-pocket/org';
 import {
@@ -25,12 +27,14 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
-import type { CreateNoteHandler } from '../editor/create-note';
+import { CreateSheet } from '../create/CreateSheet';
+import type { Created } from '../create/useCreateNote';
+import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note';
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
 import type { SyncStatus } from '../sync/status';
 import type { NoteLookup } from './lookup';
 import type { Viewed } from './recent';
-import { MissingLinkSheet } from './MissingLinkSheet';
+import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { Backlinks, MocEntries, Outline } from './Sections';
@@ -71,8 +75,16 @@ interface NoteScreenProps {
   onRetryIndex?: () => void;
   /** Notes opened on this device, newest first (the link picker's recent rows). */
   viewed?: readonly Viewed[];
-  /** Note creation from the link picker (batch 8; a stub until then). */
+  /**
+   * Note creation from the link picker; by default the template choice opens
+   * in a sheet over the editor (batch 8). Injectable for tests.
+   */
   createNote?: CreateNoteHandler;
+  /** Just created (batch 8): open in Edit with the cursor in the body, once. */
+  openInEdit?: boolean;
+  onOpenedInEdit?: () => void;
+  /** A note was created from the missing-link sheet: open it. */
+  onCreated?: (note: Created) => void;
 }
 
 const NO_TAGS: readonly string[] = [];
@@ -100,11 +112,33 @@ export function NoteScreen({
   onRetryIndex,
   viewed,
   createNote,
+  openInEdit = false,
+  onOpenedInEdit,
+  onCreated,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   const noteLoad = useQuery(noteQuery(api, id));
   const [mode, setMode] = useState<NoteMode>('read');
-  const [missingTitle, setMissingTitle] = useState<string | null>(null);
+  const [missing, setMissing] = useState<(MissingRoamLink & { text: string }) | null>(null);
+  // Read once, when the screen mounts: a note just created opens in Edit.
+  const [justCreated] = useState(openInEdit);
+  const [cursorAtEnd, setCursorAtEnd] = useState(false);
+  // The link picker's "Create note": the template choice in a sheet over the
+  // editor; the promise settles when it closes or the note exists.
+  const [pickerCreate, setPickerCreate] = useState<{
+    title: string;
+    settle: (r: CreateNoteResult) => void;
+  } | null>(null);
+  const createFromPicker = useCallback<CreateNoteHandler>(
+    (title) =>
+      new Promise<CreateNoteResult>((settle) => {
+        setPickerCreate((prev) => {
+          prev?.settle({ kind: 'cancelled' });
+          return { title, settle };
+        });
+      }),
+    [],
+  );
   const [toast, setToast] = useState<string | null>(null);
   const [restored, setRestored] = useState<Draft | null>(null);
   /** The editor is mounted (set while rendering; see `editing` below). */
@@ -163,6 +197,9 @@ export function NoteScreen({
     if (draft.kind === 'restore') {
       setRestored(draft.draft);
       setMode('edit');
+    } else if (justCreated && !cursorAtEnd) {
+      setMode('edit');
+      setCursorAtEnd(true);
     }
   } else if (!fetched && arrived) setArrived(null);
   const reported = useRef<NoteResponse | null>(null);
@@ -170,6 +207,7 @@ export function NoteScreen({
     if (!arrived || reported.current === arrived) return;
     reported.current = arrived;
     onLoaded?.(arrived);
+    if (justCreated) onOpenedInEdit?.();
     // onLoaded is a notification only, once per load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived]);
@@ -343,6 +381,11 @@ export function NoteScreen({
     }
   }
   const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();
+  // The tapped missing roam link, by its place among the links the body renders.
+  const openMissing = (title: string, link: Extract<Inline, { t: 'link' }>) => {
+    const ordinal = roamLinkSites(doc).findIndex((site) => site.link === link);
+    if (ordinal >= 0) setMissing({ title, raw: link.raw, ordinal, text: note.text });
+  };
   const header = (actions: ReactNode) => (
     <NoteHeader
       type={fileNode.type}
@@ -365,7 +408,7 @@ export function NoteScreen({
   return (
     <OrgProvider
       lookup={lookup}
-      actions={{ onMissingRoam: setMissingTitle, onMissingId: () => setToast(NOTE_NOT_FOUND) }}
+      actions={{ onMissingRoam: openMissing, onMissingId: () => setToast(NOTE_NOT_FOUND) }}
     >
       {editing ? (
         <Suspense
@@ -399,7 +442,8 @@ export function NoteScreen({
             indexError={indexError}
             {...(onRetryIndex ? { onRetryIndex } : {})}
             {...(viewed ? { viewed } : {})}
-            {...(createNote ? { createNote } : {})}
+            createNote={createNote ?? createFromPicker}
+            cursorAtEnd={cursorAtEnd}
           />
         </Suspense>
       ) : (
@@ -440,9 +484,44 @@ export function NoteScreen({
         </div>
       )}
       <MissingLinkSheet
-        title={missingTitle}
+        link={missing}
         online={online}
-        onClose={() => setMissingTitle(null)}
+        api={api}
+        source={
+          missing && serverNote && serverNote.text === missing.text
+            ? { id: note.id, rev: serverNote.rev }
+            : null
+        }
+        {...(onStatus ? { onStatus: (st: SyncStatus) => onStatus(st, null) } : {})}
+        onCreated={(created) => {
+          setMissing(null);
+          onCreated?.(created);
+        }}
+        onOpen={(target) => {
+          setMissing(null);
+          onOpen(target);
+        }}
+        onClose={() => setMissing(null)}
+      />
+      <CreateSheet
+        title={pickerCreate?.title ?? null}
+        api={api}
+        online={online}
+        {...(onStatus ? { onStatus: (st: SyncStatus) => onStatus(st, null) } : {})}
+        onCreated={(created) => {
+          pickerCreate?.settle({ kind: 'created', id: created.id, title: created.title });
+          setPickerCreate(null);
+        }}
+        onOpenExisting={(target) => {
+          // As everywhere: open the existing note (the editor saves on leaving).
+          pickerCreate?.settle({ kind: 'cancelled' });
+          setPickerCreate(null);
+          onOpen(target);
+        }}
+        onClose={() => {
+          pickerCreate?.settle({ kind: 'cancelled' });
+          setPickerCreate(null);
+        }}
       />
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </OrgProvider>

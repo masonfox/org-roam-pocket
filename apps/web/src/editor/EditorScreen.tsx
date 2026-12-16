@@ -116,6 +116,8 @@ export interface EditorScreenProps {
   createNote?: CreateNoteHandler;
   /** Device-local now (yesterday's journal day); injectable for tests. */
   now?: () => Date;
+  /** Just created (batch 8): put the cursor at the end of the body and focus the text. */
+  cursorAtEnd?: boolean;
 }
 
 /**
@@ -140,6 +142,7 @@ export default function EditorScreen({
   viewed = NO_VIEWED,
   createNote,
   now = () => new Date(),
+  cursorAtEnd = false,
 }: EditorScreenProps) {
   const host = useRef<HTMLDivElement>(null);
   const editable = useRef(new Compartment());
@@ -336,6 +339,11 @@ export default function EditorScreen({
     };
     v.contentDOM.addEventListener('focus', onFocus);
     v.contentDOM.addEventListener('blur', onBlur);
+    if (cursorAtEnd) {
+      // A new note (note-creation "Open after create"): the cursor in the body.
+      v.dispatch({ selection: EditorSelection.cursor(v.state.doc.length), scrollIntoView: true });
+      v.focus();
+    }
     return () => {
       clearTimeout(outline);
       v.contentDOM.removeEventListener('focus', onFocus);

@@ -1,9 +1,10 @@
-import type { NoteType } from '@org-roam-pocket/org';
+import type { NoteType, TemplateKind } from '@org-roam-pocket/org';
 
 /**
  * The API client: the reads the read view and Find use (task 2.5 and 5.2
  * endpoints, GET only: they never save, normalise or send note text back), and
- * the editor's one write, `saveNote` (POST `/api/notes/:id/save`, batch 6).
+ * the editor's write, `saveNote` (POST `/api/notes/:id/save`, batch 6), and
+ * note creation, `createNote` (POST `/api/notes`, batch 8).
  */
 
 /** A node in the index snapshot (`GET /api/index`). */
@@ -120,6 +121,37 @@ export type SaveResult =
   | { kind: 'refused'; status: number; message: string }
   | { kind: 'offline' };
 
+/** The body of `POST /api/notes` (batch 8). */
+export interface CreateRequest {
+  kind: TemplateKind;
+  /** As typed; the server trims it and adds the MOC suffix. */
+  title: string;
+  /** The device's local wall clock shown in the preview, `YYYY-MM-DDTHH:MM`. */
+  now: string;
+  device?: string;
+  /** Rewrite this `roam:` link of the source note in the same commit (task 8.4). */
+  roam?: { sourceId: string; baseRev: string; ordinal: number; raw: string };
+}
+
+/** The note that already has the file name (`existing` is null when it has no ID). */
+export interface ExistingNote {
+  path: string;
+  existing: { id: string; title: string; path: string } | null;
+}
+
+/**
+ * What a creation came back with, by HTTP status: 201 created, 202 created but
+ * not pushed, 409 exists or source changed, 502 the repository could not be
+ * reached; other refusals with the server's message; no response is `offline`.
+ */
+export type CreateResult =
+  | { kind: 'created'; id: string; title: string; path: string; rev: string; notSynced?: string }
+  | ({ kind: 'exists' } & ExistingNote)
+  | { kind: 'source-changed' }
+  | { kind: 'unreachable'; message: string }
+  | { kind: 'refused'; status: number; message: string }
+  | { kind: 'offline' };
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
@@ -127,6 +159,8 @@ export interface NotesApi {
   search(q: string, offset: number, signal?: AbortSignal): Promise<SearchResponse>;
   /** Saves a note's whole text. Never throws for an HTTP or network failure. */
   saveNote(id: string, body: SaveRequest, opts?: SaveRequestOptions): Promise<SaveResult>;
+  /** Creates a note from a template (batch 8). Never throws for an HTTP or network failure. */
+  createNote(body: CreateRequest): Promise<CreateResult>;
 }
 
 /** Reads a JSON object body, or null when there is none. */
@@ -173,9 +207,51 @@ export async function readSaveResponse(res: Response): Promise<SaveResult> {
   };
 }
 
+/** Maps a create response to a `CreateResult`. */
+export async function readCreateResponse(res: Response): Promise<CreateResult> {
+  const body = await jsonOrNull(res);
+  const id = str(body?.id);
+  const title = str(body?.title);
+  const path = str(body?.path);
+  const rev = str(body?.rev);
+  if ((res.status === 201 || res.status === 202) && id && title && path && rev) {
+    return {
+      kind: 'created',
+      id,
+      title,
+      path,
+      rev,
+      ...(res.status === 202
+        ? { notSynced: str(body?.message) ?? 'Created on the server but not pushed yet.' }
+        : {}),
+    };
+  }
+  if (res.status === 409 && body?.error === 'exists' && path) {
+    const e = body.existing as Record<string, unknown> | null | undefined;
+    const eid = str(e?.id);
+    const etitle = str(e?.title);
+    const epath = str(e?.path);
+    return {
+      kind: 'exists',
+      path,
+      existing:
+        eid && etitle !== undefined && epath ? { id: eid, title: etitle, path: epath } : null,
+    };
+  }
+  if (res.status === 409 && body?.error === 'source-changed') return { kind: 'source-changed' };
+  if (res.status === 502 && body?.error === 'unreachable') {
+    return { kind: 'unreachable', message: str(body.message) ?? 'The repository is unavailable.' };
+  }
+  return {
+    kind: 'refused',
+    status: res.status,
+    message: str(body?.message) ?? str(body?.error) ?? `Create failed with ${res.status}`,
+  };
+}
+
 /**
- * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` is the only
- * POST. `fetchImpl` is injectable for tests.
+ * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` and
+ * `createNote` are the POSTs. `fetchImpl` is injectable for tests.
  */
 export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...a)): NotesApi {
   async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -210,6 +286,19 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         return { kind: 'offline' };
       }
       return readSaveResponse(res);
+    },
+    async createNote(body) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/notes`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      return readCreateResponse(res);
     },
   };
 }

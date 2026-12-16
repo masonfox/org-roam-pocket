@@ -36,6 +36,7 @@ const BODIES: Record<string, string> = {
 const api: NotesApi = {
   getIndex: () => Promise.resolve(INDEX),
   search: () => Promise.reject(new Error('unused')),
+  createNote: () => Promise.reject(new Error('unused')),
   saveNote: () => Promise.reject(new Error('unused')),
   getNote: (id) => {
     const n = INDEX.nodes.find((x) => x.id === id)!;
