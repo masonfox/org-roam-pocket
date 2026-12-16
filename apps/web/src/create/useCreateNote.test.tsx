@@ -200,6 +200,57 @@ const json = (status: number, body: unknown) =>
     headers: { 'content-type': 'application/json' },
   });
 
+describe('every refusal carries the conflicts the create pulled, from the body to the status (review O)', () => {
+  const IDS = ['c1', 'c2'];
+  const cases: [string, Response, CreateResult['kind']][] = [
+    [
+      '409 exists',
+      json(409, {
+        error: 'exists',
+        path: 'permanent/mulch_depth.org',
+        existing: null,
+        otherConflictIds: IDS,
+      }),
+      'exists',
+    ],
+    [
+      '409 source-changed',
+      json(409, { error: 'source-changed', otherConflictIds: IDS }),
+      'source-changed',
+    ],
+    [
+      '502 unreachable',
+      json(502, {
+        error: 'unreachable',
+        cause: 'network',
+        message: 'Down.',
+        otherConflictIds: IDS,
+      }),
+      'unreachable',
+    ],
+    ['503 busy', json(503, { error: 'busy', message: 'Busy.', otherConflictIds: IDS }), 'busy'],
+    [
+      '504 uncertain',
+      json(504, {
+        error: 'uncertain',
+        cause: 'network',
+        message: 'Unsure.',
+        otherConflictIds: IDS,
+      }),
+      'uncertain',
+    ],
+  ];
+  for (const [name, response, kind] of cases) {
+    it(`${name}: read with its otherConflictIds, and the hook shows Conflict`, async () => {
+      const read = await readCreateResponse(response);
+      expect(read).toMatchObject({ kind, otherConflictIds: IDS });
+      const { status, created } = await run({ kind: 'saved' }, read);
+      expect(status).toEqual({ kind: 'conflict' });
+      expect(created).toEqual([]);
+    });
+  }
+});
+
 describe('a create whose outcome the server could not confirm (review L)', () => {
   it('504, with or without a body (a proxy time limit), reads as uncertain: never "Nothing was created"', async () => {
     const fromServer = await readCreateResponse(
