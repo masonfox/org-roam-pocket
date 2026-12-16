@@ -528,6 +528,63 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
   });
 });
 
+describe('composers while a send is pending (review round 1)', () => {
+  /** The fixture API whose journal writes wait for `release()`. */
+  function gated() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const t = tracked({
+      ...fx.api,
+      async addToJournal(body) {
+        await gate;
+        return (fx.api.addToJournal as NonNullable<NotesApi['addToJournal']>)(body);
+      },
+    });
+    return { ...t, release };
+  }
+
+  it('both composers are read-only while their send is out; typing then is never lost', async () => {
+    now = new Date(2026, 11, 14, 18, 0);
+    const g = gated();
+    await openApp('#/today/2026-12-14', g.api);
+    const user = userEvent.setup();
+    // The "Add to today…" composer.
+    const field = screen.getByRole('textbox', {
+      name: 'New topic for today',
+    }) as HTMLTextAreaElement;
+    await user.click(field);
+    await user.keyboard('Sent topic{Enter}');
+    await waitFor(() => expect(g.sent).toHaveLength(1));
+    await user.type(field, ' and more');
+    expect(field.value).toBe('Sent topic');
+    expect(field.readOnly).toBe(true);
+    g.release();
+    await g.written();
+    await waitFor(() => expect(field.value).toBe(''));
+    expect(field.readOnly).toBe(false);
+
+    // The subtopic composer.
+    const h = gated();
+    cleanup();
+    await openApp('#/today/2026-12-14', h.api);
+    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    const under = screen.getByRole('textbox', {
+      name: subtopicLabel('Kitchen'),
+    }) as HTMLTextAreaElement;
+    await user.keyboard('Sent subtopic{Enter}');
+    await waitFor(() => expect(h.sent).toHaveLength(1));
+    await user.type(under, ' and more');
+    expect(under.value).toBe('Sent subtopic');
+    expect(under.readOnly).toBe(true);
+    h.release();
+    await h.written();
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: subtopicLabel('Kitchen') })).toBeNull(),
+    );
+    expect(h.sent[0]?.under?.text).toBe('Sent subtopic');
+  });
+});
+
 describe('the "Add to today…" composer', () => {
   it('on another day it says "Add to <short date>…" and writes to the day shown', async () => {
     now = new Date(2026, 11, 14, 18, 0);

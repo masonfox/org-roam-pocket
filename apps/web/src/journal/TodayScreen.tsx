@@ -127,12 +127,13 @@ interface Editing {
   restored: Draft | null;
 }
 
-/** The open subtopic composer: under which heading, on which day and rev. */
+/** The open subtopic composer: under which heading, on which day and rev, and its text. */
 interface Under {
   day: string;
   site: TopicSite;
   rev: string;
   name: string;
+  text: string;
 }
 
 /** A new section-field session number (unique for the page's life). */
@@ -170,13 +171,18 @@ export function TodayScreen(props: TodayScreenProps) {
   const queryClient = useQueryClient();
   // The "Add to today…" composer: its text, and the day captured when typing
   // began (the shown day, or the device's today at that moment: D12).
-  const [topicText, setTopicText] = useState('');
-  const [topicDay, setTopicDay] = useState<string | null>(null);
+  const [topic, setTopic] = useState<{ text: string; day: string | null }>({
+    text: '',
+    day: null,
+  });
+  const topicText = topic.text;
+  const topicDay = topic.day;
   const [topicFocused, setTopicFocused] = useState(false);
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
   // The subtopic composer, open under one heading at a time.
   const [under, setUnder] = useState<Under | null>(null);
-  const [underText, setUnderText] = useState('');
+  const underText = under?.text ?? '';
+  const setUnderText = (text: string) => setUnder((u) => (u ? { ...u, text } : u));
   const underRef = useRef<HTMLTextAreaElement | null>(null);
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
@@ -200,7 +206,6 @@ export function TodayScreen(props: TodayScreenProps) {
     setDraftNotice(null);
     setCheckedFor(null);
     setUnder(null);
-    setUnderText('');
   }
   // Each day's note, once loaded: a draft of it on this device (the editor's
   // or a section's, one key per note) opens again, as the editor reopens one.
@@ -310,10 +315,11 @@ export function TodayScreen(props: TodayScreenProps) {
   const submitTopic = async () => {
     if (!canSendTopic) return;
     const target = topicDay ?? captureDay(clock, date);
+    const sent = topicText;
     setSentFrom('topic');
+    // The field is read-only meanwhile; it empties only if it still holds what was sent.
     if (await write.send(topicRequest(target, topicEntry.heading, topicEntry.body ?? ''))) {
-      setTopicText('');
-      setTopicDay(null);
+      setTopic((t) => (t.text === sent ? { text: '', day: null } : t));
     }
   };
   /** Focuses the composer in the same tap (iOS opens the keyboard only inside the gesture). */
@@ -335,15 +341,13 @@ export function TodayScreen(props: TodayScreenProps) {
   // The subtopic composer.
   const closeUnder = () => {
     setUnder(null);
-    setUnderText('');
     if (sentFrom === 'under') write.reset();
   };
   const openUnder = (site: TopicSite, rev: string, name: string) => {
     if (underHeld || draftNotice !== null) return;
     flushSync(() => {
       if (sentFrom === 'under') write.reset();
-      setUnder({ day, site, rev, name });
-      setUnderText('');
+      setUnder({ day, site, rev, name, text: '' });
     });
     const field = underRef.current;
     field?.focus();
@@ -352,10 +356,15 @@ export function TodayScreen(props: TodayScreenProps) {
   const underProblemNow = under ? underProblem(underText) : null;
   const submitUnder = async () => {
     if (!under || !online || pending || underProblemNow !== null) return;
+    const sent = under;
     setSentFrom('under');
-    if (await write.send(underRequest(under.day, under.site, under.rev, underText))) {
-      setUnder(null);
-      setUnderText('');
+    // The field is read-only meanwhile; it closes only if it still holds what was sent.
+    if (await write.send(underRequest(sent.day, sent.site, sent.rev, sent.text))) {
+      setUnder((u) =>
+        u?.text === sent.text && u.site.ordinal === sent.site.ordinal && u.day === sent.day
+          ? null
+          : u,
+      );
     }
   };
   // An empty field needs no message: Add is disabled until something is typed.
@@ -398,6 +407,8 @@ export function TodayScreen(props: TodayScreenProps) {
             aria-describedby={`${whyId}-under`}
             placeholder={label}
             enterKeyHint="send"
+            readOnly={pending && sentFrom === 'under'}
+            aria-busy={pending && sentFrom === 'under'}
             value={underText}
             onChange={(e) => setUnderText(e.target.value)}
             onKeyDown={composerKeys(() => void submitUnder(), closeUnder)}
@@ -534,15 +545,20 @@ export function TodayScreen(props: TodayScreenProps) {
             placeholder={topicPlaceholder}
             enterKeyHint="send"
             disabled={editing !== null}
+            readOnly={pending && sentFrom === 'topic'}
+            aria-busy={pending && sentFrom === 'topic'}
             value={topicText}
-            onChange={(e) => setTopicText(e.target.value)}
+            onChange={(e) => {
+              const text = e.target.value;
+              setTopic((t) => ({ ...t, text }));
+            }}
             onFocus={() => {
               setTopicFocused(true);
-              if (topicText === '') setTopicDay(captureDay(clock, date));
+              if (topicText === '') setTopic((t) => ({ ...t, day: captureDay(clock, date) }));
             }}
             onBlur={() => {
               setTopicFocused(false);
-              if (topicText === '') setTopicDay(null);
+              if (topicText === '') setTopic((t) => ({ ...t, day: null }));
             }}
             onKeyDown={composerKeys(
               () => void submitTopic(),

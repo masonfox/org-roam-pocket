@@ -316,6 +316,13 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
 - Known debt: a repository whose own checkout does not match HEAD under its attributes (a CRLF
   file under `text eol=lf`) is blocked at startup, as before this round.
 
+## Review round 1: composers while a send is pending (FB)
+
+- correctness-3, maintainability-3, security-2, spec-5. The composer that sent is read-only
+  (`readOnly`, `aria-busy`) until its request completes (the write, the index refresh and the
+  note read). On success it empties (or the subtopic composer closes) only if it still holds the
+  text that was sent; anything else stays. Both composers.
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded
