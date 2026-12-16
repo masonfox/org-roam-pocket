@@ -1051,3 +1051,55 @@ describe('a confirmed create the clone could not take yet opens straight away (r
     expect(await filesOf(await remoteHead(r))).toEqual(['permanent/garden_plan.org']);
   });
 });
+
+describe('a file name the repository ignores is never created (review R)', () => {
+  async function withIgnore(rule: string) {
+    await start();
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await r.emacs.commit('.gitignore', `${rule}\n`);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    return await repo.head();
+  }
+
+  it('roam create of an ignored path: 409 ignored, the remote and the source unchanged', async () => {
+    const baseRev = await withIgnore('permanent/worm_bin.org');
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      error: 'ignored',
+      path: 'permanent/worm_bin.org',
+      message:
+        'The notes repository ignores this file name (permanent/worm_bin.org). Nothing was created.',
+    });
+    expect(await remoteHead(r)).toBe(baseRev);
+    expect(await repo.head()).toBe(baseRev);
+    expect(await repo.readAt(baseRev, SOURCE)).toBe(SOURCE_TEXT);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+  });
+
+  it('a pattern rule too (permanent/*.org): plain create refused', async () => {
+    const baseRev = await withIgnore('permanent/garden_*.org');
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'ignored' });
+    expect(await remoteHead(r)).toBe(baseRev);
+  });
+
+  it('checking the rules fails: refused, nothing written (fails closed)', async () => {
+    await start();
+    const baseRev = await repo.head();
+    const spy = gitSpy((args) =>
+      args[0] === 'check-ignore' ? { code: 128, stdout: '', stderr: 'fatal: test' } : undefined,
+    );
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toMatchObject({ error: 'not-created' });
+    expect(await remoteHead(r)).toBe(baseRev);
+  });
+});

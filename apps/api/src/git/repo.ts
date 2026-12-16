@@ -191,6 +191,8 @@ export type CreateResult =
     | { status: 'busy' }
     /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
     | { status: 'exists'; path: string }
+    /** The clone's ignore rules exclude the new note's path: nothing written. */
+    | { status: 'ignored'; path: string }
     /** The second file's edit cannot be applied to its latest text (task 8.4). */
     | { status: 'source-changed' }
     /**
@@ -595,6 +597,9 @@ export class NotesRepo {
         if (merged === null) return { status: 'source-changed', ...others() };
         if (merged !== current) files.push({ path: also.path, text: merged });
       }
+      // A path the clone's ignore rules exclude is never written: `git add`
+      // refused it, and the temporary index below would not (review R).
+      if (await this.ignored(path)) return { status: 'ignored', path, ...others() };
       // The create commit is built beside the branch (a temporary index, no
       // work tree change) and pushed by its ID: the local branch and the work
       // tree only take it once the remote is known to have it.
@@ -678,6 +683,21 @@ export class NotesRepo {
     } finally {
       await this.removeTempIndex(indexFile).catch(() => undefined);
     }
+  }
+
+  /**
+   * True when the clone's ignore rules (`.gitignore`, `info/exclude`)
+   * exclude `path`. Any other answer from git throws: the create fails closed.
+   */
+  private async ignored(path: string): Promise<boolean> {
+    // check-ignore refuses literal pathspec magic, which every other command
+    // gets; `path` passed assertNotePath and is a plain relative path.
+    const r = await this.git(['check-ignore', '-q', '--', path], undefined, this.dir, {
+      GIT_LITERAL_PATHSPECS: '0',
+    });
+    if (r.code === 0) return true;
+    if (r.code === 1) return false;
+    throw new GitError('check-ignore', r);
   }
 
   /** The read-only guard and the test hook: before anything is sent. */

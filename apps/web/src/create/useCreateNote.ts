@@ -137,7 +137,11 @@ export function useCreateNote(
         case 'refused':
           setState({
             kind: 'error',
-            message: res.status === 400 && res.message ? res.message : CREATE_REFUSED,
+            // A 400 (the title) or 409 (an ignored file name) says why; nothing was written.
+            message:
+              (res.status === 400 || res.status === 409) && res.message
+                ? res.message
+                : CREATE_REFUSED,
           });
           return;
       }

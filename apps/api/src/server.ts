@@ -43,6 +43,8 @@
  *       never left unpushed: every 4xx, 502, 503 and the 500 `not-created` wrote nothing.
  *   409 { error: 'exists', path, existing: { id, title, path } | null }: nothing written
  *       (checked after pulling the latest remote, file names compared ignoring case).
+ *   409 { error: 'ignored', path, message }: the repository's ignore rules exclude the file name;
+ *       nothing written (an error checking them answers 500 not-created).
  *   409 { error: 'source-changed' }: the roam link could not be rewritten in the latest
  *       source text (moved, or overlapping changes): nothing written.
  *   502 { error: 'unreachable', cause, message }: nothing written: the first fetch failed, or git
@@ -344,6 +346,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               ...others,
             });
           }
+          case 'ignored':
+            return reply.code(409).send({
+              error: 'ignored',
+              path: res.path,
+              message: `The notes repository ignores this file name (${res.path}). Nothing was created.`,
+              ...others,
+            });
           case 'source-changed':
             return reply.code(409).send({ error: 'source-changed', ...others });
           case 'unreachable':

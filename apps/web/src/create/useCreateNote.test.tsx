@@ -282,6 +282,32 @@ describe('a create whose outcome the server could not confirm (review L)', () =>
   });
 });
 
+describe('a file name the repository ignores (review R)', () => {
+  it('409 ignored shows the server sentence, nothing created', async () => {
+    const message =
+      'The notes repository ignores this file name (permanent/mulch_depth.org). Nothing was created.';
+    const read = await readCreateResponse(
+      json(409, { error: 'ignored', path: 'permanent/mulch_depth.org', message }),
+    );
+    expect(read).toEqual({ kind: 'refused', status: 409, message });
+    const s = shell({ kind: 'saved' });
+    const { api, answer } = pendingApi();
+    const { result: hook } = renderHook(() => useCreateNote(api, s.owner.claim, () => undefined), {
+      wrapper,
+    });
+    let done: Promise<void> = Promise.resolve();
+    act(() => {
+      done = hook.current.create(INPUT);
+    });
+    await act(async () => {
+      answer(read);
+      await done;
+    });
+    expect(hook.current.state).toEqual({ kind: 'error', message });
+    expect(s.box.status).toEqual({ kind: 'saved' });
+  });
+});
+
 describe('statusOwner (review I: explicit ownership)', () => {
   it('a claim is owned until anyone writes; its before is the value shown when claimed', () => {
     const shown: SyncStatus[] = [];
