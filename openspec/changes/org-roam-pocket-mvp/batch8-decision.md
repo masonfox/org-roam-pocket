@@ -205,6 +205,8 @@ Multi-review round 1 (`.multi-review/r1/`), seven clusters, one commit each:
   no re-exports from `link-insert`.
 - **G** Card names and order recorded as open item 20 (not changed).
 
+Bundle after round 1: `main` 203.71 kB (gzip 68.75), `EditorScreen` 345.04 kB (gzip 113.63).
+
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 87)
 
 1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
