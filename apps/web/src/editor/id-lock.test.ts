@@ -443,6 +443,45 @@ describe('ID lock', () => {
     expect(text(w)).toBe('Gone.\n');
   });
 
+  it('decision 22: adjacent pure deletions count as the one deletion CodeMirror makes of them', () => {
+    // '* Old' is 0-6, ':PROPERTIES:' 6-19, ':ID: old' 19-28, ':END:' 28-34.
+    const doc = '* Old\n:PROPERTIES:\n:ID: old\n:END:\nBody.\n';
+    const after = (changes: { from: number; to: number }[]) => {
+      const v = makeView(doc);
+      v.dispatch({ changes });
+      return text(v);
+    };
+    // CodeMirror joins adjacent deletions into one: the heading line, then its
+    // whole drawer, is option B's one deletion (the heading and its ID go; the
+    // ID passes to no other heading).
+    expect(
+      after([
+        { from: 0, to: 6 },
+        { from: 6, to: 34 },
+      ]),
+    ).toBe('Body.\n');
+    expect(after([{ from: 0, to: 34 }])).toBe('Body.\n');
+    // Adjacent deletions of the heading line only, or of the heading line and
+    // part of the drawer: refused, as the same single deletion is.
+    for (const changes of [
+      [
+        { from: 0, to: 3 },
+        { from: 3, to: 6 },
+      ],
+      [
+        { from: 0, to: 6 },
+        { from: 6, to: 19 },
+      ],
+      [
+        { from: 0, to: 6 },
+        { from: 6, to: 28 },
+      ],
+      [{ from: 0, to: 19 }],
+    ]) {
+      expect(after(changes)).toBe(doc);
+    }
+  });
+
   it('decision 22: a planning line may sit between the heading and its drawer', () => {
     const doc = `* TODO Task\nSCHEDULED: <2026-12-16 Wed>\n:PROPERTIES:\n${HID}\n:END:\nBody.\n`;
     const v = makeView(doc);

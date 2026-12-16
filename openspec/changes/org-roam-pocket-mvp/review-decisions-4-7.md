@@ -120,7 +120,11 @@ removes the whole heading line together with its whole drawer (from the heading 
 the end of its `:END:` text) releases that drawer, so the heading and its node go, as when the
 section is deleted in Emacs. Links elsewhere to that ID are left as they are (dangling, as in
 Emacs; no warning). So select all then delete or paste removes heading sections and keeps only
-the file drawer. Option A (strict) would have made deleting an ID heading impossible.
+the file drawer. Option A (strict) would have made deleting an ID heading impossible. Adjacent
+pure deletions are joined by CodeMirror into one deletion before the lock sees them, so
+deleting the heading line and then its whole drawer in one transaction is that same permitted
+case (the heading and its ID go; the ID never passes to another heading), while adjacent
+deletions of only the heading line, or of it and part of its drawer, are refused.
 
 Consequences of "the drawer stays directly under its heading" (same rule as the file drawer, no
 new decision): removing a locked heading's stars, emptying its heading line, joining the heading
