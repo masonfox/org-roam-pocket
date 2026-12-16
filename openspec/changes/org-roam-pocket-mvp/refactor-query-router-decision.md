@@ -1,0 +1,186 @@
+# Refactor decision record: TanStack Query and TanStack Router (before batch 8)
+
+Status: implemented, 2026-12-15. Branch `masonfox/refactor-query-router` from freshly fetched
+`origin/main` **8f2feccde32b2a5896ba56ef8bbc86c07c04a220** (review decisions 4 to 7, `npm run
+dev`). Classification: **behaviour-neutral refactor** (no visible change intended; decided by
+Mason on 2026-12-15). The general decision and the rules for later batches are design.md **D14**.
+
+Sources read: `App.tsx`, `shell/useHashRoute.ts`, `shell/nav.ts`, `read/NoteScreen.tsx`,
+`search/useFullText.ts`, `search/FindScreen.tsx`, `api/client.ts`, the tests that render the
+whole app, the screenshot harnesses, and the TanStack sources in `node_modules`
+(`@tanstack/history` hash history, `@tanstack/router-core` scroll restoration and
+`commitLocation`).
+
+## Plan
+
+### Query (`api/queries.ts`, `shell/AppFrame.tsx`, `read/NoteScreen.tsx`)
+
+- One `QueryClient` per app instance (`createApp()` in `App.tsx`; `main.tsx` makes one).
+- Keys: `['index']` (`GET /api/index`) and `['note', id]` (`GET /api/notes/:id`), in
+  `queryKeys`.
+- Defaults that keep today's behaviour: `retry: false` (no automatic retry, as before),
+  `staleTime: Infinity` and `refetchOnMount/WindowFocus/Reconnect: false` (nothing refetches
+  unless the app asks; batch 10 decides focus and interval refetch), `networkMode: 'always'`
+  (Query's default would pause requests while `navigator.onLine` is false and show Loading; the
+  app has always sent them and shown the failure with Retry).
+- Index (in the root route, `AppFrame`): the snapshot shown is the query's data only while the
+  query is `success`; a failed request shows no snapshot and the failure (Find and the picker
+  offer Retry), as the hand-written state did even when an earlier request had loaded. A refetch
+  keeps the previous snapshot visible (Query keeps data while fetching). Retry resets the query
+  (no snapshot, Loading, then the answer). The "refetch when a loaded note's rev differs from the
+  snapshot, at most once per note load" rule is unchanged; it asks for the refetch from an
+  effect (`refetch({ cancelRefetch: false })`, joining a request already in flight).
+- Note (in `NoteScreen`): `useQuery(noteQuery(api, id))` with `gcTime: 0`, so the entry is
+  dropped when the screen closes and a note opened again loads again ("Loading note…" first, as
+  before; no cached copy is shown). Each load (first, or after Retry) is handled while rendering:
+  a stored draft opens the note in Edit with no Read frame first, and the shell hears
+  `onLoaded` in a layout effect (before paint). Retry resets the query.
+- Save flow: unchanged (drafts in localStorage, keepalive on leave, Conflict, Not synced). Its
+  one cache touch: on leaving the editor the Read text is set in the `['note', id]` entry
+  (`setQueryData`, the optimistic text, as before) and, once the save settles, the server's note
+  replaces it (`fetchQuery`), which is the reload the screen already did. A failed reload leaves
+  the note as it was (as before). Saves do not touch `['index']` (they did not before either).
+- Full-text search stays hand-written: debounce, abort-on-type and "Show more starts over when
+  the index revision changed" are not a clean fit for a query (they would need an infinite query
+  with a custom reset rule). Follow-up if batch 11 caches full text.
+
+### Router (`router.tsx`, `shell/AppFrame.tsx`, `shell/history.ts`, `shell/nav.ts`)
+
+- `createRouter` with the hash history, typed routes `/`, `/today`, `/find`, `/new`, `/more`,
+  `/note/$id` (typed `id`) with `validateSearch` giving `{ h?: number }` (1 to 6 digits, as
+  before). `caseSensitive: true` (`#/Find` was Today). Search strings are parsed as plain strings,
+  first value wins (`URLSearchParams.get`, as before), not the router's JSON parsing.
+- The root route (`AppFrame`) holds the shell and the shared state (index query, recent notes,
+  status, Find's state, focus-on-open); screens render through `<Outlet />` and read that state
+  from a context. The shell element stays the same `AppShell` in the same place, so switching
+  screens keeps its DOM (focus on a tab survives, as before).
+- Anything the router does not match (`notFoundComponent`) is read by the old parser
+  (`parseLocation`), so `#/find/extra` is Find, `#/note/a/b` is note `a/b`, and unknown areas
+  are Today, all as before.
+- Navigation: tabs and opening a note use `navigate` with typed `to`/`params`/`search` and
+  `state: (prev) => prev`, so tapping the tab already open adds no history entry (as the old
+  `location.hash = …` did not). Links in note text and Recent keep their plain `href`s
+  (`noteHref`), which the router follows through `popstate`.
+- Back rule (ported from `useHashRoute`): each entry stores its in-app depth in `history.state`
+  (`orpDepth`, merged with the router's own keys); entries made by the router's pushes are
+  numbered from its history subscription (after flushing its queued `pushState`), entries made by
+  plain hash changes from `hashchange`, and `popstate` restores an entry's own depth. Header Back
+  calls `history.back()` only when the entry has an in-app predecessor, else goes to `#/today`
+  as a new entry.
+- Scroll: the router scrolls the window to the top after every navigation even with scroll
+  restoration off. The app never did (the browser keeps the position, and restores it on Back),
+  so `createAppRouter` drops that one `onRendered` listener. `history.scrollRestoration` is left
+  at the browser's `auto`. A test fails if any navigation calls `scrollTo`.
+- First paint: the router matches the URL after mounting (its initial state has no matches).
+  `main.tsx` awaits `router.load()` before the first render, so the first paint is the screen.
+
+### Find state in the URL
+
+Left in component state (follow-up). Putting query, chip and mode in typed search params would
+make each keystroke (or chip) a history entry or a replace; either changes what Back does from a
+note opened from Find, or adds entries. Not strictly better without a visible change, so not done.
+
+## URL table (every URL the hash routing accepted; `router.test.tsx` checks each)
+
+| URL (hash)                                       | Opens (before and after)     | Address after opening                 |
+| ------------------------------------------------ | ---------------------------- | ------------------------------------- |
+| (none), `#`, `#/`                                | Today                        | unchanged                             |
+| `#/today`, `#/find`, `#/new`, `#/more`           | that area                    | unchanged                             |
+| `#/more?x=1`                                     | More                         | unchanged                             |
+| `#/find/extra`                                   | Find                         | unchanged                             |
+| `#/nowhere`, `#/Find`                            | Today                        | unchanged                             |
+| `#/note/abc`, `#/note/2026-12-10`                | that note                    | unchanged                             |
+| `#/note/abc%20def`, `#/note/%C3%A9t%C3%A9`       | note `abc def`, note `été`   | unchanged                             |
+| `#/note/a%2Fb`, `#/note/a/b`                     | note `a/b`                   | unchanged                             |
+| `#/note/abc?h=2`                                 | note at heading 2            | unchanged                             |
+| `#/note/abc?h=1&h=2`                             | note at heading 1            | unchanged                             |
+| `#/note/abc?h=x`, `#/note/abc?h=1234567`         | note, no heading             | unchanged                             |
+| `#/note/`, `#/note/%E0%A4%A` (malformed)         | Today                        | unchanged                             |
+| `#find` (no slash)                               | Find                         | **`#/find`** (replaced, no new entry) |
+| `#note/abc` (no slash)                           | note `abc`                   | **`#/note/abc`** (replaced)           |
+| `#/note/abc?h=002`                               | note at heading 2            | **`#/note/abc?h=2`** (replaced)       |
+
+The last three are hand-typed forms the app never made; the screen is the same and the router
+rewrites the address to its own form in place (no history entry). The app makes exactly the URLs
+it made before (`#/today` … `#/note/<encodeURIComponent(id)>?h=<n>`), checked by tests.
+
+Known difference not reachable from the app: a URL with a real query before the hash
+(`/?x#/note/a?h=2`) appends `?x` to the router's search (the hash history reads
+`location.search`), so `h` would not parse. The app is served at `/` with no query, and there is
+no PWA manifest yet: batch 13/14 should keep `start_url` free of a query (or move the router to a
+history that ignores it).
+
+## Acceptance criteria
+
+- Every legacy URL opens the same screen (table above).
+- Back rule unchanged, for router pushes and plain hash changes; deep link then Back goes to Today.
+- Index: refetch on a newer note rev at most once per note load; failed index shows the failure
+  and Retry in Find and in the picker; a refetch keeps the previous snapshot visible.
+- No refetch on focus, reconnect or remount; no automatic retry; offline requests fail, not wait.
+- A note opened again loads again; Retry on a failed note loads it again.
+- After Done, the server's note replaces the cached one.
+- No navigation scrolls the window.
+- All existing tests pass (only setup changed: Query provider for screens rendered alone, waiting
+  for the app's first screen); every screenshot harness produces the same images as before the
+  change (see "Screenshots").
+
+## Test plan (all exist and pass)
+
+- `src/router.test.tsx`: `every legacy URL opens the same screen` (26 URLs, each also checked
+  against the old parser); `tabs and notes keep the URLs the app made before`; `tapping the
+  current tab adds no history entry`; `never scrolls the window`; `after tab pushes, Back steps
+  back within the app, then goes to Today`.
+- `src/shell/history.test.tsx` (ported `useHashRoute.test.tsx`): `goes back within the app, then
+  to Today from the deep-linked entry`.
+- `src/api/queries.test.tsx`: `a failed index shows the failure and Retry on Find; Retry loads
+  it`; `offline, a failed index still shows the failure (no waiting for a connection)`; `is not
+  refetched when a screen mounts, the window regains focus or the device reconnects`; `a note
+  opened again is loaded again (no cached copy shown first)`; `after Done, the save flow reload
+  puts the server note in the cache`.
+- Existing, unchanged in intent and passing on Query: `src/read/index-refresh.test.tsx` (index
+  refetch on a newer note rev exactly once; refetch after a failed index; nothing labelled
+  missing while a stale index refreshes, the previous snapshot still resolving links),
+  `src/editor/LinkPicker.test.tsx` (`when the index failed it says so and offers Retry`).
+
+## What was built, and deviations
+
+- New: `api/queries.ts`, `router.tsx`, `shell/AppFrame.tsx`, `shell/history.ts`; removed
+  `shell/useHashRoute.ts` (its test moved to `history.test.tsx`). `App.tsx` is now providers only.
+- Test setup changes (no assertion changed in intent): `test-utils.ts` gains `renderWithQuery`
+  (screens rendered without the app get a Query client) and `appReady` (wait for the app's first
+  screen); `renderApp` helpers in `AppShell.test`, `recent.test`, `FindScreen.test` await it;
+  `AppShell.test` "follows the URL hash" waits for the Find heading (the router matches the new
+  URL just after the change) instead of reading it synchronously.
+- Deviation: the router library's scroll-to-top listener is removed by reaching into
+  `router.subscribers` (public on the router type, but not a documented option). Guarded by the
+  `never scrolls the window` test so an upgrade that changes it fails loudly.
+- Bundle (gzip): main chunk 27.07 kB → 63.59 kB (+36.5 kB: Query and Router); the lazy editor
+  chunk 113.62 → 113.63 kB; theme chunk 73.32 → 73.59 kB; CSS unchanged (8.06 kB).
+
+## Screenshots
+
+All five harnesses (`npm run screenshots`: batches 3 to 7, 83 PNGs) were run on the base commit
+and again after the change, on the same machine, and compared pixel by pixel (Chromium canvas
+decode). 82 were byte-identical. One, `batch7/7-picker-empty-desktop-1280-light.png`, had the
+popover at another x position (the cursor at a soft line wrap is drawn at the end of one visual
+line or the start of the next); two more runs of the picker harness after the change gave all 24
+batch 7 PNGs byte-identical to the base run, so it is the harness's own flake, not a change. No
+PNG is recaptured or committed (no UI changed). Note: on this machine the base run itself already
+differs from the committed PNGs in 13 files (batch3 `3.2-shell-*`, four batch7 `7-picker-moc-*`):
+environment, not this change.
+
+## OPEN ITEMS
+
+None (no product behaviour changed). Technical follow-ups: Find state in search params (above);
+full-text search on Query if batch 11 caches it; the `location.search` caveat for a PWA
+`start_url`.
+
+## Decision log
+
+- Query and Router rather than hand-written: design.md D14.
+- `networkMode: 'always'`: keeps offline failures visible (Query would wait and show Loading).
+- `gcTime: 0` for notes: keeps "opening a note loads it" (no stale note first).
+- Hash history from `createHashHistory` as asked; its `location.search` handling noted above.
+- Back depth kept in `history.state` rather than the router's own `__TSR_index`: the router does
+  not number entries made by plain hash changes (links in note text), and entries recorded by the
+  previous build keep working.

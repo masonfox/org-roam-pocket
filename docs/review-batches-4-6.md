@@ -275,6 +275,33 @@ each, so there is something recent.
       (one `#pocket: UPDATE` commit), and a CRLF note keeps its line endings (check with
       `git -C <temp root>/notes.git show main`).
 
+## 4c. Refactor before batch 8: TanStack Query and Router (nothing should look different)
+
+The index and note loading moved to TanStack Query and the screens to TanStack Router on the same
+hash URLs (design.md D14, `refactor-query-router-decision.md`). Nothing is meant to change; these
+checks are about the browser history, which agents could only test in jsdom and desktop Chromium.
+Same start as section 1.
+
+- [ ] **Deep link, then Back** (iPhone Safari and the installed PWA): open a fixture note's link
+      from the banner directly (or paste it in a new tab). The header **Back** goes to **Today**,
+      not out of the app. In Safari, the browser's own back then leaves to the page before.
+- [ ] **Back within the app**: Today → Find → open a note → header Back returns to Find with the
+      query, chip and mode as you left them; again Back (header or browser) to Today.
+- [ ] **Swipe back** (installed PWA and Safari on iPhone): after Find → note, an edge swipe returns
+      to Find, the same as header Back; a swipe on the deep-linked first screen behaves as before
+      (in the PWA it does nothing; in Safari it leaves the app's page).
+- [ ] **Links in a note**: follow an `id:` link, then Back: the previous note, at the scroll
+      position you left (the browser restores it; nothing scrolls to the top on its own).
+- [ ] **Tab bar**: tapping the tab you are on does nothing (no extra Back step).
+- [ ] **Reload on a note** (pull to refresh in Safari, or reload on the Mac): the same note opens,
+      at the same heading if the URL has `?h=`, and header Back still goes to Today if the note
+      was the first screen.
+- [ ] **Index failure**: stop the dev server's API (or go offline in DevTools before opening the
+      app), open Find: "Could not load the note list." with **Retry**; bring it back, Retry
+      loads the list. The link picker shows the same.
+
+No new open questions.
+
 ## 5. Still placeholders (expected, not bugs)
 
 - Creating a note from the link picker: the create row is a stub until batch 8.
