@@ -14,6 +14,7 @@ import {
   insertLink,
   linkInsertion,
   orgIdLink,
+  selectionDescription,
   type LinkTrigger,
 } from './link-insert';
 import { createEditorState } from './setup';
@@ -41,6 +42,8 @@ let lastTrigger: { query: string; at: LinkTrigger } | null = null;
 
 function mount(doc: string, cursor: number) {
   lastTrigger = null;
+  // One live view at a time (a second mount in a test replaces the first).
+  view?.destroy();
   view = new EditorView({
     parent: document.body,
     state: createEditorState(doc, {
@@ -156,12 +159,52 @@ describe('link insertion (task 7.2)', () => {
     ro.destroy();
   });
 
-  it('a selection is kept: the link goes after it', () => {
+  it('decision 54: a selection is replaced by the link and becomes its description', () => {
     const v = mount(CRLF_DOC, gap);
     const from = CRLF_DOC.indexOf('the layout');
-    v.dispatch({ selection: EditorSelection.range(from, from + 3) });
-    insertLink(v, { id: 'dddd-1', description: 'Sample Note' });
-    expect(v.state.doc.toString()).toContain('for the[[id:dddd-1][Sample Note]] layout.');
+    v.dispatch({ selection: EditorSelection.range(from, from + 'the layout'.length) });
+    expect(selectionDescription(v.state)).toBe('the layout');
+    expect(insertLink(v, { id: 'dddd-1', description: 'Sample Note' })).toBe(true);
+    const link = '[[id:dddd-1][the layout]]';
+    expect(v.state.doc.toString()).toBe(
+      CRLF_DOC.slice(0, from) + link + CRLF_DOC.slice(from + 'the layout'.length),
+    );
+    expect(v.state.selection.main.head).toBe(from + link.length);
+    // An alias match: the selected text still wins, as in Emacs.
+    const w = mount(CRLF_DOC, gap);
+    w.dispatch({ selection: EditorSelection.range(from, from + 3) });
+    insertLink(w, { id: 'dddd-1', description: 'SN' });
+    expect(w.state.doc.toString()).toContain('for [[id:dddd-1][the]] layout.');
+  });
+
+  it('decision 54: the selection is read as org-link-display-format reads the region', () => {
+    const doc = 'Plain [[https://example.invalid][a site]] and ~code]]~ here.\n';
+    const v = mount(doc, 0);
+    v.dispatch({ selection: EditorSelection.range(0, doc.indexOf(' here')) });
+    // A link inside the selection is reduced to its description; brackets are made safe.
+    expect(selectionDescription(v.state)).toBe('Plain a site and ~code]]~');
+    insertLink(v, { id: 'n-1', description: 'Title' });
+    expect(v.state.doc.toString()).toBe('[[id:n-1][Plain a site and ~code]\u200b]~]] here.\n');
+    // A selection over two lines: one line, one space for the break.
+    const two = 'First part\r\nsecond part\r\n';
+    const w = mount(two, 0);
+    w.dispatch({ selection: EditorSelection.range(0, two.indexOf('\r\n', 12)) });
+    insertLink(w, { id: 'n-2', description: 'Title' });
+    expect(w.state.doc.toString()).toBe('[[id:n-2][First part second part]]\r\n');
+    // Only whitespace selected: kept, the link (with the title) goes after it.
+    const ws = mount('a   b\n', 0);
+    ws.dispatch({ selection: EditorSelection.range(1, 4) });
+    expect(selectionDescription(ws.state)).toBeNull();
+    insertLink(ws, { id: 'n-3', description: 'Title' });
+    expect(ws.state.doc.toString()).toBe('a   [[id:n-3][Title]]b\n');
+  });
+
+  it('decision 54: a selection that reaches into the locked ID lines inserts nothing (all or nothing)', () => {
+    const v = mount(CRLF_DOC, 0);
+    const end = CRLF_DOC.indexOf('Watering log');
+    v.dispatch({ selection: EditorSelection.range(CRLF_DOC.indexOf(ID), end) });
+    expect(insertLink(v, { id: 'dddd-1', description: 'Sample Note' })).toBe(false);
+    expect(v.state.doc.toString()).toBe(CRLF_DOC);
   });
 
   it('a trigger range that no longer holds `[[` falls back to the cursor', () => {

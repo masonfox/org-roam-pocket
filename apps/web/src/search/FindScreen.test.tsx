@@ -192,6 +192,16 @@ describe('titles (AC4 to AC6)', () => {
     expect(row.textContent).toContain('aka Pat S.');
   });
 
+  it('decision 53: date text finds journal days (ISO date and its prefixes)', async () => {
+    const { user } = renderFind();
+    await user.click(chip(/^Journal/u));
+    await user.type(field(), '2026-12');
+    expect(rowTitles()).toEqual(['December, 10 2026 (Thu)', 'December, 12 2026 (Sat)']);
+    await user.clear(field());
+    await user.type(field(), '2026-12-12');
+    expect(rowTitles()).toEqual(['December, 12 2026 (Sat)']);
+  });
+
   it('spec: MOC filter lists all MOCs A–Z with header and Sort: name', async () => {
     const node = (id: string, title: string, type: IndexNode['type']): IndexNode => ({
       id,
@@ -772,7 +782,12 @@ describe('full text (AC18)', () => {
     ).toEqual([]);
     // Back in Titles the query is ranked on the device again.
     await user.click(screen.getByRole('radio', { name: 'Titles' }));
-    expect(vi.mocked(titleSearch)).toHaveBeenLastCalledWith(expect.anything(), 'roadmap', 'All');
+    expect(vi.mocked(titleSearch)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'roadmap',
+      'All',
+      expect.anything(),
+    );
   });
 
   it('stale results stay at full opacity while the next query is pending', async () => {

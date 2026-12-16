@@ -34,6 +34,12 @@ export const PICKER_NODES: IndexNode[] = [
     level: 1,
     olp: [],
   }),
+  // The edited note itself and one of its headings (decision 57).
+  node('n-edit', 'Raised bed notes', 'note', 'permanent/raised_bed_notes.org'),
+  node('n-edit-head', 'Raised bed sizes', 'note', 'permanent/raised_bed_notes.org', {
+    level: 1,
+    olp: [],
+  }),
 ];
 
 /** The edited note's text: a parent MOC, a link to another note, CRLF line ends. */

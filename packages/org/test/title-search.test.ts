@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   countByFilter,
   FILTER_TYPES,
+  localDayId,
   normalizeForSearch,
   SEARCH_FILTERS,
   searchTitles,
@@ -263,5 +264,46 @@ describe('title search', () => {
     const median = timings[2]!;
     console.log(`title search median over 1,000 nodes: ${median.toFixed(2)} ms`, timings);
     expect(median).toBeLessThan(100);
+  });
+});
+
+describe('date text finds journal days (review decision 53)', () => {
+  const day = (id: string, title: string) => node(title, { id, type: 'journal' });
+  const nodes = [
+    day('2026-12-10', 'December, 10 2026 (Thu)'),
+    day('2026-12-12', 'December, 12 2026 (Sat)'),
+    day('2026-11-30', 'November, 30 2026 (Mon)'),
+    node('Notes from 2026-12-10 meeting', { id: 'n-dated' }),
+  ];
+  const now = new Date(2026, 11, 13, 8, 0);
+  const ids = (q: string, filter: 'All' | 'Journal' = 'Journal') =>
+    titleSearch(nodes, q, filter, { now }).results.map((m) => m.node.id);
+
+  it('an ISO date or a prefix with the full year matches day IDs', () => {
+    expect(ids('2026-12-10')).toEqual(['2026-12-10']);
+    expect(ids('2026-12')).toEqual(['2026-12-10', '2026-12-12']);
+    // Equal matches keep the usual tie order: title A to Z.
+    expect(ids('2026-1')).toEqual(['2026-12-10', '2026-12-12', '2026-11-30']);
+    expect(ids('2026-12-10')[0]).toBe('2026-12-10');
+    expect(titleSearch(nodes, '2026-12-10', 'All', { now }).results[0]!.tier).toBe('exact');
+    // Under All, a note whose title holds the date is still found by its title.
+    expect(ids('2026-12-10', 'All')).toEqual(['2026-12-10', 'n-dated']);
+    // Not a date (no full year): only titles match, so a day with no 20 in its title is not found.
+    const bare = [day('2026-12-10', 'Garden day')];
+    expect(titleSearch(bare, '20', 'Journal', { now }).results).toEqual([]);
+    expect(titleSearch(bare, '2026', 'Journal', { now }).results).toHaveLength(1);
+  });
+
+  it('today and yesterday are device-local days, only when now is given', () => {
+    expect(ids('yesterday')).toEqual(['2026-12-12']);
+    expect(ids('today')).toEqual([]);
+    expect(titleSearch(nodes, 'yesterday', 'Journal').results).toEqual([]);
+    expect(localDayId(new Date(2027, 0, 1, 0, 30), -1)).toBe('2026-12-31');
+    expect(localDayId(new Date(2026, 11, 13, 23, 59))).toBe('2026-12-13');
+  });
+
+  it('only journal nodes match date text', () => {
+    const notJournal = [node('Plain', { id: '2026-12-10', type: 'note' })];
+    expect(titleSearch(notJournal, '2026-12', 'All', { now }).results).toEqual([]);
   });
 });

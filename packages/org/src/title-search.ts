@@ -11,6 +11,13 @@
  *   4. shorter matched string; file node (level 0) before heading node;
  *      title A to Z (base sensitivity); then ID.
  * A node appears at most once, with its best match.
+ *
+ * Journal days also match date text (review decision 53, 2026-12-15): an ISO
+ * date `YYYY-MM-DD`, or a prefix of one that has the full year (`2026-12`),
+ * matches the days whose ID (the date) starts with it, and `today` /
+ * `yesterday` match that device-local day (only when `now` is given). A date
+ * match ranks as a title match: exact for the whole date, `today` and
+ * `yesterday`, prefix otherwise.
  */
 import type { NoteType } from './notes';
 
@@ -241,11 +248,48 @@ function normalisedOf(node: TitleSearchNode): Normalised {
   return entry;
 }
 
-function bestCandidate(node: TitleSearchNode, query: string): Candidate | null {
+/** Options of the title search. */
+export interface TitleSearchOptions {
+  /** Device-local now: lets `today` and `yesterday` match journal days. */
+  now?: Date;
+}
+
+/** `YYYY-MM-DD` of the device-local day `offset` days from `now` (a journal day's ID). */
+export function localDayId(now: Date, offset = 0): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+const DAY_ID_RE = /^\d{4}-\d{2}-\d{2}$/u;
+/** An ISO date, or a prefix of one with the full year: `2026`, `2026-1`, `2026-12-`, `2026-12-10`. */
+const ISO_PREFIX_RE = /^\d{4}(?:-\d{0,2}(?:-\d{0,2})?)?$/u;
+
+/** How a journal day matches date text (a normalised query), or null. */
+function dateMatch(node: TitleSearchNode, query: string, now?: Date): MatchTier | null {
+  if (node.type !== 'journal' || !DAY_ID_RE.test(node.id)) return null;
+  if (query === 'today' || query === 'yesterday') {
+    if (!now) return null;
+    return node.id === localDayId(now, query === 'today' ? 0 : -1) ? 'exact' : null;
+  }
+  if (!ISO_PREFIX_RE.test(query) || !node.id.startsWith(query)) return null;
+  return node.id === query ? 'exact' : 'prefix';
+}
+
+function bestCandidate(
+  node: TitleSearchNode,
+  query: string,
+  options: TitleSearchOptions,
+): Candidate | null {
   const norm = normalisedOf(node);
   let best: Candidate | null = null;
   const t = matchString(norm.normTitle, query);
   if (t) best = { ...t, field: 'title', length: norm.normTitle.length };
+  const day = dateMatch(node, query, options.now);
+  if (day) {
+    const cand: Candidate = { tier: day, fuzzy: 0, field: 'title', length: node.id.length };
+    if (!best || compareCandidates(cand, best) < 0) best = cand;
+  }
   for (const [i, text] of norm.normAliases.entries()) {
     const a = matchString(text, query);
     if (!a) continue;
@@ -260,12 +304,13 @@ function bestCandidate(node: TitleSearchNode, query: string): Candidate | null {
 export function searchTitles<N extends TitleSearchNode>(
   nodes: readonly N[],
   query: string,
+  options: TitleSearchOptions = {},
 ): TitleMatch<N>[] {
   const q = normalizeForSearch(query);
   if (!q) return [];
   const found: { node: N; cand: Candidate }[] = [];
   for (const node of nodes) {
-    const cand = bestCandidate(node, q);
+    const cand = bestCandidate(node, q, options);
     if (cand) found.push({ node, cand });
   }
   found.sort(
@@ -295,6 +340,7 @@ export function titleSearch<N extends TitleSearchNode>(
   nodes: readonly N[],
   query: string,
   filter: SearchFilter,
+  options: TitleSearchOptions = {},
 ): { results: TitleMatch<N>[]; counts: Record<SearchFilter, number> } {
   if (!normalizeForSearch(query)) {
     const counts = countByFilter(nodes);
@@ -305,7 +351,7 @@ export function titleSearch<N extends TitleSearchNode>(
     );
     return { results, counts };
   }
-  const matches = searchTitles(nodes, query);
+  const matches = searchTitles(nodes, query, options);
   const counts = countByFilter(matches.map((m) => m.node));
   if (filter === 'All') return { results: matches, counts };
   const type = FILTER_TYPES[filter];

@@ -24,7 +24,7 @@ import {
   type CreateNoteHandler,
 } from './create-note';
 import type { LinkTarget } from './link-insert';
-import { chipType, PICKER_PAGE, pickerResults, type PickerRow } from './picker-model';
+import { chipType, PICKER_PAGE, pickerNodes, pickerResults, type PickerRow } from './picker-model';
 
 export const RECENT_AND_RELATED = 'Recent and related';
 export const LOADING_NOTES = 'Loading notes…';
@@ -57,6 +57,10 @@ export interface LinkPickerProps {
   onRetryIndex?: () => void;
   /** "Recent and related" rows, worked out when the picker opened. */
   related: readonly PickerRow[];
+  /** The note being edited: left out of the results (its heading nodes stay). */
+  noteId?: string;
+  /** Device-local now when the picker opened: `today` / `yesterday` find journal days. */
+  now?: Date;
   /** Note creation (batch 8); the default stub says it arrives in batch 8. */
   createNote?: CreateNoteHandler;
   onPick: (target: LinkTarget) => void;
@@ -67,8 +71,10 @@ export interface LinkPickerProps {
  * The link picker (task 7.1): a bottom sheet with a grab handle on phones, a
  * popover at the cursor (or a dialog) from 768px up. A search field (focused
  * on open), the type chips, "Recent and related" before a query, and title and
- * alias results (batch 5's ranking) as the user types, with `alias: <alias>`
- * under a row that matched through an alias. Arrow keys move through the rows
+ * alias results (batch 5's ranking) as the user types, with `aka <alias>`
+ * under a row that matched through an alias (Find's wording). "Create note"
+ * is offered when nothing matches, and below the results unless a result's
+ * title is the query (case ignored). Arrow keys move through the rows
  * and Enter picks; Escape, the close button or the backdrop cancel without
  * touching the note.
  */
@@ -80,6 +86,8 @@ export function LinkPicker({
   indexError = false,
   onRetryIndex,
   related,
+  noteId,
+  now,
   createNote = createNoteStub,
   onPick,
   onClose,
@@ -104,6 +112,8 @@ export function LinkPicker({
           indexError={indexError}
           {...(onRetryIndex ? { onRetryIndex } : {})}
           related={related}
+          {...(noteId !== undefined ? { noteId } : {})}
+          {...(now ? { now } : {})}
           createNote={createNote}
           onPick={onPick}
         />
@@ -139,10 +149,12 @@ function PickerBody({
   indexError = false,
   onRetryIndex,
   related,
+  noteId,
+  now,
   createNote,
   onPick,
 }: Required<Pick<LinkPickerProps, 'initialQuery' | 'related' | 'createNote' | 'onPick'>> &
-  Pick<LinkPickerProps, 'nodes' | 'indexError' | 'onRetryIndex'>) {
+  Pick<LinkPickerProps, 'nodes' | 'indexError' | 'onRetryIndex' | 'noteId' | 'now'>) {
   const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<SearchFilter>('All');
   const [active, setActive] = useState({ key: '', i: 0 });
@@ -170,9 +182,14 @@ function PickerBody({
   // to the top below: Enter never picks a row scrolled out of sight.
   if (active.key !== key) setActive({ key, i: 0 });
 
+  // The edited note itself is never offered (review decision 57).
+  const searchable = useMemo(() => (nodes ? pickerNodes(nodes, noteId) : null), [nodes, noteId]);
   const result = useMemo(
-    () => (nodes ? pickerResults(nodes, q, filter) : { rows: [], allCount: 0 }),
-    [nodes, q, filter],
+    () =>
+      searchable
+        ? pickerResults(searchable, q, filter, now ? { now } : {})
+        : { rows: [], allCount: 0, exactTitle: false },
+    [searchable, q, filter, now],
   );
   const fileTitles = useMemo(
     () => new Map(nodes?.filter((n) => n.level === 0).map((n) => [n.file, n.title]) ?? []),
@@ -192,6 +209,8 @@ function PickerBody({
   }
   const activeIx = Math.min(active.i, Math.max(0, rows.length - 1));
   const noMatch = nodes !== null && q !== '' && rows.length === 0;
+  // Also below the results, unless one of them already has this exact title.
+  const offerCreate = noMatch || (nodes !== null && q !== '' && !showRelated && !result.exactTitle);
 
   let label: string;
   if (showRelated) label = RECENT_AND_RELATED;
@@ -243,7 +262,7 @@ function PickerBody({
       e.preventDefault();
       const row = rows[activeIx];
       if (row) pick(row);
-      else if (noMatch) startCreate();
+      else if (offerCreate) startCreate();
     }
   };
 
@@ -385,7 +404,7 @@ function PickerBody({
               >
                 {rows.map((row, i) => {
                   const detail = row.alias
-                    ? `alias: ${row.alias}`
+                    ? `aka ${row.alias}`
                     : row.node.level > 0
                       ? `in ${fileTitles.get(row.node.file) ?? row.node.file}`
                       : null;
@@ -428,15 +447,18 @@ function PickerBody({
             {!showRelated && q === '' && rows.length === 0 && type && (
               <p className="type-ui m-0 py-2 text-muted">No {NOUNS[type][1]} yet.</p>
             )}
-            {noMatch && (
+            {offerCreate && (
               <div className="flex flex-col gap-1 pt-1">
-                <p data-no-match className="type-ui m-0 text-muted">
-                  No titles or aliases match “{q}”
-                  {filter !== 'All' && result.allCount > 0
-                    ? `. Other types have ${counted(result.allCount, ['match', 'matches'])}: choose All.`
-                    : ''}
-                </p>
+                {noMatch && (
+                  <p data-no-match className="type-ui m-0 text-muted">
+                    No titles or aliases match “{q}”
+                    {filter !== 'All' && result.allCount > 0
+                      ? `. Other types have ${counted(result.allCount, ['match', 'matches'])}: choose All.`
+                      : ''}
+                  </p>
+                )}
                 <button
+                  data-create-note
                   type="button"
                   disabled={!canCreate}
                   aria-describedby={!online ? `${id}-offline` : undefined}
