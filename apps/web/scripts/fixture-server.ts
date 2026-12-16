@@ -321,7 +321,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     // Full-text search in memory: nothing to clean up on exit.
     fts = FtsStore.open(null);
     options.onRepo?.(repo);
-    return { repo, index: new ServedIndex(repo.dir, fts) };
+    return { repo, index: new ServedIndex(fts) };
   };
   const apiHost = '127.0.0.1';
   const makeApi = (repo: NotesRepo, index: ServedIndex): FastifyInstance => {

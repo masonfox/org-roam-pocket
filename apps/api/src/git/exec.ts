@@ -13,6 +13,8 @@ export interface GitResult {
   code: number;
   stdout: string;
   stderr: string;
+  /** stdout as bytes (blob contents read with `cat-file --batch`); absent on a timeout. */
+  raw?: Buffer;
 }
 
 export interface GitEnvOptions {
@@ -154,10 +156,12 @@ export function runGit(args: readonly string[], opts: RunOptions): Promise<GitRe
       clearTimeout(timer);
       if (settled) return;
       settled = true;
+      const raw = Buffer.concat(out);
       resolve({
         code: code ?? -1,
-        stdout: Buffer.concat(out).toString('utf8'),
+        stdout: raw.toString('utf8'),
         stderr: Buffer.concat(err).toString('utf8'),
+        raw,
       });
     });
     if (child.stdin && opts.keepStdinOpen) {

@@ -53,7 +53,7 @@ async function main(): Promise<void> {
   });
   // Full-text index in $DATA_DIR/cache (derived, deletable), never inside the clone.
   const fts = FtsStore.open(config.cacheDir, log);
-  const index = new ServedIndex(config.notesDir, fts);
+  const index = new ServedIndex(fts);
 
   // Serve anyway on any failure: /healthz reports 503 until the clone is readable and indexed.
   await startup(repo, index, log);

@@ -12,9 +12,10 @@
  *   POST /api/sync             pull (and push anything unpushed), then rebuild the index
  *   GET  /api/search?q=&offset=&limit=   full-text search (task 5.2), see below
  *
- * The index is rebuilt after every pull and every write, only from a work tree
- * that matches HEAD (NotesRepo.settleWorktreeHeld). Responses never carry raw
- * git output, the remote URL or anything about the deploy key.
+ * The index is rebuilt after every pull and every write from the files
+ * committed in HEAD (readNotesAt), never from the work tree: untracked,
+ * ignored and uncommitted files are never served (review round 8). Responses
+ * never carry raw git output, the remote URL or anything about the deploy key.
  *
  * Restart (review round 7): when a confirmed create cannot be fast-forwarded
  * into the clone, the repo stops. From then on every request but that
@@ -99,7 +100,7 @@ import {
   type CreateAlso,
   type CreateResult,
 } from './git/repo';
-import { ServedIndex } from './notes';
+import { readNotesAt, ServedIndex } from './notes';
 import { registerSearch } from './search/route';
 
 export interface AppDeps {
@@ -183,18 +184,23 @@ async function cloneReadable(repo: NotesRepo): Promise<boolean> {
 }
 
 /**
- * Rebuilds the index from the clone's current commit, only when HEAD moved
- * since the last build, the last one failed, or with `force` (as at
- * startup). Runs on the repo's git queue, so the work tree read matches the
- * commit it is labeled with, and only from a work tree that matches HEAD
- * (review round 7): otherwise it throws WorktreeBlockedError, building nothing.
+ * Rebuilds the index from the files committed in the clone's HEAD, only when
+ * HEAD moved since the last build, the last one failed, or with `force` (as
+ * at startup). Runs on the repo's git queue, so HEAD cannot move while it is
+ * read. The checkout is settled first (NotesRepo.settleWorktreeHeld, which
+ * puts back a tree an interrupted pull left); while it is blocked (changes in
+ * no commit, review round 7) this throws WorktreeBlockedError, building nothing.
  */
 export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false): Promise<void> {
   return repo.exclusive(async () => {
     try {
       if (!(await repo.settleWorktreeHeld())) throw new WorktreeBlockedError();
       const head = await repo.head(); // unqueued read: we already hold the queue
-      if (force || index.stale || head !== index.rev) index.rebuild(head);
+      if (force || index.stale || head !== index.rev) {
+        const t0 = performance.now();
+        const files = await readNotesAt(repo, head);
+        index.rebuild(head, files, performance.now() - t0);
+      }
     } catch (err) {
       index.stale = true;
       throw err;

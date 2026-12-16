@@ -124,7 +124,7 @@ async function startApi(): Promise<{
   });
   // Full-text search in memory: nothing to clean up on exit.
   const fts = FtsStore.open(null);
-  const index = new ServedIndex(repo.dir, fts);
+  const index = new ServedIndex(fts);
   await repo.ensureClone();
   await refreshIndex(repo, index, true);
   // Writes disabled: the harness only reads.

@@ -11,7 +11,8 @@ import { indexCorpus } from '@org-roam-pocket/org';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WriteAccess } from '../src/config';
 import { NotesRepo } from '../src/git/repo';
-import { readNotes, ServedIndex, type IndexSnapshot } from '../src/notes';
+import { readNotes, ServedIndex, walkOrder, type IndexSnapshot } from '../src/notes';
+import { FtsStore } from '../src/search/store';
 import { buildApp, refreshIndex } from '../src/server';
 import {
   APP_AUTHOR,
@@ -44,7 +45,7 @@ async function start(writes: WriteAccess = WRITES_ON, dir?: string) {
     author: APP_AUTHOR,
     canPush: writes.enabled,
   });
-  index = new ServedIndex(repo.dir);
+  index = new ServedIndex();
   if (dir === undefined) {
     await repo.ensureClone();
     await refreshIndex(repo, index);
@@ -94,7 +95,7 @@ describe('API with a fixture remote', () => {
   it('GET /healthz is 503 when the clone is readable but the index was never built', async () => {
     repo = new NotesRepo({ dir: r.appDir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
     await repo.ensureClone();
-    index = new ServedIndex(repo.dir);
+    index = new ServedIndex();
     app = buildApp({ repo, index, writes: WRITES_ON });
     await app.ready();
     const res = await app.inject({ method: 'GET', url: '/healthz' });
@@ -121,6 +122,46 @@ describe('API with a fixture remote', () => {
     expect(snap.rev).toBe(await remoteHead(r));
     const topic = snap.nodes.find((n) => n.title === 'Sample Topic (MOC)');
     expect(topic?.type).toBe('moc');
+  });
+
+  it('walkOrder over the fixture paths is the directory walk (hidden directories and non-notes skipped)', () => {
+    const walked = readNotes(FIXTURES).map((f) => f.path);
+    const all = [
+      ...walked,
+      '.hidden/secret.org',
+      'sub/.git/x.org',
+      'readme.txt',
+      'people/.cache/y.org',
+    ].reverse();
+    expect(walkOrder(all)).toEqual(walked);
+  });
+
+  it('serves HEAD only (review round 8): an ignored or untracked note and a work-tree edit are never indexed or searched', async () => {
+    const fts = FtsStore.open(null, () => undefined);
+    try {
+      repo = new NotesRepo({ dir: r.appDir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
+      await repo.ensureClone();
+      // Excluded locally: git status never reports it.
+      writeFileSync(join(r.appDir, '.git', 'info', 'exclude'), 'permanent/private_draft.org\n');
+      writeFileSync(
+        join(r.appDir, 'permanent', 'private_draft.org'),
+        ':PROPERTIES:\n:ID:       private-draft-1\n:END:\n#+title: Private Draft\n\nZanzibar quokka.\n',
+      );
+      index = new ServedIndex(fts);
+      await refreshIndex(repo, index, true);
+      app = buildApp({ repo, index, writes: WRITES_ON });
+      await app.ready();
+      expect(index.node('private-draft-1')).toBeNull();
+      expect((await getIndex()).nodes.some((n) => n.title === 'Private Draft')).toBe(false);
+      const got = await app.inject({ method: 'GET', url: '/api/notes/private-draft-1' });
+      expect(got.statusCode).toBe(404);
+      const found = (await app.inject({ method: 'GET', url: '/api/search?q=quokka' })).json();
+      expect(found.total).toBe(0);
+      expect(index.rev).toBe(await remoteHead(r));
+    } finally {
+      await app?.close();
+      fts.close();
+    }
   });
 
   it('GET /api/notes/:id returns the file text at the indexed commit and its backlinks', async () => {

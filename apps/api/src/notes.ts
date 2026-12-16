@@ -1,8 +1,9 @@
 /**
  * The served index (task 2.5; `note-index` "Index freshness"): built in memory
- * from the clone's work tree with the pure indexer in packages/org, and rebuilt
- * after every pull and every write. When it holds a full-text store (task 5.2)
- * that store is brought to the same commit from the same file texts.
+ * from the files committed in the clone's HEAD (never the work tree: review
+ * round 8) with the pure indexer in packages/org, and rebuilt after every pull
+ * and every write. When it holds a full-text store (task 5.2) that store is
+ * brought to the same commit from the same file texts.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,11 +20,57 @@ import {
   type RoamNode,
   type SourceFile,
 } from '@org-roam-pocket/org';
+import type { NotesRepo } from './git/repo';
 import type { FtsStore, SyncResult } from './search/store';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
-/** Reads the notes checkout in the indexer's walk order (hidden directories and `.git` skipped). */
+/**
+ * The indexable paths among `paths` (relative, `/`-separated), in the
+ * indexer's walk order: in each directory its files by code point, then its
+ * subdirectories the same way; hidden directories, `.git` and non-note
+ * files skipped (the rules of {@link readNotes}).
+ */
+export function walkOrder(paths: readonly string[]): string[] {
+  interface Dir {
+    files: string[];
+    dirs: Map<string, Dir>;
+  }
+  const root: Dir = { files: [], dirs: new Map() };
+  for (const path of paths) {
+    const parts = path.split('/');
+    const name = parts.pop() ?? '';
+    if (!isIndexableFileName(name) || !parts.every(isIndexableDirName)) continue;
+    let dir = root;
+    for (const part of parts) {
+      let next = dir.dirs.get(part);
+      if (!next) dir.dirs.set(part, (next = { files: [], dirs: new Map() }));
+      dir = next;
+    }
+    dir.files.push(name);
+  }
+  const out: string[] = [];
+  const walk = (dir: Dir, rel: string) => {
+    for (const f of [...dir.files].sort(compareCodePoints)) out.push(rel + f);
+    for (const d of [...dir.dirs.keys()].sort(compareCodePoints)) {
+      walk(dir.dirs.get(d) as Dir, `${rel}${d}/`);
+    }
+  };
+  walk(root, '');
+  return out;
+}
+
+/** The notes committed in `rev`, in the indexer's walk order: what the server indexes. */
+export async function readNotesAt(repo: NotesRepo, rev: string): Promise<SourceFile[]> {
+  const files = await repo.filesAt(rev, walkOrder);
+  return files.map((f) => ({ path: f.path, text: decoder.decode(f.bytes) }));
+}
+
+/**
+ * Reads a directory of notes in the indexer's walk order (hidden directories
+ * and `.git` skipped): fixtures and tools. The server reads HEAD instead
+ * ({@link readNotesAt}).
+ */
 export function readNotes(root: string): SourceFile[] {
   const out: SourceFile[] = [];
   const walk = (dir: string, rel: string) => {
@@ -75,19 +122,16 @@ export class ServedIndex {
   stale = false;
 
   /** `fts`: the full-text store kept in step with this index (`/api/search` is 503 without one). */
-  constructor(
-    private readonly root: string,
-    readonly fts: FtsStore | null = null,
-  ) {}
+  constructor(readonly fts: FtsStore | null = null) {}
 
   /**
-   * Rebuilds from the work tree, labeled `rev`: always the clone's real
-   * HEAD, never a mix of commits (review round 6).
+   * Rebuilds from `files`, the notes committed in `rev` (readNotesAt):
+   * always the clone's real HEAD, never a mix of commits (review round 6).
+   * `readMs`, the time spent reading them, is counted in `buildMs`.
    */
-  rebuild(rev: string | null, now = new Date()): void {
-    const t0 = performance.now();
+  rebuild(rev: string, files: SourceFile[], readMs = 0, now = new Date()): void {
+    const t0 = performance.now() - readMs;
     this.stale = true;
-    const files = readNotes(this.root);
     const index = indexCorpus(files);
     this.index = index;
     this.types = nodeTypes(index);

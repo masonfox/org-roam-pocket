@@ -188,7 +188,7 @@ async function startApi() {
       canPush: true,
     });
     fts = FtsStore.open(null);
-    const index = new ServedIndex(repo.dir, fts);
+    const index = new ServedIndex(fts);
     await repo.ensureClone();
     await refreshIndex(repo, index, true);
     app = buildApp({

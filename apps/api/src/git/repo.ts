@@ -588,6 +588,43 @@ export class NotesRepo {
     return r.code === 0 ? r.stdout : null;
   }
 
+  /**
+   * The regular files committed in `rev` whose paths `keep` accepts, with
+   * their committed bytes (no filters), in `keep`'s order of paths: one
+   * `ls-tree` and one `cat-file --batch`, never the work tree (review round
+   * 8). Untracked, ignored and uncommitted files are never read. Any git
+   * error throws.
+   */
+  async filesAt(
+    rev: string,
+    keep: (paths: string[]) => string[],
+  ): Promise<{ path: string; bytes: Buffer }[]> {
+    const listing = await this.gitOk(['ls-tree', '-r', '-z', '--full-tree', rev]);
+    const oids = new Map<string, string>();
+    for (const entry of listing.split('\0')) {
+      const m = /^(100644|100755) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
+      if (m?.[2] !== undefined && m[3] !== undefined) oids.set(m[3], m[2]);
+    }
+    const paths = keep([...oids.keys()]);
+    if (paths.length === 0) return [];
+    const r = await this.git(
+      ['cat-file', '--batch'],
+      `${paths.map((p) => oids.get(p)).join('\n')}\n`,
+    );
+    if (r.code !== 0 || !r.raw) throw new GitError('cat-file', r);
+    const out: { path: string; bytes: Buffer }[] = [];
+    let at = 0;
+    for (const path of paths) {
+      const eol = r.raw.indexOf(0x0a, at);
+      const header = /^([0-9a-f]+) blob (\d+)$/.exec(r.raw.toString('utf8', at, eol));
+      if (eol < 0 || header?.[1] !== oids.get(path)) throw new GitError('cat-file', r);
+      const size = Number(header?.[2]);
+      out.push({ path, bytes: r.raw.subarray(eol + 1, eol + 1 + size) });
+      at = eol + 1 + size + 1; // the blob, then a newline
+    }
+    return out;
+  }
+
   /** Fetch, then bring the local branch on top of the remote and push anything unpushed. */
   sync(): Promise<SyncResult> {
     return this.run(() => this.syncLocked());

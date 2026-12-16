@@ -53,7 +53,7 @@ async function start(extra: Partial<NotesRepoOptions> = {}, writes: WriteAccess 
     now: () => SERVER_TIME,
     ...extra,
   });
-  index = new ServedIndex(repo.dir);
+  index = new ServedIndex();
   await repo.ensureClone();
   await refreshIndex(repo, index);
   app = buildApp({ repo, index, writes });
@@ -1530,7 +1530,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
   async function serve(fts: FtsStore | undefined = FtsStore.open(null, quiet)) {
     await app?.close();
     const onFatal = vi.fn();
-    index = new ServedIndex(repo.dir, fts);
+    index = new ServedIndex(fts);
     await refreshIndex(repo, index, true);
     app = buildApp({ repo, index, writes: WRITES_ON, onFatal });
     await app.ready();
@@ -1604,7 +1604,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       author: APP_AUTHOR,
       now: () => SERVER_TIME,
     });
-    index = new ServedIndex(repo.dir, fts);
+    index = new ServedIndex(fts);
     const log: string[] = [];
     await startup(repo, index, (m) => log.push(m));
     app = buildApp({ repo, index, writes: WRITES_ON });
@@ -1863,7 +1863,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       mkdirSync(dir);
       writeFileSync(join(dir, 'stray.txt'), 'x');
       repo = new NotesRepo({ dir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
-      index = new ServedIndex(dir);
+      index = new ServedIndex();
       const log: string[] = [];
       await startup(repo, index, (m) => log.push(m));
       expect(log.some((l) => l.startsWith('clone or pull failed'))).toBe(true);
