@@ -605,3 +605,30 @@ describe('every push rejected: a create is never left unpushed (review H)', () =
     await nothingWritten(sink, 'permanent/worm_bin.org');
   });
 });
+
+describe('conflicts a refused create pulled are still reported (review I)', () => {
+  it('an unpushed local commit that conflicts upstream, then a duplicate create: 409 with otherConflictIds', async () => {
+    const sink = new MemoryConflictSink();
+    await start({ conflicts: sink });
+    // A local commit not pushed yet (as a Not-synced save leaves one)...
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(join(r.appDir, 'maps', 'sample_topic.org'), '#+title: Mine\n');
+    await git(r.appDir, ['add', '--', 'maps/sample_topic.org']);
+    await git(r.appDir, [
+      '-c',
+      'user.name=app',
+      '-c',
+      'user.email=app@example.com',
+      'commit',
+      '--quiet',
+      '-m',
+      '#pocket: UPDATE sample_topic.org',
+    ]);
+    // ...and an overlapping change from Emacs.
+    await r.emacs.commit('maps/sample_topic.org', '#+title: Theirs\n');
+    const res = await create({ kind: 'note', title: 'Sample Idea' });
+    expect(res.statusCode).toBe(409);
+    expect(sink.items.map((c) => c.path)).toEqual(['maps/sample_topic.org']);
+    expect(res.json()).toMatchObject({ error: 'exists', otherConflictIds: [sink.items[0]!.id] });
+  });
+});

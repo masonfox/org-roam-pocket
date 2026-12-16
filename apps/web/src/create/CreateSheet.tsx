@@ -1,6 +1,6 @@
 import type { NotesApi } from '../api/client';
 import { Sheet } from '../components/Sheet';
-import type { StatusUpdate } from '../sync/status';
+import type { ClaimStatus } from '../sync/status-owner';
 import { CreateFlow } from './CreateFlow';
 import type { Created } from './useCreateNote';
 
@@ -9,7 +9,7 @@ interface CreateSheetProps {
   title: string | null;
   api: NotesApi;
   online: boolean;
-  onStatus?: ((s: StatusUpdate) => void) | undefined;
+  claimStatus?: ClaimStatus | undefined;
   onCreated: (note: Created) => void;
   onOpenExisting: (id: string) => void;
   onClose: () => void;

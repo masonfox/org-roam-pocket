@@ -32,6 +32,7 @@ import type { Created } from '../create/useCreateNote';
 import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note';
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
 import type { StatusUpdate } from '../sync/status';
+import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
 import type { Viewed } from './recent';
 import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
@@ -68,6 +69,8 @@ interface NoteScreenProps {
   tags?: readonly string[];
   /** The editor's save status (Saving, Saved, Not synced, Conflict). */
   onStatus?: (status: StatusUpdate, message: string | null) => void;
+  /** The shell's status, claimed by a create (picker, missing link) for its Saving. */
+  claimStatus?: ClaimStatus;
   /** The index snapshot, searched by the editor's link picker (batch 7). */
   index?: IndexSnapshot | null;
   /** The snapshot request failed (and none is loaded): the link picker offers Retry. */
@@ -107,6 +110,7 @@ export function NoteScreen({
   onFocused,
   tags = NO_TAGS,
   onStatus,
+  claimStatus,
   index = null,
   indexError = false,
   onRetryIndex,
@@ -492,7 +496,7 @@ export function NoteScreen({
             ? { id: note.id, rev: serverNote.rev }
             : null
         }
-        {...(onStatus ? { onStatus: (st: StatusUpdate) => onStatus(st, null) } : {})}
+        claimStatus={claimStatus}
         onCreated={(created) => {
           setMissing(null);
           onCreated?.(created);
@@ -507,7 +511,7 @@ export function NoteScreen({
         title={pickerCreate?.title ?? null}
         api={api}
         online={online}
-        {...(onStatus ? { onStatus: (st: StatusUpdate) => onStatus(st, null) } : {})}
+        claimStatus={claimStatus}
         onCreated={(created) => {
           pickerCreate?.settle({ kind: 'created', id: created.id, title: created.title });
           setPickerCreate(null);

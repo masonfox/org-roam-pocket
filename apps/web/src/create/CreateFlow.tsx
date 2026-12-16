@@ -23,7 +23,7 @@ import { Icon } from '../components/icons';
 import { ListRow, RowList } from '../components/ListRow';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { CreateOutcome } from './CreateOutcome';
-import type { StatusUpdate } from '../sync/status';
+import type { ClaimStatus } from '../sync/status-owner';
 import { useWallClock } from './clock';
 import { useCreateNote, type Created } from './useCreateNote';
 
@@ -82,7 +82,8 @@ export interface TitleStepProps {
   kind: TemplateKind;
   initialTitle?: string;
   online: boolean;
-  onStatus?: ((s: StatusUpdate) => void) | undefined;
+  /** Shows the create's Saving on the shell's status (see useCreateNote). */
+  claimStatus?: ClaimStatus | undefined;
   onCreated: (note: Created) => void;
   /** Open the note that already has the file name. */
   onOpenExisting: (id: string) => void;
@@ -101,7 +102,7 @@ export function TitleStep({
   kind,
   initialTitle = '',
   online,
-  onStatus,
+  claimStatus,
   onCreated,
   onOpenExisting,
   onBack,
@@ -112,7 +113,7 @@ export function TitleStep({
   const t = templateOf(kind);
   const [title, setTitle] = useState(initialTitle);
   const clock = useWallClock(now);
-  const { state, create, reset } = useCreateNote(api, onStatus, onCreated);
+  const { state, create, reset } = useCreateNote(api, claimStatus, onCreated);
   const fieldId = useId();
   const hintId = useId();
   const whyId = useId();

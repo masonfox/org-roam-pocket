@@ -153,10 +153,11 @@ export type SyncResult =
 /**
  * What a note creation came to (task 8.3). A create is all or nothing when it
  * is answered: only `created` wrote anything, and it is pushed; a create is
- * never left unpushed.
+ * never left unpushed. Every answer carries the conflicts its pulls recorded
+ * for earlier unpushed saves, whether or not the create wrote anything.
  */
-export type CreateResult =
-  | ({ status: 'created'; rev: string } & OtherConflicts)
+export type CreateResult = (
+  | { status: 'created'; rev: string }
   /** Every push was rejected (the remote kept moving): the create was dropped. */
   | { status: 'busy' }
   /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
@@ -164,7 +165,9 @@ export type CreateResult =
   /** The second file's edit cannot be applied to its latest text (task 8.4). */
   | { status: 'source-changed' }
   /** The fetch failed: the duplicate check cannot see the latest remote, so nothing is created. */
-  | { status: 'unreachable'; cause: FailureCause; message: string };
+  | { status: 'unreachable'; cause: FailureCause; message: string }
+) &
+  OtherConflicts;
 
 /**
  * A second file changed in the creation's commit (task 8.4: the source note
@@ -496,7 +499,12 @@ export class NotesRepo {
       // check must see the latest remote, and a new file is no draft to keep.
       const fetchError = await this.fetch();
       if (fetchError) {
-        return { status: 'unreachable', cause: fetchError.cause, message: fetchError.message };
+        return {
+          status: 'unreachable',
+          cause: fetchError.cause,
+          message: fetchError.message,
+          ...others(),
+        };
       }
       // Only earlier unpushed saves are rebased here (the create commit of a
       // rejected attempt was dropped below); their conflicts are reported.
@@ -505,17 +513,19 @@ export class NotesRepo {
       otherIds.push(...pulled.map((c) => c.id));
 
       const existing = await this.existingAtHead(path);
-      if (existing !== null) return { status: 'exists', path: existing };
+      if (existing !== null) return { status: 'exists', path: existing, ...others() };
 
       const files: { path: string; text: string }[] = [{ path, text }];
       if (also && alsoBase !== null) {
         // An unpushed edit to the source that conflicted upstream: refuse.
-        if (pulled.some((c) => c.path === also.path)) return { status: 'source-changed' };
+        if (pulled.some((c) => c.path === also.path)) {
+          return { status: 'source-changed', ...others() };
+        }
         const mine = also.edit(alsoBase);
         const current = await this.readAt('HEAD', also.path);
-        if (mine === null || current === null) return { status: 'source-changed' };
+        if (mine === null || current === null) return { status: 'source-changed', ...others() };
         const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
-        if (merged === null) return { status: 'source-changed' };
+        if (merged === null) return { status: 'source-changed', ...others() };
         if (merged !== current) files.push({ path: also.path, text: merged });
       }
       const before = await this.head();
@@ -552,12 +562,12 @@ export class NotesRepo {
       const error = this.fail(classifyFailure(output));
       // Leave the clone on the latest remote, as a refused create would.
       if (!(await this.fetch())) {
-        await this.rebaseOntoRemote();
+        otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
         this.lastPullAt = this.now();
       }
       return retry
-        ? { status: 'busy' }
-        : { status: 'unreachable', cause: error.cause, message: error.message };
+        ? { status: 'busy', ...others() }
+        : { status: 'unreachable', cause: error.cause, message: error.message, ...others() };
     }
   }
 

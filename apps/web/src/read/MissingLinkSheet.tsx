@@ -7,7 +7,7 @@ import { CreateFlow } from '../create/CreateFlow';
 import { CreateOutcome } from '../create/CreateOutcome';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { useCreateNote, type Created } from '../create/useCreateNote';
-import type { StatusUpdate } from '../sync/status';
+import type { ClaimStatus } from '../sync/status-owner';
 
 /** The note's text on screen is not yet the server's (a save on the way out is settling). */
 export const CREATE_WAIT_SAVE = 'This note is still saving. Try again in a moment.';
@@ -26,7 +26,7 @@ interface MissingLinkSheetProps {
   api: NotesApi;
   /** The note holding the link, at the revision its shown text came from; null while saving. */
   source: { id: string; rev: string } | null;
-  onStatus?: ((s: StatusUpdate) => void) | undefined;
+  claimStatus?: ClaimStatus | undefined;
   /** The note exists and the link was rewritten: open the new note. */
   onCreated: (note: Created) => void;
   /** Open an existing note (the one that already has the file name). */
@@ -62,14 +62,14 @@ function MissingLinkBody({
   online,
   api,
   source,
-  onStatus,
+  claimStatus,
   onCreated,
   onOpen,
   onClose,
   now = () => new Date(),
 }: MissingLinkSheetProps & { link: MissingRoamLink }) {
   const [choosing, setChoosing] = useState(false);
-  const { state, create } = useCreateNote(api, onStatus, onCreated);
+  const { state, create } = useCreateNote(api, claimStatus, onCreated);
   const roam = source
     ? { sourceId: source.id, baseRev: source.rev, ordinal: link.ordinal, raw: link.raw }
     : undefined;
@@ -89,7 +89,7 @@ function MissingLinkBody({
         api={api}
         initialTitle={link.title}
         online={online}
-        onStatus={onStatus}
+        claimStatus={claimStatus}
         onCreated={onCreated}
         onOpenExisting={onOpen}
         roam={roam}

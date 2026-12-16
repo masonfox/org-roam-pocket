@@ -10,21 +10,23 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { readCreateResponse, type CreateResult, type NotesApi } from '../api/client';
-import type { StatusUpdate, SyncStatus } from '../sync/status';
+import type { SyncStatus } from '../sync/status';
+import { statusOwner } from '../sync/status-owner';
 import { useCreateNote } from './useCreateNote';
 
 const NOW = { year: 2026, month: 12, day: 13, hour: 10, minute: 0 };
 const INPUT = { kind: 'note' as const, title: 'Mulch depth', now: NOW };
 
-/** The shell's status as AppFrame keeps it (`setStatus`, value or updater). */
+/**
+ * The shell's status as AppFrame keeps it (sync/status-owner). The shown
+ * value is stored as a copy, so nothing can rely on object identity.
+ */
 function shell(initial: SyncStatus) {
-  const seen: SyncStatus[] = [];
   const box = { status: initial };
-  const onStatus = (u: StatusUpdate) => {
-    box.status = typeof u === 'function' ? u(box.status) : u;
-    seen.push(box.status);
-  };
-  return { box, seen, onStatus };
+  const owner = statusOwner((s) => {
+    box.status = { ...s };
+  }, initial);
+  return { box, owner };
 }
 
 /** An API whose create answers when `answer` is called. */
@@ -52,7 +54,7 @@ async function run(
   const { api, answer } = pendingApi();
   const created: string[] = [];
   const { result: hook } = renderHook(
-    () => useCreateNote(api, s.onStatus, (n) => created.push(n.id)),
+    () => useCreateNote(api, s.owner.claim, (n) => created.push(n.id)),
     { wrapper },
   );
   let done: Promise<void> = Promise.resolve();
@@ -106,10 +108,38 @@ describe('the shell status around a create (review B)', () => {
   });
 
   it("a create over an editor mid-save does not clobber the editor's status", async () => {
-    const editorSaving: SyncStatus = { kind: 'saving' };
     // The editor reports its own Saving while the create runs.
-    const { status } = await run({ kind: 'saved' }, EXISTS, (s) => s.onStatus(editorSaving));
-    expect(status).toBe(editorSaving);
+    for (const result of [EXISTS, CREATED]) {
+      const { status } = await run({ kind: 'saved' }, result, (s) =>
+        s.owner.set({ kind: 'saving' }),
+      );
+      expect(status, result.kind).toEqual({ kind: 'saving' });
+    }
+  });
+
+  it('a create refused after its pull recorded conflicts for earlier saves shows Conflict (review I a)', async () => {
+    const results: CreateResult[] = [
+      { ...EXISTS, otherConflictIds: ['c1'] },
+      { kind: 'source-changed', otherConflictIds: ['c1'] },
+      { kind: 'unreachable', message: 'x', otherConflictIds: ['c1'] },
+      { kind: 'busy', message: 'x', otherConflictIds: ['c1'] },
+    ];
+    for (const r of results) {
+      const { status } = await run({ kind: 'not-synced' }, r);
+      expect(status, r.kind).toEqual({ kind: 'conflict' });
+    }
+  });
+
+  it('a successful create keeps a prior Conflict, Not synced, queued count or editor Saving (review I b)', async () => {
+    const befores: SyncStatus[] = [
+      { kind: 'conflict' },
+      { kind: 'not-synced' },
+      { kind: 'queued', count: 2 },
+      { kind: 'saving' },
+    ];
+    for (const before of befores) {
+      expect((await run(before, CREATED)).status, before.kind).toEqual(before);
+    }
   });
 
   it('a create that wrote something reports it: Saved, or Conflict for pulled conflicts', async () => {
@@ -156,5 +186,24 @@ describe('a create whose pushes were all rejected (review H)', () => {
       { status: 202, headers: { 'content-type': 'application/json' } },
     );
     expect((await readCreateResponse(accepted)).kind).toBe('refused');
+  });
+});
+
+describe('statusOwner (review I: explicit ownership)', () => {
+  it('a claim is owned until anyone writes; its before is the value shown when claimed', () => {
+    const shown: SyncStatus[] = [];
+    const owner = statusOwner((s) => shown.push(s), { kind: 'not-synced' });
+    const claim = owner.claim({ kind: 'saving' });
+    expect(claim.before).toEqual({ kind: 'not-synced' });
+    expect(claim.owned()).toBe(true);
+    owner.set((current) => current);
+    expect(claim.owned()).toBe(false);
+    const again = owner.claim({ kind: 'saving' });
+    const later = owner.claim({ kind: 'saving' });
+    expect(again.owned()).toBe(false);
+    expect(later.owned()).toBe(true);
+    later.set(later.before);
+    expect(owner.current()).toEqual({ kind: 'saving' });
+    expect(shown.at(-1)).toEqual({ kind: 'saving' });
   });
 });

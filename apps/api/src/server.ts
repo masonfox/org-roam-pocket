@@ -270,11 +270,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           .create(note.path, note.text, { device, ...(also ? { also } : {}) })
           .finally(() => refreshIndex(repo, index));
         const created = { id, title: note.title, path: note.path };
+        // Conflicts the create's pulls recorded for earlier saves, on every answer.
+        const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
         switch (res.status) {
           case 'created':
             return reply.code(201).send({ ...res, ...created });
           case 'busy':
-            return reply.code(503).send({ error: 'busy', message: CREATE_BUSY });
+            return reply.code(503).send({ error: 'busy', message: CREATE_BUSY, ...others });
           case 'exists': {
             const lower = res.path.toLowerCase();
             const hit = index
@@ -284,14 +286,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               error: 'exists',
               path: res.path,
               existing: hit ? { id: hit.id, title: hit.title, path: hit.file } : null,
+              ...others,
             });
           }
           case 'source-changed':
-            return reply.code(409).send({ error: 'source-changed' });
+            return reply.code(409).send({ error: 'source-changed', ...others });
           case 'unreachable':
             return reply
               .code(502)
-              .send({ error: 'unreachable', cause: res.cause, message: res.message });
+              .send({ error: 'unreachable', cause: res.cause, message: res.message, ...others });
         }
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {

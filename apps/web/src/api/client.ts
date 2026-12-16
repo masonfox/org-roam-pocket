@@ -149,22 +149,24 @@ export interface ExistingNote {
 export const CREATE_BUSY =
   'The notes repository kept changing while creating. Nothing was created. Try again.';
 
-export type CreateResult =
+export type CreateResult = (
   | {
       kind: 'created';
       id: string;
       title: string;
       path: string;
       rev: string;
-      /** Conflicts the create's pull recorded for earlier saves (as a save reports them). */
-      otherConflictIds?: string[];
     }
   | ({ kind: 'exists' } & ExistingNote)
   | { kind: 'source-changed' }
   | { kind: 'unreachable'; message: string }
   | { kind: 'busy'; message: string }
   | { kind: 'refused'; status: number; message: string }
-  | { kind: 'offline' };
+  | { kind: 'offline' }
+) & {
+  /** Conflicts the create's pulls recorded for earlier saves, whatever the answer. */
+  otherConflictIds?: string[];
+};
 
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
@@ -224,19 +226,23 @@ export async function readSaveResponse(res: Response): Promise<SaveResult> {
 /** Maps a create response to a `CreateResult`. */
 export async function readCreateResponse(res: Response): Promise<CreateResult> {
   const body = await jsonOrNull(res);
+  const result = createResultOf(res, body);
+  const others = strings(body?.otherConflictIds);
+  return others ? { ...result, otherConflictIds: others } : result;
+}
+
+function createResultOf(res: Response, body: Record<string, unknown> | null): CreateResult {
   const id = str(body?.id);
   const title = str(body?.title);
   const path = str(body?.path);
   const rev = str(body?.rev);
   if (res.status === 201 && id && title && path && rev) {
-    const others = strings(body?.otherConflictIds);
     return {
       kind: 'created',
       id,
       title,
       path,
       rev,
-      ...(others ? { otherConflictIds: others } : {}),
     };
   }
   if (res.status === 409 && body?.error === 'exists' && path) {

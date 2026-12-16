@@ -17,6 +17,7 @@ import { NoteScreen } from '../read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
+import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { AppShell } from './AppShell';
 import { goBack, hasInAppBack } from './history';
 import {
@@ -43,6 +44,8 @@ interface Screens {
   viewed: readonly Viewed[];
   status: SyncStatus;
   onStatus: (s: StatusUpdate) => void;
+  /** A passing claim on the status (a create's Saving), see sync/status-owner. */
+  claimStatus: ClaimStatus;
   openNote: (id: string, heading?: number) => void;
   openFromFind: (id: string, heading?: number) => void;
   focusNote: string | null;
@@ -135,7 +138,10 @@ export function AppFrame() {
   const at = useAppLocation();
   // Driven by the editor's save flow (batch 6) until the sync state machine lands (batch 10).
   const [status, setStatus] = useState<SyncStatus>({ kind: 'saved' });
-  const onStatus = useCallback((s: StatusUpdate) => setStatus(s), []);
+  // The one owner of the status value: writers set it, a create claims it.
+  const [owner] = useState(() => statusOwner(setStatus, { kind: 'saved' }));
+  const onStatus = owner.set;
+  const claimStatus = owner.claim;
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
   const indexLoad = useQuery(indexQuery(api));
@@ -280,6 +286,7 @@ export function AppFrame() {
     viewed,
     status,
     onStatus,
+    claimStatus,
     openNote,
     openFromFind,
     focusNote,
@@ -369,7 +376,7 @@ export function NewTitleArea({ kind, title }: { kind: TemplateKind; title: strin
       api={s.api}
       kind={kind}
       title={title}
-      onStatus={s.onStatus}
+      claimStatus={s.claimStatus}
       onCreated={(note) => s.openCreated(note, true)}
       onOpenExisting={(id) => s.openNote(id)}
       onBack={() => s.backToTemplates(title)}
@@ -392,6 +399,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       focusOnOpen={s.focusNote === id}
       tags={s.tags}
       onStatus={s.onStatus}
+      claimStatus={s.claimStatus}
       index={s.index}
       indexError={s.indexError}
       onRetryIndex={s.retryIndex}
