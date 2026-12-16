@@ -82,7 +82,7 @@ Decided 2026-12-15, before batch 8 (`refactor-query-router-decision.md`). Throug
 - **Rules for later batches.**
   1. A new screen is a typed route in `router.tsx` (params and search validated there), not a hash string parsed by hand. Navigate with the router (`useNavigate`, typed `to`/`params`/`search`); a plain `href` from `noteHref` stays fine for links in note text.
   2. Server reads go through Query with a key in `queryKeys`; no new hand-written loading/error/attempt state.
-  3. Writes that must survive iOS suspension or need git conflict semantics (the save flow with drafts in localStorage, keepalive on leave, Conflict and Not synced; the offline journal queue) stay hand-written. After a write succeeds they update the Query cache (`setQueryData` or `fetchQuery` for the written note, invalidate what else changed) instead of ad-hoc component state.
+  3. Writes that must survive iOS suspension or need git conflict semantics (the save flow with drafts in localStorage, keepalive on leave, Conflict and Not synced; the offline journal queue) stay hand-written. After a write succeeds they update the Query cache (a GET of their own once the write settles, written with `setQueryData` and only while the screen that wrote is still open; not `fetchQuery`, which joins a request already in flight that may predate the write; invalidate what else changed) instead of ad-hoc component state.
   4. Batch 10 decides refetch on focus and the interval pull (today both off). Batch 11 decides whether the Query cache is persisted to IndexedDB (today it is memory only).
 
 ## Reference tokens

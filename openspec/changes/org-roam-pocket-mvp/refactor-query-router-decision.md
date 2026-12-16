@@ -38,8 +38,13 @@ whole app, the screenshot harnesses, and the TanStack sources in `node_modules`
 - Save flow: unchanged (drafts in localStorage, keepalive on leave, Conflict, Not synced). Its
   one cache touch: on leaving the editor the Read text is set in the `['note', id]` entry
   (`setQueryData`, the optimistic text, as before) and, once the save settles, the server's note
-  replaces it (`fetchQuery`), which is the reload the screen already did. A failed reload leaves
-  the note as it was (as before). Saves do not touch `['index']` (they did not before either).
+  replaces it, which is the reload the screen already did. Round 1: that reload is its own GET
+  (`api.getNote`, never `fetchQuery`, which could join a request made before the save), written
+  to the cache together with the screen's verified note, and only while the screen that exited is
+  still open and no later exit has started its own reload; an exit arriving after the screen
+  closed does nothing (it could otherwise write over the same note opened again). A failed reload
+  leaves the note as it was (as before). Saves do not touch `['index']` (they did not before
+  either).
 - Full-text search stays hand-written: debounce, abort-on-type and "Show more starts over when
   the index revision changed" are not a clean fit for a query (they would need an infinite query
   with a custom reset rule). Follow-up if batch 11 caches full text.

@@ -180,19 +180,30 @@ export function NoteScreen({
 
   // Back to Read with the editor's text; once the save on the way out settles,
   // reload the note quietly so Read and a later Edit start from the server's rev.
+  // Counts exits from the editor; a reload applies only for the latest one.
+  const exits = useRef(0);
   const exitEditor = useCallback(
     (text: string, saved: Promise<void>) => {
+      // The editor's save can settle after this screen closed (and the note
+      // was opened again): nothing of this screen may reach that one.
+      if (!alive.current) return;
+      const exit = ++exits.current;
       focusToggle.current = true;
       setRestored(null);
       setMode('read');
       setServerNote(null);
       queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
-      // After the save settles: the server's note replaces the cached one.
+      // Once the save settles, a GET of its own (never joined with an earlier
+      // request, which could predate the save) replaces the cached note and the
+      // verified one together, while this screen is open and no later exit
+      // has started its own reload.
       void saved
-        .then(() => queryClient.fetchQuery({ ...noteQuery(api, id), staleTime: 0 }))
+        .then(() => api.getNote(id))
         .then(
           (fresh) => {
-            if (alive.current) setServerNote(fresh);
+            if (!alive.current || exit !== exits.current) return;
+            setServerNote(fresh);
+            queryClient.setQueryData(queryKeys.note(id), fresh);
           },
           () => undefined,
         );

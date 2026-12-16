@@ -174,4 +174,114 @@ describe('the note query', () => {
       'Typed here.',
     );
   });
+
+  /**
+   * One note on a server whose GETs answer with the note as it was when the
+   * request was made, optionally held until released, and whose saves can be
+   * held too.
+   */
+  function gatedServer() {
+    let note: NoteResponse = NOTE;
+    let n = 1;
+    const held: (() => void)[] = [];
+    const state = { holdGets: false, saveGate: null as Promise<void> | null };
+    const api: NotesApi = {
+      getIndex: unused,
+      search: unused,
+      getNote: () => {
+        const snapshot = note;
+        if (!state.holdGets) return Promise.resolve(snapshot);
+        return new Promise((resolve) => held.push(() => resolve(snapshot)));
+      },
+      saveNote: async (_id, body): Promise<SaveResult> => {
+        if (state.saveGate) await state.saveGate;
+        note = { ...note, rev: `r${++n}`, text: body.text };
+        return { kind: 'saved', rev: note.rev, changed: true };
+      },
+    };
+    return { api, state, held };
+  }
+
+  async function typeInEditor(line: string) {
+    const content = await screen.findByRole('textbox', { name: 'Note text' });
+    const view = EditorView.findFromDOM(content)!;
+    act(() => {
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: `\n${line}` },
+        userEvent: 'input.type',
+      });
+    });
+  }
+
+  const cached = (client: ReturnType<typeof createQueryClient>) =>
+    client.getQueryData<NoteResponse>(queryKeys.note('note-1'));
+
+  it('each Done reloads with its own request: a later save is not answered by an earlier reload', async () => {
+    const server = gatedServer();
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <NoteScreen id="note-1" api={server.api} lookup={lookup} onOpen={() => undefined} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    server.state.holdGets = true;
+    // Done without a change: its reload (of r1) is held.
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    await screen.findByRole('textbox', { name: 'Note text' });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(server.held).toHaveLength(1));
+    // Edit again and save r2; its reload must be a request of its own.
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    await typeInEditor('Second visit.');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    // The save flow reads the note after saving (held second); once that
+    // answers, the editor exits and this exit's reload (r2) must be a request
+    // of its own, not the first reload still in flight.
+    await waitFor(() => expect(server.held).toHaveLength(2));
+    act(() => server.held[1]!());
+    await waitFor(() => expect(server.held).toHaveLength(3));
+    // The newer reload answers first, the first one (r1) last.
+    act(() => server.held[2]!());
+    act(() => server.held[0]!());
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(cached(client)?.rev).toBe('r2');
+    expect(screen.getByText(/Second visit\./u)).toBeTruthy();
+  });
+
+  it('a save that settles after the note was closed and reopened leaves the reopened note alone', async () => {
+    const server = gatedServer();
+    const client = createQueryClient();
+    const screenFor = (key: string) => (
+      <QueryClientProvider client={client}>
+        <NoteScreen
+          key={key}
+          id="note-1"
+          api={server.api}
+          lookup={lookup}
+          onOpen={() => undefined}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(screenFor('first'));
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    let releaseSave!: () => void;
+    server.state.saveGate = new Promise((r) => (releaseSave = r));
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    await typeInEditor('Typed before leaving.');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    // Leave while the save is pending, then open the note again (it loads r1).
+    rerender(<QueryClientProvider client={client}>{null}</QueryClientProvider>);
+    rerender(screenFor('second'));
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    const reopened = cached(client);
+    expect(reopened?.rev).toBe('r1');
+    // The first screen's save settles now: nothing it does reaches the reopened note.
+    await act(async () => {
+      releaseSave();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(cached(client)).toBe(reopened);
+    expect(screen.queryByText(/Typed before leaving\./u, { ignore: '.cm-content *' })).toBeNull();
+  });
 });
