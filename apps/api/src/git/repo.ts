@@ -1322,12 +1322,13 @@ export class NotesRepo {
    * stops on a conflict it is aborted; each file both sides changed goes to the
    * conflict sink, files only the app changed are committed again on top of the
    * remote, and the local branch ends on the remote commit, so nothing that
-   * conflicts is pushed.
+   * conflicts is pushed. `checkedAhead`: a count the caller already checked
+   * (read-only sync, review round 12), so it is not read a second time.
    */
-  private async rebaseOntoRemote(): Promise<{ conflicts: PulledConflict[] }> {
-    const ahead = Number(
-      (await this.gitOk(['rev-list', '--count', `${this.remoteRef}..HEAD`])).trim(),
-    );
+  private async rebaseOntoRemote(checkedAhead?: number): Promise<{ conflicts: PulledConflict[] }> {
+    const ahead =
+      checkedAhead ??
+      Number((await this.gitOk(['rev-list', '--count', `${this.remoteRef}..HEAD`])).trim());
     if (ahead === 0) {
       await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
       return { conflicts: [] };
@@ -1586,7 +1587,8 @@ export class NotesRepo {
       const error = this.fail('unknown');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }
-    if (ahead !== null && Number(ahead.stdout.trim()) > 0) {
+    const aheadCount = ahead === null ? undefined : Number(ahead.stdout.trim());
+    if (aheadCount !== undefined && aheadCount > 0) {
       // Read-only: neither rebase nor push local commits; keep them as they
       // are. Pulled only when HEAD already has every remote commit: a
       // divergent clone lacks what the remote has (review round 9), and a
@@ -1598,7 +1600,7 @@ export class NotesRepo {
       const error = this.fail('read-only');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }
-    const conflicts = (await this.rebaseOntoRemote()).conflicts;
+    const conflicts = (await this.rebaseOntoRemote(aheadCount)).conflicts;
     this.pulledNow();
     if ((await this.unpushedCount()) > 0) {
       const pushed = await this.pushWithRetries();

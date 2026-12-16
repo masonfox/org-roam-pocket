@@ -2715,5 +2715,32 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(await repo.head()).toBe(local);
       expect(await remoteHead(r)).toBe(remote);
     });
+
+    it('read-only, nothing local: the checked ahead count is the only one before the fast-forward (review round 12)', async () => {
+      await start();
+      await restart(undefined, undefined, WRITES_OFF);
+      const remote = await r.emacs.commit(
+        'permanent/other_note.org',
+        '#+title: Other Note\n\nA plain line.\n',
+      );
+      let counts = 0;
+      const seen: string[] = [];
+      const spy = gitSpy((args) => {
+        seen.push(args[0] ?? '');
+        if (args[0] !== 'rev-list' || args[1] !== '--count') return undefined;
+        // Any count after the checked one fails.
+        if (++counts === 1) return undefined;
+        return { code: 128, stdout: '', stderr: 'fatal: count failed (test)' };
+      });
+      try {
+        expect(await repo.sync()).toMatchObject({ status: 'synced', rev: remote });
+      } finally {
+        spy.mockRestore();
+      }
+      const merge = seen.indexOf('merge');
+      expect(merge).toBeGreaterThan(-1);
+      expect(seen.slice(0, merge).filter((a) => a === 'rev-list')).toHaveLength(1);
+      expect(await repo.head()).toBe(remote);
+    });
   });
 });
