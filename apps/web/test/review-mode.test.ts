@@ -486,10 +486,35 @@ it('lanUrls lists non-internal IPv4 addresses of the given interfaces', () => {
     lanUrls(5174, {
       lo: [nic('127.0.0.1', 'IPv4', true), nic('::1', 'IPv6', true)],
       wifi: [nic('fe80::1', 'IPv6', false), nic('192.168.1.20', 'IPv4', false)],
-      vEthernet: [nic('172.20.0.1', 'IPv4', false)],
       empty: undefined,
     }),
-  ).toEqual(['http://192.168.1.20:5174', 'http://172.20.0.1:5174']);
+  ).toEqual(['http://192.168.1.20:5174']);
+});
+
+it('lanUrls leaves out link-local and virtual-adapter addresses, but never lists none (decision 43)', () => {
+  const v4 = (address: string) =>
+    [
+      { address, family: 'IPv4', internal: false, netmask: '', mac: '', cidr: null },
+    ] as NetworkInterfaceInfo[];
+  expect(
+    lanUrls(5173, {
+      'vEthernet (WSL (Hyper-V firewall))': v4('172.28.32.1'),
+      'vEthernet (Default Switch)': v4('172.20.0.1'),
+      'VirtualBox Host-Only Network': v4('192.168.56.1'),
+      'VMware Network Adapter VMnet8': v4('192.168.80.1'),
+      docker0: v4('172.17.0.1'),
+      'Ethernet 2': v4('169.254.10.20'),
+      'Wi-Fi': v4('192.168.1.20'),
+      en0: v4('10.0.0.5'),
+    }),
+  ).toEqual(['http://192.168.1.20:5173', 'http://10.0.0.5:5173']);
+  // Nothing else left: every address is listed rather than none.
+  expect(
+    lanUrls(5173, {
+      'vEthernet (WSL)': v4('172.28.32.1'),
+      en5: v4('169.254.3.4'),
+    }),
+  ).toEqual(['http://172.28.32.1:5173', 'http://169.254.3.4:5173']);
 });
 
 it('desktop-edit runs its CLI on every Node 24 (no import.meta.main), by any path to it', async () => {

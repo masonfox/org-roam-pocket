@@ -140,20 +140,39 @@ function removeRoot(root: string): void {
 }
 
 /**
+ * Interface names of virtual adapters a phone on the Wi-Fi cannot reach:
+ * Hyper-V / WSL / Docker Desktop (`vEthernet (…)`), VirtualBox, VMware,
+ * Parallels and UTM bridges, Docker and libvirt bridges, veth pairs, VPN tunnels.
+ */
+const VIRTUAL_ADAPTER_RE =
+  /^(?:vEthernet|VirtualBox|VMware|vmnet|vboxnet|vnic|docker|br-|veth|virbr|bridge\d|utun|Hyper-V)|\b(?:WSL|Docker|Hyper-V|VirtualBox|VMware)\b/iu;
+
+/** A link-local IPv4 address (169.254.x.y): no DHCP lease, not reachable from a phone. */
+const LINK_LOCAL_RE = /^169\.254\./u;
+
+/**
  * `http://<ip>:<port>` for each non-internal IPv4 address of this machine
- * (`interfaces`: injectable for tests).
+ * (`interfaces`: injectable for tests). Link-local (169.254.x.y) addresses
+ * and virtual adapters (Hyper-V / WSL / Docker / VirtualBox / VMware …) are
+ * left out (review decision 43, 2026-12-15); when that leaves nothing, every
+ * non-internal IPv4 address is listed instead, so the banner never lists none
+ * while the machine has one.
  */
 export function lanUrls(
   port: number,
   interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces(),
 ): string[] {
-  const urls: string[] = [];
-  for (const list of Object.values(interfaces)) {
+  const all: string[] = [];
+  const reachable: string[] = [];
+  for (const [name, list] of Object.entries(interfaces)) {
     for (const a of list ?? []) {
-      if (a.family === 'IPv4' && !a.internal) urls.push(`http://${a.address}:${port}`);
+      if (a.family !== 'IPv4' || a.internal) continue;
+      const url = `http://${a.address}:${port}`;
+      all.push(url);
+      if (!LINK_LOCAL_RE.test(a.address) && !VIRTUAL_ADAPTER_RE.test(name)) reachable.push(url);
     }
   }
-  return urls;
+  return reachable.length > 0 ? reachable : all;
 }
 
 async function gitConfig(dir: string, args: string[]): Promise<string | null> {
