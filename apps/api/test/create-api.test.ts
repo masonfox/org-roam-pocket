@@ -6,7 +6,7 @@
  * the roam link rewrite goes into the same commit and never joins
  * overlapping edits.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -1594,8 +1594,11 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     expect(index.rev).toBe(rev);
   }
 
-  /** A new repo, index and app over the same clone, through the startup path (a restart). */
-  async function restart(fts?: FtsStore) {
+  /**
+   * A new repo, index and app over the same clone, through the startup path
+   * (a restart). `prepare` runs on the new repo before startup (git spies).
+   */
+  async function restart(fts?: FtsStore, prepare?: () => void) {
     await app.close();
     repo = new NotesRepo({
       dir: r.appDir,
@@ -1604,6 +1607,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       author: APP_AUTHOR,
       now: () => SERVER_TIME,
     });
+    prepare?.();
     index = new ServedIndex(fts);
     const log: string[] = [];
     await startup(repo, index, (m) => log.push(m));
@@ -1850,6 +1854,128 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(await status()).toBe(before);
       expect(await remoteHead(r)).toBe(rev);
       fts.close();
+    });
+  });
+
+  describe('startup recovery decides before it touches anything (review round 8)', () => {
+    const OTHER = 'permanent/other_note.org';
+    const otherFile = () => join(r.appDir, ...OTHER.split('/'));
+    const status = () => git(r.appDir, ['status', '--porcelain', '--untracked-files=all']);
+    const health = async () => (await app.inject({ method: 'GET', url: '/healthz' })).json();
+
+    /** Blocked: nothing indexed, /healthz 503, saves and creates refused. */
+    async function expectBlocked(log: string[]) {
+      expect(repo.worktreeBlocked).toBe(true);
+      expect(log).toContain(
+        'index not built: the notes checkout has changes in no commit (kept as they are)',
+      );
+      // No path or note text in what is logged.
+      expect(log.join('\n')).not.toMatch(/permanent|\.org|Sample|draft/iu);
+      expect(index.rev).toBeNull();
+      const h = await app.inject({ method: 'GET', url: '/healthz' });
+      expect(h.statusCode).toBe(503);
+      const created = await create({ kind: 'note', title: 'Seed Tray' });
+      expect(created.statusCode).toBe(503);
+      expect(created.json()).toMatchObject({ error: 'blocked' });
+    }
+
+    /** A clone whose work tree holds a commit's files with HEAD one behind (all in a commit). */
+    async function recoverableMixedTree() {
+      await start();
+      await r.emacs.commit(
+        OTHER,
+        ':PROPERTIES:\n:ID:       other-note-1\n:END:\n#+title: Other Note\n\nA plain line.\n',
+      );
+      const parent = await repo.head();
+      await repo.sync();
+      // As a fast-forward stopped at the branch ref leaves it.
+      await git(r.appDir, ['update-ref', `refs/heads/${BRANCH}`, parent]);
+      expect(await status()).toMatch(/A {2}permanent\/other_note\.org/u);
+      return parent;
+    }
+
+    it('a staged-only unique edit: the exact :0: blob and the file bytes survive startup and a refused sync', async () => {
+      await start();
+      await r.emacs.commit(OTHER, '#+title: Other Note\n\nA plain line.\n');
+      await repo.sync();
+      const headBytes = readFileSync(otherFile());
+      writeFileSync(otherFile(), '#+title: Other Note\n\nA staged line in no commit.\n');
+      await git(r.appDir, ['add', '--', OTHER]);
+      const blob = await git(r.appDir, ['rev-parse', `:0:${OTHER}`]);
+      writeFileSync(otherFile(), headBytes); // only the index has the edit
+      const before = await status();
+      const log = await restart();
+      await expectBlocked(log);
+      const sync = await app.inject({ method: 'POST', url: '/api/sync' });
+      expect(sync.statusCode).toBe(502);
+      expect(await git(r.appDir, ['rev-parse', `:0:${OTHER}`])).toBe(blob);
+      expect(await git(r.appDir, ['cat-file', 'blob', blob])).toContain(
+        'A staged line in no commit.',
+      );
+      expect(readFileSync(otherFile()).equals(headBytes)).toBe(true);
+      expect(await status()).toBe(before);
+    });
+
+    it('a failed ls-files blocks: never read as "nothing there", the recoverable tree kept as it is', async () => {
+      await recoverableMixedTree();
+      const before = await status();
+      const log = await restart(undefined, () => {
+        gitSpy((args) =>
+          args[0] === 'ls-files' ? { code: 128, stdout: '', stderr: 'fatal: test' } : undefined,
+        );
+      });
+      await expectBlocked(log);
+      vi.restoreAllMocks();
+      expect(await status()).toBe(before);
+    });
+
+    it('an interrupted rebase with a unique edit: not aborted, the bytes kept, blocked', async () => {
+      await start();
+      const idea = 'permanent/sample_idea.org';
+      const ideaFile = join(r.appDir, ...idea.split('/'));
+      const text = readFileSync(ideaFile, 'utf8');
+      writeFileSync(ideaFile, `${text}A local line.\n`);
+      await git(r.appDir, ['commit', '--quiet', '-am', 'local'], APP_AUTHOR);
+      await r.emacs.commit(idea, `${text}A remote line.\n`);
+      await git(r.appDir, ['fetch', '--quiet', 'origin']);
+      await expect(git(r.appDir, ['rebase', `origin/${BRANCH}`])).rejects.toThrow();
+      const resolution = `${text}A resolution in no commit.\n`;
+      writeFileSync(ideaFile, resolution);
+      const log = await restart();
+      await expectBlocked(log);
+      expect(existsSync(join(r.appDir, '.git', 'rebase-merge'))).toBe(true);
+      expect(readFileSync(ideaFile, 'utf8')).toBe(resolution);
+    });
+
+    it('a file that appears after the first path is put back: kept byte for byte, blocked', async () => {
+      await recoverableMixedTree();
+      const late = join(r.appDir, 'permanent', 'late_draft.org');
+      const lateText = '#+title: Late Draft\n\nWritten during recovery.\n';
+      const log = await restart(undefined, () => {
+        gitSpy((args, real) => {
+          if (args[0] !== 'restore') return undefined;
+          return real().then((res) => {
+            if (!existsSync(late)) writeFileSync(late, lateText);
+            return res;
+          });
+        });
+      });
+      await expectBlocked(log);
+      vi.restoreAllMocks();
+      expect(readFileSync(late, 'utf8')).toBe(lateText);
+      // The verified path was put back; only the late file is left.
+      expect(await status()).toBe('?? permanent/late_draft.org');
+    });
+
+    it('the recoverable tree alone is put back and indexed (control)', async () => {
+      const parent = await recoverableMixedTree();
+      const log = await restart();
+      expect(log).toContain('pull: synced');
+      expect(repo.worktreeBlocked).toBe(false);
+      expect(await status()).toBe('');
+      expect(index.rev).toBe(await remoteHead(r));
+      expect(index.rev).not.toBe(parent);
+      expect((await health()).ok).toBe(true);
     });
   });
 

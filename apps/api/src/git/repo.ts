@@ -322,6 +322,16 @@ export class WorktreeBlockedError extends Error {
   }
 }
 
+/**
+ * One inventoried path (settleWorktreeHeld): its staged blob (`unmerged`
+ * with a conflict stage) and the raw hash of its file (`other` when not a
+ * regular file); null when absent.
+ */
+interface WorktreeEntry {
+  staged: string | null;
+  work: string | null;
+}
+
 /** Local fast-forward attempts right after a confirmed create. */
 const TAKE_ATTEMPTS = 3;
 
@@ -496,8 +506,10 @@ export class NotesRepo {
   }
 
   /**
-   * Clones the remote into `dir` when it is not a clone yet (first start), and
-   * aborts a rebase left over from a crash. Safe to call on every start.
+   * Clones the remote into `dir` when it is not a clone yet (first start).
+   * On later starts, settles what a crash left (settleWorktreeHeld: an
+   * interrupted rebase is aborted only once nothing in no commit is at
+   * stake). Safe to call on every start.
    */
   ensureClone(): Promise<void> {
     return this.run(async () => {
@@ -509,14 +521,8 @@ export class NotesRepo {
             await rm(join(this.dir, '.git', name), { force: true }).catch(() => undefined);
           }
         }
-        if (
-          existsSync(join(this.dir, '.git', 'rebase-merge')) ||
-          existsSync(join(this.dir, '.git', 'rebase-apply'))
-        ) {
-          await this.git(['rebase', '--abort']);
-        }
-        // An interrupted git operation (a fast-forward that stopped at the
-        // branch ref) may have left the work tree ahead of HEAD.
+        // An interrupted git operation (a rebase, a fast-forward that stopped
+        // at the branch ref) may have left the work tree ahead of HEAD.
         await this.settleWorktreeHeld();
         return;
       }
@@ -956,84 +962,166 @@ export class NotesRepo {
   }
 
   /**
-   * Checks the work tree against HEAD before anything is read from it or
-   * built on it (review round 7). The server never leaves changes behind on
-   * purpose, so any are from an interrupted git operation. When every
-   * changed path's index entry and file are absent or byte for byte that
-   * path in HEAD or in `origin/<branch>`, the checkout is put back to HEAD
-   * (nothing lost: those bytes are in a commit) and the next pull
-   * fast-forwards; otherwise nothing is touched and writes are refused
-   * (`worktreeBlocked`). True when the checkout matches HEAD. Runs on the
-   * queue; never throws (a failed check counts as blocked).
+   * Checks the checkout against HEAD before anything is pulled onto it or
+   * indexed (review rounds 7 and 8). The server never leaves changes behind
+   * on purpose, so any are from an interrupted git operation. Decide first,
+   * then act:
+   *
+   *   1. A checked inventory: the operation in progress (a rebase, or a
+   *      merge, cherry-pick or revert), every index entry (`ls-files
+   *      --stage`, unmerged ones included) and every changed or untracked
+   *      path (`status`) with the bytes of its staged blob and its file.
+   *   2. Only when every inventoried path's staged blob and file are each
+   *      absent or byte for byte that path in HEAD or `origin/<branch>`
+   *      (no filters) may anything be touched. An interrupted rebase is
+   *      aborted only then; what the abort leaves is inventoried and checked
+   *      again, and any path new to it blocks.
+   *   3. Each inventoried path is checked again right before it is put back
+   *      to HEAD (`restore`) or, untracked, removed: changed bytes block.
+   *   4. A final inventory must be clean: any path that appeared meanwhile
+   *      (an ignore rule the restore put back, a file written by another
+   *      process) blocks and is kept.
+   *
+   * Anything else, a merge in progress, unmerged entries and any git error
+   * included, blocks: nothing more is touched, writes are refused
+   * (`worktreeBlocked`) and /healthz answers 503. True when the checkout
+   * matches HEAD. Runs on the queue; never throws.
    */
   async settleWorktreeHeld(): Promise<boolean> {
     try {
-      let changed = await this.changedPaths();
-      if (changed.length > 0) {
-        for (const c of changed) {
-          if (!(await this.inACommit(c))) {
-            this.blocked = true;
-            return false;
-          }
-        }
-        await this.gitOk(['read-tree', '--reset', '-u', 'HEAD']);
-        // Files the index never had (left by a checkout cut short): in a commit, checked above.
-        for (const c of await this.changedPaths()) {
-          if (c.untracked) await rm(join(this.dir, ...c.path.split('/')), { force: true });
-        }
-        changed = await this.changedPaths();
-      }
-      this.blocked = changed.length > 0;
+      this.blocked = !(await this.settle());
     } catch {
       this.blocked = true;
     }
     return !this.blocked;
   }
 
-  /** Paths `git status` reports as changed, staged or untracked (not ignored). */
-  private async changedPaths(): Promise<{ path: string; untracked: boolean; unmerged: boolean }[]> {
-    const out = await this.gitOk([
+  private async settle(): Promise<boolean> {
+    let seen = await this.inventory();
+    if (seen.operation === 'other') return false;
+    if (!(await this.allCommitted(seen.entries))) return false;
+    if (seen.operation === 'rebase') {
+      await this.gitOk(['rebase', '--abort']);
+      const after = await this.inventory();
+      if (after.operation !== 'none') return false;
+      for (const path of after.entries.keys()) if (!seen.entries.has(path)) return false;
+      if (!(await this.allCommitted(after.entries))) return false;
+      seen = after;
+    }
+    const inHead = await this.pathsIn('HEAD', [...seen.entries.keys()]);
+    for (const [path, then] of seen.entries) {
+      const now = await this.entryOf(path, await this.stagedOf(path));
+      if (now.staged !== then.staged || now.work !== then.work) return false;
+      if (then.staged !== null || inHead.has(path)) {
+        await this.gitOk(['restore', '--source=HEAD', '--staged', '--worktree', '--', path]);
+      } else if (then.work !== null) {
+        await rm(join(this.dir, ...path.split('/')));
+      }
+    }
+    const last = await this.inventory();
+    return last.operation === 'none' && last.entries.size === 0;
+  }
+
+  /**
+   * What the checkout holds beyond HEAD (step 1 of settleWorktreeHeld):
+   * the operation in progress and, for each path `status` reports changed
+   * or untracked (not ignored) and each unmerged index entry, its staged
+   * blob and the hash of its file's raw bytes. Every git error throws.
+   */
+  private async inventory(): Promise<{
+    operation: 'none' | 'rebase' | 'other';
+    entries: Map<string, WorktreeEntry>;
+  }> {
+    const gitDir = join(this.dir, '.git');
+    const operation = ['rebase-merge', 'rebase-apply'].some((d) => existsSync(join(gitDir, d)))
+      ? 'rebase'
+      : ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(join(gitDir, f)))
+        ? 'other'
+        : 'none';
+    const staged = await this.stagedEntries([]);
+    const status = await this.gitOk([
       'status',
       '--porcelain=v1',
       '-z',
       '--untracked-files=all',
       '--no-renames',
     ]);
-    return out
-      .split('\0')
-      .filter((e) => e.length > 3)
-      .map((e) => {
-        const xy = e.slice(0, 2);
-        return {
-          path: e.slice(3),
-          untracked: xy === '??',
-          unmerged: /U/.test(xy) || xy === 'AA' || xy === 'DD',
-        };
-      });
+    const paths = new Set(
+      status
+        .split('\0')
+        .filter((e) => e.length > 3)
+        .map((e) => e.slice(3)),
+    );
+    for (const [path, blob] of staged) if (blob === 'unmerged') paths.add(path);
+    const entries = new Map<string, WorktreeEntry>();
+    for (const path of [...paths].sort()) {
+      entries.set(path, await this.entryOf(path, staged.get(path) ?? null));
+    }
+    return { operation, entries };
   }
 
   /**
-   * True when the index entry and the file at `c.path` are each absent or
-   * the very bytes of that path in HEAD or `origin/<branch>` (no filters).
+   * Index entries (`ls-files --stage -z`, for `paths` or all): the stage-0
+   * blob, or `unmerged` when the path has a conflict stage. Errors throw.
    */
-  private async inACommit(c: { path: string; unmerged: boolean }): Promise<boolean> {
-    if (c.unmerged) return false;
-    const blob = async (spec: string): Promise<string | null> => {
-      const r = await this.git(['rev-parse', '--verify', '--quiet', spec]);
-      return r.code === 0 ? r.stdout.trim() : null;
-    };
-    const known = new Set<string>();
-    for (const rev of ['HEAD', this.remoteRef]) {
-      const id = await blob(`${rev}:${c.path}`);
-      if (id) known.add(id);
+  private async stagedEntries(paths: readonly string[]): Promise<Map<string, string>> {
+    const out = await this.gitOk(['ls-files', '--stage', '-z', '--', ...paths]);
+    const staged = new Map<string, string>();
+    for (const line of out.split('\0').filter(Boolean)) {
+      const m = /^\d+ ([0-9a-f]+) (\d)\t([\s\S]+)$/.exec(line);
+      if (!m?.[1] || !m[2] || !m[3]) throw new Error('unexpected ls-files output');
+      staged.set(m[3], m[2] === '0' && staged.get(m[3]) !== 'unmerged' ? m[1] : 'unmerged');
     }
-    const staged = await blob(`:0:${c.path}`);
-    if (staged !== null && !known.has(staged)) return false;
-    const file = await lstatOrNull(join(this.dir, ...c.path.split('/')));
-    if (file === null) return true;
-    if (!file.isFile()) return false;
-    const bytes = (await this.gitOk(['hash-object', '--no-filters', '--', c.path])).trim();
-    return known.has(bytes);
+    return staged;
+  }
+
+  /** The staged blob of `path` right now (null when the index has none). */
+  private async stagedOf(path: string): Promise<string | null> {
+    return (await this.stagedEntries([path])).get(path) ?? null;
+  }
+
+  /** `path`'s staged blob and the raw hash of its file (null when absent; `other` when not a file). */
+  private async entryOf(path: string, staged: string | null): Promise<WorktreeEntry> {
+    const file = await lstatOrNull(join(this.dir, ...path.split('/')));
+    let work: string | null = null;
+    if (file !== null) {
+      work = file.isFile()
+        ? (await this.gitOk(['hash-object', '--no-filters', '--', path])).trim()
+        : 'other';
+    }
+    return { staged, work };
+  }
+
+  /** The paths among `paths` that are files in `rev`, with their blobs. Errors throw. */
+  private async pathsIn(rev: string, paths: readonly string[]): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    if (paths.length === 0) return found;
+    for (const line of (await this.gitOk(['ls-tree', '-z', rev, '--', ...paths])).split('\0')) {
+      const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(line);
+      if (m?.[1] && m[2]) found.set(m[2], m[1]);
+    }
+    return found;
+  }
+
+  /**
+   * True when every entry's staged blob and file are each absent or the
+   * very bytes of that path in HEAD or `origin/<branch>`. An unmerged entry
+   * or anything but a regular file is false.
+   */
+  private async allCommitted(entries: ReadonlyMap<string, WorktreeEntry>): Promise<boolean> {
+    if (entries.size === 0) return true;
+    const paths = [...entries.keys()];
+    const head = await this.pathsIn('HEAD', paths);
+    const remote = await this.pathsIn(this.remoteRef, paths);
+    for (const [path, e] of entries) {
+      const known = new Set([head.get(path), remote.get(path)]);
+      known.delete(undefined);
+      for (const bytes of [e.staged, e.work]) {
+        if (bytes === 'unmerged' || bytes === 'other') return false;
+        if (bytes !== null && !known.has(bytes)) return false;
+      }
+    }
+    return true;
   }
 
   /** The clock for bookkeeping after a push was sent: a throwing clock gives null. */
