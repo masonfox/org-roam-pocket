@@ -20,7 +20,7 @@ import type { WriteAccess } from '../src/config';
 import type { GitResult } from '../src/git/exec';
 import { FILTERED_BYTES, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
-import { buildApp, journalNotUtf8, refreshIndex, WRITE_BLOCKED } from '../src/server';
+import { buildApp, journalNotUtf8, noteNotUtf8, refreshIndex, WRITE_BLOCKED } from '../src/server';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -632,6 +632,41 @@ describe('POST /api/journal: write safety (review round 1)', () => {
     expect(under.statusCode).toBe(409);
     expect(under.json()).toMatchObject({ error: 'not-utf8' });
     await nothingWritten(before);
+  });
+
+  it('a section save of a day with a Latin-1 byte in another section: 409 not-utf8, HEAD unchanged (round 2, GA)', async () => {
+    const day = Buffer.concat([
+      Buffer.from(newJournalText('2026-12-04', { heading: 'Seeds', body: 'Plain.' }), 'utf8'),
+      Buffer.from('* Elsewhere\n', 'utf8'),
+      Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]),
+    ]);
+    await commitBytes('journal/2026-12-04.org', day);
+    await start();
+    const before = await remoteHead(r);
+    const got = await app.inject({ method: 'GET', url: '/api/notes/2026-12-04' });
+    const { text, rev } = got.json() as { text: string; rev: string };
+    // What the section field sends: one heading edited, the rest as the client read it.
+    const edited = text.replace('* Seeds', '* Seeds, renamed');
+    expect(edited).not.toBe(text);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/notes/2026-12-04/save',
+      payload: { text: edited, baseRev: rev },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      error: 'not-utf8',
+      path: 'journal/2026-12-04.org',
+      message: noteNotUtf8('journal/2026-12-04.org'),
+    });
+    await nothingWritten(before);
+    // HEAD still holds the raw 0xE9.
+    const blob = await (
+      repo as unknown as {
+        readUtf8At(rev: string, path: string): Promise<string | null | 'not-utf8'>;
+      }
+    ).readUtf8At('HEAD', 'journal/2026-12-04.org');
+    expect(blob).toBe('not-utf8');
   });
 
   it('`ident` in .gitattributes: refused rather than committed changed, nothing written (security-5)', async () => {

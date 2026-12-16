@@ -8,7 +8,9 @@
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks; 503
  *                              { error: 'stale' } when the last index refresh failed and the
  *                              note is missing or changed since the index's commit
- *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
+ *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push;
+ *                              409 { error: 'not-utf8', path, message } when the note's file at
+ *                              HEAD or at baseRev is not UTF-8 text: never rewritten
  *   POST /api/notes            { kind, title, now, device?, roam? } -> create a note (task 8.3), see below
  *   POST /api/journal          { date, topic | under, device?, queueId? } -> add to a journal day
  *                              (task 9.1), see below
@@ -432,6 +434,10 @@ export const JOURNAL_NOT_SENT = 'Could not add to the journal. Nothing was added
 export const journalNotUtf8 = (path: string) =>
   `The day's file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was added.`;
 
+/** A note save refused: its file at HEAD or at the client's base is not UTF-8 (review round 2, GA). */
+export const noteNotUtf8 = (path: string) =>
+  `This note's file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was saved.`;
+
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
 
@@ -571,6 +577,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           .finally(() => refreshIndex(repo, index));
         if (res.status === 'conflict') return reply.code(409).send(res);
         if (res.status === 'not-synced') return reply.code(202).send(res);
+        if (res.status === 'not-utf8') {
+          const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+          return reply.code(409).send({
+            error: 'not-utf8',
+            path: res.path,
+            message: noteNotUtf8(res.path),
+            ...others,
+          });
+        }
         return res;
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {

@@ -217,7 +217,9 @@ export interface SyncError {
 export type SaveResult =
   | ({ status: 'saved'; rev: string; changed: boolean } & OtherConflicts)
   | ({ status: 'not-synced'; rev: string; cause: FailureCause; message: string } & OtherConflicts)
-  | ({ status: 'conflict'; conflictId: string; path: string } & OtherConflicts);
+  | ({ status: 'conflict'; conflictId: string; path: string } & OtherConflicts)
+  /** The note's latest or base bytes do not round-trip as UTF-8: nothing written. */
+  | ({ status: 'not-utf8'; path: string } & OtherConflicts);
 
 /**
  * Conflicts captured by the pull that ran before the save (non-empty only): on
@@ -1980,6 +1982,17 @@ export class NotesRepo {
     if (!fetchError) {
       pulled = (await this.rebaseOntoRemote()).conflicts;
       this.pulledNow();
+    }
+    // Bytes a decoded text would not give back, at HEAD or at the base the
+    // client saw: refused before anything is resolved, captured or written
+    // (review round 2, GA). A lossy decoding would read as unchanged and
+    // commit U+FFFD over bytes the client never saw.
+    if (
+      (await this.readUtf8At('HEAD', path)) === 'not-utf8' ||
+      (opts.baseRev !== undefined && (await this.readUtf8At(opts.baseRev, path)) === 'not-utf8')
+    ) {
+      const ids = pulled.map((c) => c.id);
+      return { status: 'not-utf8', path, ...(ids.length > 0 ? { otherConflictIds: ids } : {}) };
     }
     // An unpushed edit to this very note conflicted upstream: commit nothing, and
     // capture this save's text against the current one (the earlier capture
