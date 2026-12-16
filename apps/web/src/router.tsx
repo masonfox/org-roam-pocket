@@ -3,7 +3,7 @@ import { createRootRouteWithContext, createRoute, createRouter } from '@tanstack
 import type { NotesApi } from './api/client';
 import { AppFrame, AreaScreen, NoteRouteScreen, useLegacyLocation } from './shell/AppFrame';
 import { appHistory } from './shell/history';
-import { validateNoteSearch, type Route } from './shell/nav';
+import { noteHeading, validateNoteSearch, type Route } from './shell/nav';
 
 /**
  * The screens as typed routes (design.md D14), on the hash history: every URL
@@ -57,7 +57,7 @@ const noteRoute = createRoute({
 
 function NoteRoute() {
   const { id } = noteRoute.useParams();
-  const { h } = noteRoute.useSearch();
+  const h = noteHeading(noteRoute.useSearch().h);
   return <NoteRouteScreen id={id} {...(h !== undefined ? { heading: h } : {})} />;
 }
 

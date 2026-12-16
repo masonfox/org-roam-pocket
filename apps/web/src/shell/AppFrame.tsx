@@ -11,7 +11,7 @@ import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { SyncStatus } from '../sync/status';
 import { AppShell } from './AppShell';
 import { goBack } from './history';
-import { parseLocation, type AppLocation, type NoteSearch, type Route } from './nav';
+import { noteHeading, parseLocation, type AppLocation, type NoteSearch, type Route } from './nav';
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen } from './screens/NewScreen';
 import { TodayScreen } from './screens/TodayScreen';
@@ -59,7 +59,7 @@ function useAppLocation(): AppLocation {
       const m = s.matches[s.matches.length - 1];
       let at: AppLocation | null = null;
       if (m?.routeId === '/note/$id') {
-        const { h } = m.search as NoteSearch;
+        const h = noteHeading((m.search as NoteSearch).h);
         at = { route: null, noteId: m.params.id, ...(h !== undefined ? { heading: h } : {}) };
       } else if (m?.routeId === '/') at = { route: 'today', noteId: null };
       else if (

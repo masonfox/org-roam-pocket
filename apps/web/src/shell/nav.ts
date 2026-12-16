@@ -76,18 +76,27 @@ export function parseLocation(hash: string): AppLocation {
 
 /** A note route's search (`#/note/<id>?h=<n>`). */
 export interface NoteSearch {
-  h?: number;
+  h?: number | undefined;
 }
 
 /**
- * `?h=<n>` is the 0-based heading to open at; anything but 1 to 6 digits is
- * ignored. The router also passes a search it already validated (a number).
+ * A valid heading number, or undefined: `?h=<n>` is the 0-based heading to
+ * open at; anything but 1 to 6 digits is ignored. Accepts the number a
+ * search already validated, too.
+ */
+export function noteHeading(h: unknown): number | undefined {
+  if (typeof h === 'string' && /^\d{1,6}$/u.test(h)) return Number(h);
+  if (typeof h === 'number' && Number.isInteger(h) && h >= 0 && h <= 999_999) return h;
+  return undefined;
+}
+
+/**
+ * The note route's search. An invalid `h` is cleared explicitly: the router
+ * merges this result over the raw search, so leaving it out would keep the
+ * raw string.
  */
 export function validateNoteSearch(raw: Record<string, unknown>): NoteSearch {
-  const h = raw.h;
-  if (typeof h === 'string' && /^\d{1,6}$/u.test(h)) return { h: Number(h) };
-  if (typeof h === 'number' && Number.isInteger(h) && h >= 0 && h <= 999_999) return { h };
-  return {};
+  return { h: noteHeading(raw.h) };
 }
 
 /**

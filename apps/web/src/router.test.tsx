@@ -10,7 +10,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi } from './api/client';
-import { App } from './App';
+import { App, createApp } from './App';
 import { goBack, markOpenedEntry } from './shell/history';
 import { parseLocation, SCREEN_TITLES, type AppLocation } from './shell/nav';
 import { appReady, installMatchMedia, type FakeDarkQuery } from './test-utils';
@@ -217,4 +217,43 @@ describe('Back with the router', () => {
     expect(window.location.hash).toBe('#/today');
     expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
   });
+});
+
+describe('the heading search (?h=)', () => {
+  it('an invalid h is cleared in the router match, not passed on raw', () => {
+    const { router } = createApp(api().value);
+    for (const h of ['x', '1234567', '-1', '']) {
+      const leaf = router.matchRoutes('/note/abc', { h }).at(-1)!;
+      expect(leaf.routeId).toBe('/note/$id');
+      expect((leaf.search as Record<string, unknown>).h).toBeUndefined();
+    }
+    const valid = router.matchRoutes('/note/abc', { h: '2' }).at(-1)!;
+    expect((valid.search as Record<string, unknown>).h).toBe(2);
+  });
+
+  it.each(['#/note/seeds-1?h=x', '#/note/seeds-1?h=1234567', '#/note/seeds-1'])(
+    '%s: a heading node opens scrolled to its own heading, as before',
+    async (hash) => {
+      window.history.replaceState(null, '', hash);
+      markOpenedEntry();
+      const getNote = vi.fn<NotesApi['getNote']>((id) =>
+        Promise.resolve({
+          ...noteFor(id),
+          title: 'Seeds',
+          level: 1,
+          olp: ['Sample Shed'],
+          text: '#+title: Sample Shed\n\n* Tools\n* Seeds\n:PROPERTIES:\n:ID:       seeds-1\n:END:\n* Pots\n',
+        }),
+      );
+      render(
+        <ThemeProvider>
+          <App api={{ ...api().value, getNote }} />
+        </ThemeProvider>,
+      );
+      await appReady();
+      await waitFor(() => expect(scrolledTo).toContain('Seeds'));
+      expect(scrolledTo).not.toContain('Tools');
+      expect(getNote.mock.calls.map(([id]) => id)).toEqual(['seeds-1']);
+    },
+  );
 });
