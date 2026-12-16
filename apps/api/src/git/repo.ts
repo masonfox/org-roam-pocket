@@ -464,6 +464,8 @@ export class NotesRepo {
   private blockedBy: BlockReason | null = null;
   /** A pull (or the first clone) succeeded and no later fetch proved divergence (review rounds 8, 10). */
   private pulledOnce = false;
+  /** The git directory `rev-parse --absolute-git-dir` named, once resolved (review round 10). */
+  private gitDirPath: string | null = null;
 
   constructor(o: NotesRepoOptions) {
     this.dir = o.dir;
@@ -1108,8 +1110,13 @@ export class NotesRepo {
     entries: Map<string, WorktreeEntry>;
   }> {
     // The real git directory, even when .git is a file naming another
-    // (review round 10); an error throws and so blocks.
-    const gitDir = (await this.gitOk(['rev-parse', '--absolute-git-dir'])).replace(/\r?\n$/u, '');
+    // (review round 10); an error throws and so blocks. Asked once per
+    // process: nothing moves it while the server runs.
+    this.gitDirPath ??= (await this.gitOk(['rev-parse', '--absolute-git-dir'])).replace(
+      /\r?\n$/u,
+      '',
+    );
+    const gitDir = this.gitDirPath;
     const markers = OPERATION_MARKERS.filter((m) => existsSync(join(gitDir, m)));
     const staged = await this.stagedEntries([]);
     const status = await this.gitOk([
