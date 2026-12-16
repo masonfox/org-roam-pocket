@@ -462,7 +462,7 @@ export class NotesRepo {
    * git operation (review rounds 7 and 9); null when the checkout matched HEAD.
    */
   private blockedBy: BlockReason | null = null;
-  /** A pull (or the first clone) succeeded since this repo was made (review round 8). */
+  /** A pull (or the first clone) succeeded and no later fetch proved divergence (review rounds 8, 10). */
   private pulledOnce = false;
 
   constructor(o: NotesRepoOptions) {
@@ -490,7 +490,8 @@ export class NotesRepo {
   /**
    * True once a pull, or the first clone, succeeded since this repo was made:
    * until then the clone may lack a create the remote confirmed before a
-   * restart, and /healthz answers 503 (review round 8).
+   * restart, and /healthz answers 503 (review round 8). False again once a
+   * later read-only fetch proves the clone diverged (review round 10).
    */
   get pulled(): boolean {
     return this.pulledOnce;
@@ -1541,8 +1542,11 @@ export class NotesRepo {
     if (!this.canPush && (await this.unpushedCount()) > 0) {
       // Read-only: neither rebase nor push local commits; keep them as they
       // are. Pulled only when HEAD already has every remote commit: a
-      // divergent clone lacks what the remote has (review round 9).
-      if ((await this.ancestry(this.remoteRef, 'HEAD')) === 'present') this.pulledOnce = true;
+      // divergent clone lacks what the remote has (review round 9), and a
+      // successful fetch proving divergence drops readiness until a later
+      // integration and refresh (review round 10; unknown leaves it).
+      const has = await this.ancestry(this.remoteRef, 'HEAD');
+      if (has !== 'unknown') this.pulledOnce = has === 'present';
       const error = this.fail('read-only');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }

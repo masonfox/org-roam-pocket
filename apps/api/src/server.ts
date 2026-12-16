@@ -211,8 +211,9 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
         index.rebuild(head, files, performance.now() - t0);
       }
       // Ready only once the index describes HEAD after a pull (review round 9):
-      // on the queue, so that pull came before this HEAD was read.
-      if (repo.pulled) index.pulledAndIndexed = true;
+      // on the queue, so that pull came before this HEAD was read. A pull
+      // since undone (proven divergence, review round 10) clears it.
+      index.pulledAndIndexed = repo.pulled;
     } catch (err) {
       index.stale = true;
       throw err;

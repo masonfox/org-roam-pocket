@@ -2475,15 +2475,33 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(res.json()).toMatchObject({ error: 'not pulled since the server started' });
     });
 
-    it('read-only, a local commit on top of every remote commit: ready (control)', async () => {
+    it('read-only, a local commit on top of every remote commit: ready (control); a later fetch proving divergence drops it (review round 10)', async () => {
       await start();
       const idea = join(r.appDir, 'permanent', 'sample_idea.org');
       writeFileSync(idea, `${readFileSync(idea, 'utf8')}A local line.\n`);
       await git(r.appDir, ['commit', '--quiet', '-am', 'local'], APP_AUTHOR);
       await restart(undefined, undefined, WRITES_OFF);
+      const local = await repo.head();
       const res = await health();
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ ok: true, rev: await repo.head(), unpushed: 1 });
+      expect(res.json()).toMatchObject({ ok: true, rev: local, unpushed: 1 });
+      // A network failure alone leaves readiness as it was.
+      await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+      expect((await app.inject({ method: 'POST', url: '/api/sync' })).statusCode).toBe(502);
+      expect((await health()).statusCode).toBe(200);
+      await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+      // A desktop pushes a commit HEAD lacks; a successful fetch proves divergence.
+      const remote = await r.emacs.commit(
+        'permanent/other_note.org',
+        '#+title: Other Note\n\nA plain line.\n',
+      );
+      await app.inject({ method: 'POST', url: '/api/sync' });
+      expect(await git(r.appDir, ['rev-parse', `origin/${BRANCH}`])).toBe(remote);
+      expect(await repo.head()).toBe(local);
+      expect(repo.pulled).toBe(false);
+      const diverged = await health();
+      expect(diverged.statusCode).toBe(503);
+      expect(diverged.json()).toMatchObject({ ok: false });
     });
   });
 });
