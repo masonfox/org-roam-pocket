@@ -84,6 +84,22 @@ export function isRetryablePushFailure(output: string): boolean {
   return /cannot lock ref|failed to update ref|but expected/i.test(output);
 }
 
+/**
+ * The status line `git push --porcelain` printed on stdout for the ref `dst`
+ * (`<flag>\t<src>:<dst>\t<summary>`), or null when there is none. Remote hook
+ * output goes to stderr with a `remote:` prefix and is never read here.
+ */
+export function porcelainRefStatus(
+  stdout: string,
+  dst: string,
+): { flag: string; summary: string } | null {
+  for (const line of stdout.split('\n')) {
+    const m = /^([ +\-*!=])\t[^\t]*:([^\t]+)\t(.*)$/.exec(line.replace(/\r$/, ''));
+    if (m?.[1] !== undefined && m[2] === dst) return { flag: m[1], summary: m[3] ?? '' };
+  }
+  return null;
+}
+
 /** What the other side of a conflict looked like, for the conflict view. */
 export interface ConflictInput {
   /** File path relative to the notes root. */
@@ -137,8 +153,7 @@ export interface OtherConflicts {
 }
 
 /** One push's result; `thrown` when git could not be run at all (a create's push only). */
-type PushOutcome =
-  { ok: true } | { ok: false; retryable: boolean; cause: FailureCause; thrown?: unknown };
+type PushOutcome = { ok: true } | { ok: false; retryable: boolean; cause: FailureCause };
 
 /** A conflict captured while bringing the local branch on top of the remote. */
 interface PulledConflict {
@@ -158,28 +173,42 @@ export type SyncResult =
  * What a note creation came to (task 8.3). A create is all or nothing when it
  * is answered: only `created` wrote anything, and it is pushed; a create is
  * never left unpushed. `uncertain` alone cannot say which: the push failed
- * without a clear refusal and the remote could not be checked afterwards.
+ * without a refusal git reported for the branch, and the remote was not
+ * shown to have it. A throw (CreateNotSentError) means nothing was sent.
  * Every answer carries the conflicts its pulls recorded for earlier unpushed
  * saves, whether or not the create wrote anything.
  */
-export type CreateResult = (
-  | { status: 'created'; rev: string }
-  /** Every push was rejected (the remote kept moving): the create was dropped. */
-  | { status: 'busy' }
-  /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
-  | { status: 'exists'; path: string }
-  /** The second file's edit cannot be applied to its latest text (task 8.4). */
-  | { status: 'source-changed' }
-  /** The fetch failed: the duplicate check cannot see the latest remote, so nothing is created. */
-  | { status: 'unreachable'; cause: FailureCause; message: string }
+export type CreateResult =
   /**
-   * The push failed without a clear refusal (a time limit, a lost answer) and
-   * the fetch to check whether the remote took it failed too. If it did, the
-   * next sync brings it; the local branch never has it before then.
+   * The remote has the create. `local`: the clone fast-forwarded to it; when
+   * not (a held index.lock), `files` are its texts, for the index to serve
+   * at `rev` until the next save or sync catches up.
    */
-  | { status: 'uncertain'; cause: FailureCause; message: string }
-) &
-  OtherConflicts;
+  (
+    | { status: 'created'; rev: string; local: true }
+    | { status: 'created'; rev: string; local: false; files: { path: string; text: string }[] }
+    /** Every push was rejected (the remote kept moving): the create was dropped. */
+    | { status: 'busy' }
+    /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
+    | { status: 'exists'; path: string }
+    /** The second file's edit cannot be applied to its latest text (task 8.4). */
+    | { status: 'source-changed' }
+    /**
+     * Nothing written: the first fetch failed (the duplicate check cannot see
+     * the latest remote), or git reported the branch refused (`!`, not a
+     * non-fast-forward) for the push.
+     */
+    | { status: 'unreachable'; cause: FailureCause; message: string }
+    /**
+     * The push failed without a refusal git reported for the branch (a time
+     * limit, a lost connection, an unexpected exit, a thrown subprocess), and
+     * the remote was not shown to have the commit: the check failed, or said
+     * absent while the remote may still be taking it. If it lands, the next
+     * sync brings it; the local branch never has it before then.
+     */
+    | { status: 'uncertain'; cause: FailureCause; message: string }
+  ) &
+    OtherConflicts;
 
 /**
  * A second file changed in the creation's commit (task 8.4: the source note
@@ -230,6 +259,14 @@ export class GitError extends Error {
   }
   get failure(): FailureCause {
     return classifyFailure(this.result.stderr);
+  }
+}
+
+/** A create failed before its push was sent: nothing was written. `cause` is the error. */
+export class CreateNotSentError extends Error {
+  constructor(override readonly cause: unknown) {
+    super('the create failed before anything was sent');
+    this.name = 'CreateNotSentError';
   }
 }
 
@@ -475,7 +512,15 @@ export class NotesRepo {
       if (opts.also.path === path)
         throw new PathError('the new note and the edited note are one file');
     }
-    return this.queue.run(() => this.createLocked(path, text, opts));
+    // Everything that can throw runs before the push is sent (the push and
+    // what follows catch their own errors), so a throw means nothing was
+    // written: it is answered as such (open item 25).
+    return this.queue.run(() =>
+      this.createLocked(path, text, opts).catch((err: unknown) => {
+        if (err instanceof PathError || err instanceof SaveError) throw err;
+        throw new CreateNotSentError(err);
+      }),
+    );
   }
 
   /** The path at HEAD that equals `path` ignoring case, or null. */
@@ -552,48 +597,35 @@ export class NotesRepo {
       }
       // The create commit is built beside the branch (a temporary index, no
       // work tree change) and pushed by its ID: the local branch and the work
-      // tree only take it once the remote has it. Whatever fails or throws
-      // before that, a later save or sync cannot publish or replay it.
+      // tree only take it once the remote is known to have it.
       const sha = await this.createCommit(files, opts);
-      let pushed: PushOutcome;
-      try {
-        pushed = await this.pushOnce(attempt, sha);
-      } catch (err) {
-        pushed = { ok: false, retryable: false, cause: 'unknown', thrown: err };
-      }
-      if (pushed.ok) return { status: 'created', rev: await this.takeCreated(sha), ...others() };
-      if (pushed.retryable) {
-        // The remote said no (a non-fast-forward or a lock): certainly not written.
-        if (attempt < this.pushRetries) continue; // start over on the new remote
-        this.fail(pushed.cause);
+      await this.beforePushChecks(attempt);
+      // From here on nothing throws (see create), and "nothing written" is
+      // answered only for a refusal git reports for the branch (open item 25).
+      const sent = await this.pushCommit(sha);
+      if (sent.kind === 'accepted') return await this.created(sha, files, others());
+      if (sent.kind === 'refused') {
+        if (sent.retryable && attempt < this.pushRetries) continue; // start over on the new remote
+        this.fail('rejected');
         // Leave the clone on the latest remote, as a refused create would.
-        if (!(await this.fetch())) {
-          otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
-          this.lastPullAt = this.now();
-        }
-        return { status: 'busy', ...others() };
+        await this.catchUp(otherIds);
+        return sent.retryable
+          ? { status: 'busy', ...others() }
+          : {
+              status: 'unreachable',
+              cause: 'rejected',
+              message: CAUSE_MESSAGES.rejected,
+              ...others(),
+            };
       }
-      // Any other failure, a time limit or a thrown push: the remote may have
-      // taken the commit and only the answer was lost. Look before answering.
-      const verifyError = await this.fetch();
-      if (verifyError) {
-        return {
-          status: 'uncertain',
-          cause: verifyError.cause,
-          message: verifyError.message,
-          ...others(),
-        };
+      // Anything else (a time limit, a lost connection, an unexpected exit, a
+      // thrown subprocess): the remote may have the commit, or may still be
+      // taking it. Only a positive check proves anything.
+      if ((await this.remoteHasAfterFetch(sha)) === 'present') {
+        return await this.created(sha, files, others());
       }
-      otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
-      this.lastPullAt = this.now();
-      if (await this.remoteHas(sha)) {
-        this.lastPushAt = this.now();
-        this.lastError = null;
-        return { status: 'created', rev: await this.head(), ...others() };
-      }
-      if ('thrown' in pushed) throw pushed.thrown;
-      const error = this.fail(pushed.cause);
-      return { status: 'unreachable', cause: error.cause, message: error.message, ...others() };
+      const error = this.fail(sent.cause);
+      return { status: 'uncertain', cause: error.cause, message: error.message, ...others() };
     }
   }
 
@@ -644,24 +676,113 @@ export class NotesRepo {
         )
       ).trim();
     } finally {
-      await rm(indexFile, { force: true }).catch(() => undefined);
+      await this.removeTempIndex(indexFile).catch(() => undefined);
     }
   }
 
-  /** True when the fetched remote branch contains `sha`. */
-  private async remoteHas(sha: string): Promise<boolean> {
-    const r = await this.git(['merge-base', '--is-ancestor', sha, this.remoteRef]);
-    return r.code === 0;
+  /** The read-only guard and the test hook: before anything is sent. */
+  private async beforePushChecks(attempt: number): Promise<void> {
+    // Defense in depth: read-only mode never pushes, whoever the caller is.
+    if (!this.canPush) throw new Error('push refused: writes are disabled');
+    await this.hooks.beforePush?.(attempt);
   }
 
   /**
-   * Moves the local branch and the work tree to a create commit the remote
-   * has accepted. If that fails (a held index.lock), the create still stands:
-   * the remote has it and the next save or sync fast-forwards to it.
+   * Pushes a create commit and classifies the result by git's porcelain ref
+   * status for the branch only (never by diagnostic text, which a remote
+   * hook can print): exit 0 accepted; a `!` line for the branch refused
+   * (retryable when the remote moved or the ref was locked); anything else,
+   * a throw included, ambiguous.
    */
-  private async takeCreated(sha: string): Promise<string> {
-    const r = await this.git(['merge', '--ff-only', '--quiet', sha]).catch(() => null);
-    return r?.code === 0 ? await this.head() : sha;
+  private async pushCommit(
+    sha: string,
+  ): Promise<
+    | { kind: 'accepted' }
+    | { kind: 'refused'; retryable: boolean }
+    | { kind: 'ambiguous'; cause: FailureCause }
+  > {
+    let r: GitResult;
+    try {
+      r = await this.push(sha);
+    } catch {
+      return { kind: 'ambiguous', cause: 'unknown' };
+    }
+    if (r.code === 0) {
+      this.lastPushAt = this.now();
+      this.lastError = null;
+      return { kind: 'accepted' };
+    }
+    const status = porcelainRefStatus(r.stdout, `refs/heads/${this.branch}`);
+    if (status?.flag === '!') {
+      return {
+        kind: 'refused',
+        retryable:
+          /^\[rejected\]/.test(status.summary) ||
+          /^\[remote rejected\] \((?:cannot lock ref|failed to update ref)/.test(status.summary),
+      };
+    }
+    return { kind: 'ambiguous', cause: classifyFailure(r.stderr) };
+  }
+
+  /**
+   * After an ambiguous push: fetch, then check whether the fetched remote
+   * branch contains `sha`, before any local integration. `merge-base
+   * --is-ancestor` exit 0 is present, 1 absent; any other exit, a failed
+   * fetch or a throw is unknown.
+   */
+  private async remoteHasAfterFetch(sha: string): Promise<'present' | 'absent' | 'unknown'> {
+    try {
+      if (await this.fetch()) return 'unknown';
+      this.lastPullAt = this.now();
+      const r = await this.git(['merge-base', '--is-ancestor', sha, this.remoteRef]);
+      return r.code === 0 ? 'present' : r.code === 1 ? 'absent' : 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  /**
+   * The answer for a create the remote is known to have. The local branch
+   * and work tree fast-forward to it when they can; when they cannot (a held
+   * index.lock), the create still stands, the answer carries the files so
+   * the index can serve them at `rev`, and the next save or sync catches up.
+   */
+  private async created(
+    sha: string,
+    files: readonly { path: string; text: string }[],
+    others: OtherConflicts,
+  ): Promise<CreateResult> {
+    this.lastPushAt = this.now();
+    this.lastError = null;
+    const local = await this.git(['merge', '--ff-only', '--quiet', sha]).then(
+      (r) => r.code === 0,
+      () => false,
+    );
+    return local
+      ? { status: 'created', rev: sha, local: true, ...others }
+      : { status: 'created', rev: sha, local: false, files: [...files], ...others };
+  }
+
+  /** Best effort after a definite refusal: the clone on the latest remote. */
+  private async catchUp(otherIds: string[]): Promise<void> {
+    try {
+      if (await this.fetch()) return;
+      otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
+      this.lastPullAt = this.now();
+    } catch {
+      // The refusal stands; the next sync catches up.
+    }
+  }
+
+  /** Removes a create's temporary index file (a method, so a test can make it fail). */
+  protected async removeTempIndex(file: string): Promise<void> {
+    await rm(file, { force: true });
+  }
+
+  /** True when `ancestor` is `rev` or one of its ancestors (false on any error). */
+  async contains(rev: string, ancestor: string): Promise<boolean> {
+    const r = await this.git(['merge-base', '--is-ancestor', ancestor, rev]).catch(() => null);
+    return r?.code === 0;
   }
 
   /**
@@ -880,15 +1001,13 @@ export class NotesRepo {
   }
 
   /**
-   * One fast-forward push of HEAD (or `src`), shared by saves, syncs and creates:
-   * the read-only guard, the test hook, the success bookkeeping and whether
-   * the failure is a rejection worth a fetch and another try.
+   * One fast-forward push of HEAD for saves and syncs: the read-only guard,
+   * the test hook, the success bookkeeping and whether the failure is a
+   * rejection worth a fetch and another try. (Creates use pushCommit.)
    */
-  private async pushOnce(attempt: number, src?: string): Promise<PushOutcome> {
-    // Defense in depth: read-only mode never pushes, whoever the caller is.
-    if (!this.canPush) throw new Error('push refused: writes are disabled');
-    await this.hooks.beforePush?.(attempt);
-    const r = await this.push(src);
+  private async pushOnce(attempt: number): Promise<PushOutcome> {
+    await this.beforePushChecks(attempt);
+    const r = await this.push();
     if (r.code === 0) {
       this.lastPushAt = this.now();
       this.lastError = null;

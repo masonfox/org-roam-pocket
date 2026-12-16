@@ -700,25 +700,25 @@ describe('a create is never on the local branch before the remote has it (review
     });
   };
 
-  it('plain create, the push throws: 500, HEAD, tree and remote unchanged, nothing replayed later', async () => {
+  it('plain create, the push throws: 504 uncertain, HEAD, tree and remote unchanged, nothing replayed later', async () => {
     const baseRev = await withSource();
     const spy = throwOnce();
     const res = await create({ kind: 'note', title: 'Garden Plan' });
     spy.mockRestore();
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(504);
     await untouched(baseRev, 'permanent/garden_plan.org');
   });
 
-  it('roam create, the push throws: the source is untouched and never published alone', async () => {
+  it('roam create, the push throws (504): the source is untouched and never published alone', async () => {
     const baseRev = await withSource();
     const spy = throwOnce();
     const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
     spy.mockRestore();
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(504);
     await untouched(baseRev, 'permanent/worm_bin.org');
   });
 
-  it('the push hook throws (before git runs): the same', async () => {
+  it('the push hook throws (before git runs): 500 not-created, nothing sent', async () => {
     let left = 1;
     const baseRev = await withSource({
       hooks: {
@@ -729,20 +729,24 @@ describe('a create is never on the local branch before the remote has it (review
     });
     const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
     expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({
+      error: 'not-created',
+      message: 'Could not create the note. Nothing was created.',
+    });
     await untouched(baseRev, 'permanent/worm_bin.org');
   });
 
-  it('a push failure that is no rejection, fetch still working: 502, nothing left to replay (tests-4)', async () => {
+  it('a push failure git reports no ref status for, fetch still working: 504 uncertain, nothing left to replay (tests-4)', async () => {
     const baseRev = await withSource();
     await git(r.appDir, ['remote', 'set-url', '--push', 'origin', join(r.root, 'missing.git')]);
     const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
-    expect(res.statusCode).toBe(502);
-    expect(res.json()).toMatchObject({ error: 'unreachable' });
+    expect(res.statusCode).toBe(504);
+    expect(res.json()).toMatchObject({ error: 'uncertain' });
     await git(r.appDir, ['config', '--unset', 'remote.origin.pushurl']);
     await untouched(baseRev, 'permanent/worm_bin.org');
   });
 
-  it('the same while the rollback git command fails (index.lock held): nothing published later', async () => {
+  it('the same (504) while the rollback git command fails (index.lock held): nothing published later', async () => {
     const baseRev = await withSource();
     await git(r.appDir, ['remote', 'set-url', '--push', 'origin', join(r.root, 'missing.git')]);
     const spy = gitSpy((args) =>
@@ -756,12 +760,12 @@ describe('a create is never on the local branch before the remote has it (review
     );
     const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
     spy.mockRestore();
-    expect(res.statusCode).toBe(502);
+    expect(res.statusCode).toBe(504);
     await git(r.appDir, ['config', '--unset', 'remote.origin.pushurl']);
     await untouched(baseRev, 'permanent/worm_bin.org');
   });
 
-  it('building the commit fails: 500, and the clone is as before', async () => {
+  it('building the commit fails: 500 not-created, and the clone is as before', async () => {
     const baseRev = await withSource();
     const spy = gitSpy((args) =>
       args[0] === 'commit-tree' ? { code: 128, stdout: '', stderr: 'fatal: test' } : undefined,
@@ -769,6 +773,7 @@ describe('a create is never on the local branch before the remote has it (review
     const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
     spy.mockRestore();
     expect(res.statusCode).toBe(500);
+    expect(res.json()).toMatchObject({ error: 'not-created' });
     await untouched(baseRev, 'permanent/worm_bin.org');
   });
 
@@ -849,5 +854,134 @@ describe('a push whose answer was lost (review L)', () => {
     const head = await remoteHead(r);
     expect(await repo.head()).toBe(head);
     expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
+  });
+});
+
+describe('a create answers "nothing written" only when git says the branch refused it (review P)', () => {
+  const TIMED_OUT: GitResult = { code: -1, stdout: '', stderr: 'git timed out' };
+  /** The real push runs and lands; its answer is replaced by `lost`. */
+  const lostAnswer =
+    (lost: (real: GitResult) => GitResult = () => TIMED_OUT) =>
+    (args: readonly string[], real: () => Promise<GitResult>) =>
+      args[0] === 'push' ? real().then(lost) : undefined;
+
+  async function landed() {
+    const head = await remoteHead(r);
+    expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
+    return head;
+  }
+
+  it('(a) the answer is lost and every local merge fails (index.lock): 201, the remote has it', async () => {
+    await start();
+    let pushed = false;
+    const spy = gitSpy((args, real) => {
+      if (args[0] === 'push') {
+        pushed = true;
+        return real().then(() => TIMED_OUT);
+      }
+      // After the push, every merge in the clone fails.
+      return args[0] === 'merge' && pushed
+        ? { code: 128, stdout: '', stderr: 'fatal: Unable to create .git/index.lock: File exists.' }
+        : undefined;
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    const head = await landed();
+    expect(res.json().rev).toBe(head);
+  });
+
+  for (const [name, fake] of [
+    ['exits 128', () => ({ code: 128, stdout: '', stderr: 'fatal: test' })],
+    [
+      'throws',
+      () => {
+        throw new Error('spawn git EAGAIN (test)');
+      },
+    ],
+  ] as const) {
+    it(`(b) the answer is lost and the ancestry check ${name}: 504 uncertain, never "nothing written"`, async () => {
+      await start();
+      const lost = lostAnswer();
+      const spy = gitSpy((args, real) =>
+        args[0] === 'merge-base' && args[1] === '--is-ancestor' ? fake() : lost(args, real),
+      );
+      const res = await create({ kind: 'note', title: 'Garden Plan' });
+      spy.mockRestore();
+      expect(res.statusCode).toBe(504);
+      expect(res.json()).toMatchObject({ error: 'uncertain' });
+      await landed();
+    });
+  }
+
+  it("(c) the answer is lost and the check's fetch throws: 504 uncertain", async () => {
+    await start();
+    let pushed = false;
+    const spy = gitSpy((args, real) => {
+      if (args[0] === 'push') {
+        pushed = true;
+        return real().then(() => TIMED_OUT);
+      }
+      if (args[0] === 'fetch' && pushed) throw new Error('spawn git EAGAIN (test)');
+      return undefined;
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(504);
+    await landed();
+  });
+
+  it('(d) the remote updates the branch only after the check fetched: 504 uncertain, the next sync brings it', async () => {
+    await start();
+    const baseRev = await repo.head();
+    let late: (() => Promise<GitResult>) | null = null;
+    const spy = gitSpy((args, real) => {
+      if (args[0] === 'push') {
+        // The push is killed by the time limit while the remote still works on it.
+        late = real;
+        return TIMED_OUT;
+      }
+      if (args[0] === 'fetch' && late) {
+        const finish = late;
+        late = null;
+        // The check sees the old tip; then the remote finishes updating the branch.
+        return real().then(async (fetched) => {
+          const tracking = (await git(r.appDir, ['rev-parse', `origin/${BRANCH}`])).trim();
+          await finish();
+          // A killed push never updates the clone's remote-tracking ref.
+          await git(r.appDir, ['update-ref', `refs/remotes/origin/${BRANCH}`, tracking]);
+          return fetched;
+        });
+      }
+      return undefined;
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(504);
+    expect(res.json().message).not.toMatch(/Nothing was created/u);
+    expect(await repo.head()).toBe(baseRev);
+    const head = await landed();
+    expect((await repo.sync()).status).toBe('synced');
+    expect(await repo.head()).toBe(head);
+  });
+
+  it('(e) rejection-like text from a remote hook on an accepted push: 201, never a retry or a duplicate', async () => {
+    await start();
+    const spy = gitSpy(
+      lostAnswer((real) => ({
+        code: 1,
+        stdout: real.stdout,
+        stderr:
+          'remote: ! [rejected] main -> main (non-fast-forward)\n' +
+          'remote: hint: Updates were rejected; fetch first\n' +
+          real.stderr,
+      })),
+    );
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    const head = await landed();
+    expect(res.json().rev).toBe(head);
+    expect(await repo.head()).toBe(head);
   });
 });

@@ -40,16 +40,18 @@
  *   The server generates the ID (UUID v4). One commit `#pocket: UPDATE <file>[, <source>]`,
  *   pushed fast-forward only, under the same git queue as saves.
  *   201 { status: 'created', id, title, path, rev }: written and pushed. A create is
- *       never left unpushed: anything else but 504 wrote nothing.
+ *       never left unpushed: every 4xx, 502, 503 and the 500 `not-created` wrote nothing.
  *   409 { error: 'exists', path, existing: { id, title, path } | null }: nothing written
  *       (checked after pulling the latest remote, file names compared ignoring case).
  *   409 { error: 'source-changed' }: the roam link could not be rewritten in the latest
  *       source text (moved, or overlapping changes): nothing written.
- *   502 { error: 'unreachable', cause, message }: the fetch or push failed, nothing written
- *       (after a push failure the remote was checked and does not have the create).
- *   504 { error: 'uncertain', cause, message }: the push failed without a clear refusal (a time
- *       limit, a lost answer) and the remote could not be checked: the create may be on the
- *       remote, and the next sync brings it if so. Never on the local branch before then.
+ *   502 { error: 'unreachable', cause, message }: nothing written: the first fetch failed, or git
+ *       reported the branch refused for the push (porcelain `!`, not a non-fast-forward).
+ *   500 { error: 'not-created', message }: an error before the push was sent; nothing written.
+ *   504 { error: 'uncertain', cause, message }: any other push failure (a time limit, a lost
+ *       connection, an unexpected exit, a thrown subprocess) and the remote was not shown to
+ *       have the create: it may be there, and the next sync brings it if so. Never on the local
+ *       branch before then. Any other 5xx (an unexpected error) is just as unsure to the client.
  *   503 { error: 'busy', message }: every push was rejected (the remote kept changing), nothing
  *       written.
  *   400 invalid kind, title (message says why) or time; 403 writes disabled; 404 unknown source.
@@ -66,7 +68,14 @@ import {
 } from '@org-roam-pocket/org';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { WriteAccess } from './config';
-import { GitError, NotesRepo, PathError, SaveError, type CreateAlso } from './git/repo';
+import {
+  CreateNotSentError,
+  GitError,
+  NotesRepo,
+  PathError,
+  SaveError,
+  type CreateAlso,
+} from './git/repo';
 import { ServedIndex } from './notes';
 import { registerSearch } from './search/route';
 
@@ -160,9 +169,12 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
 export const CREATE_BUSY =
   'The notes repository kept changing while creating. Nothing was created. Try again.';
 
-/** The push failed without a clear refusal and the remote could not be checked (open item 25). */
+/** The push failed without a refusal git reported, and the remote was not shown to have it (open item 25). */
 export const CREATE_UNCERTAIN =
   'Could not confirm whether the note was created. If it was, it appears after the next sync.';
+
+/** The create failed before anything was sent (open item 25). */
+export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { repo, index, writes } = deps;
@@ -282,7 +294,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
         switch (res.status) {
           case 'created':
-            return reply.code(201).send({ ...res, ...created });
+            return reply.code(201).send({
+              status: 'created',
+              rev: res.rev,
+              ...created,
+              ...others,
+            });
           case 'busy':
             return reply.code(503).send({ error: 'busy', message: CREATE_BUSY, ...others });
           case 'exists': {
@@ -311,6 +328,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {
           return reply.code(400).send({ error: err.message });
+        }
+        if (err instanceof CreateNotSentError) {
+          req.log.error({ err: err.cause }, 'create failed before sending');
+          return reply.code(500).send({ error: 'not-created', message: CREATE_NOT_SENT });
         }
         throw err;
       }
