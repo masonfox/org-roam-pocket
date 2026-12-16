@@ -45,6 +45,13 @@ export function readNotes(root: string): SourceFile[] {
   return out;
 }
 
+/** A confirmed create: its commit, that commit's parent, and its files. */
+export interface PendingCreate {
+  rev: string;
+  parent: string;
+  files: SourceFile[];
+}
+
 export interface IndexNode extends RoamNode {
   type: NoteType;
 }
@@ -68,6 +75,26 @@ export class ServedIndex {
   /** What the last rebuild did to the full-text store (null without one). */
   ftsResult: SyncResult | null = null;
 
+  /**
+   * A create the remote has confirmed but the clone may not have yet
+   * (review W): served from its own files at its commit until a refresh
+   * finds HEAD containing it. `overlaid`: the paths the current build
+   * took from it (read at `pending.rev`, not at `rev`).
+   */
+  pending: PendingCreate | null = null;
+  overlaid: ReadonlySet<string> = new Set();
+
+  /** True when a confirmed create's new note is not in the current build. */
+  get pendingMissing(): boolean {
+    const note = this.pending?.files[0];
+    return note !== undefined && !this.overlaid.has(note.path);
+  }
+
+  /** The commit a node's file text is read at: the pending create's for overlaid files. */
+  revOf(file: string): string | null {
+    return this.pending && this.overlaid.has(file) ? this.pending.rev : this.rev;
+  }
+
   /** `fts`: the full-text store kept in step with this index (`/api/search` is 503 without one). */
   constructor(
     private readonly root: string,
@@ -81,6 +108,7 @@ export class ServedIndex {
    */
   rebuild(rev: string | null, now = new Date(), overlay: readonly SourceFile[] = []): void {
     const t0 = performance.now();
+    this.overlaid = new Set(overlay.map((f) => f.path));
     const files = readNotes(this.root);
     for (const f of overlay) {
       const at = files.findIndex((g) => g.path === f.path);

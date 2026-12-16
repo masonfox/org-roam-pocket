@@ -378,3 +378,39 @@ describe('a confirmed create the clone could not take yet (review Q)', () => {
     }
   });
 });
+
+describe('the index rebuild after a create fails once (review W)', () => {
+  it('the new note still opens in Edit with its text', async () => {
+    const { ServedIndex } = await import('../../api/src/notes');
+    const real = ServedIndex.prototype.rebuild;
+    // Armed by the push: the first rebuild after it throws.
+    let armed = false;
+    const hooks = (fx.repo as unknown as { hooks: { beforePush?: () => Promise<void> } }).hooks;
+    hooks.beforePush = async () => {
+      armed = true;
+    };
+    let thrown = false;
+    const spy = vi.spyOn(ServedIndex.prototype, 'rebuild').mockImplementation(function (
+      this: InstanceType<typeof ServedIndex>,
+      ...a: Parameters<typeof real>
+    ) {
+      if (!thrown && armed) {
+        thrown = true;
+        throw new Error('disk error (test)');
+      }
+      return real.apply(this, a);
+    });
+    try {
+      const t = tracked();
+      await openApp('#/new/note?title=Sample+Pea+Netting', t.api);
+      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await t.created();
+      const view = await editorView();
+      expect(thrown).toBe(true);
+      expect(view.state.doc.toString()).toBe(fileOnRemote('permanent/sample_pea_netting.org'));
+    } finally {
+      spy.mockRestore();
+      delete hooks.beforePush;
+    }
+  });
+});

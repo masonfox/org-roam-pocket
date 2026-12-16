@@ -202,39 +202,38 @@ export type SyncResult =
  * Every answer carries the conflicts its pulls recorded for earlier unpushed
  * saves, whether or not the create wrote anything.
  */
-export type CreateResult =
+export type CreateResult = /**
+ * The remote has the create: commit `rev` on `parent`, with `files` (the
+ * new note, and the rewritten source). The clone fast-forwards to it when
+ * it can; until it has (a held index.lock, a failed save's local commit),
+ * the index serves `files` at `rev` (review W).
+ */
+(
+  | { status: 'created'; rev: string; parent: string; files: { path: string; text: string }[] }
+  /** Every push was rejected (the remote kept moving): the create was dropped. */
+  | { status: 'busy' }
+  /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
+  | { status: 'exists'; path: string }
+  /** The clone's ignore rules exclude the new note's path: nothing written. */
+  | { status: 'ignored'; path: string }
+  /** The second file's edit cannot be applied to its latest text (task 8.4). */
+  | { status: 'source-changed' }
   /**
-   * The remote has the create. `local`: the clone fast-forwarded to it; when
-   * not (a held index.lock), `files` are its texts, for the index to serve
-   * at `rev` until the next save or sync catches up.
+   * Nothing written: the first fetch failed (the duplicate check cannot see
+   * the latest remote), or git reported the branch refused (`!`, not a
+   * non-fast-forward) for the push.
    */
-  (
-    | { status: 'created'; rev: string; local: true }
-    | { status: 'created'; rev: string; local: false; files: { path: string; text: string }[] }
-    /** Every push was rejected (the remote kept moving): the create was dropped. */
-    | { status: 'busy' }
-    /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
-    | { status: 'exists'; path: string }
-    /** The clone's ignore rules exclude the new note's path: nothing written. */
-    | { status: 'ignored'; path: string }
-    /** The second file's edit cannot be applied to its latest text (task 8.4). */
-    | { status: 'source-changed' }
-    /**
-     * Nothing written: the first fetch failed (the duplicate check cannot see
-     * the latest remote), or git reported the branch refused (`!`, not a
-     * non-fast-forward) for the push.
-     */
-    | { status: 'unreachable'; cause: FailureCause; message: string }
-    /**
-     * The push failed without a refusal git reported for the branch (a time
-     * limit, a lost connection, an unexpected exit, a thrown subprocess), and
-     * the remote was not shown to have the commit: the check failed, or said
-     * absent while the remote may still be taking it. If it lands, the next
-     * sync brings it; the local branch never has it before then.
-     */
-    | { status: 'uncertain'; cause: FailureCause; message: string }
-  ) &
-    OtherConflicts;
+  | { status: 'unreachable'; cause: FailureCause; message: string }
+  /**
+   * The push failed without a refusal git reported for the branch (a time
+   * limit, a lost connection, an unexpected exit, a thrown subprocess), and
+   * the remote was not shown to have the commit: the check failed, or said
+   * absent while the remote may still be taking it. If it lands, the next
+   * sync brings it; the local branch never has it before then.
+   */
+  | { status: 'uncertain'; cause: FailureCause; message: string }
+) &
+  OtherConflicts;
 
 /**
  * A second file changed in the creation's commit (task 8.4: the source note
@@ -666,7 +665,7 @@ export class NotesRepo {
       );
       if ('result' in ready) return ready.result;
       // Sent: never a no-write answer unless git reported the branch refused.
-      const settled = await this.sendCreate(ready.sha, ready.files, attempt, otherIds);
+      const settled = await this.sendCreate(ready, attempt, otherIds);
       if (settled !== 'retry') return settled;
     }
   }
@@ -679,11 +678,18 @@ export class NotesRepo {
    * survives them all (review V).
    */
   private async sendCreate(
-    sha: string,
-    files: { path: string; text: string }[],
+    commit: { sha: string; files: { path: string; text: string }[]; parent: string },
     attempt: number,
     otherIds: string[],
   ): Promise<CreateResult | 'retry'> {
+    const { sha, files, parent } = commit;
+    const confirmed = (): CreateResult => ({
+      status: 'created',
+      rev: sha,
+      parent,
+      files,
+      ...others(),
+    });
     const others = (): OtherConflicts =>
       otherIds.length > 0 ? { otherConflictIds: [...otherIds] } : {};
     let sent: Awaited<ReturnType<NotesRepo['pushCommit']>> = {
@@ -704,14 +710,17 @@ export class NotesRepo {
       // report, a thrown subprocess): the remote may have the commit, or may
       // still be taking it. Only a positive check proves anything.
       present = sent.kind === 'accepted' || (await this.remoteHasAfterFetch(sha)) === 'present';
-      if (present) return await this.created(sha, files, others());
+      if (present) {
+        await this.takeCreated(sha);
+        return confirmed();
+      }
       const error = this.fail(sent.kind === 'ambiguous' ? sent.cause : 'unknown');
       return { status: 'uncertain', cause: error.cause, message: error.message, ...others() };
     } catch {
       // Something threw after the push was sent.
       if (sent.kind === 'refused') return refusedAnswer(sent.retryable, others());
       if (!present) present = (await this.remoteHasAfterFetch(sha)) === 'present';
-      if (present) return { status: 'created', rev: sha, local: false, files, ...others() };
+      if (present) return confirmed();
       return {
         status: 'uncertain',
         cause: 'unknown',
@@ -830,36 +839,26 @@ export class NotesRepo {
     try {
       if (await this.fetch()) return 'unknown';
       this.lastPullAt = this.stamp() ?? this.lastPullAt;
-      const r = await this.git(['merge-base', '--is-ancestor', sha, this.remoteRef]);
-      return r.code === 0 ? 'present' : r.code === 1 ? 'absent' : 'unknown';
+      return await this.ancestry(sha, this.remoteRef);
     } catch {
       return 'unknown';
     }
   }
 
   /**
-   * The answer for a create the remote is known to have. The local branch
-   * and work tree fast-forward to it when they can; when they cannot (a held
-   * index.lock), the create still stands, the answer carries the files so
-   * the index can serve them at `rev`, and the next save or sync catches up.
+   * Bookkeeping for a create the remote is known to have, and the local
+   * fast-forward to it when the clone can take it; failures leave the clone
+   * behind (the next save or sync catches up) and never change the answer.
    */
-  private async created(
-    sha: string,
-    files: readonly { path: string; text: string }[],
-    others: OtherConflicts,
-  ): Promise<CreateResult> {
+  private async takeCreated(sha: string): Promise<void> {
     this.lastPushAt = this.stamp() ?? this.lastPushAt;
     this.lastError = null;
-    let local = false;
     try {
       // A merge that throws, even synchronously, only leaves the clone behind.
-      local = (await this.git(['merge', '--ff-only', '--quiet', sha])).code === 0;
+      await this.git(['merge', '--ff-only', '--quiet', sha]);
     } catch {
-      // The create stands; the next save or sync fast-forwards.
+      // The create stands.
     }
-    return local
-      ? { status: 'created', rev: sha, local: true, ...others }
-      : { status: 'created', rev: sha, local: false, files: [...files], ...others };
   }
 
   /** The clock for bookkeeping after a push was sent: a throwing clock gives null. */
@@ -887,10 +886,18 @@ export class NotesRepo {
     await rm(file, { force: true });
   }
 
-  /** True when `ancestor` is `rev` or one of its ancestors (false on any error). */
-  async contains(rev: string, ancestor: string): Promise<boolean> {
-    const r = await this.git(['merge-base', '--is-ancestor', ancestor, rev]).catch(() => null);
-    return r?.code === 0;
+  /**
+   * Whether `ancestor` is `rev` or one of its ancestors, as git can tell:
+   * `merge-base --is-ancestor` exit 0 present, 1 absent; any other exit or a
+   * throw unknown. One helper for the remote check and the index (review W).
+   */
+  async ancestry(ancestor: string, rev: string): Promise<'present' | 'absent' | 'unknown'> {
+    try {
+      const r = await this.git(['merge-base', '--is-ancestor', ancestor, rev]);
+      return r.code === 0 ? 'present' : r.code === 1 ? 'absent' : 'unknown';
+    } catch {
+      return 'unknown';
+    }
   }
 
   /**

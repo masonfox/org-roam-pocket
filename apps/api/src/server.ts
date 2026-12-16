@@ -79,6 +79,7 @@ import {
   type CreateAlso,
   type CreateResult,
 } from './git/repo';
+import type { SourceFile } from '@org-roam-pocket/org';
 import { ServedIndex } from './notes';
 import { registerSearch } from './search/route';
 
@@ -164,33 +165,47 @@ async function cloneReadable(repo: NotesRepo): Promise<boolean> {
 export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false): Promise<void> {
   return repo.exclusive(async () => {
     const head = await repo.head(); // unqueued read: we already hold the queue
-    if (!force && head === index.rev) return;
-    // Never back: the index may serve a confirmed create the clone has not
-    // fast-forwarded to yet (review Q); it waits for HEAD to catch up.
-    if (!force && index.rev !== null && (await repo.contains(index.rev, head))) return;
-    index.rebuild(head);
+    const p = index.pending;
+    if (p) {
+      if ((await repo.ancestry(p.rev, head)) === 'present') {
+        // HEAD has it: served from the work tree from now on, once that
+        // build succeeded (a failed one leaves it pending, to be retried).
+        index.rebuild(head);
+        index.pending = null;
+        return;
+      } else {
+        // Absent or unknown: keep serving the confirmed create (review W).
+        // At its parent the overlay is exactly its commit; on a HEAD that
+        // moved locally (a save that could not push), only the files that
+        // HEAD did not change are taken from it.
+        if (head === p.parent) {
+          index.rebuild(p.rev, undefined, p.files);
+        } else {
+          const keep: SourceFile[] = [];
+          for (const f of p.files) {
+            if ((await repo.readAt(p.parent, f.path)) === (await repo.readAt(head, f.path))) {
+              keep.push(f);
+            }
+          }
+          index.rebuild(head, undefined, keep);
+        }
+        return;
+      }
+    }
+    if (force || head !== index.rev) index.rebuild(head);
   });
 }
 
-/**
- * The index after a create, which never turns the create's answer into an
- * error: a confirmed create the clone could not take yet is served from its
- * own files at its commit, so the new note opens straight away (review Q).
- */
-async function refreshAfterCreate(
+/** Refreshes the index without ever failing the request it runs for (logged by name). */
+async function refreshQuietly(
   repo: NotesRepo,
   index: ServedIndex,
-  res: CreateResult | null,
   log: { error: (obj: object, msg: string) => void },
 ): Promise<void> {
   try {
-    if (res?.status === 'created' && !res.local) {
-      await repo.exclusive(async () => index.rebuild(res.rev, undefined, res.files));
-    } else {
-      await refreshIndex(repo, index);
-    }
+    await refreshIndex(repo, index);
   } catch (err) {
-    log.error({ err }, 'index refresh after a create failed');
+    log.error({ err: { name: (err as Error).name } }, 'index refresh failed');
   }
 }
 
@@ -240,7 +255,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     };
   });
 
-  app.get('/api/index', async () => index.snapshot());
+  app.get('/api/index', async (req) => {
+    // A confirmed create missing from the index (its refresh failed): retry.
+    if (index.pendingMissing) await refreshQuietly(repo, index, req.log);
+    return index.snapshot();
+  });
 
   registerSearch(app, index);
 
@@ -248,9 +267,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     '/api/notes/:id',
     { schema: { params: ID_PARAM } },
     async (req, reply) => {
+      // A confirmed create missing from the index (its refresh failed): retry.
+      if (!index.node(req.params.id) && index.pendingMissing) {
+        await refreshQuietly(repo, index, req.log);
+      }
       // Take rev and backlinks before awaiting, so a concurrent rebuild cannot mix commits.
-      const rev = index.rev;
       const node = index.node(req.params.id);
+      const rev = node ? index.revOf(node.file) : null;
       if (!node || rev === null) return reply.code(404).send({ error: 'not found' });
       const backlinks = index.backlinksOf(node.id);
       const text = await repo.readAt(rev, node.file);
@@ -319,7 +342,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         try {
           res = await repo.create(note.path, note.text, { device, ...(also ? { also } : {}) });
         } finally {
-          await refreshAfterCreate(repo, index, res, req.log);
+          // A confirmed create is served until the index contains it (review W).
+          if (res?.status === 'created') {
+            index.pending = { rev: res.rev, parent: res.parent, files: res.files };
+          }
+          await refreshQuietly(repo, index, req.log);
         }
         const created = { id, title: note.title, path: note.path };
         // Conflicts the create's pulls recorded for earlier saves, on every answer.

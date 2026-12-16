@@ -1423,3 +1423,131 @@ describe('after the push was sent, no exception is "nothing written" (review V)'
     expect(res.json()).toMatchObject({ error: 'uncertain' });
   });
 });
+
+describe('a confirmed create stays readable until the index contains it (review W)', () => {
+  const NEW_PATH = 'permanent/worm_bin.org';
+  const LOCKED: GitResult = { code: 128, stdout: '', stderr: 'fatal: index.lock (test)' };
+
+  async function roamCreate() {
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const baseRev = await repo.head();
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(res.statusCode).toBe(201);
+    return { baseRev, id: res.json().id as string, rev: res.json().rev as string };
+  }
+
+  async function bothReadable(id: string, rev: string) {
+    const note = await app.inject({ method: 'GET', url: `/api/notes/${id}` });
+    expect(note.statusCode).toBe(200);
+    expect(note.json().text).toBe(await repo.readAt(rev, NEW_PATH));
+    const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
+    expect(source.statusCode).toBe(200);
+    expect(source.json().text).toContain(`[[id:${id}][Worm Bin]]`);
+    const idx = await app.inject({ method: 'GET', url: '/api/index' });
+    expect(idx.json().nodes.some((n: { id: string }) => n.id === id)).toBe(true);
+  }
+
+  /**
+   * Every merge in the clone fails once the push has run: the clone stays
+   * behind. `also` answers other commands while it is set.
+   */
+  function behind() {
+    let pushed = false;
+    const ctl: { also: ((args: readonly string[]) => GitResult | undefined) | null } = {
+      also: null,
+    };
+    const spy = gitSpy((args) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) return LOCKED;
+      return ctl.also?.(args);
+    });
+    return Object.assign(ctl, { mockRestore: () => spy.mockRestore() });
+  }
+
+  it('the index rebuild throws once after the create: the immediate GETs retry it (200)', async () => {
+    // Armed by the push: the first rebuild after it throws.
+    let armed = false;
+    await start({
+      hooks: {
+        beforePush: async () => {
+          armed = true;
+        },
+      },
+    });
+    let thrown = false;
+    const real = index.rebuild.bind(index);
+    const spy = vi.spyOn(index, 'rebuild').mockImplementation((...a) => {
+      if (!thrown && armed) {
+        thrown = true;
+        throw new Error('disk error (test)');
+      }
+      return real(...a);
+    });
+    const { id, rev } = await roamCreate();
+    expect(thrown).toBe(true);
+    expect(index.node(id)).toBeNull();
+    await bothReadable(id, rev);
+    spy.mockRestore();
+  });
+
+  for (const [name, fake] of [
+    ['exits 128', () => ({ code: 128, stdout: '', stderr: 'fatal: test' })],
+    [
+      'throws',
+      () => {
+        throw new Error('spawn git EAGAIN (test)');
+      },
+    ],
+  ] as const) {
+    it(`the clone is behind and a later refresh's ancestry check ${name}: both stay readable`, async () => {
+      await start();
+      const lag = behind();
+      const { id, rev } = await roamCreate();
+      expect(await repo.head()).not.toBe(rev);
+      await bothReadable(id, rev);
+      lag.also = (args) =>
+        args[0] === 'merge-base' && args[1] === '--is-ancestor' ? fake() : undefined;
+      await refreshIndex(repo, index);
+      lag.mockRestore();
+      await bothReadable(id, rev);
+    });
+  }
+
+  it('a later save that cannot push (local commit behind the create) keeps it readable', async () => {
+    await start();
+    const lag = behind();
+    const { baseRev, id, rev } = await roamCreate();
+    lag.mockRestore();
+    expect(await repo.head()).toBe(baseRev);
+    // Another note, saved while the remote is unreachable: a local commit on the old tip.
+    const other = index
+      .snapshot()
+      .nodes.find((n) => n.level === 0 && n.file !== SOURCE && n.file !== NEW_PATH)!;
+    const got = (await app.inject({ method: 'GET', url: `/api/notes/${other.id}` })).json();
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const save = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${other.id}/save`,
+      payload: { text: `${got.text}A local line.\n`, baseRev: got.rev },
+    });
+    expect(save.statusCode).toBe(202);
+    expect(await repo.head()).not.toBe(baseRev);
+    await bothReadable(id, rev);
+    // The saved note reads its own new text too.
+    const again = await app.inject({ method: 'GET', url: `/api/notes/${other.id}` });
+    expect(again.json().text).toBe(`${got.text}A local line.\n`);
+    // Back online: the sync takes both; the index no longer needs the create's files.
+    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+    expect((await repo.sync()).status).toBe('synced');
+    await refreshIndex(repo, index);
+    expect(index.pending).toBeNull();
+    await bothReadable(id, rev);
+    expect(await repo.readAt('HEAD', NEW_PATH)).toBe(await repo.readAt(rev, NEW_PATH));
+  });
+});
