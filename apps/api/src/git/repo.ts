@@ -464,6 +464,8 @@ export class NotesRepo {
   private blockedBy: BlockReason | null = null;
   /** A pull (or the first clone) succeeded and no later fetch proved divergence (review rounds 8, 10). */
   private pulledOnce = false;
+  /** Divergences a fetch proved so far (review round 11). */
+  private divergences = 0;
   /** The git directory `rev-parse --absolute-git-dir` named, once resolved (review round 10). */
   private gitDirPath: string | null = null;
 
@@ -497,6 +499,15 @@ export class NotesRepo {
    */
   get pulled(): boolean {
     return this.pulledOnce;
+  }
+
+  /**
+   * How many times a fetch proved divergence (review round 11): readiness
+   * needs a refresh that read this same count, so a refresh from before the
+   * last divergence never counts once the clone is pulled again.
+   */
+  get divergenceGeneration(): number {
+    return this.divergences;
   }
 
   /** Bookkeeping for a successful pull. */
@@ -1568,6 +1579,7 @@ export class NotesRepo {
       // successful fetch proving divergence drops readiness until a later
       // integration and refresh (review round 10; unknown leaves it).
       const has = await this.ancestry(this.remoteRef, 'HEAD');
+      if (has === 'absent') this.divergences += 1;
       if (has !== 'unknown') this.pulledOnce = has === 'present';
       const error = this.fail('read-only');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };

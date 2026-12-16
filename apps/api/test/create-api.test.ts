@@ -2611,6 +2611,35 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(diverged.json()).toMatchObject({ ok: false });
     });
 
+    it('read-only, divergence then the remote back on the common parent: 503 until a refresh after that, 200 after (review round 11)', async () => {
+      await start();
+      const parent = await repo.head();
+      const idea = join(r.appDir, 'permanent', 'sample_idea.org');
+      writeFileSync(idea, `${readFileSync(idea, 'utf8')}A local line.\n`);
+      await git(r.appDir, ['commit', '--quiet', '-am', 'local'], APP_AUTHOR);
+      await restart(undefined, undefined, WRITES_OFF);
+      const local = await repo.head();
+      expect((await health()).statusCode).toBe(200);
+      // A sync with no refresh after it proves divergence.
+      await r.emacs.commit('permanent/other_note.org', '#+title: Other Note\n\nA plain line.\n');
+      await repo.sync();
+      expect(repo.pulled).toBe(false);
+      expect((await health()).statusCode).toBe(503);
+      // The desktop rewinds the remote to the common parent; a sync, still no refresh.
+      await git(r.bare, ['update-ref', `refs/heads/${BRANCH}`, parent]);
+      expect(await repo.sync()).toMatchObject({ status: 'not-synced', cause: 'read-only' });
+      expect(repo.pulled).toBe(true);
+      expect(await repo.head()).toBe(local);
+      expect(index.rev).toBe(local);
+      const before = await health();
+      expect(before.statusCode).toBe(503);
+      expect(before.json()).toMatchObject({ ok: false, error: 'index out of date' });
+      await refreshIndex(repo, index);
+      const after = await health();
+      expect(after.statusCode).toBe(200);
+      expect(after.json()).toMatchObject({ ok: true, rev: local });
+    });
+
     it('read-only, a local commit and a failed ahead count: the sync stops, no rebase and no push (review round 11)', async () => {
       await start();
       const idea = join(r.appDir, 'permanent', 'sample_idea.org');

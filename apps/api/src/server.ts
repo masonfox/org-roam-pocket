@@ -214,6 +214,7 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
       // on the queue, so that pull came before this HEAD was read. A pull
       // since undone (proven divergence, review round 10) clears it.
       index.pulledAndIndexed = repo.pulled;
+      index.divergenceGeneration = repo.divergenceGeneration;
     } catch (err) {
       index.stale = true;
       throw err;
@@ -387,10 +388,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // The startup index build failed: the app would serve an empty index.
       return reply.code(503).send({ ok: false, error: 'index not built', writes: writesInfo });
     }
-    if (!repo.pulled || !index.pulledAndIndexed || index.stale || index.rev !== head) {
+    if (
+      !repo.pulled ||
+      !index.pulledAndIndexed ||
+      index.divergenceGeneration !== repo.divergenceGeneration ||
+      index.stale ||
+      index.rev !== head
+    ) {
       // The startup pull failed (the clone may lack a create the remote
-      // confirmed before a restart), no refresh has completed since a pull,
-      // the last refresh failed, or the index is behind HEAD: not ready until
+      // confirmed before a restart), no refresh has completed since a pull
+      // (or since the last proven divergence, review round 11), the last
+      // refresh failed, or the index is behind HEAD: not ready until
       // a pull and then a refresh of the pulled HEAD succeed (review rounds 8
       // and 9).
       return reply.code(503).send({

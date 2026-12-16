@@ -128,6 +128,9 @@ export class ServedIndex {
    */
   pulledAndIndexed = false;
 
+  /** NotesRepo.divergenceGeneration when that refresh ran; /healthz needs it current (review round 11). */
+  divergenceGeneration = 0;
+
   /** `fts`: the full-text store kept in step with this index (`/api/search` is 503 without one). */
   constructor(readonly fts: FtsStore | null = null) {}
 
