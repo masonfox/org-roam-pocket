@@ -55,13 +55,17 @@ Sources read: `tasks.md` section 14, `specs/deployment/spec.md`, `design.md` D11
   unchanged and PRs keep only building (ci.yml `docker-build`). Workflow permissions `{}`; the one
   job `publish` asks for `contents: read` and `packages: write`. Token: `GITHUB_TOKEN`; no new
   secret. Guard `if: github.repository == 'masonfox/org-roam-pocket'` (forks cannot push there).
-  `concurrency: publish-main`, not cancelled, so `latest` ends on the newest push.
+  Concurrency is keyed per commit (`publish-${{ github.sha }}`, not cancelled): a shared group
+  keeps only the newest pending run, so a push could lose its SHA tag (review round 1, spec-1).
+  `latest` is guarded instead: just before pushing it, the job reads the head of `main`
+  (`git ls-remote origin refs/heads/main`) and moves `latest` only if it is still this commit;
+  an older or re-run job leaves it alone and says so.
 - **Steps.** checkout, setup-buildx, build-push-action with `load: true` (same pins as ci.yml),
   tag `ghcr.io/masonfox/org-roam-pocket:<sha>`, labels `source`, `revision`, `created`, cache read
   from the `docker-build` scope (no `cache-to`, so the two workflows never write one scope at the
   same time); `scripts/docker-smoke.sh` on that image; `docker login ghcr.io` with the token on
-  stdin; `docker tag` to `latest` and `docker push` both tags; print the digest; `docker logout`
-  (always). The image pushed is the exact image that passed the smoke test, not a rebuild.
+  stdin; `docker push` the SHA tag and print the digest; the guarded `latest` push (above);
+  `docker logout` (always). The image pushed is the exact image that passed the smoke test, not a rebuild.
 - **Login without a new action.** `docker login --password-stdin` instead of
   `docker/login-action`, so no new third-party action (or pin) is added.
 - **OCI labels.** Static labels in the Dockerfile (`source` =
@@ -100,6 +104,7 @@ Sources read: `tasks.md` section 14, `specs/deployment/spec.md`, `design.md` D11
 | Image scan | `scripts/docker-smoke.sh` (in `docker-build` and in publish): "image listing: no .org files outside fixtures, no .db files" and "image listing: no key files, no private key armor, no env files, /data empty"; negative run against a throwaway image with `/app/.env` and `/app/notes_deploy_key` planted: both listed, FAIL |
 | PR build | unchanged: `docker-build` builds on every PR (publish never runs on PRs) |
 | Start the container, Healthy, Key missing (API side) | `docker-smoke.sh` (`/healthz` 200, ready line, `Writes disabled: no deploy key`), unchanged; plus a local compose run (below) |
+| Key missing (UI side: More shows `Writes disabled: no deploy key`) | **pending batch 10** (task 10.4, the More tab's sync details); until then the README points operators to `/healthz` and the ready line |
 | Missing required key, Clone missing, Log inspection, First start, Replace the container | unchanged, covered by earlier batches (`config.test.ts`, `api.test.ts`, `git-repo.test.ts`) |
 
 Not testable here: publication itself (no push to `main` from a worker). Proven by `actionlint`
@@ -184,13 +189,18 @@ The same list is in the README, "Hand-off to ops (task 14.3)":
 
 - [ ] After the first publish on `main`: GHCR package set to public once (package settings) and
       linked to the repository (coordinator with Mason).
-- [ ] Dockge stack from `deploy/compose.yaml`, real tunnel network name, `.env` filled in.
-- [ ] Deploy key made on the host for this only; public half added as a write deploy key on the
-      notes repository; private half as `notes_deploy_key` (uid 1000, mode 600). Blind check:
-      nobody pastes, prints or copies it; confirm with `ls -ln` and the ready line / `/healthz`
-      saying writes are enabled.
-- [ ] Tunnel public hostname to `http://org-roam-pocket:8080`.
-- [ ] Cloudflare Access application limited to the owner; a private window gets the Access page.
+- [ ] Dockge stack from `deploy/compose.yaml`, real tunnel network name, `.env` filled in, outside
+      any git checkout; not started until the deploy key is in place.
+- [ ] Cloudflare Access application limited to the owner, created first, on the planned hostname.
+- [ ] Only then the tunnel public hostname to `http://org-roam-pocket:8080`.
+- [ ] Check an unauthenticated request (private window or `curl -sI`) gets the Access page, never
+      the app; stop until it does.
+- [ ] Only after that the deploy key: made on the host for this only; public half added as a
+      write deploy key on the notes repository; private half as `notes_deploy_key` in the stack
+      directory, outside any git checkout (uid 1000, mode 600). Blind check: nobody pastes,
+      prints or copies it; confirm with `ls -ln` and, after `docker compose up -d`
+      (`--force-recreate` if started before), the ready line / `/healthz` saying writes are
+      enabled.
 - [ ] `docker port org-roam-pocket` prints nothing; restart policy `unless-stopped`; `healthy`.
 - [ ] Ops card id recorded in the PR.
 

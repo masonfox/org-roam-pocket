@@ -414,6 +414,7 @@ question D1). What to check (no real values in the repo; use your own copies):
 - Adding to today's journal, including "Add to today's journal instead" when offline (batches 9 and 11).
 - The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
 - Sync / pull UI and Sync now (batch 10); review mode blocks `POST /api/sync`.
+- The More tab's reason when writes are disabled (`Writes disabled: no deploy key`, task 10.4); until then `/healthz` and the server's ready line show it.
 - "Add a note to this map" on a MOC (batch 12).
 - Emacs-style tag column alignment (tags are appended with one space).
 - The offline queue and cached full text (batch 11).

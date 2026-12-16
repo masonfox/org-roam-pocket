@@ -36,10 +36,10 @@ The container serves the PWA and the API on one port (8080): `/` is the app (bui
 
 ### Run it
 
-In a directory (a Dockge stack, or any compose project):
+In a directory outside any git checkout (a Dockge stack, or any compose project), since it holds `.env` and the private key:
 
 1. `compose.yaml`: a copy of `deploy/compose.yaml`. Replace `example-tunnel` with the name of the Docker network the `cloudflared` container is on.
-2. `.env`: a copy of `.env.example` with the real `NOTES_REMOTE` (SSH), `NOTES_BRANCH`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `ROOT_NOTE_PATH` and `TZ`. Leave `PORT`, `DATA_DIR`, `CONFLICTS_DIR`, `NOTES_DEPLOY_KEY_FILE` and `SSH_KNOWN_HOSTS_FILE` as they are. A missing `NOTES_REMOTE`, `GIT_AUTHOR_NAME` or `GIT_AUTHOR_EMAIL` makes the app exit 1 at start with a message naming it (the restart policy then retries until `.env` is fixed).
+2. `.env`: a copy of `.env.example` with the real `NOTES_REMOTE` (SSH), `NOTES_BRANCH`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `ROOT_NOTE_PATH` and `TZ`. Leave `PORT`, `DATA_DIR`, `CONFLICTS_DIR`, `NOTES_DEPLOY_KEY_FILE` and `SSH_KNOWN_HOSTS_FILE` as they are. A missing `NOTES_REMOTE`, `GIT_AUTHOR_NAME` or `GIT_AUTHOR_EMAIL` makes the app exit 1 at start with a message naming it (the restart policy then retries, and keeps failing: the container keeps the environment it was created with, so after fixing `.env` run `docker compose up -d --force-recreate`).
 3. `notes_deploy_key`: the private deploy key of the notes repository (write access), owned by uid 1000 (the image's `node` user) with mode 600: `chown 1000:1000 notes_deploy_key && chmod 600 notes_deploy_key`. Compose mounts it at `/run/secrets/notes_deploy_key`. It never goes in the image, the volume or this repository, and the app never prints it.
 
 Then `docker compose up -d`. Without compose, the same is:
@@ -54,7 +54,9 @@ docker run -d --name org-roam-pocket --restart unless-stopped \
 
 On start the app clones the remote into the volume (first start) or pulls, indexes the notes and logs `ready on port 8080`.
 
-**Read-only mode.** When the key file is missing, empty, not mode 600 or unreadable, the app still starts and serves the notes, with saving and creating disabled. The More tab, `/healthz` and the ready line say why, for example `Writes disabled: no deploy key` or `Writes disabled: key file permissions`. To run read-only on purpose, remove the `secrets:` entries from the compose file (the More tab then says `Writes disabled: no deploy key`). Do not just leave the key file out: Docker then creates an empty directory named `notes_deploy_key` in its place (the app says `key file unusable`), which must be removed before the real key is added.
+**Read-only mode.** When the key file is missing, empty, not mode 600 or unreadable, the app still starts and serves the notes already in the volume, with saving and creating disabled. `/healthz` and the ready line say why, for example `Writes disabled: no deploy key` or `Writes disabled: key file permissions` (the More tab shows the reason from batch 10, task 10.4; until then use `/healthz` and the ready line). To run read-only on purpose, remove the `secrets:` entries from the compose file (`/healthz` then says `Writes disabled: no deploy key`).
+
+Read-only needs an already populated `/data/notes`. The key is also what lets the app reach the private SSH remote: on a fresh volume without it the first clone fails, there are no notes to serve, and `/healthz` stays at 503. With a clone already in the volume, the start-up pull fails without the key too, so `/healthz` stays at 503 (it has not pulled since it started) even though the cached notes are served; they are not updated until the key is back. Do not just leave the key file out: Docker then creates an empty directory named `notes_deploy_key` in its place (the app says `key file unusable`), which must be removed before the real key is added.
 
 ### Volume
 
@@ -95,10 +97,11 @@ The abort puts back the branch with the unpushed saves; the restarted server pul
 Done by the owner and ops, outside this repository. Placeholders here; real names stay out of the repo.
 
 - [ ] GHCR package `org-roam-pocket` made public, once: the first publish on `main` creates it private, so after that run someone with admin rights (the coordinator with Mason) sets its visibility to public in the GitHub package settings, and checks it links to this repository. The image is published for amd64 only (decided).
-- [ ] Dockge stack created from `deploy/compose.yaml`, with `example-tunnel` replaced by the real tunnel network and `.env` filled in (no real values committed anywhere).
-- [ ] Deploy key: a new key pair made on the host for this purpose only, its public half added to the notes repository as a deploy key with write access, the private half saved as `notes_deploy_key` (uid 1000, mode 600). Blind check: nobody pastes, prints or copies the private key; confirm only with `ls -ln notes_deploy_key` (owner 1000, `-rw-------`) and, after start, that the ready line and `/healthz` say writes are enabled.
-- [ ] Cloudflare tunnel: a public hostname pointing at `http://org-roam-pocket:8080`.
-- [ ] Cloudflare Access application on that hostname, policy limited to the owner; check that a private window without the owner's login gets the Access page, never the app.
+- [ ] Dockge stack created from `deploy/compose.yaml`, with `example-tunnel` replaced by the real tunnel network and `.env` filled in (no real values committed anywhere), in a directory outside any git checkout. Not started yet: it starts once the key is in place (last step below), since a missing key file becomes an empty directory.
+- [ ] Cloudflare Access application on the planned hostname, policy limited to the owner, created **before** the hostname is routed to the app (the app has no login of its own).
+- [ ] Cloudflare tunnel: only then, a public hostname pointing at `http://org-roam-pocket:8080`.
+- [ ] Check the hostname is blocked: a private window without the owner's login (or `curl -sI https://<hostname>/healthz`) gets the Access page or a redirect to it, never the app. Do not continue until it does.
+- [ ] Only after that, the deploy key: a new key pair made on the host for this purpose only, its public half added to the notes repository as a deploy key with write access, the private half saved as `notes_deploy_key` in the stack directory (outside any git checkout; uid 1000, mode 600). Blind check: nobody pastes, prints or copies the private key; confirm only with `ls -ln notes_deploy_key` (owner 1000, `-rw-------`) and, after `docker compose up -d` (or `docker compose up -d --force-recreate` if it was started before), that the ready line and `/healthz` say writes are enabled.
 - [ ] No host port published (`docker port org-roam-pocket` prints nothing).
 - [ ] `docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' org-roam-pocket` prints `unless-stopped`; the container is `healthy`.
 - [ ] The ops card id is recorded in the PR.

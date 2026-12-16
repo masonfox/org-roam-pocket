@@ -11,9 +11,12 @@ on:
 # Nothing by default; the publish job asks for what it needs.
 permissions: {}
 
-# One publish at a time, in push order, so `latest` ends on the newest commit.
+# Keyed per commit, so no push to main is ever dropped from a queue: every push
+# publishes its SHA tag (a shared group keeps only the newest pending run). Only a
+# re-run of the same commit waits. Runs for different commits may overlap; the
+# `latest` guard in the last push step keeps an older run from moving it back.
 concurrency:
-  group: publish-main
+  group: publish-${{ github.sha }}
   cancel-in-progress: false
 
 env:
@@ -55,12 +58,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Push the SHA and latest tags
+      - name: Push the SHA tag
         run: |
-          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:$GITHUB_SHA"
-          docker push "$IMAGE:latest"
           docker image inspect "$IMAGE:$GITHUB_SHA" --format 'published {{index .RepoDigests 0}}'
+      # `latest` moves only if this commit is still the head of main, checked just
+      # before the push: an older run (slow, or re-run) finishing after a newer
+      # commit landed leaves `latest` where the newer run puts it.
+      - name: Push latest if this commit is still the head of main
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -z "$head" ]; then
+            echo "::error::could not read the head of main; latest not moved"
+            exit 1
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main is now at $head, not $GITHUB_SHA: latest not moved (the newer run publishes it)"
+            exit 0
+          fi
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          echo "latest -> $GITHUB_SHA"
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
