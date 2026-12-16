@@ -142,19 +142,20 @@ export interface ExistingNote {
 /**
  * What a creation came back with, by HTTP status: 201 created (and pushed), 409
  * exists or source changed, 502 the repository could not be reached, 503 busy
- * (every push rejected), 504 uncertain (the push may have landed; the server
- * could not check); other refusals with the server's message; no response is
- * `offline`. Apart from `uncertain`, only `created` wrote anything: a create
- * is never left unpushed.
+ * (every push rejected), 500 `not-created` (failed before sending); other 4xx
+ * refusals with the server's message; no response is `offline`. Everything
+ * else is `uncertain`: a 504, any 5xx without one of those envelopes, a 2xx
+ * whose body cannot be read as a created note. Apart from `uncertain`, only
+ * `created` wrote anything: a create is never left unpushed.
  */
 /** Every push of a create was rejected; the server's sentence, also used when it sends none. */
 export const CREATE_BUSY =
   'The notes repository kept changing while creating. Nothing was created. Try again.';
 
 /**
- * The create's push failed without a clear refusal and the server could not
- * check the remote (504, open item 25). A 504 from a proxy in front of the
- * server is just as unsure, so every 504 reads this way.
+ * The create may or may not have been written (open item 25): the server's
+ * 504, or any answer the client cannot read as created or as one of the
+ * no-write envelopes (a proxy's 5xx, a cut-off 2xx body).
  */
 export const CREATE_UNCERTAIN =
   'Could not confirm whether the note was created. If it was, it appears after the next sync.';
@@ -276,7 +277,16 @@ function createResultOf(res: Response, body: Record<string, unknown> | null): Cr
   if (res.status === 503 && body?.error === 'busy') {
     return { kind: 'busy', message: str(body.message) ?? CREATE_BUSY };
   }
-  if (res.status === 504) return { kind: 'uncertain', message: CREATE_UNCERTAIN };
+  if (res.status === 500 && body?.error === 'not-created') {
+    return { kind: 'refused', status: 500, message: str(body.message) ?? 'Nothing was created.' };
+  }
+  // Only a 4xx or one of the envelopes above says nothing was written. A 2xx
+  // whose body is unreadable or cut short (the server may well have pushed),
+  // a 504, any other 5xx (a proxy's, an unexpected error) or any other status
+  // cannot say either way (review S, open item 25).
+  if (res.status < 400 || res.status >= 500) {
+    return { kind: 'uncertain', message: CREATE_UNCERTAIN };
+  }
   return {
     kind: 'refused',
     status: res.status,

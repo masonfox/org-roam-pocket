@@ -177,7 +177,7 @@ describe('readCreateResponse keeps the conflicts the create pulled (review B)', 
 });
 
 describe('a create whose pushes were all rejected (review H)', () => {
-  it('503 busy is read as a no-write answer with the server sentence; there is no 202 create', async () => {
+  it('503 busy is read as a no-write answer with the server sentence; a 202 is no create the client can read (uncertain, review S)', async () => {
     const busy = new Response(
       JSON.stringify({ error: 'busy', message: 'The notes repository kept changing.' }),
       { status: 503, headers: { 'content-type': 'application/json' } },
@@ -190,7 +190,7 @@ describe('a create whose pushes were all rejected (review H)', () => {
       JSON.stringify({ id: 'n', title: 't', path: 'permanent/t.org', rev: 'r' }),
       { status: 202, headers: { 'content-type': 'application/json' } },
     );
-    expect((await readCreateResponse(accepted)).kind).toBe('refused');
+    expect((await readCreateResponse(accepted)).kind).toBe('uncertain');
   });
 });
 
@@ -305,6 +305,61 @@ describe('a file name the repository ignores (review R)', () => {
     });
     expect(hook.current.state).toEqual({ kind: 'error', message });
     expect(s.box.status).toEqual({ kind: 'saved' });
+  });
+});
+
+describe('an answer the client cannot read says neither created nor not (review S)', () => {
+  /** A 201 whose body stops part way (the connection dropped after the headers). */
+  const truncated = () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"status":"created","id":"n'));
+          c.error(new TypeError('network error (test)'));
+        },
+      }),
+      { status: 201, headers: { 'content-type': 'application/json' } },
+    );
+  const cases: [string, () => Response][] = [
+    ['a 201 cut short', truncated],
+    ['a 201 with no body', () => new Response(null, { status: 201 })],
+    ['a 201 that is not JSON', () => new Response('<html>ok</html>', { status: 201 })],
+    ['a proxy 502 page', () => new Response('<html>Bad Gateway</html>', { status: 502 })],
+    ['a 500 without the not-created envelope', () => json(500, { error: 'internal error' })],
+    ['a 503 from a proxy', () => new Response('Service Unavailable', { status: 503 })],
+    ['a 504 from a proxy', () => new Response('Gateway Timeout', { status: 504 })],
+  ];
+  for (const [name, response] of cases) {
+    it(`${name}: uncertain, never "Nothing was created"`, async () => {
+      expect(await readCreateResponse(response())).toEqual({
+        kind: 'uncertain',
+        message: CREATE_UNCERTAIN,
+      });
+    });
+  }
+
+  it('the API envelopes still say nothing was written', async () => {
+    expect(
+      await readCreateResponse(
+        json(500, {
+          error: 'not-created',
+          message: 'Could not create the note. Nothing was created.',
+        }),
+      ),
+    ).toEqual({
+      kind: 'refused',
+      status: 500,
+      message: 'Could not create the note. Nothing was created.',
+    });
+    expect((await readCreateResponse(json(502, { error: 'unreachable', message: 'x' }))).kind).toBe(
+      'unreachable',
+    );
+    expect((await readCreateResponse(json(503, { error: 'busy', message: 'x' }))).kind).toBe(
+      'busy',
+    );
+    expect((await readCreateResponse(json(409, { error: 'source-changed' }))).kind).toBe(
+      'source-changed',
+    );
   });
 });
 
