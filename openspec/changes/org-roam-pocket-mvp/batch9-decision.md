@@ -360,6 +360,23 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
   `enterkeyhint="enter"`. With a hardware keyboard Enter adds and Shift+Enter is a new line, as
   before. Both Add buttons are always shown, at least 44 px.
 
+## Round 1: heading icons tight to the heading (FG, Mason's feedback)
+
+- On Today a heading's row lets the heading flow inline, so the pencil and plus follow the last
+  word (and any tag chips) on the same line; a word joiner (U+2060) before them forbids a line
+  break, so they never sit alone on a line. The pencil's icon is 5 px after the text and the
+  plus's 3 px after the pencil's, centred on the heading's x-height (the row has the heading's
+  font and line height); the stars stay in the margin (positioned from the row). Muted, never
+  accent, always shown.
+- Tap areas: both are 44 by 44 px boxes, 44 px tall around the line, and neither covers the
+  heading text. The two boxes overlap by 20 px and the plus is on top there, so a tap reaches
+  the pencil in the 24 px between the text and the plus's icon. Visual gaps of 4 to 6 px and 2
+  to 4 px leave no room for two separate 44 px widths without covering the text; this is the
+  trade-off, recorded for Mason.
+- Checked with the built CSS at 390 and 1280 px for levels 1 to 3 and headings that wrap (two
+  and three lines): 5 px and 3 px gaps, the icons on the last line. The harness's touch audit
+  passes (1437 controls, all at least 44 by 44). Batch 9's Today screenshots recaptured.
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded

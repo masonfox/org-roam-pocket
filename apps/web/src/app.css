@@ -161,16 +161,38 @@ h4.org-heading {
   white-space: nowrap;
   user-select: none;
 }
-/* A heading with something after it (Today's pencil): the row keeps the heading's space below. */
+/* A heading with controls after it (Today's pencil and plus, Mason 2026-12-16):
+ * the heading flows inline so the controls follow its last word (and its tag
+ * chips) on the same line, 5px after the text, centred on that line. The row
+ * keeps the heading's space below and holds the stars in the margin. */
 .org-heading-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+  position: relative;
   margin-bottom: 4px;
+  font-family: var(--font-reading);
+  font-size: var(--org-h3-size);
+  --org-line: calc(var(--org-h3-size) * 1.5);
+  line-height: var(--org-line);
+}
+.org-heading-row:has(> h2) {
+  font-size: var(--org-h1-size);
+  --org-line: calc(var(--org-h1-size) * 1.3);
+}
+.org-heading-row:has(> h3) {
+  font-size: var(--org-h2-size);
+  --org-line: calc(var(--org-h2-size) * 1.35);
 }
 .org-heading-row > .org-heading {
-  margin-bottom: 0;
-  min-width: 0;
+  display: inline;
+  position: static;
+  margin: 0;
+}
+.org-heading-tools {
+  display: inline-flex;
+  align-items: center;
+  /* Centred on the heading's x-height: the row has the heading's font. */
+  height: 1em;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 .org-heading-row:has(> h4) {
   margin-bottom: 2px;

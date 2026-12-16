@@ -702,9 +702,18 @@ export function TodayScreen(props: TodayScreenProps) {
   );
 }
 
-/** Quiet controls on the day (Mason, 2026-12-16): muted, never accent, 44 px tap targets. */
+/**
+ * Quiet controls on the day (Mason, 2026-12-16): muted, never accent, always
+ * shown, 44 by 44 px boxes centred on the heading's line. Tight to the
+ * heading: the pencil's icon 5 px after the text, the plus's 3 px after the
+ * pencil's. Neither box covers the heading text, so the two boxes overlap by
+ * 20 px and the plus is on top there: a tap reaches the pencil in the 24 px
+ * from the text to the plus's icon, and the plus in its whole box.
+ */
 const QUIET_ICON =
-  'inline-flex size-11 -my-2.5 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40';
+  'inline-flex size-11 shrink-0 cursor-pointer items-center justify-start rounded-md border-0 bg-transparent py-0 pr-0 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40';
+const PENCIL = `${QUIET_ICON} pl-[5px]`;
+const PLUS = `${QUIET_ICON} -ml-5 pl-0`;
 
 /**
  * The day's text in the read view's nested sections: every heading with a
@@ -757,7 +766,7 @@ function DayBody({
               <>
                 <button
                   type="button"
-                  className={QUIET_ICON}
+                  className={PENCIL}
                   aria-label={`Edit “${name}”`}
                   disabled={!canEdit}
                   onClick={() => onEdit(sections[h.ordinal] as Section, name)}
@@ -766,7 +775,7 @@ function DayBody({
                 </button>
                 <button
                   type="button"
-                  className={QUIET_ICON}
+                  className={PLUS}
                   aria-label={`Add under ${name}`}
                   disabled={!canAdd}
                   onClick={() => onAdd(h, rev, name)}

@@ -234,10 +234,15 @@ function Heading({ b, end }: { b: HeadingBlock; end?: ReactNode }) {
     </Tag>
   );
   if (end === undefined || end === null) return heading;
+  // The heading flows inline and the controls follow its last word on the
+  // same line: a word joiner (U+2060) forbids a line break before them.
   return (
     <div className="org-heading-row" data-heading-row>
       {heading}
-      {end}
+      {'\u2060'}
+      <span className="org-heading-tools" data-heading-tools>
+        {end}
+      </span>
     </div>
   );
 }

@@ -192,7 +192,8 @@ describe('spec: Today screen', () => {
     expect(beds.closest('section')?.parentElement).toBe(topic);
     expect(frost.querySelector('[data-org="stars"]')?.getAttribute('aria-hidden')).toBe('true');
     // A pencil then a plus per heading at every level (Mason, 2026-12-16), after
-    // the heading (not inside it), quiet: muted, never the accent, 44 px targets.
+    // the heading (not inside it), tight to its last word (a word joiner, then
+    // the controls), quiet: muted, never the accent, 44 px tall targets.
     const headings = within(body).getAllByRole('heading');
     const pencils = within(body).getAllByRole('button', { name: /^Edit “/u });
     const pluses = within(body).getAllByRole('button', { name: /^Add under /u });
@@ -207,13 +208,17 @@ describe('spec: Today screen', () => {
       const p = pencils[i] as HTMLElement;
       const plus = pluses[i] as HTMLElement;
       expect(h.contains(p) || h.contains(plus)).toBe(false);
-      expect(h.nextElementSibling).toBe(p);
-      expect(p.nextElementSibling).toBe(plus);
+      const tools = h.nextElementSibling as HTMLElement;
+      expect(tools.dataset.headingTools).toBe('true');
+      expect(h.nextSibling?.textContent).toBe('\u2060');
+      expect([...tools.children]).toEqual([p, plus]);
       for (const b of [p, plus]) {
         expect(b.className).toContain('text-muted');
         expect(b.className).not.toMatch(/accent/u);
         expect(b.className).toContain('size-11');
       }
+      expect(p.className).toContain('pl-[5px]');
+      expect(plus.className).toContain('-ml-5');
     }
     // No per-topic "Add under <topic>" text button remains.
     expect(within(body).queryByText(/^Add under/u)).toBeNull();
