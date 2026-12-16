@@ -207,6 +207,67 @@ describe('spec: Add under an existing topic (a subtopic: Mason, 2026-12-16)', ()
   });
 });
 
+describe("a plus on every heading (Mason's decision, 2026-12-16): level+1 at the end of that subtree", () => {
+  const DAY = [
+    '#+title: Sample',
+    '* One',
+    'Body one.',
+    '** Two',
+    '*** Three',
+    'Body three.',
+    '**** Four',
+    '** Two b',
+    '* Last',
+    '*** Deep under last',
+    '',
+  ].join('\n');
+  const at = (line: string) => {
+    const h = journalHeadings(DAY).find((x) => x.line === line);
+    if (!h) throw new Error(line);
+    return { ordinal: h.ordinal, line: h.line };
+  };
+
+  it('level 1 with children: ** after its last descendant, before the next * heading', () => {
+    expect(appendUnderTopic(DAY, at('* One'), 'New\nIts text.')).toBe(
+      DAY.replace('** Two b\n', '** Two b\n** New\nIts text.\n'),
+    );
+  });
+
+  it('level 2 with children: *** after its last descendant (a ****), before the next **', () => {
+    expect(appendUnderTopic(DAY, at('** Two'), 'New')).toBe(
+      DAY.replace('**** Four\n', '**** Four\n*** New\n'),
+    );
+  });
+
+  it('level 3 with a child: **** after it', () => {
+    expect(appendUnderTopic(DAY, at('*** Three'), 'New')).toBe(
+      DAY.replace('**** Four\n', '**** Four\n**** New\n'),
+    );
+  });
+
+  it('level 2 without children: *** right after its line', () => {
+    expect(appendUnderTopic(DAY, at('** Two b'), 'New')).toBe(
+      DAY.replace('** Two b\n', '** Two b\n*** New\n'),
+    );
+  });
+
+  it('the heading last in the file (and one without a final newline)', () => {
+    expect(appendUnderTopic(DAY, at('* Last'), 'New')).toBe(`${DAY}** New\n`);
+    expect(appendUnderTopic(DAY, at('*** Deep under last'), 'New')).toBe(`${DAY}**** New\n`);
+    const bare = DAY.slice(0, -1);
+    expect(appendUnderTopic(bare, at('* Last'), 'New')).toBe(`${bare}\n** New\n`);
+  });
+
+  it("CRLF: the new lines in the file's own line breaks, every other byte kept", () => {
+    const crlf = DAY.replace(/\n/gu, '\r\n');
+    const h = journalHeadings(crlf).find((x) => x.line.replace(/\r$/u, '') === '** Two');
+    expect(h).toBeDefined();
+    expect(appendUnderTopic(crlf, { ordinal: h!.ordinal, line: h!.line }, 'New\nIts text.')).toBe(
+      crlf.replace('**** Four\r\n', '**** Four\r\n*** New\r\nIts text.\r\n'),
+    );
+  });
+});
+
 describe('what may be typed (open item 4)', () => {
   it('a heading is one non-empty line', () => {
     expect(topicProblem({ heading: '  ' })).toBe('empty-heading');

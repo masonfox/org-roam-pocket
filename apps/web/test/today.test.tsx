@@ -28,12 +28,15 @@ import { createQueryClient } from '../src/api/queries';
 import { App, createApp } from '../src/App';
 import type { Clock } from '../src/journal/clock';
 import { captureDay, topicRequest } from '../src/journal/requests';
+import { shortDay } from '../src/journal/DayNav';
 import {
   EMPTY_TODAY,
   firstLineNote,
-  SUBTOPIC_PLACEHOLDER,
+  COMPOSER_HINT,
+  subtopicLabel,
   TODAY_OFFLINE,
   DAY_DRAFT_ELSEWHERE,
+  finishAddingFirst,
   finishEditingFirst,
 } from '../src/journal/TodayScreen';
 import { useJournalWrite } from '../src/journal/useJournalWrite';
@@ -163,12 +166,13 @@ describe('spec: Today screen', () => {
     expect(within(headings[0] as HTMLElement).getByText(':weather:')).toBeTruthy();
     expect(within(body).getByText(/Hard frost overnight/u)).toBeTruthy();
     expect(within(body).getByText(/Leek and potato soup/u)).toBeTruthy();
-    // "Add under" after each top-level topic.
-    expect(screen.getByRole('button', { name: 'Add under Frost' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add under Kitchen' })).toBeTruthy();
+    // A plus on every heading.
+    for (const name of ['Frost', 'Beds', 'North bed', 'Kitchen']) {
+      expect(screen.getByRole('button', { name: `Add under ${name}` })).toBeTruthy();
+    }
   });
 
-  it('heading hierarchy (Mason, 2026-12-16): nested sections, one quiet add per topic, a pencil per heading', async () => {
+  it('heading hierarchy (Mason, 2026-12-16): nested sections, a quiet pencil and plus per heading', async () => {
     await openApp('#/');
     const body = await waitFor(() => {
       const el = document.querySelector('[data-day-body]');
@@ -183,37 +187,42 @@ describe('spec: Today screen', () => {
     expect(topic.dataset.level).toBe('1');
     expect(beds.closest('section')?.parentElement).toBe(topic);
     expect(frost.querySelector('[data-org="stars"]')?.getAttribute('aria-hidden')).toBe('true');
-    // Exactly one add button per top-level topic, after its last child; none for deeper headings.
-    const adds = within(body).getAllByRole('button', { name: /^Add under/u });
-    expect(adds.map((b) => b.textContent)).toEqual(['Add under Frost', 'Add under Kitchen']);
-    const lastChild = topic.lastElementChild;
-    expect(lastChild).toBe(adds[0]);
-    expect(within(body).queryByRole('button', { name: 'Add under Beds' })).toBeNull();
-    // Quiet: muted text, never the accent.
-    for (const b of adds) {
-      expect(b.className).toContain('text-muted');
-      expect(b.className).not.toMatch(/accent/u);
-    }
-    // A pencil per heading at every level, after the heading (not inside it), muted.
+    // A pencil then a plus per heading at every level (Mason, 2026-12-16), after
+    // the heading (not inside it), quiet: muted, never the accent, 44 px targets.
     const headings = within(body).getAllByRole('heading');
     const pencils = within(body).getAllByRole('button', { name: /^Edit “/u });
+    const pluses = within(body).getAllByRole('button', { name: /^Add under /u });
+    expect(pluses.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Add under Frost',
+      'Add under Beds',
+      'Add under North bed',
+      'Add under Kitchen',
+    ]);
     expect(pencils).toHaveLength(headings.length);
     for (const [i, h] of headings.entries()) {
       const p = pencils[i] as HTMLElement;
-      expect(h.contains(p)).toBe(false);
+      const plus = pluses[i] as HTMLElement;
+      expect(h.contains(p) || h.contains(plus)).toBe(false);
       expect(h.nextElementSibling).toBe(p);
-      expect(p.className).toContain('text-muted');
-      expect(p.className).toContain('size-11');
+      expect(p.nextElementSibling).toBe(plus);
+      for (const b of [p, plus]) {
+        expect(b.className).toContain('text-muted');
+        expect(b.className).not.toMatch(/accent/u);
+        expect(b.className).toContain('size-11');
+      }
     }
+    // No per-topic "Add under <topic>" text button remains.
+    expect(within(body).queryByText(/^Add under/u)).toBeNull();
   });
 
   it('spec: Time to first keystroke (one tap from launch: the new-topic field has focus)', async () => {
     await openApp('#/');
     const user = userEvent.setup();
-    // Launch is tap 0; "Add to today" (under the title on phones, beside it wider) is tap 1.
-    const [add] = screen.getAllByRole('button', { name: 'Add to today' });
-    await user.click(add as HTMLElement);
+    // Launch is tap 0; the "Add to today…" composer (pinned above the tab bar on
+    // phones, under the header from 1024 px) is tap 1, straight into the field.
     const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    expect((field as HTMLTextAreaElement).placeholder).toBe('Add to today…');
+    await user.click(field);
     expect(document.activeElement).toBe(field);
     // Typing goes straight into it.
     await user.keyboard('Quick note');
@@ -223,22 +232,65 @@ describe('spec: Today screen', () => {
   it('the day stepper and Today: previous, next, back to today', async () => {
     const app = await openApp('#/today');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Previous day' }));
+    // The compact stepper "‹ Sun 13 | Today | Tue 15 ›" (Mason, 2026-12-16); Today highlighted on today only.
+    const todayButton = () => screen.getByRole('button', { name: 'Today' });
+    expect(todayButton().getAttribute('aria-current')).toBe('date');
+    expect(screen.getByRole('button', { name: 'Previous day, Sun 13' }).textContent).toBe('Sun 13');
+    expect(screen.getByRole('button', { name: 'Next day, Tue 15' }).textContent).toBe('Tue 15');
+    await user.click(screen.getByRole('button', { name: /^Previous day/u }));
     await waitFor(() => expect(dayTitle()).toBe('December, 13 2026 (Sun)'));
     expect(app.router.state.location.pathname).toBe('/today/2026-12-13');
-    await user.click(screen.getByRole('button', { name: 'Next day' }));
-    await user.click(screen.getByRole('button', { name: 'Next day' }));
+    expect(todayButton().getAttribute('aria-current')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Previous day, Sat 12' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Next day/u }));
+    await user.click(screen.getByRole('button', { name: /^Next day/u }));
     await waitFor(() => expect(dayTitle()).toBe('December, 15 2026 (Tue)'));
     expect(await screen.findByText(/Bought onion sets/u)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Today' }));
+    await user.click(todayButton());
     await waitFor(() => expect(dayTitle()).toBe('December, 14 2026 (Mon)'));
     expect(app.router.state.location.pathname).toBe('/today');
+    // No visible date input: the only one is the calendar button's hidden picker.
+    const inputs = [...document.querySelectorAll('input[type="date"]')];
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]?.className).toContain('opacity-0');
+  });
+
+  it('the stepper labels across month and year ends', () => {
+    expect(shortDay('2026-12-12')).toBe('Sat 12');
+    expect(shortDay('2026-12-01')).toBe('Tue 1');
+    expect(shortDay('2026-11-30')).toBe('Mon 30');
+    expect(shortDay('2026-12-31')).toBe('Thu 31');
+    expect(shortDay('2027-01-01')).toBe('Fri 1');
+    expect(shortDay('2028-02-29')).toBe('Tue 29');
   });
 });
 
 describe('spec: Date picker and day stepping', () => {
+  it('the calendar button opens the native picker (showPicker) and picking navigates', async () => {
+    const showPicker = vi.fn();
+    const had = 'showPicker' in HTMLInputElement.prototype;
+    const original = (HTMLInputElement.prototype as { showPicker?: () => void }).showPicker;
+    HTMLInputElement.prototype.showPicker = showPicker;
+    try {
+      const app = await openApp('#/');
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Pick a date' }));
+      expect(showPicker).toHaveBeenCalledTimes(1);
+      const input = document.querySelector('input[type="date"]') as HTMLInputElement;
+      expect(input.getAttribute('aria-hidden')).toBe('true');
+      expect(input.value).toBe('2026-12-14');
+      fireEvent.change(input, { target: { value: '2026-12-11' } });
+      await waitFor(() => expect(dayTitle()).toBe('December, 11 2026 (Fri)'));
+      expect(app.router.state.location.pathname).toBe('/today/2026-12-11');
+    } finally {
+      if (had) HTMLInputElement.prototype.showPicker = original as () => void;
+      else delete (HTMLInputElement.prototype as { showPicker?: () => void }).showPicker;
+    }
+  });
+
   it('spec: Pick a past date (its entry opens in Read mode with its title)', async () => {
     const app = await openApp('#/');
+    // Without showPicker (jsdom, older iOS Safari) the transparent input lies over the icon.
     fireEvent.change(screen.getByLabelText('Pick a date'), { target: { value: '2026-11-21' } });
     await waitFor(() => expect(dayTitle()).toBe('November, 21 2026 (Sat)'));
     expect(app.router.state.location.pathname).toBe('/today/2026-11-21');
@@ -270,8 +322,8 @@ describe('spec: Empty day', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('textbox', { name: 'New topic for today' }),
     );
-    // Opened, cancelled: still nothing written.
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Focused, typed, cleared, left: still nothing written.
+    await user.keyboard('x{Backspace}{Escape}');
     expect(t.sent).toEqual([]);
     expect(await head()).toBe(before);
     expect(blob('journal/2026-12-20.org')).toBeNull();
@@ -286,9 +338,8 @@ describe('spec: Empty day', () => {
     await openApp('#/', t.api);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Start a topic' }));
-    await user.keyboard('Sample topic');
-    await user.type(screen.getByRole('textbox', { name: 'Text (optional)' }), 'First line.');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    // The first line is the topic; Shift+Enter starts its text; Enter adds.
+    await user.keyboard('Sample topic{Shift>}{Enter}{/Shift}First line.{Enter}');
     await t.written();
     expect(t.sent).toEqual([
       expect.objectContaining({
@@ -299,9 +350,11 @@ describe('spec: Empty day', () => {
     expect(blob('journal/2026-12-21.org')).toBe(
       newJournalText('2026-12-21', { heading: 'Sample topic', body: 'First line.' }),
     );
-    // The day is shown from the server's text: the topic is there, the form closed.
+    // The day is shown from the server's text: the topic is there, the composer empty.
     expect(await screen.findByRole('heading', { name: 'Sample topic' })).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: 'New topic for today' })).toBeNull();
+    expect(
+      (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement).value,
+    ).toBe('');
   });
 });
 
@@ -313,9 +366,9 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     await openApp('#/', t.api);
     await screen.findByText(/Bought onion sets/u);
     const user = userEvent.setup();
-    await user.click(screen.getAllByRole('button', { name: 'Add to today' })[0] as HTMLElement);
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
     await user.keyboard('Another topic');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
     await t.written();
     expect(blob('journal/2026-12-15.org')).toBe(appendTopic(before, { heading: 'Another topic' }));
     expect(await screen.findByRole('heading', { name: 'Another topic' })).toBeTruthy();
@@ -328,11 +381,15 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     await openApp('#/', t.api);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
-    const field = screen.getByRole('textbox', { name: 'New subtopic under “Kitchen”' });
+    const field = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
     expect(document.activeElement).toBe(field);
-    expect((field as HTMLTextAreaElement).placeholder).toBe(SUBTOPIC_PLACEHOLDER);
-    await user.keyboard('Bread{Enter}In the oven at six.');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect((field as HTMLTextAreaElement).placeholder).toBe('New subtopic under Kitchen');
+    expect(screen.getByText(COMPOSER_HINT)).toBeTruthy();
+    // Shift+Enter is a new line (nothing sent); Enter adds.
+    await user.keyboard('Bread{Shift>}{Enter}{/Shift}In the oven at six.');
+    expect(t.sent).toEqual([]);
+    expect((field as HTMLTextAreaElement).value).toBe('Bread\nIn the oven at six.');
+    await user.keyboard('{Enter}');
     await t.written();
     const after = blob('journal/2026-12-14.org');
     expect(after).toBe(
@@ -364,8 +421,7 @@ describe('spec: Add a topic / Add under an existing topic', () => {
       'This topic changed elsewhere since the day was loaded. Nothing was added; your text is kept.',
     );
     expect(
-      (screen.getByRole('textbox', { name: 'New subtopic under “Frost”' }) as HTMLTextAreaElement)
-        .value,
+      (screen.getByRole('textbox', { name: subtopicLabel('Frost') }) as HTMLTextAreaElement).value,
     ).toBe('Garlic looks fine.');
     expect(await head()).toBe(before);
   });
@@ -373,11 +429,128 @@ describe('spec: Add a topic / Add under an existing topic', () => {
   it('a line that would change the outline: Add stays disabled with the reason', async () => {
     await openApp('#/');
     const user = userEvent.setup();
-    await user.click(screen.getAllByRole('button', { name: 'Add to today' })[0] as HTMLElement);
-    await user.keyboard('Topic');
-    await user.type(screen.getByRole('textbox', { name: 'Text (optional)' }), '* not a heading');
-    expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
+    await user.keyboard('Topic{Shift>}{Enter}{/Shift}* not a heading');
+    expect(
+      (screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(screen.getByText(/cannot start with “\* ” or “#\+”/u)).toBeTruthy();
+    // Enter does not send it either.
+    await user.keyboard('{Enter}');
+    expect(screen.getByText(/cannot start with “\* ” or “#\+”/u)).toBeTruthy();
+  });
+});
+
+describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
+  it('the composer opens where the subtopic lands: after the last descendant, one level deeper, its stars in the margin', async () => {
+    await openApp('#/today/2026-12-14');
+    const user = userEvent.setup();
+    // Plus on ** Beds (which has *** North bed): the composer comes after North bed, inside Beds.
+    await user.click(await screen.findByRole('button', { name: 'Add under Beds' }));
+    const field = screen.getByRole('textbox', { name: subtopicLabel('Beds') });
+    expect(document.activeElement).toBe(field);
+    const form = field.closest('form') as HTMLElement;
+    const beds = screen.getByRole('heading', { name: 'Beds' }).closest('section') as HTMLElement;
+    const north = screen.getByRole('heading', { name: 'North bed' }).closest('section');
+    expect(form.parentElement).toBe(beds);
+    expect(beds.lastElementChild).toBe(form);
+    expect(north?.compareDocumentPosition(form)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // Indented one level deeper than Beds, with *** in the margin, hidden from screen readers.
+    expect(form.dataset.level).toBe('3');
+    expect(form.className).toContain('pl-(--org-indent)');
+    const stars = form.querySelector('[data-org="stars"]') as HTMLElement;
+    expect(stars.textContent).toBe('***');
+    expect(stars.getAttribute('aria-hidden')).toBe('true');
+    // Escape closes it.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: subtopicLabel('Beds') })).toBeNull();
+  });
+
+  it('plus at levels 1, 2 and 3 writes level+1 stars at the end of that subtree', async () => {
+    now = new Date(2026, 11, 14, 18, 0);
+    const t = tracked();
+    await openApp('#/', t.api);
+    const user = userEvent.setup();
+    for (const [name, line, ordinal, typed] of [
+      ['North bed', '*** North bed', 2, 'Stakes'],
+      ['Beds', '** Beds', 1, 'Mulch'],
+      ['Frost', '* Frost :garden:weather:', 0, 'Fleece'],
+    ] as const) {
+      const before = blob('journal/2026-12-14.org') as string;
+      await user.click(await screen.findByRole('button', { name: `Add under ${name}` }));
+      await user.keyboard(`${typed}{Enter}`);
+      await t.written();
+      expect(blob('journal/2026-12-14.org'), name).toBe(
+        appendUnderTopic(before, { ordinal, line }, typed),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole('textbox', { name: subtopicLabel(name) })).toBeNull(),
+      );
+      await screen.findByRole('heading', { name: typed });
+    }
+    // The bytes: each subtopic one level below its heading, after its last descendant.
+    // (Earlier tests share this fixture and may have changed the North bed's line.)
+    expect(blob('journal/2026-12-14.org')).toMatch(
+      /\n\*\*\* North bed\n[^*\n][^\n]*\n\*\*\*\* Stakes\n\*\*\* Mulch\n\*\* Fleece\n/u,
+    );
+  });
+
+  it('one composer or section at a time: an empty one closes, one holding text refuses', async () => {
+    await openApp('#/today/2026-12-14');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add under Frost' }));
+    // Empty: another plus moves it.
+    await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+    expect(screen.queryByRole('textbox', { name: subtopicLabel('Frost') })).toBeNull();
+    expect(screen.getByRole('textbox', { name: subtopicLabel('Kitchen') })).toBeTruthy();
+    // Holding text: the other pluses and the pencils wait, with the reason.
+    await user.keyboard('Bread');
+    for (const name of ['Add under Frost', 'Edit “Frost”', 'Edit “Kitchen”']) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
+    expect(screen.getByText(finishAddingFirst('Kitchen'))).toBeTruthy();
+    // Cleared: an empty composer closes when a section opens.
+    await user.clear(screen.getByRole('textbox', { name: subtopicLabel('Kitchen') }));
+    await user.click(screen.getByRole('button', { name: 'Edit “Frost”' }));
+    expect(await screen.findByRole('textbox', { name: 'Edit “Frost”' }, WAIT)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: subtopicLabel('Kitchen') })).toBeNull();
+    // While a section is open, the pluses and the composer refuse.
+    expect(
+      (screen.getByRole('button', { name: 'Add under Kitchen' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement)
+        .disabled,
+    ).toBe(true);
+  });
+});
+
+describe('the "Add to today…" composer', () => {
+  it('on another day it says "Add to <short date>…" and writes to the day shown', async () => {
+    now = new Date(2026, 11, 14, 18, 0);
+    const before = blob('journal/2026-12-11.org') as string;
+    const t = tracked();
+    await openApp('#/today/2026-12-11', t.api);
+    await screen.findByText(/Cut back the currants/u);
+    const field = screen.getByRole('textbox', { name: 'New topic for December, 11 2026 (Fri)' });
+    expect((field as HTMLTextAreaElement).placeholder).toBe('Add to Fri 11…');
+    const user = userEvent.setup();
+    await user.click(field);
+    await user.keyboard('Late entry{Enter}');
+    await t.written();
+    expect(t.sent[0]?.date).toBe('2026-12-11');
+    expect(blob('journal/2026-12-11.org')).toBe(appendTopic(before, { heading: 'Late entry' }));
+  });
+
+  it('is pinned above the tab bar below 1024 px and sits under the header from 1024 px', async () => {
+    await openApp('#/');
+    const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
+    const cls = dock.className.split(/\s+/u);
+    expect(cls).toContain('fixed');
+    expect(cls).toContain('bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))]');
+    expect(cls).toContain('lg:static');
+    // In the reading column, right after the day's navigation row.
+    expect(dock.previousElementSibling?.getAttribute('aria-label')).toBe('Day');
   });
 });
 
@@ -427,10 +600,10 @@ describe('spec: Date source', () => {
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
-    await user.click(screen.getAllByRole('button', { name: 'Add to today' })[0] as HTMLElement);
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
     await user.keyboard('Midnight topic');
     now = new Date(2026, 11, 25, 0, 2);
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(screen.getByRole('button', { name: /^Add to /u }));
     await t.written();
     expect(t.sent[0]?.date).toBe('2026-12-24');
     expect(blob('journal/2026-12-24.org')).not.toBeNull();
@@ -443,9 +616,12 @@ describe('offline, and the New tab shortcut', () => {
     await openApp('#/');
     await screen.findByText(/Hard frost overnight/u);
     act(() => setOnline(false));
-    for (const b of screen.getAllByRole('button', { name: 'Add to today' })) {
-      expect((b as HTMLButtonElement).disabled).toBe(true);
-    }
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
+    await user.keyboard('Typed offline');
+    expect(
+      (screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(screen.getByText(TODAY_OFFLINE)).toBeTruthy();
     expect(
       (screen.getByRole('button', { name: 'Add under Frost' }) as HTMLButtonElement).disabled,

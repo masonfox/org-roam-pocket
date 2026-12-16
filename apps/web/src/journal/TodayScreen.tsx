@@ -6,9 +6,12 @@
  * The day's file comes from the index (`dayNodeOf`: `journal/<date>.org`, else
  * the file whose ID is the date) and its text from the note query; the topics
  * are rendered by the read view (OrgBlocks). Writes go through
- * useJournalWrite; nothing is written until the user adds text. A pencil on
- * every heading edits that heading's section in place (SectionEditor: the
- * note's own save flow, Mason's decision of 2026-12-16).
+ * useJournalWrite; nothing is written until the user adds text. Mason's
+ * decisions of 2026-12-16: a pencil on every heading edits that heading's
+ * section in place (SectionEditor: the note's own save flow); a plus on every
+ * heading opens a composer where its subtopic will land; the day header is a
+ * compact stepper with a calendar button (DayNav); "Add to today…" is a
+ * composer, pinned above the tab bar on phones and under the header from 1024 px.
  */
 import {
   addDays,
@@ -19,7 +22,7 @@ import {
   journalPath,
   journalTitle,
   parseOrgDocument,
-  topicProblem,
+  subtopicOf,
   underProblem,
   sectionText,
   JOURNAL_PROBLEMS,
@@ -34,7 +37,9 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -51,6 +56,7 @@ import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useDeviceDay, type Clock } from './clock';
+import { DayNav, shortDay } from './DayNav';
 import { captureDay, topicRequest, underRequest } from './requests';
 import { JOURNAL_NEEDS_CONNECTION, useJournalWrite } from './useJournalWrite';
 
@@ -69,8 +75,12 @@ export const DAY_DRAFT_CONFLICT =
 /** While a section is open, adding waits (one edit of a note at a time). */
 export const finishEditingFirst = (name: string) => `Finish editing “${name}” first.`;
 export const EMPTY_DAY = 'Nothing written on this day yet';
-/** The "Add under" field's placeholder: what the typed lines become. */
-export const SUBTOPIC_PLACEHOLDER = 'Subtopic on the first line, its text on the next lines';
+/** The composers' hint: what the typed lines become, and how to type them. */
+export const COMPOSER_HINT = 'Enter adds. Shift+Enter starts its text on a new line.';
+/** The subtopic composer's name and placeholder. */
+export const subtopicLabel = (name: string) => `New subtopic under ${name}`;
+/** While a subtopic composer holds text, other edits wait (one at a time). */
+export const finishAddingFirst = (name: string) => `Finish adding under “${name}” first.`;
 
 /** The empty state's note: what the first line will create. */
 export function firstLineNote(day: string): string {
@@ -110,11 +120,30 @@ interface Editing {
   restored: Draft | null;
 }
 
-type Adding =
-  { kind: 'topic'; day: string } | { kind: 'under'; day: string; site: TopicSite; rev: string };
+/** The open subtopic composer: under which heading, on which day and rev. */
+interface Under {
+  day: string;
+  site: TopicSite;
+  rev: string;
+  name: string;
+}
 
 const FIELD =
-  'min-h-11 w-full rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] text-ink';
+  'min-h-11 w-full resize-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] leading-[1.4] text-ink';
+
+/** Enter sends, Shift+Enter is a new line, Escape leaves (not while composing text). */
+function composerKeys(send: () => void, leave: (field: HTMLTextAreaElement) => void) {
+  return (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      leave(e.currentTarget);
+    }
+  };
+}
 
 export function TodayScreen(props: TodayScreenProps) {
   const { api, date, clock, index, indexError, onRetryIndex, lookup, onOpen, onDay } = props;
@@ -125,13 +154,21 @@ export function TodayScreen(props: TodayScreenProps) {
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
   const write = useJournalWrite(api, props.claimStatus);
-  const [adding, setAdding] = useState<Adding | null>(null);
-  const [heading, setHeading] = useState('');
-  const [body, setBody] = useState('');
-  const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const whyId = useId();
   const pending = write.state.kind === 'pending';
   const queryClient = useQueryClient();
+  // The "Add to today…" composer: its text, and the day captured when typing
+  // began (the shown day, or the device's today at that moment: D12).
+  const [topicText, setTopicText] = useState('');
+  const [topicDay, setTopicDay] = useState<string | null>(null);
+  const [topicFocused, setTopicFocused] = useState(false);
+  const topicRef = useRef<HTMLTextAreaElement | null>(null);
+  // The subtopic composer, open under one heading at a time.
+  const [under, setUnder] = useState<Under | null>(null);
+  const [underText, setUnderText] = useState('');
+  const underRef = useRef<HTMLTextAreaElement | null>(null);
+  // Which composer the last write came from (its message shows there).
+  const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [draftNotice, setDraftNotice] = useState<'elsewhere' | 'conflict' | null>(null);
 
@@ -144,6 +181,8 @@ export function TodayScreen(props: TodayScreenProps) {
     setEditing(null);
     setDraftNotice(null);
     setCheckedFor(null);
+    setUnder(null);
+    setUnderText('');
   }
   // Each day's note, once loaded: a draft of it on this device (the editor's
   // or a section's, one key per note) opens again, as the editor reopens one.
@@ -172,6 +211,8 @@ export function TodayScreen(props: TodayScreenProps) {
   }
   const openSection = (s: Section, name: string) => {
     if (!loaded) return;
+    // One composer or section at a time: an empty composer closes.
+    closeUnder();
     setEditing({
       target: { ordinal: s.ordinal, line: s.line },
       name,
@@ -217,157 +258,138 @@ export function TodayScreen(props: TodayScreenProps) {
       </Suspense>
     );
   };
-  const blockedBy = editing ? finishEditingFirst(editing.name) : null;
+  const underHeld = under !== null && underText.trim() !== '';
+  const blockedBy = editing
+    ? finishEditingFirst(editing.name)
+    : underHeld && under
+      ? finishAddingFirst(under.name)
+      : null;
 
-  /**
-   * Opens a form and focuses its field in the same tap (iOS opens the
-   * keyboard only for a focus inside the user's gesture). The day is
-   * captured now: the shown day, or the device's today at this moment.
-   */
-  /** Focuses the open form's field and scrolls the whole form clear of the tab bar. */
-  const reveal = () => {
-    const field = fieldRef.current;
-    field?.focus();
-    field?.closest('form')?.scrollIntoView?.({ block: 'nearest' });
+  // The "Add to today…" composer.
+  const topicEntry = subtopicOf(topicText);
+  const topicProblemNow = underProblem(topicText);
+  const topicLabel = isToday ? 'New topic for today' : `New topic for ${journalTitle(day)}`;
+  const topicPlaceholder = isToday ? 'Add to today…' : `Add to ${shortDay(day)}…`;
+  const canSendTopic = online && !pending && editing === null && topicProblemNow === null;
+  const submitTopic = async () => {
+    if (!canSendTopic) return;
+    const target = topicDay ?? captureDay(clock, date);
+    setSentFrom('topic');
+    if (await write.send(topicRequest(target, topicEntry.heading, topicEntry.body ?? ''))) {
+      setTopicText('');
+      setTopicDay(null);
+    }
   };
-  const open = (next: Adding) => {
-    flushSync(() => {
-      write.reset();
-      setAdding(next);
-    });
-    reveal();
-  };
-  const openTopic = () => open({ kind: 'topic', day: captureDay(clock, date) });
-  const openUnder = (site: TopicSite, rev: string) => open({ kind: 'under', day, site, rev });
-  const close = () => {
-    setAdding(null);
-    setHeading('');
-    setBody('');
-    write.reset();
+  /** Focuses the composer in the same tap (iOS opens the keyboard only inside the gesture). */
+  const focusTopic = () => {
+    topicRef.current?.focus();
   };
 
-  // The New tab's shortcut: open the field once on arrival.
+  // The New tab's shortcut: focus the composer once on arrival.
   const [autoOpened, setAutoOpened] = useState(false);
-  if (props.addOnOpen && !autoOpened && adding === null) {
+  if (props.addOnOpen && !autoOpened) {
     setAutoOpened(true);
-    setAdding({ kind: 'topic', day: captureDay(clock, date) });
     props.onAddOpened?.();
   }
   // Focused once rendered (after a navigation, iOS may keep the keyboard closed).
   useEffect(() => {
-    if (autoOpened) reveal();
+    if (autoOpened) topicRef.current?.focus();
   }, [autoOpened]);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!adding || pending || !online) return;
-    const request =
-      adding.kind === 'topic'
-        ? topicRequest(adding.day, heading, body)
-        : underRequest(adding.day, adding.site, adding.rev, body);
-    if (await write.send(request)) close();
+  // The subtopic composer.
+  const closeUnder = () => {
+    setUnder(null);
+    setUnderText('');
+    if (sentFrom === 'under') write.reset();
   };
-
-  const problem = !adding
-    ? null
-    : adding.kind === 'topic'
-      ? topicProblem({ heading, body })
-      : underProblem(body);
+  const openUnder = (site: TopicSite, rev: string, name: string) => {
+    if (underHeld) return;
+    flushSync(() => {
+      if (sentFrom === 'under') write.reset();
+      setUnder({ day, site, rev, name });
+      setUnderText('');
+    });
+    const field = underRef.current;
+    field?.focus();
+    field?.closest('form')?.scrollIntoView?.({ block: 'nearest' });
+  };
+  const underProblemNow = under ? underProblem(underText) : null;
+  const submitUnder = async () => {
+    if (!under || !online || pending || underProblemNow !== null) return;
+    setSentFrom('under');
+    if (await write.send(underRequest(under.day, under.site, under.rev, underText))) {
+      setUnder(null);
+      setUnderText('');
+    }
+  };
   // An empty field needs no message: Add is disabled until something is typed.
-  const shownProblem =
-    problem && problem !== 'empty-heading' && problem !== 'empty-text'
-      ? JOURNAL_PROBLEMS[problem]
-      : null;
+  const problemText = (p: ReturnType<typeof underProblem>) =>
+    p && p !== 'empty-heading' && p !== 'empty-text' ? JOURNAL_PROBLEMS[p] : null;
+  const writeError = (from: 'topic' | 'under') =>
+    write.state.kind === 'error' && sentFrom === from ? (
+      <p role="alert" className="type-ui m-0 text-status-error">
+        {write.state.message}
+      </p>
+    ) : null;
 
-  const form = (site: TopicSite | null) => {
-    if (!adding) return null;
-    if (site === null ? adding.kind !== 'topic' : adding.kind !== 'under') return null;
-    if (adding.kind === 'under' && site && adding.site.ordinal !== site.ordinal) return null;
-    const label =
-      adding.kind === 'topic'
-        ? adding.day === deviceDay
-          ? 'New topic for today'
-          : `New topic for ${journalTitle(adding.day)}`
-        : `New subtopic under “${site && note.data ? topicName(parseOrgDocument(note.data.text), site) : ''}”`;
+  /** The subtopic composer, where the new heading will land: indented one level deeper, its stars in the margin. */
+  const underComposer = (site: TopicSite) => {
+    if (!under || under.site.ordinal !== site.ordinal || under.site.line !== site.line) return null;
+    const label = subtopicLabel(under.name);
+    const shown = problemText(underProblemNow);
+    const stars = { '--org-line': '44px' } as CSSProperties;
     return (
       <form
-        onSubmit={(e) => void submit(e)}
-        className="mt-3 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] flex-col gap-3 rounded-lg border border-solid border-border bg-raised p-4"
-        data-journal-form={adding.kind}
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          void submitUnder();
+        }}
+        className="mt-2 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+96px)] flex-col gap-2 pl-(--org-indent)"
+        data-journal-form="under"
+        data-level={site.level + 1}
         aria-label={label}
       >
-        {adding.kind === 'topic' ? (
-          <>
-            <label className="flex flex-col gap-1.5">
-              <span className="type-label text-muted uppercase">{label}</span>
-              <input
-                ref={(el) => {
-                  fieldRef.current = el;
-                }}
-                type="text"
-                autoComplete="off"
-                enterKeyHint="next"
-                value={heading}
-                onChange={(e) => setHeading(e.target.value)}
-                className={FIELD}
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="type-label text-muted uppercase">Text (optional)</span>
-              <textarea
-                rows={3}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                className={FIELD}
-              />
-            </label>
-          </>
-        ) : (
-          <label className="flex flex-col gap-1.5">
-            <span className="type-label text-muted uppercase">{label}</span>
-            <textarea
-              ref={(el) => {
-                fieldRef.current = el;
-              }}
-              rows={3}
-              // "Add under" writes a subtopic (Mason, 2026-12-16): the first line
-              // is its heading, one level below the topic; the rest its text.
-              placeholder={SUBTOPIC_PLACEHOLDER}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              className={FIELD}
-            />
-          </label>
-        )}
-        {shownProblem && <p className="type-ui m-0 text-muted">{shownProblem}</p>}
+        <div className="relative">
+          <span aria-hidden="true" className="org-stars" data-org="stars" style={stars}>
+            {'*'.repeat(site.level + 1)}
+          </span>
+          <textarea
+            ref={(el) => {
+              underRef.current = el;
+            }}
+            rows={Math.min(Math.max(underText.split('\n').length, 2), 6)}
+            aria-label={label}
+            aria-describedby={`${whyId}-under`}
+            placeholder={label}
+            enterKeyHint="send"
+            value={underText}
+            onChange={(e) => setUnderText(e.target.value)}
+            onKeyDown={composerKeys(() => void submitUnder(), closeUnder)}
+            className={FIELD}
+          />
+        </div>
+        <p id={`${whyId}-under`} className="type-ui m-0 text-[13px] text-muted">
+          {COMPOSER_HINT}
+        </p>
+        {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="submit"
             variant="primary"
-            disabled={!online || pending || problem !== null}
-            aria-describedby={online ? undefined : whyId}
+            disabled={!online || pending || underProblemNow !== null}
           >
-            {pending ? 'Adding…' : 'Add'}
+            {pending && sentFrom === 'under' ? 'Adding…' : 'Add'}
           </Button>
-          <Button variant="quiet" onClick={close} disabled={pending}>
+          <Button variant="quiet" onClick={closeUnder} disabled={pending}>
             Cancel
           </Button>
         </div>
-        {!online && (
-          <p id={whyId} data-why className="type-ui m-0 text-muted">
-            {JOURNAL_NEEDS_CONNECTION}
-          </p>
-        )}
-        {write.state.kind === 'error' && (
-          <p role="alert" className="type-ui m-0 text-status-error">
-            {write.state.message}
-          </p>
-        )}
+        {!online && <p className="type-ui m-0 text-muted">{JOURNAL_NEEDS_CONNECTION}</p>}
+        {writeError('under')}
       </form>
     );
   };
 
-  const addLabel = isToday ? 'Add to today' : 'Add a topic';
   let content: ReactNode;
   if (index === null) {
     content = indexError ? (
@@ -381,23 +403,20 @@ export function TodayScreen(props: TodayScreenProps) {
       </p>
     );
   } else if (node === null) {
-    content =
-      adding?.kind === 'topic' ? (
-        <p className="type-ui m-0 text-muted">{firstLineNote(day)}</p>
-      ) : (
-        <EmptyState
-          message={isToday ? EMPTY_TODAY : EMPTY_DAY}
-          detail={firstLineNote(day)}
-          action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="primary" onClick={openTopic} disabled={!online || editing !== null}>
-                Start a topic
-              </Button>
-              <Button onClick={() => onDay(addDays(day, -1))}>Open yesterday</Button>
-            </div>
-          }
-        />
-      );
+    content = (
+      <EmptyState
+        message={isToday ? EMPTY_TODAY : EMPTY_DAY}
+        detail={firstLineNote(day)}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button variant="primary" onClick={focusTopic} disabled={editing !== null}>
+              Start a topic
+            </Button>
+            <Button onClick={() => onDay(addDays(day, -1))}>Open yesterday</Button>
+          </div>
+        }
+      />
+    );
   } else if (note.status === 'pending') {
     content = (
       <p role="status" className="type-ui text-muted">
@@ -424,24 +443,95 @@ export function TodayScreen(props: TodayScreenProps) {
       headingSections(shown).some(
         (x) => x.ordinal === editing.target.ordinal && x.line === editing.target.line,
       );
+    const free = online && !pending && editing === null && !underHeld;
     content = (
       <>
         {editing && !placed && sectionEditor(null)}
         <DayBody
           text={shown}
           rev={note.data.rev}
-          form={form}
+          composer={underComposer}
           onAdd={openUnder}
-          canAdd={online && !pending && editing === null}
+          canAdd={free}
           onEdit={openSection}
-          canEdit={
-            online && !pending && editing === null && adding === null && draftNotice === null
-          }
+          canEdit={free && draftNotice === null}
           editor={(x) => (placed ? sectionEditor(x) : null)}
         />
       </>
     );
   }
+
+  const topicHint =
+    topicDay !== null && topicDay !== day ? `Adds to ${journalTitle(topicDay)}.` : null;
+  const topicShown = problemText(topicProblemNow);
+  const composer = (
+    // Phones and tablets (below 1024 px, with the tab bar): pinned just above
+    // the tab bar, safe-area aware. From 1024 px: under the day header, the
+    // width of the content.
+    <div
+      data-composer-dock
+      className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(16px,env(safe-area-inset-right))] pb-2 pl-[max(16px,env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0"
+    >
+      <form
+        data-composer
+        aria-label={topicLabel}
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          void submitTopic();
+        }}
+        className="mx-auto flex max-w-2xl flex-col gap-1.5 lg:max-w-none"
+      >
+        {(topicShown || topicHint || (topicFocused && topicText !== '')) && (
+          <p className="type-ui m-0 text-[13px] text-muted">
+            {topicShown ?? topicHint ?? COMPOSER_HINT}
+          </p>
+        )}
+        {writeError('topic')}
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={(el) => {
+              topicRef.current = el;
+            }}
+            rows={topicFocused || topicText.includes('\n') ? 3 : 1}
+            aria-label={topicLabel}
+            aria-describedby={online ? undefined : whyId}
+            placeholder={topicPlaceholder}
+            enterKeyHint="send"
+            disabled={editing !== null}
+            value={topicText}
+            onChange={(e) => setTopicText(e.target.value)}
+            onFocus={() => {
+              setTopicFocused(true);
+              if (topicText === '') setTopicDay(captureDay(clock, date));
+            }}
+            onBlur={() => {
+              setTopicFocused(false);
+              if (topicText === '') setTopicDay(null);
+            }}
+            onKeyDown={composerKeys(
+              () => void submitTopic(),
+              (field) => field.blur(),
+            )}
+            className={FIELD}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            aria-label={
+              pending && sentFrom === 'topic'
+                ? 'Adding…'
+                : isToday
+                  ? 'Add to today'
+                  : `Add to ${shortDay(day)}`
+            }
+            icon={<Icon name="new" size={20} />}
+            disabled={!canSendTopic}
+            className="shrink-0"
+          />
+        </div>
+      </form>
+    </div>
+  );
 
   return (
     <OrgProvider
@@ -453,65 +543,21 @@ export function TodayScreen(props: TodayScreenProps) {
       }}
     >
       <div data-today={day}>
-        {/* The title, and "Add to today" one tap from launch (Mason, batch 9
-            review): beside the title whenever both fit on one line, else on its
-            own line under it (full width on phones). */}
+        {/* The day header, the same at every width (Mason, 2026-12-16): the
+            kicker, the title (never wrapping for a control), one compact row. */}
         <p className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</p>
-        <div className="mt-1 mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-          {/* min-w-fit: the title never wraps to make room for the button (the
-              button wraps under it instead); it still wraps on a screen too narrow
-              for it alone. */}
-          <p data-day-title className="type-display m-0 min-w-fit grow text-ink">
-            {journalTitle(day)}
-          </p>
-          <Button
-            variant="primary"
-            icon={<Icon name="new" size={20} />}
-            onClick={openTopic}
-            disabled={!online || pending || editing !== null}
-            className="w-full justify-center md:w-auto md:shrink-0"
-          >
-            {addLabel}
-          </Button>
-        </div>
-        <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-2 md:flex-nowrap">
-          <Button
-            aria-label="Previous day"
-            icon={<Icon name="back" size={20} />}
-            onClick={() => onDay(addDays(day, -1))}
-          />
-          <Button
-            onClick={() => onDay(null)}
-            aria-current={isToday && date === null ? 'date' : undefined}
-          >
-            Today
-          </Button>
-          <Button
-            aria-label="Next day"
-            icon={<Icon name="chevron" size={20} />}
-            onClick={() => onDay(addDays(day, 1))}
-          />
-          <input
-            type="date"
-            aria-label="Pick a date"
-            value={day}
-            required
-            onChange={(e) => {
-              if (e.target.value) onDay(e.target.value);
-            }}
-            className="min-h-11 rounded-md border border-solid border-border bg-raised px-3 type-ui text-ink"
-          />
-          {node && (
-            <a
-              href={`#/note/${encodeURIComponent(node.id)}`}
-              className="inline-flex min-h-11 items-center px-2 type-ui text-accent"
-            >
-              Open as note
-            </a>
-          )}
-        </nav>
-        {!online && !adding && !editing && (
-          <p data-why className="type-ui -mt-2 mb-6 text-muted">
+        <p data-day-title className="type-display mt-1 mb-3 text-ink">
+          {journalTitle(day)}
+        </p>
+        <DayNav
+          day={day}
+          isToday={isToday}
+          onDay={onDay}
+          noteHref={node ? `#/note/${encodeURIComponent(node.id)}` : null}
+        />
+        {composer}
+        {!online && !editing && (
+          <p id={whyId} data-why className="type-ui -mt-2 mb-6 text-muted">
             {TODAY_OFFLINE}
           </p>
         )}
@@ -526,7 +572,6 @@ export function TodayScreen(props: TodayScreenProps) {
           </p>
         )}
         {content}
-        {form(null)}
         {isToday && props.recent && props.recent.length > 0 && (
           <div className="mt-8">
             <RowList label="Recently edited">
@@ -547,21 +592,18 @@ export function TodayScreen(props: TodayScreenProps) {
 }
 
 /** Quiet controls on the day (Mason, 2026-12-16): muted, never accent, 44 px tap targets. */
-const QUIET_PENCIL =
+const QUIET_ICON =
   'inline-flex size-11 -my-2.5 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40';
-const QUIET_ADD =
-  'mt-2 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent p-0 font-ui text-[13px] font-medium text-muted no-underline hover:text-ink disabled:cursor-default disabled:opacity-50';
 
 /**
  * The day's text in the read view's nested sections: every heading with a
- * quiet pencil after it (its section edited in place, or the open field
- * instead), and one quiet "Add under <topic>" after each top-level topic's
- * last child.
+ * quiet pencil (its section edited in place, or the open field instead) and a
+ * quiet plus (a subtopic, its composer at the end of the heading's subtree).
  */
 function DayBody({
   text,
   rev,
-  form,
+  composer,
   onAdd,
   canAdd,
   onEdit,
@@ -570,8 +612,9 @@ function DayBody({
 }: {
   text: string;
   rev: string;
-  form: (site: TopicSite) => ReactNode;
-  onAdd: (site: TopicSite, rev: string) => void;
+  /** The subtopic composer at the end of this heading's subtree, or null. */
+  composer: (site: TopicSite) => ReactNode;
+  onAdd: (site: TopicSite, rev: string, name: string) => void;
   canAdd: boolean;
   onEdit: (section: Section, name: string) => void;
   canEdit: boolean;
@@ -601,15 +644,26 @@ function DayBody({
             if (!h) return null;
             const name = topicName(doc, h);
             return (
-              <button
-                type="button"
-                className={QUIET_PENCIL}
-                aria-label={`Edit “${name}”`}
-                disabled={!canEdit}
-                onClick={() => onEdit(sections[h.ordinal] as Section, name)}
-              >
-                <Icon name="edit" size={16} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={QUIET_ICON}
+                  aria-label={`Edit “${name}”`}
+                  disabled={!canEdit}
+                  onClick={() => onEdit(sections[h.ordinal] as Section, name)}
+                >
+                  <Icon name="edit" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className={QUIET_ICON}
+                  aria-label={`Add under ${name}`}
+                  disabled={!canAdd}
+                  onClick={() => onAdd(h, rev, name)}
+                >
+                  <Icon name="new" size={16} />
+                </button>
+              </>
             );
           },
           replaceOwn: (b) => {
@@ -618,20 +672,7 @@ function DayBody({
           },
           sectionEnd: (b) => {
             const h = siteOf(b.from);
-            if (!h || h.level !== 1) return null;
-            return (
-              form(h) ?? (
-                <button
-                  type="button"
-                  className={QUIET_ADD}
-                  disabled={!canAdd}
-                  onClick={() => onAdd(h, rev)}
-                >
-                  <Icon name="new" size={16} />
-                  Add under {topicName(doc, h)}
-                </button>
-              )
-            );
+            return h ? composer(h) : null;
           },
         }}
       />

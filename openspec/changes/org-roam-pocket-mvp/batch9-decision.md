@@ -89,6 +89,13 @@ oracle sidecar.
 - **AC11** Heading hierarchy (Mason's design task, 2026-12-16): nested sections, h2 to h4, sizes,
   space and indent from tokens, stars in the margin (aria-hidden), one quiet add per top-level
   topic, quiet pencils, the same rendering in Read; `--org-star` checked by `npm run contrast`.
+- **AC12** Day header and composer (Mason, 2026-12-16): kicker, title, one compact row (stepper
+  "‹ Sat 12 | Today | Mon 14 ›", calendar button opening the native picker, quiet "Open as
+  note"), no visible date input; the "Add to today…" composer pinned above the tab bar below
+  1024 px and under the header from 1024 px; Enter adds, Shift+Enter a new line; one tap to type.
+- **AC13** A plus on every heading (Mason, 2026-12-16): "Add under <heading>" at every level
+  writes level+1 at the end of that subtree; its composer opens at the insertion point, indented,
+  stars in the margin; one composer or section at a time.
 - **AC10** Edit a heading in place (Mason, 2026-12-16): a pencil on every heading opens that
   heading's own section as a field on Today; Save is the note save with the section spliced in at
   the loaded rev (no new write path); every byte outside the section is unchanged; Conflict keeps
@@ -107,7 +114,9 @@ oracle sidecar.
 | AC7 | `apps/web/src/router.test.tsx` › `routerPath` cases `#/today/2026-12-15`, `#/today/2026-02-30`, `/x`, `?x=1`, `/yesterday`; "batch 9: #/today/<date> opens that day on reload, on a hash change and on Back" |
 | AC8 | `apps/web/src/journal/clock.test.ts` (11 tests: 23:59:59 / 00:00:00, midnight turn-over, foreground re-read, DST spring and fall in America/New_York, Pacific/Kiritimati, Pacific/Pago_Pago, month and year ends, leap day, 23:50 → 00:10); `today.test.tsx` › "spec: Written offline before midnight, synced after…", "the field opened before midnight writes to the day it showed…" |
 | AC10 | `journal.test.ts` › "spec: Edit a heading in place (sections: Mason, 2026-12-16)" (first, middle and last section; with children; deeply nested; CRLF; no final newline; structure typed in the field saved as typed; `editedSection`); `today.test.tsx` › "spec: Edit a heading in place (Mason's decision, 2026-12-16)" (pencils and the field's slice, one at a time, adds wait, Cancel discards; edit, save: one commit, only the section changed, the view shows the saved text; Conflict when the same section changed elsewhere; a section draft survives a reload; the editor and the section field share the draft); `byte-preservation.test.ts` › batch 9 (a section with a child and a last section, edited through `POST /api/notes/:id/save`, × 2 sets × 3 line-break variants) |
-| AC9 | `apps/web/scripts/screenshots-today.ts` (part of `npm run screenshots`) → `docs/screenshots/batch9/` (63 images: 7 states × 390/820/1280 × Light/Sepia/Dark, + README) |
+| AC12 | `today.test.tsx` › "the day stepper and Today…" (labels, Today highlighted only on today, no visible date input), "the stepper labels across month and year ends", "the calendar button opens the native picker (showPicker) and picking navigates", "spec: Pick a past date" (the overlaid input without showPicker), "spec: Time to first keystroke", "the first topic creates the day" (Shift+Enter then Enter), "a line that would change the outline…" (Enter does not send), "on another day it says "Add to <short date>…" and writes to the day shown", "is pinned above the tab bar below 1024 px and sits under the header from 1024 px"; `AppShell.test.tsx` (one composer); `screenshots-today.ts` `checkLayout` (measured at 390, 820, 1280 × 3 themes: title one line, one day row inside the screen, no visible date input, the composer's bottom on the tab bar's top below 1024 px, under the day row at the content's width from 1024 px; also 1440) and the tap count (1) |
+| AC13 | `journal.test.ts` › "a plus on every heading… level+1 at the end of that subtree" (6 tests: level 1, 2 and 3 with children, a heading without children, the last heading and no final newline, CRLF); golden 2026-11-23 step `**** Netting` under `*** Chard` (conformance); `today.test.tsx` › "a plus on every heading" (the composer at the insertion point with its indent and `***` stars; plus at levels 1, 2, 3 through the screen; one at a time) and the hierarchy test (names "Add under <heading>", pencil then plus after each heading, quiet); `byte-preservation.test.ts` batch 9 (a plus on a level-2 heading) |
+| AC9 | `apps/web/scripts/screenshots-today.ts` (part of `npm run screenshots`) → `docs/screenshots/batch9/` (63 images: 7 states × 390/820/1280 × Light/Sepia/Dark, + README; recaptured after the day header, composer and plus) |
 | AC11 | `apps/web/src/read/OrgView.sections.test.tsx` (5 tests: levels to h2/h3/h4 with anchors; nesting incl. a skipped level and body in its own section; aria-hidden stars per level, not in the heading's name; `outlineOf`; the indent, space and star CSS and tokens, `--org-star` an alias in 3 themes); `today.test.tsx` › "heading hierarchy (Mason, 2026-12-16): nested sections, one quiet add per topic, a pencil per heading"; `screenshots-today.ts` `checkHierarchy` (measured in Chromium at 390, 820, 1280 × 3 themes); `npm run contrast` (`--org-star` 3:1); `screenshots-read.ts` → `docs/screenshots/batch4/` (390/820/1280) |
 
 The end-to-end tests run the real API and git against local bare remotes; they wait on the
@@ -222,17 +231,43 @@ Built as planned. Deviations and technical calls:
   under Frost", no quotes). The edit pencils stay, one per heading at every level, now quiet: a
   16 px muted pencil right after the heading and its tags, outside the heading element (so not
   part of its name), with a 44 px target. The fixture day 2026-12-14 gained `*** North bed` so
-  Today shows three levels. Body text keeps the existing `--text-body` (17 px/1.6 on phones,
+  Today shows three levels. (The per-topic "Add under <topic>" button was then replaced by a plus on every heading, below.) Body text keeps the existing `--text-body` (17 px/1.6 on phones,
   18 px/1.65 from 1024 px; the brief's 1.6 on desktop was not applied, as the brief says body text
   "stays"). The Today harness now captures Light, Sepia and Dark (63 images) and measures the
   hierarchy in Chromium (`checkHierarchy`: h2/h3/h4, sizes, a 20 px or 12 px indent per level,
   body at its heading's indent, stars 10 px left and not clipped, more space above than below,
   the add button muted and at least 32 px tall); the batch 4 Read harness adds 820 px (31
   images).
-- **Bundle size.** `vite build` main chunk: 222.83 kB (gzip 74.55 kB), from 203.71 kB (gzip
-  68.75 kB) at batch 8: +19.12 kB (+5.80 kB gzip). Today now renders the day through the read
+- **A plus on every heading (Mason, 2026-12-16; replaces the per-topic "Add under <topic>"
+  button).** After each heading's pencil, a quiet plus ("Add under <heading>", muted, 44 px) at
+  every level. It writes the same request as before (`under`), now for any heading:
+  `appendUnderTopic` already wrote level+1 at the end of the subtree, so the server and the queue
+  entry are unchanged. The composer opens where the new heading will land: at the end of that
+  heading's section (after its last descendant), indented one more level (`pl-(--org-indent)`)
+  with the level+1 stars in the margin; its name and placeholder are "New subtopic under
+  <heading>", with the hint "Enter adds. Shift+Enter starts its text on a new line." Enter adds,
+  Shift+Enter is a new line, Escape or Cancel closes. One at a time: a composer holding text makes
+  the other pluses and the pencils wait ("Finish adding under “<heading>” first."); an empty one
+  closes when another plus or a pencil opens; an open section makes the pluses wait.
+- **Day header and "Add to today…" composer (Mason, 2026-12-16).** The header is the same at every
+  width: the kicker, the title, and one row (`DayNav`): a segmented stepper "‹ Sat 12 | Today |
+  Mon 14 ›" (`shortDay`; Today highlighted, `aria-current="date"`, only on today; the arrows are
+  named "Previous day, Sat 12" and "Next day, Mon 14"), a calendar button "Pick a date" (where
+  `showPicker` exists it opens a hidden date input; elsewhere the transparent input lies over the
+  icon, so a tap opens the native picker), and a quiet "Open as note" (muted; an icon below 640 px
+  so the row fits at 390 px). The visible date input is gone. The "Add to today" button is replaced
+  by a composer (`data-composer-dock`): below 1024 px pinned just above the tab bar
+  (`bottom: tabbar height + safe area`, safe-area padding at the sides; the shell's bottom padding
+  already leaves room), from 1024 px in the reading column under the day row, the content's width.
+  A single line that grows to three when focused; Enter adds, Shift+Enter a new line; the first
+  line is the `* ` heading and the rest its body (same write). Its placeholder is "Add to today…"
+  or "Add to <short date>…", and the day is captured when typing starts (D12). Offline the add
+  button waits with the journal's offline message; with a section open the composer is disabled
+  with "Finish editing “…” first." One tap from launch focuses it (harness: 1).
+- **Bundle size.** `vite build` main chunk: 225.71 kB (gzip 75.66 kB), from 203.71 kB (gzip
+  68.75 kB) at batch 8: +22.00 kB (+6.91 kB gzip). Today now renders the day through the read
   view and the journal functions, which pulls the Org parser and renderer into the start screen;
-  the section functions, the pencils and the heading hierarchy add the rest. The section field is
+  the section functions, the pencils and pluses, the heading hierarchy, the day header and the composer add the rest. The section field is
   its own lazy chunk (`SectionEditor`, 3.59 kB, gzip 1.71 kB) and shares the editor's lazy chunk
   (CodeMirror, `EditorScreen` 345.17 kB, unchanged).
 - **Review kit.** `fixtures/journal-days/` is layered on `fixtures/read-view/` in `npm run dev`
@@ -255,7 +290,7 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
 - `queueId` does not de-duplicate a resent request yet (batch 11, D5).
 - No fixed clock in the review kit; the fixture days are fixed dates.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 118)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 122)
 
 Question 94 is reserved for the batch 8 blocked-server question.
 
@@ -302,11 +337,20 @@ Question 94 is reserved for the batch 8 blocked-server question.
     disables the pencils until it is saved or discarded there. A section save that could not be
     sent closes the field like the editor's Done and reopens on the next load.
 
-23. **The phone artboard's compact day stepper and pinned "Add to today…" input** (Q117) were
-    not built: the written task does not ask for them. Build them?
-24. **"Add under <topic>" without quotes** (Q118): the button's name is its visible text, so it
-    reads "Add under Frost" (it was "Add under “Frost”" as a hidden label). The field's label
-    keeps the quotes ("New subtopic under “Frost”"). OK?
+23. **The compact day stepper and pinned composer** (Q117). _Decided by Mason, 2026-12-16:_
+    built (see "Day header and composer" above).
+24. **"Add under <heading>"** (Q118). _Decided by Mason, 2026-12-16:_ a plus on every heading,
+    named "Add under <heading>", replaces the per-topic button; its composer is "New subtopic
+    under <heading>".
+25. **Shift+Enter on a phone** (Q119): the iPhone keyboard has no Shift+Enter, so on the phone a
+    topic or subtopic from the composers is one line (its text goes in with the pencil, or a
+    hardware keyboard). Recorded, not changed.
+26. **One at a time** (Q120): a subtopic composer with text blocks the pluses and pencils; an empty
+    one closes; an open section blocks the pluses and the "Add to today…" composer even with no
+    change; the "Add to today…" composer is independent of a subtopic composer.
+27. **The composer's day** (Q121): captured when typing starts, kept until sent or emptied; after
+    stepping to another day with text in it, "Adds to <day>." shows.
+28. **"Open as note" is an icon below 640 px** (Q122), so the day row fits on one line at 390 px.
 
 ## Decision log
 
@@ -318,3 +362,5 @@ Question 94 is reserved for the batch 8 blocked-server question.
 | 2026-12-16 | Mason (via coordinator) | Decided | "Add under" writes a subtopic (child heading one level below, first line the heading, the rest its body, at the end of the subtree); spec requirement updated; open items 2 and 20 (Q96, Q114) decided. Same request shape (the batch 11 queue entry is unchanged). |
 | 2026-12-16 | Mason (via coordinator) | Decided | Edit a heading in place on Today: the note save applied to one section, no new write path, shared draft, one section at a time; spec requirement "Edit a heading in place" added; open items 21 and 22 (Q115, Q116). |
 | 2026-12-16 | Mason (via coordinator) | Design | Heading hierarchy on Today and Read: nested sections, h2 to h4, tokens for size, space and indent, stars in the margin with `--org-star` aliasing `--org-meta` (3.5 colour freeze), one quiet "Add under <topic>" per top-level topic, quiet pencils kept; open items 23 and 24 (Q117, Q118). |
+| 2026-12-16 | Mason (via coordinator) | Decided | A plus on every heading ("Add under <heading>", level+1 at the end of that subtree, composer at the insertion point, one at a time) replaces the per-topic button. |
+| 2026-12-16 | Mason (via coordinator) | Decided | Day header: compact stepper, calendar button (native picker), quiet "Open as note", no visible date input; the "Add to today…" composer pinned above the tab bar below 1024 px, under the header from 1024 px. Open items 25 to 28 (Q119 to Q122). |

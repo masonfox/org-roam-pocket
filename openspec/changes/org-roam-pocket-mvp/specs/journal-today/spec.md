@@ -21,15 +21,19 @@ The system SHALL format the journal title as the English month name, a comma, a 
 - **THEN** the title is `December, 05 2026 (Sat)`
 
 ### Requirement: Today screen
-The system SHALL open on Today, showing the day's title, a day stepper (previous day, Today, next day), the entry's topics with their tags and text, and an "Add to today" action reachable in one tap.
+The system SHALL open on Today, showing the day's title, a compact day stepper (the previous day, Today and the next day, the days labelled with a short weekday and the day of the month, Today highlighted when the shown day is today), a calendar button that opens the native date picker (no visible date input), the entry's topics with their tags and text, and an "Add to today…" composer reachable in one tap: pinned just above the tab bar where the tab bar shows, and under the day header otherwise. In the composer the first line is the topic's heading and further lines its body; Enter adds and Shift+Enter starts a new line. (Day header and composer changed by Mason's decision on 2026-12-16.)
 
 #### Scenario: Existing entry
 - **WHEN** today's file exists with several topics
 - **THEN** each topic heading is shown with its tag chips and body, in file order
 
 #### Scenario: Time to first keystroke
-- **WHEN** the app opens and the user taps "Add to today"
-- **THEN** the new-topic field has focus with the keyboard open, within two taps from launch
+- **WHEN** the app opens and the user taps the "Add to today…" composer
+- **THEN** it has focus with the keyboard open, within two taps from launch
+
+#### Scenario: Another day's composer
+- **WHEN** the shown day is not today
+- **THEN** the composer reads "Add to <short date>…" and adds to the day shown
 
 ### Requirement: Empty day
 The system SHALL show, for a day with no file, "Nothing written today yet", a note that the first line creates `journal/<date>.org` with the day's ID and title, and the actions "Start a topic" and "Open yesterday".
@@ -51,6 +55,10 @@ The system SHALL let the user add a subtopic under an existing heading: a child 
 #### Scenario: Append to a topic
 - **WHEN** the user adds `Test` under the first of two `* ` topics
 - **THEN** `** Test` appears after that topic's last line (its body and any subheadings) and before the second heading
+
+#### Scenario: Add under any heading
+- **WHEN** the user taps the add control of a `** ` heading that has a `*** ` child (Mason's decision on 2026-12-16: every heading at every level has one, next to its edit control)
+- **THEN** the composer opens where the new heading will land, indented one level deeper with its stars in the margin, and adding writes a `*** ` heading after that heading's last descendant
 
 #### Scenario: Subtopic with text
 - **WHEN** the user types `Frost cloth` and, on the next line, `Over everything at dusk.` under a topic that already has subheadings

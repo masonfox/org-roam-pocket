@@ -11,11 +11,13 @@
  * sends one: it opens the forms and stops. It checks afterwards that no write
  * request was sent and the temporary remote's branch did not move.
  *
- * States: Today with topics, an empty today, the new-topic field focused, the
- * "Add under" field of a topic, a past date picked with the date input, and
- * offline. It also counts the taps from launch to a focused new-topic field on
- * the phone (journal-today "Time to first keystroke": at most two) and fails
- * when it takes more.
+ * States: Today with topics, an empty today, the "Add to today…" composer
+ * focused, a heading's plus tapped (its composer where the subtopic lands), a
+ * section open for editing, a past date picked, and offline. It also counts
+ * the taps from launch to a focused composer on the phone (journal-today "Time
+ * to first keystroke": at most two), and checks the day header (one compact
+ * row, no visible date input), the composer's place (pinned above the tab bar
+ * below 1024 px, under the header from 1024 px) and the heading hierarchy.
  *
  * Needs Chromium for Playwright once: `npx playwright install chromium`.
  */
@@ -75,14 +77,14 @@ interface State {
 
 const dayTitle = (page: Page, title: string) =>
   page.locator('[data-day-title]', { hasText: title }).waitFor();
-/** "Add to today": full width under the title on phones, beside it from 768 px. */
-const addButton = (page: Page, name: string) => page.locator('button:visible', { hasText: name });
+/** The "Add to today…" composer's field. */
+const composerField = (page: Page) => page.getByRole('textbox', { name: 'New topic for today' });
 
 const STATES: State[] = [
   {
     slug: 'today',
     shows:
-      'Today (Monday 14 December 2026): title, day stepper, date input, "Open as note"; the heading hierarchy (* Frost h2, ** Beds h3, *** North bed h4, each smaller and indented, stars in the margin), a quiet pencil after every heading, one quiet "Add under <topic>" after each topic; "Add to today", recently edited',
+      'Today (Monday 14 December 2026): the kicker and title, one compact row ("‹ Sun 13 | Today | Tue 15 ›" with Today highlighted, the calendar button, a quiet "Open as note"); the "Add to today…" composer (pinned above the tab bar below 1024 px, under the header from 1024 px); the heading hierarchy (* Frost h2, ** Beds h3, *** North bed h4, each smaller and indented, stars in the margin) with a quiet pencil and plus after every heading; recently edited',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
@@ -103,26 +105,27 @@ const STATES: State[] = [
   {
     slug: 'add-focused',
     shows:
-      '"Add to today" tapped: the "New topic for today" field has focus, with "Text (optional)", Add and Cancel (the on-screen keyboard is not emulated)',
+      'The "Add to today…" composer tapped: focused and expanded, a first line typed and its text on the next line (Shift+Enter), the hint "Enter adds. Shift+Enter starts its text on a new line." (the on-screen keyboard is not emulated)',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
-      await addButton(page, 'Add to today').click();
-      await page.getByRole('textbox', { name: 'New topic for today' }).waitFor();
-      await page.getByRole('textbox', { name: 'New topic for today' }).fill('Seed order');
+      await composerField(page).click();
+      await page.keyboard.type('Seed order');
+      await page.keyboard.press('Shift+Enter');
+      await page.keyboard.type('Onions, leeks and broad beans.');
     },
   },
   {
     slug: 'add-under',
     shows:
-      '"Add under Frost" tapped: its field opens at the end of the topic (after the "Beds" and "North bed" subheadings, where the subtopic will go), with focus',
+      'The plus "Add under Beds" tapped: the composer opens where the subtopic will land, after "North bed" (the end of Beds\' subtree), indented to level 3 with *** in the margin, focused, placeholder "New subtopic under Beds"',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
-      await page.getByRole('button', { name: 'Add under Frost' }).click();
-      const field = page.getByRole('textbox', { name: 'New subtopic under “Frost”' });
+      await page.getByRole('button', { name: 'Add under Beds' }).click();
+      const field = page.getByRole('textbox', { name: 'New subtopic under Beds' });
       await field.waitFor();
-      await field.fill('Fleece back on the brassicas.');
+      await field.fill('Netting');
     },
   },
   {
@@ -140,11 +143,12 @@ const STATES: State[] = [
   {
     slug: 'past-date',
     shows:
-      'A past date picked with the date input (Friday 11 December 2026, a day whose file has a UUID ID): its title, its topic in the read view, "Add a topic"',
+      'A past date picked with the calendar button (Friday 11 December 2026, a day whose file has a UUID ID): its title with the kicker "Journal", the stepper "‹ Thu 10 | Today | Sat 12 ›" (Today not highlighted), its topic, and the composer "Add to Fri 11…"',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
-      await page.getByLabel('Pick a date').fill('2026-12-11');
+      // The calendar button's hidden native input (showPicker opens it on a tap).
+      await page.locator('[data-date-input]').fill('2026-12-11');
       await dayTitle(page, 'December, 11 2026 (Fri)');
       await page.locator('[data-topic]').first().waitFor();
     },
@@ -152,7 +156,7 @@ const STATES: State[] = [
   {
     slug: 'offline',
     shows:
-      'Today with the device offline: the day still reads, "Add to today", "Add under" and the pencils disabled, and "Adding to or editing the journal needs a connection"',
+      'Today with the device offline: the day still reads, the pencils and pluses disabled, the composer\'s add button disabled, and "Adding to or editing the journal needs a connection"',
     hash: '#/',
     run: async (page, ctx) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
@@ -332,18 +336,17 @@ async function countTaps(
     const focused = () =>
       page.evaluate(() => {
         const el = document.activeElement;
-        return el instanceof HTMLInputElement && el.closest('[data-journal-form="topic"]') !== null;
+        return el instanceof HTMLTextAreaElement && el.closest('[data-composer]') !== null;
       });
-    // Tap 1: "Add to today", under the title.
-    await addButton(page, 'Add to today').tap();
+    // Tap 1: the "Add to today…" composer, pinned above the tab bar.
+    await composerField(page).tap();
     taps++;
-    if (!(await focused()))
-      throw new Error('tap count: the new-topic field has no focus after "Add to today"');
+    if (!(await focused())) throw new Error('tap count: the composer has no focus after one tap');
     await page.keyboard.type('Q');
-    const typed = await page.getByRole('textbox', { name: 'New topic for today' }).inputValue();
+    const typed = await composerField(page).inputValue();
     if (typed !== 'Q') throw new Error(`tap count: typing went elsewhere (field holds "${typed}")`);
     if (taps > 2) throw new Error(`tap count: ${taps} taps, the spec allows two`);
-    TAPS.note = `launch at \`/\` (Today), then ${taps} tap on "Add to today" (full width under the title): the "New topic for today" field has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.`;
+    TAPS.note = `launch at \`/\` (Today), then ${taps} tap on the "Add to today…" composer pinned above the tab bar: it has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.`;
     console.log(`tap count ok: ${taps} tap from launch to a focused new-topic field`);
   } finally {
     await ctx.close();
@@ -351,42 +354,75 @@ async function countTaps(
 }
 
 /**
- * Mason's batch 9 layout: from 820 px "Add to today" shares the title's row,
- * right of it and centred with it, and the day controls sit on one row below;
- * at 390 px the button is full width under the title. Fails otherwise.
+ * The day header and the composer (Mason, 2026-12-16): the title on one line;
+ * the stepper, calendar and "Open as note" on one row under it; no visible
+ * date input; the composer pinned just above the tab bar below 1024 px, and
+ * under the header row, the width of the content, from 1024 px. Fails otherwise.
  */
 async function checkLayout(page: Page, view: View, file: string): Promise<void> {
-  const box = async (sel: string) => {
-    const b = await page.locator(sel).first().boundingBox();
-    if (!b) throw new Error(`layout ${file}: ${sel} not visible`);
-    return b;
-  };
-  const title = await box('[data-day-title]');
-  const add = await box('[data-today] button:has-text("Add to today")');
-  const controls = await page
-    .locator('nav[aria-label="Day"] > *')
-    .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
-  const problems: string[] = [];
-  // The title never wraps to make room for the button (one line at these widths).
-  const titleLines = await page
-    .locator('[data-day-title]')
-    .evaluate((el) =>
-      Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+  // tsx keeps function names with an `__name` helper the page does not have.
+  await page.evaluate('window.__name = (f) => f');
+  const m = await page.evaluate(() => {
+    const rect = (el: Element | null | undefined) => el?.getBoundingClientRect() ?? null;
+    const title = document.querySelector<HTMLElement>('[data-day-title]');
+    const nav = document.querySelector('nav[aria-label="Day"]');
+    const dock = document.querySelector('[data-composer-dock]');
+    const tabbar = [...document.querySelectorAll('nav[aria-label="Primary"]')].find(
+      (n) => n.closest('aside') === null,
     );
-  if (titleLines !== 1) problems.push(`the title wraps onto ${titleLines} lines`);
-  if (view.phone) {
-    if (add.y < title.y + title.height - 1) problems.push('Add to today is not under the title');
-    if (add.width < view.width - 64)
-      problems.push(`Add to today is not full width (${add.width}px)`);
+    const tabVisible = tabbar ? getComputedStyle(tabbar).display !== 'none' : false;
+    const content = document.querySelector('[data-today]');
+    const dateInputs = [...document.querySelectorAll('input[type="date"]')].map((el) => ({
+      opacity: getComputedStyle(el).opacity,
+    }));
+    return {
+      titleLines: title
+        ? Math.round(
+            title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight),
+          )
+        : 0,
+      rowTops: nav
+        ? [...nav.children].map((c) => {
+            const r = c.getBoundingClientRect();
+            return Math.round((r.top + r.height / 2) / 4);
+          })
+        : [],
+      navRight: rect(nav)?.right ?? 0,
+      navBottom: rect(nav)?.bottom ?? 0,
+      dock: rect(dock),
+      dockPosition: dock ? getComputedStyle(dock).position : '',
+      tabTop: tabVisible ? (rect(tabbar)?.top ?? null) : null,
+      content: rect(content),
+      viewport: window.innerWidth,
+      dateInputs,
+    };
+  });
+  const problems: string[] = [];
+  if (m.titleLines !== 1) problems.push(`the title wraps onto ${m.titleLines} lines`);
+  if (new Set(m.rowTops).size !== 1) problems.push('the day row wraps');
+  if (m.navRight > m.viewport) problems.push('the day row overflows the screen');
+  if (m.dateInputs.length !== 1 || m.dateInputs[0]?.opacity !== '0')
+    problems.push('a visible date input remains');
+  if (!m.dock) problems.push('no composer');
+  else if (view.width < 1024) {
+    if (m.dockPosition !== 'fixed') problems.push('the composer is not pinned');
+    if (m.tabTop === null) problems.push('no tab bar');
+    else if (Math.abs(m.dock.bottom - m.tabTop) > 1)
+      problems.push(`the composer is not just above the tab bar (${m.dock.bottom} vs ${m.tabTop})`);
   } else {
-    const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
-    if (Math.abs(mid(add) - mid(title)) > 8)
-      problems.push('Add to today is not centred with the title');
-    if (add.x < title.x + title.width) problems.push('Add to today is not right of the title');
-    const rows = new Set(controls.map((t) => Math.round(t / 4)));
-    if (rows.size !== 1) problems.push(`the day controls wrap onto ${rows.size} rows`);
+    if (m.dockPosition === 'fixed') problems.push('the composer is pinned at desktop width');
+    if (m.dock.top < m.navBottom) problems.push('the composer is not under the day row');
+    if (m.dock.top - m.navBottom > 40)
+      problems.push('the composer is not directly under the day row');
+    if (m.content && Math.abs(m.dock.width - m.content.width) > 1)
+      problems.push(
+        `the composer is not the content's width (${m.dock.width} vs ${m.content.width})`,
+      );
   }
   if (problems.length) throw new Error(`layout ${file}: ${problems.join('; ')}`);
+  console.log(
+    `layout ok at ${view.width}px: title one line, one day row, no visible date input, composer ${view.width < 1024 ? 'pinned above the tab bar' : 'under the header'}`,
+  );
 }
 
 /**
@@ -440,7 +476,7 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
         starsColor: stars ? getComputedStyle(stars).color : null,
       };
     };
-    const add = q('[data-day-body] [data-topic] > button:last-child');
+    const add = q('[data-day-body] button[aria-label="Add under Frost"]');
     const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted');
     const probe = document.createElement('span');
     probe.style.color = muted;
@@ -453,7 +489,7 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
       north: one('North bed'),
       addHeight: add?.getBoundingClientRect().height ?? 0,
       addColor: add ? getComputedStyle(add).color : '',
-      addText: add?.textContent ?? '',
+      addWidth: add?.getBoundingClientRect().width ?? 0,
       mutedRgb,
     };
   });
@@ -486,14 +522,13 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
     if (h.aboveGap !== null && below !== null && !(h.aboveGap > below))
       problems.push(`${name}: ${h.aboveGap}px above is not more than ${below}px below`);
   }
-  if (m.addHeight < 32) problems.push(`add button ${m.addHeight}px tall`);
-  if (m.addColor !== m.mutedRgb) problems.push(`add button colour ${m.addColor} is not --muted`);
-  if (!m.addText.startsWith('Add under Frost')) problems.push(`add button reads "${m.addText}"`);
+  if (m.addHeight < 44 || m.addWidth < 44) problems.push(`plus ${m.addWidth}x${m.addHeight}px`);
+  if (m.addColor !== m.mutedRgb) problems.push(`plus colour ${m.addColor} is not --muted`);
   if (problems.length) throw new Error(`hierarchy ${file}: ${problems.join('; ')}`);
 }
 
 /**
- * "Today title and Add to today share a row at 1280" (Mason, batch 9), also at
+ * The day header and composer at 1280 (Mason, batch 9), also at
  * 1440 (the width he checked): the layout check without a capture.
  */
 async function checkWideToday(
@@ -515,9 +550,6 @@ async function checkWideToday(
         page,
         { width, height: 900, phone: false, slug: 'wide' },
         `today at ${width}px`,
-      );
-      console.log(
-        `layout ok at ${width}px: the title and "Add to today" share a row, the controls one row`,
       );
     } finally {
       await ctx.close();

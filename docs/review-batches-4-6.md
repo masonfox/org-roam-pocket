@@ -391,48 +391,59 @@ with 0 mismatches. The slug table checked against `org-roam-node-slug` is
 
 Same start as section 1. `npm run dev` now also seeds four invented journal days
 (`fixtures/journal-days/`): **21 November 2026**, **11 December 2026** (its file still has a UUID
-ID), **14 December 2026** (two topics, one with a subheading) and **15 December 2026**. The kit
+ID), **14 December 2026** (two topics, headings at three levels) and **15 December 2026**. The kit
 has no fixed clock: **Today is your real date**, which has no file yet. Open a fixture day
 directly with `#/today/2026-12-14`. Each add is one `#pocket: UPDATE <date>.org - …` commit in the
 temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's file is in
 `<temp root>/app/journal/<date>.org`.
 
-- [ ] **Start screen**: open the app's root URL. Today is the first screen: "TODAY", the title with **Add to today** beside it (full width under it on a phone), then the title
-      in the journal format (`December, 16 2026 (Wed)`), ‹ **Today** ›, a date field, and
-      "Nothing written today yet" with the file the first line will create, **Start a topic**
-      and **Open yesterday**. Recently edited notes stay below (question 110).
+- [ ] **Start screen** (the day header, your decision of 2026-12-16): open the app's root URL.
+      Today is the first screen: "TODAY", the title in the journal format
+      (`December, 16 2026 (Wed)`), then one compact row: "‹ Tue 15 | **Today** | Thu 17 ›" (Today
+      highlighted), a calendar icon and a quiet "Open as note" (an icon on the phone; only when the
+      day has a file). There is no visible date field. "Nothing written today yet" with the file
+      the first line will create, **Start a topic** and **Open yesterday**. The "Add to today…"
+      composer is pinned just above the tab bar on the phone and the iPad, and sits under the day
+      row, the width of the text, on a computer. Recently edited notes stay below (question 110).
 - [ ] **One tap to type** (on the iPhone: the human check for task 9.2): from the home-screen
-      icon (or a fresh load), tap **Add to today** (full width under the title). The "New topic for today" field
-      has focus **and the keyboard is up**; count the taps (launch plus one). Write the count in
-      the PR. The harness counts 1 in Chromium; iOS Safari's keyboard is what needs your hand.
-- [ ] **First topic creates the day**: type a topic and some text, **Add**. The day appears in
+      icon (or a fresh load), tap the **Add to today…** composer above the tab bar. It has focus
+      **and the keyboard is up**; count the taps (launch plus one). Write the count in the PR.
+      The harness counts 1 in Chromium; iOS Safari's keyboard is what needs your hand. Check that
+      the pinned composer stays above the tab bar with the keyboard up and in landscape (safe
+      areas).
+- [ ] **First topic creates the day**: in the composer type a topic, Shift+Enter (on the phone see
+      question 119), some text, Enter. The day appears in
       the read view. In the clone `journal/<today>.org` starts with the `:ID:` drawer holding the
       date, `#+title:` in the same format, `#+filetags: :journal:daily:`, a blank line, then
       `* <topic>` and the text. Open it in your Emacs setup: the title and ID are what
       `org-roam-dailies` would make (question 95).
-- [ ] **Append at the end**: add a second topic: it goes after the last line of the file, no
-      blank line added (question 95).
-- [ ] **Add under a topic** (a subtopic, your decision of 2026-12-16): open `#/today/2026-12-14`,
-      tap **Add under Frost** (after "North bed"; the field says "New subtopic under “Frost”"),
-      type `Fleece`, a new line and `Back on the brassicas.`, **Add**: `** Fleece` with that line
-      below it goes after "Fleece pegged down on both sides." (the end of the "North bed"
-      subheading), before `* Kitchen`, and shows as a subheading. Nothing else in the file changes.
+- [ ] **Append at the end**: add a second topic (type it, Enter): it goes after the last line of
+      the file, no blank line added (question 95).
+- [ ] **Add under any heading** (a plus on every heading, your decision of 2026-12-16): open
+      `#/today/2026-12-14`. Every heading has a muted pencil and a muted plus after it. Tap the
+      plus of "Beds" ("Add under Beds"): a composer opens after "North bed" (the end of Beds'
+      subtree), indented to the third level with `***` in the margin, placeholder "New subtopic
+      under Beds". Type `Netting`, Enter: `*** Netting` goes after "Fleece pegged down on both
+      sides.", before `* Kitchen`. Then the plus of "Frost": `Fleece`, Shift+Enter, `Back on the
+brassicas.`, Enter: `** Fleece` with that line goes after Netting. Nothing else in the file
+      changes. Escape or **Cancel** closes a composer. With text in one, the other pluses and the
+      pencils wait ("Finish adding under “Beds” first."); an empty one closes when another opens.
 - [ ] **Heading hierarchy** (your design task of 2026-12-16): on `#/today/2026-12-14` "Frost",
       "Beds" and "North bed" are three visibly different levels (serif 22 / 18 / 17 italic, 20 / 17
       / 17 on the phone), each indented 20 px (12 px on the phone) from its parent, with body text
       at its heading's indent and the stars `*`, `**`, `***` muted in the margin. Switch Light,
       Sepia and Dark (More): nothing moves. With VoiceOver, the stars are not read and the headings
-      are levels 2, 3 and 4. Each topic has one muted "+ Add under <topic>" after its last
-      subheading and no blue "Add under" links; each heading has a muted pencil after it. Open a
-      note (`Compost basics`): the Read view uses the same levels; Edit is unchanged. The
-      phone artboard's compact stepper and pinned input were not built (question 117).
-- [ ] **Day stepping**: ‹ and › move a day; **Today** comes back. Browser **Back** then leaves
-      Today rather than walking back through the days (question 105). Pick **11 December 2026**
-      in the date field: its topic shows, and adding to it works (question 103); in the clone its
-      `:ID:` is still the UUID (question 108).
+      are levels 2, 3 and 4. No blue "Add under" links remain. Open a note (`Compost basics`): the
+      Read view uses the same levels; Edit is unchanged.
+- [ ] **Day stepping**: ‹ and › move a day (their labels follow: "‹ Sun 13", "Tue 15 ›"); **Today**
+      comes back and is highlighted only on today. Browser **Back** then leaves Today rather than
+      walking back through the days (question 105). Tap the calendar icon: the native date picker
+      opens (on the iPhone too). Pick **11 December 2026**: the kicker reads "JOURNAL", its topic
+      shows, the composer reads "Add to Fri 11…" and adding to it writes to 11 December (question
+      103); in the clone its `:ID:` is still the UUID (question 108).
 - [ ] **Links**: on 15 December, **Pat Sample** opens the person. **Open as note** opens the day
       in the normal note view (Edit works there as for any note).
-- [ ] **Structure refused**: add a topic whose text has a line starting `* ` or `#+`: refused
+- [ ] **Structure refused**: in the composer, a topic whose text has a line starting `* ` or `#+`: refused
       with "A line cannot start with “* ” or “#+”: it would change the outline of the day.
       Nothing was added." (question 98).
 - [ ] **Changed elsewhere**: open `#/today/2026-12-14`, then in the "Emacs" clone edit
@@ -442,13 +453,13 @@ temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's 
       "This topic changed elsewhere since the day was loaded. Nothing was added; your text is
       kept." and nothing is committed (question 100).
 - [ ] **New tab shortcut**: **New** → **Or add a topic to today's journal**: Today opens with the
-      field open (on the iPhone the keyboard may need one more tap, question 109).
+      composer focused (on the iPhone the keyboard may need one more tap, question 109).
 - [ ] **Edit in place** (your decision of 2026-12-16): on `#/today/2026-12-15` tap the pencil
       beside "Market" ("Edit “Market”"). A field opens in place holding `* Market` and its line
       only. Add a line, **Save**: one `#pocket: UPDATE 2026-12-15.org - …` commit whose diff is
       that line, and the day shows it. On `#/today/2026-12-14` the pencil beside "Frost" opens
       "Frost" without its "Beds" subheading, which has its own pencil. While a field is open, the
-      other pencils and both adds are disabled ("Finish editing “Frost” first."); **Cancel**
+      other pencils, the pluses and the composer are disabled ("Finish editing “Frost” first."); **Cancel**
       discards. On the iPhone, note whether the keyboard comes up on the pencil's tap (the field
       loads after the tap, so iOS may need a second tap). Type `* New topic` on a line of its own
       and save: it becomes a heading of its own (question 115).
@@ -459,8 +470,8 @@ temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's 
       clone and push, and save an overlapping change from the field: the conflict message shows,
       the draft is kept and nothing is committed (question 116).
 - [ ] **Offline**: DevTools offline (or airplane mode with the app open): the day still shows,
-      **Add to today**, **Add under** and the pencils are disabled and "Adding to or editing the
-      journal needs a connection" shows under the day controls (question 106). Back online:
+      the pencils and pluses and the composer's add button are disabled, and "Adding to or editing
+      the journal needs a connection" shows under the composer (question 106). Back online:
       enabled.
 - [ ] **Link to yesterday**: in a note's editor open the picker and type `December, 15`: the day
       is a row with its title; choose it: `[[id:2026-12-15][December, 15 2026 (Tue)]]`
@@ -975,10 +986,25 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       (or is in conflict) is never opened in a field: Today shows a notice pointing to the note
       view, and the pencils wait until it is saved or discarded there. A section save that could
       not be sent closes the field (as the editor's Done) and reopens on the next load. OK?
-117.  **The phone artboard's compact day stepper and pinned "Add to today…" input** were not
-      built (the written task does not ask for them). Build them, and when?
-118.  **"Add under Frost" without quotes**: the button's accessible name is now its visible text;
-      the field keeps "New subtopic under “Frost”". OK?
+117.  **The compact day stepper and pinned "Add to today…" composer.** _Decided 2026-12-16:_
+      built (the day header and composer decision).
+118.  **"Add under <heading>".** _Decided 2026-12-16:_ a plus on every heading named "Add under
+      <heading>" (no quotes) replaces the per-topic text button; its composer is named and
+      placeholdered "New subtopic under <heading>".
+119.  **Shift+Enter on a phone.** Enter adds, Shift+Enter starts the text below the heading (your
+      decision). The iPhone's on-screen keyboard has no Shift+Enter, so on the phone a topic or
+      subtopic can only be one line (its text then goes in through the pencil, or with a hardware
+      keyboard). OK, or a different key on touch (for example Return is a new line and the button
+      adds)?
+120.  **One at a time.** A subtopic composer holding text makes the other pluses and the pencils
+      wait; an empty one closes when another opens. An open section always makes the pluses and
+      the "Add to today…" composer wait (even with no change in it). The "Add to today…" composer
+      itself is independent of a subtopic composer (both may hold text). OK?
+121.  **Which day the composer writes to.** The day is captured when you start typing in the
+      composer (the day shown, or today at that moment) and kept until it is sent or emptied; if
+      you step to another day with text in it, a note "Adds to <day>." says where it goes. OK?
+122.  **"Open as note" on phones** is an icon (named "Open as note") so the row fits on one line at
+      390 px; the words show from 640 px. OK?
 
 ### From batch 14 (deployment)
 

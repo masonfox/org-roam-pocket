@@ -679,7 +679,7 @@ describe('byte preservation through journal writes (batch 9)', () => {
     API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
   );
   it.for(CASES)(
-    '$set ($variant): a new day adds one file; a topic, a subtopic and a section edited in place change only those bytes of that day',
+    '$set ($variant): a new day adds one file; a topic, subtopics at levels 1 and 2 and a section edited in place change only those bytes of that day',
     { timeout: 120_000 },
     async (c) => {
       const run = runs.find((r) => r.set === c.set && r.variant === c.variant);
@@ -772,6 +772,33 @@ describe('byte preservation through journal writes (batch 9)', () => {
           const lineEnd = old.indexOf('\n', end) + 1;
           const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
           return `${old.slice(0, lineEnd)}** Under the topic${eol}Its text.${eol}${old.slice(lineEnd)}`;
+        },
+      );
+
+      // A plus on a level-2 heading (Mason, 2026-12-16): `*** ` after that
+      // subtopic's last line, every other byte kept.
+      const deeper = journalHeadings(blobOf(file)).find(
+        (h) => h.line.replace(/\r$/, '') === '** Under the topic',
+      );
+      expect(deeper, where).toBeDefined();
+      await write(
+        'under a level-2 heading',
+        {
+          date: day.date,
+          under: {
+            ordinal: deeper!.ordinal,
+            line: deeper!.line,
+            baseRev: headOf(),
+            text: 'Deeper',
+          },
+        },
+        200,
+        file,
+        (old = '') => {
+          const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
+          const after = old.indexOf(`Its text.${eol}`) + `Its text.${eol}`.length;
+          expect(after, where).toBeGreaterThan(0);
+          return `${old.slice(0, after)}*** Deeper${eol}${old.slice(after)}`;
         },
       );
 

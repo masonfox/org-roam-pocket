@@ -51,7 +51,7 @@ export const JOURNAL_CASES: readonly JournalCase[] = [
   {
     day: '2026-11-23',
     shows:
-      'subtopics ("Add under", Mason 2026-12-16): `*** Chard` under the level-2 `** Bed two`; `** Frost cloth` under a topic with children, after its last descendant; `** Whetstone` under a topic with body text and no children. First typed line the heading, further lines its body',
+      'subtopics ("Add under", Mason 2026-12-16): `*** Chard` under the level-2 `** Bed two`; `** Frost cloth` under a topic with children, after its last descendant; `** Whetstone` under a topic with body text and no children; `**** Netting` under the level-3 `*** Chard` (a plus on any heading). First typed line the heading, further lines its body',
     before: true,
     steps: [
       {
@@ -65,6 +65,12 @@ export const JOURNAL_CASES: readonly JournalCase[] = [
         text: 'Frost cloth\nOver everything at dusk.',
       },
       { kind: 'under', target: { ordinal: 5, line: '* Kitchen' }, text: 'Whetstone' },
+      // A plus on a level-3 heading (Mason, 2026-12-16): `**** ` at the end of its subtree.
+      {
+        kind: 'under',
+        target: { ordinal: 3, line: '*** Chard' },
+        text: 'Netting\nPegged at the corners.',
+      },
     ],
     id: '2026-11-23',
   },
