@@ -793,3 +793,11 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     created"). Is that wording right? _Look:_ "Review round 7 fixes" in
     `openspec/changes/org-roam-pocket-mvp/batch8-decision.md` and the tests "(review round 7)"
     in `apps/web/test/create-flow.test.tsx`. In `npm run dev` the API restarts in place.
+    Since round 8 that restart first re-checks that the temporary clone still points only at the
+    temporary remote; if it does not, the API stays down (stop and start `npm run dev` again). Also
+    since round 8: the server serves only notes committed in its clone (a `.org` file dropped
+    into the server's clone by hand, or one its ignore rules exclude, is not shown or found); after
+    a restart whose pull fails, `/healthz` answers 503 until a pull succeeds; and while the
+    server's clone needs attention, a save or create shows "The notes checkout on the server has
+    changes that are in no commit. Nothing was saved or created." (not "not found"). _Look:_
+    "Review round 8 fixes" in the same decision record.
