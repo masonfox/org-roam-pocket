@@ -328,6 +328,8 @@ const lockFilter = EditorState.changeFilter.of((tr) => {
   const extended = blocks.map(() => false);
   // Protect the locked lines; when what is left of a change would glue a locked
   // line to the end of the line above, protect that line break too and retry.
+  // The glue is found by looking at one character per block, before the
+  // candidate document is scanned: a glued candidate can never keep the lock.
   for (;;) {
     const ranges = flatRanges(blocks);
     const kept = filterChanges(tr.changes, ranges);
@@ -335,20 +337,40 @@ const lockFilter = EditorState.changeFilter.of((tr) => {
     // the scan is cached for the state CodeMirror builds from it.
     const untouched = sameChanges(kept, tr.changes);
     const after = untouched ? tr.newDoc : kept.apply(start);
-    if (sameLock(start, drawers, kept, after)) return untouched ? true : ranges;
-    let retry = false;
+    // A block whose line break is already protected cannot be glued; one that
+    // now starts the document is not glued to anything.
+    let glued = false;
     blocks.forEach((block, i) => {
       if (extended[i] || block[0] === 0) return;
       const pos = kept.mapPos(block[0], 1);
-      if (!afterBreak(after, pos)) {
-        block[0] -= 1;
-        extended[i] = true;
-        retry = true;
-      }
+      if (pos === 0 || afterBreak(after, pos)) return; // at the document start, or on its own line
+      block[0] -= 1;
+      extended[i] = true;
+      glued = true;
     });
-    if (!retry) return false;
+    if (glued) continue;
+    if (!sameLock(start, drawers, kept, after)) return false;
+    if (untouched) return true;
+    // CodeMirror builds the final document from these same ranges: hand it the
+    // drawers just checked, so its decorations need no scan of their own.
+    validated.set(start, { changes: kept, drawers: drawersOf(after) });
+    return ranges;
   }
 });
+
+/**
+ * The last filtered edit checked from each start document: its kept changes
+ * and the drawers of the document they make. The decorations adopt them for
+ * the transaction CodeMirror builds when its changes are those same changes.
+ */
+const validated = new WeakMap<Text, { changes: ChangeSet; drawers: LockedDrawer[] }>();
+
+/** Lets `tr`'s new document reuse the drawers the filter checked for it (same start, same changes). */
+function adoptValidated(tr: Transaction): void {
+  const v = validated.get(tr.startState.doc);
+  if (!v || scanned.has(tr.newDoc) || !sameChanges(v.changes, tr.changes)) return;
+  scanned.set(tr.newDoc, v.drawers);
+}
 
 /** Whether `tr` leaves the locked lines of its start document as they were (or none were locked). */
 function keepsLock(tr: Transaction): boolean {
@@ -441,7 +463,11 @@ function lockDecorations(doc: Text): DecorationSet {
 
 const lockDecorationField = StateField.define<DecorationSet>({
   create: (state) => lockDecorations(state.doc),
-  update: (deco, tr) => (tr.docChanged ? lockDecorations(tr.state.doc) : deco),
+  update: (deco, tr) => {
+    if (!tr.docChanged) return deco;
+    adoptValidated(tr);
+    return lockDecorations(tr.state.doc);
+  },
   provide: (field) => EditorView.decorations.from(field),
 });
 

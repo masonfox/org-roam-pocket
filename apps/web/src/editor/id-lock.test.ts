@@ -240,7 +240,25 @@ describe('scans per edit', () => {
     const value = state.doc.toString().indexOf('cccccccc');
     const { scans, next } = scansFor(state, value + 2, value + 2, 'x');
     expect(next.doc).toBe(state.doc);
-    expect(scans).toBeLessThanOrEqual(2);
+    expect(scans).toBeLessThanOrEqual(1);
+  });
+
+  it('a boundary edit the lock trims scans the note once too (glue found before scanning)', () => {
+    const body = 'Body line\n'.repeat(5_000);
+    // A selection replaced across a protected line: the heading's title and
+    // the start of its :PROPERTIES: line ('Old\n:PRO' becomes 'foo').
+    const heading = `* Old\n:PROPERTIES:\n:ID: old\n:END:\n${body}`;
+    let r = scansFor(stateOf(heading), 2, 10, 'foo');
+    expect(r.next.doc.toString()).toBe(`* foo\n:PROPERTIES:\n:ID: old\n:END:\n${body}`);
+    expect(r.scans).toBe(1);
+    // A property value deleted through its line break, before :END:.
+    const file = `:PROPERTIES:\n:ID: abc\n:FOO: bar\n:END:\n${body}`;
+    const bar = file.indexOf('bar');
+    r = scansFor(stateOf(file), bar, bar + 4, '');
+    expect(r.next.doc.toString()).toBe(file.slice(0, bar) + file.slice(bar + 3));
+    expect(r.scans).toBe(1);
+    // The decorations of the trimmed result are still right (one label per ID).
+    expect(r.next.doc.toString()).toContain(':FOO: \n:END:');
   });
 });
 
