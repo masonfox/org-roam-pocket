@@ -6,7 +6,8 @@
 # data (task 14.2); the container serves GET /healthz with HTTP 200
 # when started against a bare remote built from fixtures/edge-notes inside a
 # throwaway volume (no deploy key: read-only mode), and GET /api/search (SQLite
-# FTS5 from node:sqlite) answers 200 with result groups. Prints the image size.
+# FTS5 from node:sqlite) answers 200 with result groups, and GET / returns the PWA page
+# (no-cache) whose main script is served as immutable. Prints the image size.
 # With SMOKE_SSH=1 it also connects to github.com with the image's ssh and
 # pinned known_hosts (no key): the host key must be accepted, so the only
 # failure allowed is "Permission denied (publickey)".
@@ -128,6 +129,22 @@ for _ in $(seq 1 60); do
           *'"groups":[{'*) echo "api/search: $(printf '%s' "$search" | grep -o '"total":[0-9]*' | tr -d '"total:') notes match q=idea" ;;
           *) echo "smoke: FAIL /api/search returned no groups: $search" >&2; exit 1 ;;
         esac
+        # The PWA on the same port (batch 14 follow-up): / is the app page, not cached;
+        # the script it loads is a hashed asset cached as immutable.
+        # -i: headers and body in one capture (no temp file).
+        page="$(curl -fsS -i "http://127.0.0.1:$port/")" \
+          || { echo "smoke: FAIL GET / did not return 200" >&2; docker logs "$name" >&2; exit 1; }
+        case "$page" in
+          *'<div id="root"></div>'*) ;;
+          *) echo "smoke: FAIL GET / is not the PWA page" >&2; exit 1 ;;
+        esac
+        printf '%s' "$page" | grep -qi '^cache-control: no-cache' \
+          || { echo "smoke: FAIL GET / is not no-cache" >&2; exit 1; }
+        asset="$(printf '%s' "$page" | grep -o '/assets/main-[A-Za-z0-9_-]*\.js' | head -n 1)"
+        [ -n "$asset" ] || { echo "smoke: FAIL the page names no main script" >&2; exit 1; }
+        curl -fsS -I "http://127.0.0.1:$port$asset" | grep -qi '^cache-control:.*immutable' \
+          || { echo "smoke: FAIL $asset is not served as immutable" >&2; exit 1; }
+        echo "pwa: / serves the app page; $asset is immutable"
         docker logs "$name" 2>&1 | grep -q 'ready on port 8080' \
           || { echo "smoke: FAIL no ready line in the logs" >&2; docker logs "$name" >&2; exit 1; }
         echo "smoke: /healthz ok"

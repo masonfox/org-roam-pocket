@@ -9,8 +9,12 @@
  * (review round 7). The process exits 1 after answering it, and the
  * container's restart policy (`--restart unless-stopped`) starts it again;
  * the startup pull takes the create.
+ *
+ * The built PWA is served from `public/` next to this bundle (/app/public in
+ * the image; static.ts) when it is there; without it the API runs alone.
  */
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { ConfigError, describeConfig, loadConfig } from './config';
 import { FileConflictStore } from './git/conflicts';
 import { sshCommand } from './git/exec';
@@ -18,6 +22,7 @@ import { NotesRepo } from './git/repo';
 import { ServedIndex } from './notes';
 import { FtsStore } from './search/store';
 import { buildApp, startup } from './server';
+import { registerStatic } from './static';
 
 const log = (msg: string) => console.log(`org-roam-pocket: ${msg}`);
 
@@ -78,6 +83,13 @@ async function main(): Promise<void> {
       }
     },
   });
+  const webDir = fileURLToPath(new URL('./public', import.meta.url));
+  if (existsSync(webDir)) {
+    registerStatic(app, webDir);
+    log('serving the web app');
+  } else {
+    log('no web app build next to the server: serving the API only');
+  }
   await app.listen({ host: '0.0.0.0', port: config.port });
   log(
     `ready on port ${config.port} (${config.writes.enabled ? 'writes enabled' : config.writes.message})`,

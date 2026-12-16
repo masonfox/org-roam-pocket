@@ -32,7 +32,7 @@ Running against a real notes repository: see [Deployment](#deployment).
 
 One container, published on every push to `main` as `ghcr.io/masonfox/org-roam-pocket`, tagged `latest` and with the commit SHA ([`.github/workflows/publish.yml`](.github/workflows/publish.yml)). Pull requests only build it. The reference compose file is [`deploy/compose.yaml`](deploy/compose.yaml); the settings are in [`.env.example`](.env.example). Both hold placeholders only.
 
-**Not yet usable from the phone:** the image serves the API only, not the built PWA (open item in [batch14-decision.md](openspec/changes/org-roam-pocket-mvp/batch14-decision.md)). Do not hand it off (task 14.3) until that is fixed.
+The container serves the PWA and the API on one port (8080): `/` is the app (built into the image at `/app/public`, sent with `Cache-Control: no-cache` so a new image is picked up on the next load), `/assets/*` are its hashed files (cached as immutable), and `/api/*` and `/healthz` are the API. The app uses hash routes (`/#/note/…`), so no other path is served. `npm run dev` does not use this: it runs Vite.
 
 ### Run it
 
@@ -94,8 +94,7 @@ The abort puts back the branch with the unpushed saves; the restarted server pul
 
 Done by the owner and ops, outside this repository. Placeholders here; real names stay out of the repo.
 
-- [ ] The PWA gap above is fixed and published.
-- [ ] GHCR package `org-roam-pocket` is public (a first push creates it private) and links to this repository.
+- [ ] GHCR package `org-roam-pocket` made public, once: the first publish on `main` creates it private, so after that run someone with admin rights (the coordinator with Mason) sets its visibility to public in the GitHub package settings, and checks it links to this repository. The image is published for amd64 only (decided).
 - [ ] Dockge stack created from `deploy/compose.yaml`, with `example-tunnel` replaced by the real tunnel network and `.env` filled in (no real values committed anywhere).
 - [ ] Deploy key: a new key pair made on the host for this purpose only, its public half added to the notes repository as a deploy key with write access, the private half saved as `notes_deploy_key` (uid 1000, mode 600). Blind check: nobody pastes, prints or copies the private key; confirm only with `ls -ln notes_deploy_key` (owner 1000, `-rw-------`) and, after start, that the ready line and `/healthz` say writes are enabled.
 - [ ] Cloudflare tunnel: a public hostname pointing at `http://org-roam-pocket:8080`.

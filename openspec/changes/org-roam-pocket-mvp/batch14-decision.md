@@ -122,43 +122,68 @@ with `key file unusable` (documented in the README).
   `.github/workflows/publish.yml` (new); `.env.example`, `.github/workflows/ci.yml` (one step in
   `docker-build`), `Dockerfile` (labels only), `scripts/docker-smoke.sh` (key scan), `README.md`,
   `docs/review-batches-4-6.md` (section 4z and questions D1 to D3), `tasks.md`.
-- **Deviation: the image does not serve the PWA** (open item 1). Found while writing the run
-  steps: the image holds only `/app/server.mjs`, and the server has no static route. The spec's
-  "Start the container" ("serves the PWA and API on one port") is not met. Not fixed here: it
-  needs a web build stage in the Dockerfile and a static route with an SPA fallback in
-  `apps/api/src/server.ts`, which is app code batch 9 is changing, and the task says not to change
-  app behaviour. The README says not to hand off until it is fixed, and the 14.3 checklist starts
-  with it.
+- **The image did not serve the PWA** (open item 1, resolved in the follow-up below). Found while
+  writing the run steps: the image held only `/app/server.mjs`, and the server had no static
+  route, so the spec's "Start the container" ("serves the PWA and API on one port") was not met.
 - Read-only on purpose needs the `secrets:` entries removed: compose cannot make a file secret
   optional, and a missing file becomes an empty directory (documented).
 - `publish` re-runs the smoke test without `SMOKE_SSH=1`: the SSH host-key check against
   github.com already runs in `docker-build` on the same commit, and a network hiccup there should
   not block publishing.
 
+## Follow-up: PWA serving (open item 1, review question D1)
+
+Coordinator decision: fix it in this batch, keeping clear of `apps/api/src/server.ts` (batch 9).
+
+- **Dockerfile.** A `deps` stage installs the workspace; `build` (the API bundle) and a new `web`
+  stage (`vite build`) run from it in parallel. The runtime stage copies `dist/index.html` and
+  `dist/assets/` to `/app/public` (not `stories.html`, the component page). `.dockerignore`
+  allows the web sources it needs (`apps/web/src`, the two HTML entries, the Vite and TS configs,
+  `scripts/api-proxy.ts` which `vite.config.ts` imports); still no fixtures, notes or keys.
+- **Serving: `apps/api/src/static.ts`, `registerStatic(app, dir)`.** Called from `main.ts` (the
+  container entry) after `buildApp` and before `listen`, when `public/` exists next to the
+  bundle; otherwise the API runs alone and logs that. `GET /` is `index.html` with
+  `Cache-Control: no-cache`; `GET /assets/<file>` is a hashed Vite file with
+  `public, max-age=31536000, immutable`; both send `nosniff`. No catch-all: the app uses hash
+  routes, so only `/` needs the page, and nothing can shadow `/api` or `/healthz`. Any other path
+  is Fastify's 404. An asset name must be one path segment of `[A-Za-z0-9._-]`, not starting
+  with a dot and without `..`, so traversal (plain, encoded, backslash) is a 404 before the file
+  system is read. The server's halted hook (503 while restarting) applies to these routes too.
+- **Hand-written, not `@fastify/static`.** Two routes and a fixed content-type map are shorter
+  than configuring the plugin to do only this (no directory listing, no index fallback on
+  `/assets/`, no `send` dependency tree in the image), and the traversal rule is explicit and
+  tested.
+- **Tests.** `apps/api/test/static.test.ts` (temp dir): `/` returns the html with no-cache,
+  assets with immutable caching and their content type, 14 traversal and unknown paths all 404
+  without leaking file content, and `/healthz`, `/api/index` and `/api/*` 404s unchanged.
+  `scripts/docker-smoke.sh`: `GET /` on the running container returns the PWA page with
+  no-cache, and its main script is served as immutable. The image scans stay clean.
+- `npm run dev` and the review kit are unchanged (Vite).
+
 ## Known debt (out of scope by the threat model)
 
 - The image is single-architecture (amd64, the runner's). Multi-arch needs QEMU and a
-  `platforms:` list; not added until the NAS's CPU is known (open item 2).
+  `platforms:` list; not added: Mason decided amd64 only is fine (open item 2).
 - `docker login` stores the token in the runner's `~/.docker/config.json` for the job's
   duration; the runner is ephemeral and the job logs out at the end.
 - No image signing or SBOM/provenance attestation.
 
-## OPEN ITEMS (also in the review doc, questions D1 to D3)
+## OPEN ITEMS (also in the review doc, questions D1 to D3; all decided)
 
-1. **The image does not serve the PWA** (blocks 14.3). Needs a task: web build stage in the
-   Dockerfile, a static route with SPA fallback in the API server, and a smoke check that `/`
-   answers the app shell. Technical, but its timing (before 14.3, after batch 9) is a
-   coordinator/Mason call.
-2. **NAS architecture.** Published for amd64 only. Is the NAS x86-64?
-3. **GHCR package visibility.** The first push creates the package private; the spec says a
-   public registry. Someone with admin rights must set it public once (in the 14.3 checklist).
+1. ~~**The image does not serve the PWA.**~~ Resolved in this batch (see "Follow-up: PWA
+   serving").
+2. ~~**NAS architecture.**~~ Decided (Mason): amd64 only is fine; the image stays
+   single-platform.
+3. ~~**GHCR package visibility.**~~ Decided (Mason): the image is public. The first push creates
+   the package private; after the first publish on `main`, the coordinator and Mason set it to
+   public once in the GitHub package settings (in the 14.3 checklist).
 
 ## 14.3 hand-off checklist (for the owner and ops; not done here)
 
 The same list is in the README, "Hand-off to ops (task 14.3)":
 
-- [ ] Open item 1 fixed and published.
-- [ ] GHCR package public and linked to the repository.
+- [ ] After the first publish on `main`: GHCR package set to public once (package settings) and
+      linked to the repository (coordinator with Mason).
 - [ ] Dockge stack from `deploy/compose.yaml`, real tunnel network name, `.env` filled in.
 - [ ] Deploy key made on the host for this only; public half added as a write deploy key on the
       notes repository; private half as `notes_deploy_key` (uid 1000, mode 600). Blind check:
@@ -174,3 +199,5 @@ The same list is in the README, "Hand-off to ops (task 14.3)":
 | Date | Who | Verdict | Notes |
 | --- | --- | --- | --- |
 | 2026-12-16 | Implementer | Proceed | No blocking product question. PWA-not-served gap recorded as open item 1, not fixed (app code, batch 9 overlap). |
+| 2026-12-16 | Coordinator | Fix in batch | Open item 1 fixed here in a new module (`static.ts`) wired from `main.ts`; `server.ts` untouched. D2 and D3 stay open for Mason. |
+| 2026-12-16 | Mason | Decided | D2: amd64 only, single platform kept. D3: the image is public; visibility set once after the first publish (14.3 checklist). |

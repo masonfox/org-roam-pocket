@@ -1,9 +1,10 @@
 # org-roam-pocket production image (task 2.6; deployment spec, design D11).
-# Build stage bundles the API with esbuild; the runtime stage is Node on Alpine
+# Build stages: `deps` installs the workspace, `build` bundles the API with esbuild
+# and `web` builds the PWA with Vite (the two run in parallel). The runtime stage is Node on Alpine
 # with git and openssh-client, GitHub's host keys pinned from the repository,
 # running as the unprivileged `node` user. No notes, indexes or keys are copied:
 # the build context is an allow-list (.dockerignore).
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS deps
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY apps/api/package.json apps/api/
@@ -12,9 +13,19 @@ COPY packages/org/package.json packages/org/
 COPY conformance/package.json conformance/
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY packages/org/src packages/org/src
+
+FROM deps AS build
 COPY apps/api/build.mjs apps/api/
 COPY apps/api/src apps/api/src
 RUN npm run build -w @org-roam-pocket/api
+
+# The PWA (batch 14 follow-up): served from /app/public by the API (apps/api/src/static.ts).
+FROM deps AS web
+COPY apps/web/index.html apps/web/stories.html apps/web/vite.config.ts apps/web/vite.shared.ts \
+     apps/web/tsconfig.json apps/web/tsconfig.node.json apps/web/
+COPY apps/web/scripts/api-proxy.ts apps/web/scripts/
+COPY apps/web/src apps/web/src
+RUN npm run build -w @org-roam-pocket/web
 
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 # The runtime needs only node: remove the package managers so they cannot run
@@ -29,6 +40,9 @@ RUN apk add --no-cache git openssh-client tini \
 COPY deploy/github_known_hosts /etc/ssh/ssh_known_hosts
 WORKDIR /app
 COPY --from=build /src/apps/api/dist/server.mjs /app/server.mjs
+# The app page and its hashed assets only (not the component stories page).
+COPY --from=web /src/apps/web/dist/index.html /app/public/index.html
+COPY --from=web /src/apps/web/dist/assets /app/public/assets
 ENV NODE_ENV=production \
     DATA_DIR=/data \
     PORT=8080 \
