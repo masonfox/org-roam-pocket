@@ -40,11 +40,12 @@ editor/*,search/FindScreen}.tsx`, `packages/org` (`indexFile`, `link-insert`), t
 - In the save queue (same lock as saves): fetch, rebase onto the remote, then the duplicate check
   on `git ls-tree HEAD -- folder/` ignoring case; write; one `#pocket:` commit; fast-forward push.
   A rejected push drops the create commit and runs the whole create again (pull, duplicate check,
-  source merge) up to the save flow's retry limit (review round 1, cluster A); only when every push
-  is rejected does the commit stay local (202 Not synced).
-- Responses: 201 created; 202 created but not synced (commit kept locally, as saves); 409
+  source merge) up to the save flow's retry limit (review round 1, cluster A). A create is never
+  left unpushed (review round 2, cluster H): when every push is rejected the create commit is
+  dropped and the answer is 503 busy.
+- Responses: 201 created (and pushed); 503 busy (every push rejected, nothing written); 409
   `exists` with the existing note's id, title and path; 409 `source-changed` (8.4); 502 unreachable
-  (nothing written); 400 invalid with the title-problem sentence; 403 writes disabled; 404 unknown
+  (fetch or push failed, nothing written); 400 invalid with the title-problem sentence; 403 writes disabled; 404 unknown
   source note.
 - Review kit: `apps/web/scripts/api-proxy.ts` allows `POST /api/notes` exactly (JSON body, no
   method-override header) in review mode only; the default proxy still refuses it.
@@ -59,8 +60,8 @@ editor/*,search/FindScreen}.tsx`, `packages/org` (`indexFile`, `link-insert`), t
   wall clock (ticking at each minute) and a placeholder ID; Create disabled with the reason when the
   title cannot be created; duplicate message with "Open “X”"; offline sentence "Creating notes needs
   a connection".
-- On 201/202 the index query is invalidated, the new note opens in Edit with the cursor at the end
-  of the body; the status shows Saving then Saved (or Not synced).
+- On 201 the index query is invalidated, the new note opens in Edit with the cursor at the end
+  of the body; the status shows Saving then Saved (refined in round 2: open items 22 and 24).
 - Entry points: Find's "Create note “q”" opens `#/new?title=q`; the link picker's create row
   opens the same flow in a sheet and inserts `[[id:<new>][<title>]]` on success.
 - Parent MOC on create ("Create a person under a MOC") is **not built**: task 12.3.
@@ -104,7 +105,7 @@ editor/*,search/FindScreen}.tsx`, `packages/org` (`indexFile`, `link-insert`), t
 | AC1 | `packages/org/test/templates.test.ts` › "golden files (fixtures/templates/notes)" (`<kind>: <path> is byte-identical…` ×4); `npm run conformance` step 2 (`--notes-dir fixtures/templates/notes`: files=4 nodes=4, 0 mismatches) |
 | AC2 | `templates.test.ts` › "spec: Accents and punctuation", "matches org-roam-node-slug over the oracle-checked table…"; `conformance/src/slug.test.ts` › "the table, the app slug and the oracle answer must all agree"; `npm run conformance` step 3 (59 titles, 0 mismatches) |
 | AC3 | `templates.test.ts` › "spec: Drawer text", "spec: Create a note", "spec: Literature title is as typed", "spec: User adds the book habit", "spec: MOC title suffix", "spec: Slug excludes the suffix", "spec: Suffix typed by the user is not doubled", "spec: Person created date", "spec: Weekday abbreviation is English", "spec: Accents and punctuation"; `apps/web/test/create-flow.test.tsx` › "spec: Choose a template…", "spec: Preview matches output (<kind>)…" ×4, "spec: Open after create…", "spec: Duplicate title…"; `create-api.test.ts` › "spec: Duplicate title (No overwrite)" (4 tests) |
-| AC4 | `apps/api/test/create-api.test.ts` (20 tests: each template one commit touching only that file; device trailer; duplicate in the clone / by the pull / ignoring case / racing push; invalid input; extra fields dropped; 403; 502 unreachable; push race; rejected every time → 202); `apps/web/test/byte-preservation.test.ts` › "byte preservation through note creation (batch 8)" (each template adds one file, every other blob identical; the roam rewrite changes only the link bytes) |
+| AC4 | `apps/api/test/create-api.test.ts` (20 tests: each template one commit touching only that file; device trailer; duplicate in the clone / by the pull / ignoring case / racing push; invalid input; extra fields dropped; 403; 502 unreachable; push race; rejected every time → 503 busy, nothing written); `apps/web/test/byte-preservation.test.ts` › "byte preservation through note creation (batch 8)" (each template adds one file, every other blob identical; the roam rewrite changes only the link bytes) |
 | AC5 | `apps/web/test/review-mode.test.ts` › "create (batch 8) lands in the temp remote as one #pocket: commit", rejected path variants (`/api/notes/`, `?x=1`, `//notes`, `%2F`, `/api/notes/new`, other methods, non-JSON, override header); `api-proxy.test.ts` › "…save and create paths included" |
 | AC6 | `create-flow.test.tsx` › "spec: Choose a template…", "spec: Preview matches output (note/literature/moc/person)…", "Create stays disabled until the title has a letter or digit…" |
 | AC7 | `apps/web/src/router.test.tsx` › `routerPath` cases `#/new/note`, `#/new/moc?title=…`, `#/new/journal` → `/new`, `#/new?title=…`, unknown search dropped; staticData `/new/note` → New; "batch 8: #/new/<template>?title= opens the title step on reload, on a hash change and on Back"; `create-flow.test.tsx` › "spec: Open after create: Edit mode, status Saving then Saved; Back goes to the cards" |
@@ -179,11 +180,9 @@ Multi-review round 1 (`.multi-review/r1/`), seven clusters, one commit each:
   (`sourceConflictId`). Now the create commit (new file and source edit) is dropped with
   `reset --keep` to the commit before it, with no conflict record, and the whole create runs again
   on the new remote, answering exists / source-changed / created exactly as before a push. A failed
-  fetch on a retry answers 502 (nothing created). `sourceConflictId` is removed. When every push
-  is rejected (or the push fails for another reason), the commit stays local and the answer is 202
-  Not synced, as before; the next sync or save rebases it like any local commit, so a file or an
-  overlapping source change that arrived meanwhile is captured as a conflict (never joined) and
-  shown as Conflict (open item 23).
+  fetch on a retry answers 502 (nothing created). `sourceConflictId` is removed. (Round 1 still
+  kept the commit local as 202 Not synced when every push was rejected; round 2, cluster H, removed
+  that: see below.)
 - **B** A create that writes nothing leaves the shell's one status alone. Status updates may be a
   function of the current status (`StatusUpdate`): the create marks its own Saving, puts back the
   status it replaced when nothing was written, and leaves a status someone else set meanwhile (the
@@ -197,9 +196,10 @@ Multi-review round 1 (`.multi-review/r1/`), seven clusters, one commit each:
   it from the buffer; only its ends are trimmed (`org-trim`). No refusal or new open item needed.
 - **E** byte-preservation pins its roam cases (ordinal, link text, unique context) and rewrites the
   same link twice in one paragraph of a fresh source, later occurrence first; every case must
-  succeed. A new create-flow test answers the create with 202: it found that an opening editor
+  succeed. A new create-flow test answered the create with 202: it found that an opening editor
   reported Saved over Not synced; an editor with nothing of its own to report now leaves an
-  actionable status (Not synced, Conflict) alone (open item 21).
+  actionable status (Not synced, Conflict) alone (open item 21). (Round 2 removed the 202 create
+  and replaced that test with an editor test of item 21.)
 - **F** One offline constant, one `CreateOutcome` component for the duplicate and error alerts,
   an exhaustive block walk in `roamLinkSites`, AreaScreen's `new` case delegates to NewArea,
   no re-exports from `link-insert`.
@@ -207,7 +207,33 @@ Multi-review round 1 (`.multi-review/r1/`), seven clusters, one commit each:
 
 Bundle after round 1: `main` 203.71 kB (gzip 68.75), `EditorScreen` 345.04 kB (gzip 113.63).
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 87)
+## Review round 2 fixes (2026-12-16)
+
+Multi-review round 2 (`.multi-review/r2/`), three clusters, one commit each:
+
+- **H** A create is never left unpushed (coordinator decision, conservative and consistent with
+  open item 10). Round 1 kept a create whose every push was rejected as a local commit (202 Not
+  synced); the next sync or save replayed it file by file through `rebaseOntoRemote`, which could
+  push the source's `[[id:<new>]]` rewrite while a same-named remote file turned the new note into a
+  conflict record (a dangling link), or push a case-variant duplicate. Now any failed push drops the
+  create commit (`reset --keep`, new file and source edit, no conflict record), the clone moves to
+  the latest remote, and the answer is **503 busy** ("The notes repository kept changing while
+  creating. Nothing was created. Try again.") or 502 for a push failure that is not a rejection. The
+  202 create path and its client handling are gone. Tests: every push rejected for a plain and a
+  roam create: remote unchanged by the app, clone at the remote head, work tree clean, source bytes
+  unchanged, nothing to push, and the next save pushes only its own change.
+- **I** Status after a create. (a) Every create answer (409, 502, 503 too) carries the conflicts
+  its pulls recorded for earlier unpushed saves, and the client shows Conflict whenever they are
+  present. (b) A successful create shows Saved only when Saved was showing before; a prior Conflict,
+  Not synced, queued count or an editor's in-flight Saving is put back after the create's own
+  Saving (open item 24). (c) The status has one owner, `sync/status-owner.ts`: writers `set` it, a
+  create `claim`s it (a numbered token) and learns the value before and whether anyone wrote since;
+  no side effects in state updaters and no reliance on object identity.
+- **J** One push step (`pushOnce`: read-only guard, test hook, bookkeeping, retryable check)
+  shared by saves, syncs and creates; the race tests also check the source bytes on the remote and
+  in the clone and a clean work tree.
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 88)
 
 1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
    by the client; the server does not convert. (A device in another zone writes its local time.)
@@ -232,11 +258,10 @@ Bundle after round 1: `main` 203.71 kB (gzip 68.75), `EditorScreen` 345.04 kB (g
 9. **Same commit, all or nothing:** the rewrite goes in the create commit; overlap with a remote
    change or an ambiguous link refuses the whole create (nothing written), rather than creating the
    note and leaving the link. This holds when the change arrives between the pull and the push too:
-   the create runs again and refuses (review A). Exception: when every push is rejected the commit
-   stays local (202), and a later pull captures an overlap as a conflict (item 23).
+   the create runs again and refuses (review A), and when every push is rejected nothing is created
+   (item 23).
 10. **Unreachable remote creates nothing** (502, "Could not reach the notes repository. Nothing was
-    created."), unlike
-    saves, which commit locally.
+    created."), unlike saves, which commit locally. Since round 2 this covers a failed push too.
 11. **Duplicate check ignores case** (`Compost Basics` vs `compost_basics.org`), because a
     case-insensitive file system cannot hold both; the slug itself is lowercase, so this only
     matters for files written by hand.
@@ -267,14 +292,24 @@ Bundle after round 1: `main` 203.71 kB (gzip 68.75), `EditorScreen` 345.04 kB (g
 21. **An opening editor keeps Not synced / Conflict.** An editor with nothing of its own pending
     no longer reports Saved on opening over an actionable status; it stays until a save or sync
     reports otherwise. Before, opening any note in Edit showed Saved even with an unpushed commit.
+    Test: "Not synced from an earlier save stays when another note opens in Edit" in
+    `apps/web/src/editor/EditorScreen.test.tsx`.
 22. **Conflicts pulled by a create** (recorded for earlier unpushed saves) show the status
-    Conflict after the create; saves parse the same field but do not show it yet (batch 10).
-23. **A create left unpushed (202)** is pushed by the next sync or save, which rebases it like a
-    save: a file with that name or an overlapping source change arriving meanwhile becomes a
-    conflict record (both sides kept, nothing joined), not a refusal.
+    Conflict after the create, whether it wrote anything or not; saves parse the same field but do
+    not show it yet (batch 10).
+23. **Under heavy contention a create fails rather than queues** (for Mason). A create is never
+    left unpushed: when every push is rejected (the remote kept changing: the first push and three
+    retries, each re-running the whole create), nothing is created, the clone is left on the latest
+    remote and the user sees "The notes repository kept changing while creating. Nothing was
+    created. Try again." (503). A save in the same situation commits locally and shows Not synced.
+24. **Status after a successful create** refines the spec's "Saving then Saved": the create shows
+    Saving, then Saved only if Saved was showing before; a Conflict, Not synced or queued count
+    showing before (or an editor's own Saving) comes back after the create, since it is still
+    true and more urgent.
 
 ## Decision log
 
 | Date | Who | Verdict | Notes |
 | --- | --- | --- | --- |
 | 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
+| 2026-12-16 | Coordinator | Decided (technical) | Review round 2, cluster H: a create is never left unpushed; every push rejected drops the create and answers busy (consistent with open item 10). Recorded as open item 23 for Mason. |

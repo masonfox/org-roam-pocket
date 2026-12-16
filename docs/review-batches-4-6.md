@@ -737,10 +737,16 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     or use the spec's names and order? _Look:_ 4d "New tab".
 85. **Opening a note keeps Not synced / Conflict.** An editor with nothing of its own pending no
     longer shows Saved on opening while an unpushed commit or a conflict exists; the status stays
-    until a save or sync changes it. OK? _Look:_ the test "a create answered 202 (not pushed)…" in
-    `apps/web/test/create-flow.test.tsx`.
+    until a save or sync changes it. OK? _Look:_ the test "Not synced from an earlier save stays
+    when another note opens in Edit" in `apps/web/src/editor/EditorScreen.test.tsx`.
 86. **Conflicts found by a create's pull** (for earlier unpushed saves) turn the status to
-    Conflict after the create. OK?
-87. **A create that could not be pushed** (202 Not synced) is pushed with the next sync or save; if
-    a file with that name or an overlapping source change arrived meanwhile, it becomes a conflict
-    (both sides kept) rather than a refusal. OK?
+    Conflict after the create, also when the create itself was refused. OK?
+87. **Under heavy contention a create fails rather than queues.** A create is never left
+    unpushed: if the notes repository keeps changing through the first push and three retries,
+    nothing is created and the app says "The notes repository kept changing while creating.
+    Nothing was created. Try again." (a save would instead commit on the device and show Not
+    synced). OK, or should a create wait and retry like a save? _Look:_ tests "every push
+    rejected: a create is never left unpushed (review H)" in `apps/api/test/create-api.test.ts`.
+88. **Status after creating.** The spec says the status shows Saving then Saved. If Conflict, Not
+    synced or a queued count was showing before (or the editor was saving), that comes back after
+    the create's Saving instead of Saved, since it is still true. OK?
