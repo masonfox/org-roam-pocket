@@ -330,16 +330,17 @@ describe('literal fallback (spec: "Unrenderable construct")', () => {
 });
 
 describe('MOC entries', () => {
-  it('lists the id-link items under * Notes, keeping duplicates and trailing text', () => {
+  it('decision 3: lists the id-link items under * Notes once each (first wins), with trailing text', () => {
     const doc = parseOrgDocument(
-      '#+title: M\n\n* Notes\n- [[id:a][A]]\n- [[id:b][B]] (second)\n- [[id:a][A]]\n** Sub\n- [[id:c][C]]\n',
+      '#+title: M\n\n* Notes\n- [[id:a][A]]\n- [[id:b][B]] (second)\n- [[id:a][A again]] later\n** Sub\n- [[id:c][C]]\n',
     );
-    const { entries } = mocEntries(doc);
+    const { entries, lists } = mocEntries(doc);
     expect(entries).toEqual([
       { id: 'a', label: 'A', note: '' },
       { id: 'b', label: 'B', note: '(second)' },
-      { id: 'a', label: 'A', note: '' },
     ]);
+    // The duplicate item is still an entry item: it leaves the body too.
+    expect(lists[0]!.entryItems).toEqual([0, 1, 2]);
   });
 
   it('takes the id-link items of a mixed list and says which items they are', () => {

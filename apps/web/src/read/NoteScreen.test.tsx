@@ -251,7 +251,8 @@ describe('MOC Notes section', () => {
       '* Notes\n- [[id:note-1][Pond]]\n- A loose thought\n\nBetween lists.\n\n- [[id:note-1][Pond again]]\n',
     );
     const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
-    expect(within(moc).getAllByRole('button', { name: /Sample Pond/u })).toHaveLength(2);
+    // Listed twice, shown once (decision 3); the second item leaves the body too.
+    expect(within(moc).getAllByRole('button', { name: /Sample Pond/u })).toHaveLength(1);
     const body = document.querySelector('[data-note-body]') as HTMLElement;
     expect(within(body).getByText('A loose thought')).toBeTruthy();
     expect(within(body).getByText('Between lists.')).toBeTruthy();
@@ -264,7 +265,8 @@ describe('MOC Notes section', () => {
       '* Notes\n- [[id:note-1][Pond]]\n  - A related aside\n- [[id:note-1][Pond again]]\n',
     );
     const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
-    expect(within(moc).getAllByRole('button', { name: /Sample Pond/u })).toHaveLength(2);
+    // Listed twice, shown once (decision 3); the second item leaves the body too.
+    expect(within(moc).getAllByRole('button', { name: /Sample Pond/u })).toHaveLength(1);
     const body = document.querySelector('[data-note-body]') as HTMLElement;
     expect(within(body).getByText('A related aside')).toBeTruthy();
     expect(within(body).queryByRole('link', { name: /Pond/u })).toBeNull();

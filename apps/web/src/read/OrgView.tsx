@@ -376,13 +376,15 @@ export function OrgBlock({ b, start }: { b: Block; start?: number }): ReactNode 
         </pre>
       );
     case 'comment':
+      // Hidden in Read, as org export hides them (review decision 5); Edit shows them.
+      return null;
     case 'comment-block':
       return (
         <pre
           data-org={b.t}
           className="my-3 overflow-x-auto type-code whitespace-pre-wrap text-org-meta"
         >
-          {b.t === 'comment' ? b.v.replace(/^/gmu, '# ') : b.v}
+          {b.v}
         </pre>
       );
     case 'planning':
