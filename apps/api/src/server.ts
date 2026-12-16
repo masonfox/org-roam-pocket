@@ -196,6 +196,17 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
   });
 }
 
+/**
+ * What may be logged about an error (review X): its name and, for git, the
+ * operation and exit code. Never a message, stderr or path: those carry note
+ * titles and file names.
+ */
+export function logSafe(err: unknown): { name: string; op?: string; code?: number } {
+  const name = err instanceof Error ? err.name : typeof err;
+  if (err instanceof GitError) return { name, op: err.command, code: err.result.code };
+  return { name };
+}
+
 /** Refreshes the index without ever failing the request it runs for (logged by name). */
 async function refreshQuietly(
   repo: NotesRepo,
@@ -205,7 +216,7 @@ async function refreshQuietly(
   try {
     await refreshIndex(repo, index);
   } catch (err) {
-    log.error({ err: { name: (err as Error).name } }, 'index refresh failed');
+    log.error({ err: logSafe(err) }, 'index refresh failed');
   }
 }
 
@@ -396,7 +407,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           return reply.code(400).send({ error: err.message });
         }
         if (err instanceof CreateNotSentError) {
-          req.log.error({ err: err.cause }, 'create failed before sending');
+          req.log.error({ err: logSafe(err.cause) }, 'create failed before sending');
           return reply.code(500).send({ error: 'not-created', message: CREATE_NOT_SENT });
         }
         throw err;

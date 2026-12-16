@@ -1551,3 +1551,61 @@ describe('a confirmed create stays readable until the index contains it (review 
     expect(await repo.readAt('HEAD', NEW_PATH)).toBe(await repo.readAt(rev, NEW_PATH));
   });
 });
+
+describe('create errors are logged by name only (review X)', () => {
+  /** Rebuilds the app with a logger whose lines are kept. */
+  async function logged() {
+    await start();
+    await app.close();
+    const lines: string[] = [];
+    app = buildApp({
+      repo,
+      index,
+      writes: WRITES_ON,
+      logger: { level: 'info', stream: { write: (l: string) => void lines.push(l) } },
+    });
+    await app.ready();
+    return lines;
+  }
+
+  it('a failing check-ignore: the operation and exit code, never its stderr or the path', async () => {
+    const lines = await logged();
+    const spy = gitSpy((args) =>
+      args[0] === 'check-ignore'
+        ? {
+            code: 128,
+            stdout: '',
+            stderr: "fatal: pathspec 'permanent/garden_plan.org' is beyond a symbolic link",
+          }
+        : undefined,
+    );
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(500);
+    const all = lines.join('');
+    expect(all).toContain('create failed before sending');
+    expect(all).toContain('"op":"check-ignore"');
+    expect(all).toContain('"code":128');
+    for (const secret of ['garden_plan', 'pathspec', 'symbolic link', 'permanent/']) {
+      expect(all).not.toContain(secret);
+    }
+  });
+
+  it('a failing index refresh after a create: the error name, never its message or path', async () => {
+    const lines = await logged();
+    const spy = vi.spyOn(index, 'rebuild').mockImplementation(() => {
+      throw Object.assign(
+        new Error("ENOENT: no such file or directory, open '/notes/people/private_person.org'"),
+        { code: 'ENOENT', path: '/notes/people/private_person.org' },
+      );
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    const all = lines.join('');
+    expect(all).toContain('index refresh failed');
+    for (const secret of ['private_person', 'ENOENT', '/notes/', 'garden_plan']) {
+      expect(all).not.toContain(secret);
+    }
+  });
+});
