@@ -545,21 +545,15 @@ export class NotesRepo {
         throw err;
       }
 
-      await this.hooks.beforePush?.(attempt);
-      const r = await this.push();
-      if (r.code === 0) {
-        this.lastPushAt = this.now();
-        this.lastError = null;
-        return { status: 'created', rev: await this.head(), ...others() };
-      }
-      const output = `${r.stdout}\n${r.stderr}`;
+      const pushed = await this.pushOnce(attempt);
+      if (pushed.ok) return { status: 'created', rev: await this.head(), ...others() };
       // Drop the create commit (new file and source edit alike): a create is
       // never left unpushed, because a later pull would replay it file by
       // file (a source rewrite pushed while the new file became a conflict).
       await this.gitOk(['reset', '--keep', before]);
-      const retry = isRetryablePushFailure(output);
+      const retry = pushed.retryable;
       if (retry && attempt < this.pushRetries) continue; // start over on the new remote
-      const error = this.fail(classifyFailure(output));
+      const error = this.fail(pushed.cause);
       // Leave the clone on the latest remote, as a refused create would.
       if (!(await this.fetch())) {
         otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
@@ -790,25 +784,37 @@ export class NotesRepo {
    * Pushes HEAD as a fast-forward; on a non-fast-forward rejection fetches,
    * rebases and tries again, at most `pushRetries` more times.
    */
+  /**
+   * One push of HEAD as a fast-forward, shared by saves, syncs and creates:
+   * the read-only guard, the test hook, the success bookkeeping and whether
+   * the failure is a rejection worth a fetch and another try.
+   */
+  private async pushOnce(
+    attempt: number,
+  ): Promise<{ ok: true } | { ok: false; retryable: boolean; cause: FailureCause }> {
+    // Defense in depth: read-only mode never pushes, whoever the caller is.
+    if (!this.canPush) throw new Error('push refused: writes are disabled');
+    await this.hooks.beforePush?.(attempt);
+    const r = await this.push();
+    if (r.code === 0) {
+      this.lastPushAt = this.now();
+      this.lastError = null;
+      return { ok: true };
+    }
+    const output = `${r.stdout}\n${r.stderr}`;
+    return { ok: false, retryable: isRetryablePushFailure(output), cause: classifyFailure(output) };
+  }
+
   private async pushWithRetries(): Promise<{
     error: SyncError | null;
     conflicts: PulledConflict[];
   }> {
-    // Defense in depth: read-only mode never pushes, whoever the caller is.
-    if (!this.canPush) throw new Error('push refused: writes are disabled');
     const conflicts: PulledConflict[] = [];
     for (let attempt = 0; ; attempt++) {
-      await this.hooks.beforePush?.(attempt);
-      const r = await this.push();
-      if (r.code === 0) {
-        this.lastPushAt = this.now();
-        this.lastError = null;
-        return { error: null, conflicts };
-      }
-      const output = `${r.stdout}\n${r.stderr}`;
-      const cause = classifyFailure(output);
-      if (!isRetryablePushFailure(output) || attempt >= this.pushRetries) {
-        return { error: this.fail(cause), conflicts };
+      const pushed = await this.pushOnce(attempt);
+      if (pushed.ok) return { error: null, conflicts };
+      if (!pushed.retryable || attempt >= this.pushRetries) {
+        return { error: this.fail(pushed.cause), conflicts };
       }
       const fetchError = await this.fetch();
       if (fetchError) return { error: fetchError, conflicts };

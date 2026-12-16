@@ -449,12 +449,11 @@ describe('a push race re-runs the whole create, never a file-by-file replay (rev
   });
 
   it('roam create, an overlapping change to the source in the race: refused, nothing written', async () => {
-    const { res, sink, competing } = await racing(() =>
-      r.emacs.commit(
-        SOURCE,
-        SOURCE_TEXT.replace('Second [[roam:Worm Bin]] there.', 'Second [[roam:Worm Bin]] moved.'),
-      ),
+    const emacsText = SOURCE_TEXT.replace(
+      'Second [[roam:Worm Bin]] there.',
+      'Second [[roam:Worm Bin]] moved.',
     );
+    const { res, sink, competing } = await racing(() => r.emacs.commit(SOURCE, emacsText));
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: 'source-changed' });
     const head = competing();
@@ -463,6 +462,10 @@ describe('a push race re-runs the whole create, never a file-by-file replay (rev
     expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
     expect(sink.items).toEqual([]);
     expect(await repo.readAt('HEAD', 'permanent/worm_bin.org')).toBeNull();
+    // The source is Emacs' version, on the remote and in the clone, with no app edit.
+    expect(await repo.readAt(head, SOURCE)).toBe(emacsText);
+    expect(await repo.readAt('HEAD', SOURCE)).toBe(emacsText);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
   });
 
   it('roam create racing a non-overlapping source change: created on top, one commit, merged', async () => {
@@ -494,7 +497,10 @@ describe('a push race re-runs the whole create, never a file-by-file replay (rev
     const res = await create({ kind: 'note', title: 'Garden Plan' });
     expect(res.statusCode).toBe(409);
     expect(await remoteHead(r)).toBe(competing);
+    expect(await repo.head()).toBe(competing);
     expect(await repo.unpushedCount()).toBe(0);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    expect(await repo.readAt(competing, 'permanent/garden_plan.org')).toBe('#+title: Theirs\n');
     expect(sink.items).toEqual([]);
   });
 });
