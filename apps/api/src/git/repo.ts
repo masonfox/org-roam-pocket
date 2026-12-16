@@ -1522,8 +1522,9 @@ export class NotesRepo {
     }
     if (!this.canPush && (await this.unpushedCount()) > 0) {
       // Read-only: neither rebase nor push local commits; keep them as they
-      // are. Fetched: as pulled as read-only mode gets.
-      this.pulledOnce = true;
+      // are. Pulled only when HEAD already has every remote commit: a
+      // divergent clone lacks what the remote has (review round 9).
+      if ((await this.ancestry(this.remoteRef, 'HEAD')) === 'present') this.pulledOnce = true;
       const error = this.fail('read-only');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }

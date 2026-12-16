@@ -1619,13 +1619,14 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
    * A new repo, index and app over the same clone, through the startup path
    * (a restart). `prepare` runs on the new repo before startup (git spies).
    */
-  async function restart(fts?: FtsStore, prepare?: () => void) {
+  async function restart(fts?: FtsStore, prepare?: () => void, writes: WriteAccess = WRITES_ON) {
     await app.close();
     repo = new NotesRepo({
       dir: r.appDir,
       remote: r.bare,
       branch: BRANCH,
       author: APP_AUTHOR,
+      canPush: writes.enabled,
       now: () => SERVER_TIME,
     });
     prepare?.();
@@ -1633,7 +1634,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     const log: string[] = [];
     await startup(repo, index, (m) => log.push(m));
     restartedFatal = vi.fn();
-    app = buildApp({ repo, index, writes: WRITES_ON, onFatal: restartedFatal });
+    app = buildApp({ repo, index, writes, onFatal: restartedFatal });
     await app.ready();
     return log;
   }
@@ -2320,5 +2321,79 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     } finally {
       exit.mockRestore();
     }
+  });
+
+  describe('/healthz is ready only once a refresh after a pull indexed HEAD (review round 9)', () => {
+    const health = () => app.inject({ method: 'GET', url: '/healthz' });
+    const WRITES_OFF: WriteAccess = {
+      enabled: false,
+      reason: 'no deploy key',
+      message: 'Writes disabled: no deploy key',
+    };
+
+    it('a recovery pull: 503 while the refresh of the pulled HEAD is held, 200 once it publishes', async () => {
+      await start();
+      const before = await repo.head();
+      await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+      await restart();
+      expect(index.rev).toBe(before);
+      expect((await health()).statusCode).toBe(503);
+      // The remote is back and has moved on.
+      await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+      const pulled = await r.emacs.commit(
+        'permanent/other_note.org',
+        '#+title: Other Note\n\nA plain line.\n',
+      );
+      let release = () => undefined as void;
+      const held = new Promise<void>((done) => (release = done));
+      let reached = () => undefined as void;
+      const atRefresh = new Promise<void>((done) => (reached = done));
+      gitSpy((args, real) => {
+        if (args[0] !== 'cat-file' || args[1] !== '--batch') return undefined;
+        reached();
+        return held.then(real);
+      });
+      const sync = app.inject({ method: 'POST', url: '/api/sync' });
+      await atRefresh;
+      expect(repo.pulled).toBe(true);
+      expect(await repo.head()).toBe(pulled);
+      const during = await health();
+      expect(during.statusCode).toBe(503);
+      expect(during.json()).toMatchObject({ ok: false, error: 'index out of date' });
+      release();
+      expect((await sync).statusCode).toBe(200);
+      vi.restoreAllMocks();
+      const after = await health();
+      expect(after.statusCode).toBe(200);
+      expect(after.json()).toMatchObject({ ok: true, rev: pulled });
+    });
+
+    it('read-only, a local commit and remote commits HEAD lacks: never ready', async () => {
+      await start();
+      const idea = join(r.appDir, 'permanent', 'sample_idea.org');
+      writeFileSync(idea, `${readFileSync(idea, 'utf8')}A local line.\n`);
+      await git(r.appDir, ['commit', '--quiet', '-am', 'local'], APP_AUTHOR);
+      const remote = await r.emacs.commit(
+        'permanent/other_note.org',
+        '#+title: Other Note\n\nA plain line.\n',
+      );
+      await restart(undefined, undefined, WRITES_OFF);
+      expect(await git(r.appDir, ['rev-parse', `origin/${BRANCH}`])).toBe(remote);
+      expect(repo.pulled).toBe(false);
+      const res = await health();
+      expect(res.statusCode).toBe(503);
+      expect(res.json()).toMatchObject({ error: 'not pulled since the server started' });
+    });
+
+    it('read-only, a local commit on top of every remote commit: ready (control)', async () => {
+      await start();
+      const idea = join(r.appDir, 'permanent', 'sample_idea.org');
+      writeFileSync(idea, `${readFileSync(idea, 'utf8')}A local line.\n`);
+      await git(r.appDir, ['commit', '--quiet', '-am', 'local'], APP_AUTHOR);
+      await restart(undefined, undefined, WRITES_OFF);
+      const res = await health();
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ ok: true, rev: await repo.head(), unpushed: 1 });
+    });
   });
 });

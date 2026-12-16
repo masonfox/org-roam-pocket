@@ -121,6 +121,13 @@ export class ServedIndex {
    */
   stale = false;
 
+  /**
+   * A refresh completed after the repo's first successful pull (review round
+   * 9): set by refreshIndex once the index describes a pulled HEAD, never
+   * when the pull alone succeeded. /healthz needs it, plus rev === HEAD.
+   */
+  pulledAndIndexed = false;
+
   /** `fts`: the full-text store kept in step with this index (`/api/search` is 503 without one). */
   constructor(readonly fts: FtsStore | null = null) {}
 

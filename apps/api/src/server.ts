@@ -2,7 +2,8 @@
  * HTTP API (task 2.5).
  *
  *   GET  /healthz              200 when the clone is readable, pulled since the server started,
- *                              settled and indexed at HEAD (last pull, unpushed count), else 503
+ *                              settled, and a refresh after that pull indexed the current HEAD
+ *                              (last pull, unpushed count), else 503
  *   GET  /api/index            index snapshot (nodes with type, links) and the commit it was built from
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks; 503
  *                              { error: 'stale' } when the last index refresh failed and the
@@ -178,14 +179,14 @@ interface CreateBody {
   roam?: { sourceId: string; baseRev: string; ordinal: number; raw: string };
 }
 
-async function cloneReadable(repo: NotesRepo): Promise<boolean> {
-  if (!repo.cloned) return false;
+/** The clone's HEAD when the clone is readable, else null. */
+async function readableHead(repo: NotesRepo): Promise<string | null> {
+  if (!repo.cloned) return null;
   try {
     readdirSync(repo.dir);
-    await repo.head();
-    return true;
+    return await repo.head();
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -209,6 +210,9 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
         const files = await readNotesAt(repo, head);
         index.rebuild(head, files, performance.now() - t0);
       }
+      // Ready only once the index describes HEAD after a pull (review round 9):
+      // on the queue, so that pull came before this HEAD was read.
+      if (repo.pulled) index.pulledAndIndexed = true;
     } catch (err) {
       index.stale = true;
       throw err;
@@ -365,7 +369,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const writesInfo = writes.enabled
       ? { enabled: true }
       : { enabled: false, reason: writes.reason, message: writes.message };
-    if (!(await cloneReadable(repo))) {
+    const head = await readableHead(repo);
+    if (head === null) {
       return reply
         .code(503)
         .send({ ok: false, error: 'notes clone not readable', writes: writesInfo });
@@ -381,10 +386,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // The startup index build failed: the app would serve an empty index.
       return reply.code(503).send({ ok: false, error: 'index not built', writes: writesInfo });
     }
-    if (!repo.pulled || index.stale) {
+    if (!repo.pulled || !index.pulledAndIndexed || index.stale || index.rev !== head) {
       // The startup pull failed (the clone may lack a create the remote
-      // confirmed before a restart), or the last refresh did: not ready
-      // until a later pull and refresh succeed (review round 8).
+      // confirmed before a restart), no refresh has completed since a pull,
+      // the last refresh failed, or the index is behind HEAD: not ready until
+      // a pull and then a refresh of the pulled HEAD succeed (review rounds 8
+      // and 9).
       return reply.code(503).send({
         ok: false,
         error: repo.pulled ? 'index out of date' : 'not pulled since the server started',
