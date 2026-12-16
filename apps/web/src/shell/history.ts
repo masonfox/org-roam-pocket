@@ -1,4 +1,6 @@
-import { createHashHistory, type RouterHistory } from '@tanstack/react-router';
+import { parseHref } from '@tanstack/history';
+import { createBrowserHistory, type RouterHistory } from '@tanstack/react-router';
+import { routerPath } from './nav';
 
 /**
  * The app's one hash history (TanStack Router's), plus the in-app Back rule.
@@ -13,6 +15,10 @@ import { createHashHistory, type RouterHistory } from '@tanstack/react-router';
  * New entries come two ways: the router's own pushes (tab bar, opening a
  * note), and plain hash changes (a link's `href`, `location.hash = ...`),
  * which the router follows through popstate. Both are numbered here.
+ *
+ * A hash history like TanStack's `createHashHistory`, except that the router
+ * reads each hash through the app's own parser (`routerPath`), never the raw
+ * hash, and the page's `?query` (before the `#`) is ignored, as before.
  */
 const DEPTH_KEY = 'orpDepth';
 
@@ -43,7 +49,10 @@ export function appHistory(): RouterHistory {
   if (history) return history;
   // Read before the router's history replaces a state without its own keys.
   const opened = entryDepth();
-  const h = createHashHistory();
+  const h = createBrowserHistory({
+    parseLocation: () => parseHref(routerPath(window.location.hash), window.history.state),
+    createHref: (href) => `${window.location.pathname}${window.location.search}#${href}`,
+  });
   history = h;
   currentDepth = opened ?? 0;
   recordDepth(currentDepth);

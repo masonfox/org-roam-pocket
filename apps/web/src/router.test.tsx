@@ -97,11 +97,12 @@ async function shown(getNote: ReturnType<typeof api>['getNote']): Promise<AppLoc
 }
 
 /**
- * Every URL form the hand-written routing read, with what it opened, and the
- * address after opening when the router writes it in its own form (a hand-typed
- * form the app never made; replaced in place, no new history entry).
+ * Every URL form the hand-written routing read, with what it opened. The
+ * second half are forms where the router's own matching would read another
+ * note ID (a trailing or doubled slash, a second `#`) or open a note where the
+ * old parser opened Today: they must open what the old parser read.
  */
-const LEGACY_URLS: [hash: string, opened: AppLocation, normalised?: string][] = [
+const LEGACY_URLS: [hash: string, opened: AppLocation][] = [
   ['', { route: 'today', noteId: null }],
   ['#', { route: 'today', noteId: null }],
   ['#/', { route: 'today', noteId: null }],
@@ -111,7 +112,7 @@ const LEGACY_URLS: [hash: string, opened: AppLocation, normalised?: string][] = 
   ['#/more', { route: 'more', noteId: null }],
   ['#/more?x=1', { route: 'more', noteId: null }],
   ['#/find/extra', { route: 'find', noteId: null }],
-  ['#find', { route: 'find', noteId: null }, '#/find'],
+  ['#find', { route: 'find', noteId: null }],
   ['#/nowhere', { route: 'today', noteId: null }],
   ['#/Find', { route: 'today', noteId: null }],
   ['#/note/abc', { route: null, noteId: 'abc' }],
@@ -120,24 +121,40 @@ const LEGACY_URLS: [hash: string, opened: AppLocation, normalised?: string][] = 
   ['#/note/a%2Fb', { route: null, noteId: 'a/b' }],
   ['#/note/a/b', { route: null, noteId: 'a/b' }],
   ['#/note/%C3%A9t%C3%A9', { route: null, noteId: 'été' }],
-  ['#note/abc', { route: null, noteId: 'abc' }, '#/note/abc'],
+  ['#note/abc', { route: null, noteId: 'abc' }],
   ['#/note/abc?h=2', { route: null, noteId: 'abc', heading: 2 }],
-  ['#/note/abc?h=002', { route: null, noteId: 'abc', heading: 2 }, '#/note/abc?h=2'],
+  ['#/note/abc?h=002', { route: null, noteId: 'abc', heading: 2 }],
   ['#/note/abc?h=1&h=2', { route: null, noteId: 'abc', heading: 1 }],
   ['#/note/abc?h=x', { route: null, noteId: 'abc' }],
   ['#/note/abc?h=1234567', { route: null, noteId: 'abc' }],
   ['#/note/', { route: 'today', noteId: null }],
   ['#/note/%E0%A4%A', { route: 'today', noteId: null }],
+  ['#/note/abc/', { route: null, noteId: 'abc/' }],
+  ['#/note/abc#xyz', { route: null, noteId: 'abc#xyz' }],
+  ['#/note/abc/?h=1', { route: null, noteId: 'abc/', heading: 1 }],
+  ['#/note//abc', { route: null, noteId: '/abc' }],
+  ['#/note/a//b', { route: null, noteId: 'a//b' }],
+  ['#/note/abc%2F', { route: null, noteId: 'abc/' }],
+  ['#/note/a%23b', { route: null, noteId: 'a#b' }],
+  ['#/note/a%3Fb?h=1', { route: null, noteId: 'a?b', heading: 1 }],
+  ['#/note/a+b', { route: null, noteId: 'a+b' }],
+  ['#/note/%20', { route: null, noteId: ' ' }],
+  ['#/note/50%25', { route: null, noteId: '50%' }],
+  ['#//note/abc', { route: 'today', noteId: null }],
+  ['#/find?h=1', { route: 'find', noteId: null }],
+  ['#/note/abc?h=1#x', { route: null, noteId: 'abc' }],
 ];
 
 describe('every legacy URL opens the same screen', () => {
-  it.each(LEGACY_URLS)('%s', async (hash, opened, normalised) => {
+  it.each(LEGACY_URLS)('%s', async (hash, opened) => {
     // The table is what the hand-written parser read.
     expect(parseLocation(hash)).toEqual(opened);
     const { getNote } = await openAt(hash);
     expect(await shown(getNote)).toEqual(opened);
-    // The router leaves the URL as it was (or in its own form, see above).
-    expect(window.location.hash).toBe(normalised ?? (hash === '#' ? '' : hash));
+    // Every request for the note asked for the old parser's ID.
+    for (const [id] of getNote.mock.calls) expect(id).toBe(opened.noteId);
+    // The router leaves the address as it was.
+    expect(window.location.hash).toBe(hash === '#' ? '' : hash);
   });
 });
 

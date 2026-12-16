@@ -54,9 +54,10 @@ whole app, the screenshot harnesses, and the TanStack sources in `node_modules`
   status, Find's state, focus-on-open); screens render through `<Outlet />` and read that state
   from a context. The shell element stays the same `AppShell` in the same place, so switching
   screens keeps its DOM (focus on a tab survives, as before).
-- Anything the router does not match (`notFoundComponent`) is read by the old parser
-  (`parseLocation`), so `#/find/extra` is Find, `#/note/a/b` is note `a/b`, and unknown areas
-  are Today, all as before.
+- Every hash is read by the old parser (`parseLocation`) before the router matches it (see "How"
+  under the URL table), so `#/find/extra` is Find, `#/note/a/b` is note `a/b`, and unknown areas
+  are Today, all as before. The root route's `notFoundComponent` (the old parser again) is only a
+  safety net.
 - Navigation: tabs and opening a note use `navigate` with typed `to`/`params`/`search` and
   `state: (prev) => prev`, so tapping the tab already open adds no history entry (as the old
   `location.hash = …` did not). Links in note text and Recent keep their plain `href`s
@@ -96,19 +97,31 @@ note opened from Find, or adds entries. Not strictly better without a visible ch
 | `#/note/abc?h=1&h=2`                             | note at heading 1            | unchanged                             |
 | `#/note/abc?h=x`, `#/note/abc?h=1234567`         | note, no heading             | unchanged                             |
 | `#/note/`, `#/note/%E0%A4%A` (malformed)         | Today                        | unchanged                             |
-| `#find` (no slash)                               | Find                         | **`#/find`** (replaced, no new entry) |
-| `#note/abc` (no slash)                           | note `abc`                   | **`#/note/abc`** (replaced)           |
-| `#/note/abc?h=002`                               | note at heading 2            | **`#/note/abc?h=2`** (replaced)       |
+| `#find`, `#note/abc` (no slash)                 | Find, note `abc`             | unchanged                             |
+| `#/note/abc?h=002`                               | note at heading 2            | unchanged                             |
+| `#/note/abc/`, `#/note/abc/?h=1`                 | note `abc/` (at heading 1)   | unchanged                             |
+| `#/note/abc#xyz`, `#/note/a%23b`                 | note `abc#xyz`, note `a#b`   | unchanged                             |
+| `#/note//abc`, `#/note/a//b`                     | note `/abc`, note `a//b`     | unchanged                             |
+| `#/note/abc%2F`, `#/note/a%3Fb?h=1`              | note `abc/`, note `a?b` at 1 | unchanged                             |
+| `#/note/a+b`, `#/note/%20`, `#/note/50%25`       | note `a+b`, ` `, `50%`       | unchanged                             |
+| `#/note/abc?h=1#x`                               | note `abc`, no heading       | unchanged                             |
+| `#//note/abc`                                    | Today                        | unchanged                             |
+| `#/find?h=1`                                     | Find                         | unchanged                             |
 
-The last three are hand-typed forms the app never made; the screen is the same and the router
-rewrites the address to its own form in place (no history entry). The app makes exactly the URLs
-it made before (`#/today` … `#/note/<encodeURIComponent(id)>?h=<n>`), checked by tests.
+How (review round 1): the router never sees the raw hash. The history (`shell/history.ts`) reads
+each hash with the old parser and hands the router that location in canonical form
+(`routerPath` in `nav.ts`: `/note/<encodeURIComponent(id)>?h=<n>` with `h` only when valid,
+`/<area>`, or `/` for an empty hash). So the router, the shell and the note screen all use the
+old parser's note ID, including forms the router's own matching reads differently (a trailing or
+doubled slash, a second `#`, `#//note/…`), and the address bar keeps the hash as typed (round 0
+rewrote `#find`, `#note/abc` and `?h=002` in place; no longer). The page's `?query` before the
+`#` is ignored, as before. The app makes exactly the URLs it made before (`#/today` …
+`#/note/<encodeURIComponent(id)>?h=<n>`), checked by tests.
 
-Known difference not reachable from the app: a URL with a real query before the hash
-(`/?x#/note/a?h=2`) appends `?x` to the router's search (the hash history reads
-`location.search`), so `h` would not parse. The app is served at `/` with no query, and there is
-no PWA manifest yet: batch 13/14 should keep `start_url` free of a query (or move the router to a
-history that ignores it).
+Remaining difference, hand-typed forms only: tapping the tab of the area a non-canonical hash
+opened (`#find`, `#/find/extra`, `#/more?x=1`, `#/nowhere` for Today) adds no history entry,
+because the router sees the canonical path; before, the hash changed and an entry was added. The
+canonical forms the app makes behave exactly as before.
 
 ## Acceptance criteria
 
@@ -172,15 +185,16 @@ environment, not this change.
 ## OPEN ITEMS
 
 None (no product behaviour changed). Technical follow-ups: Find state in search params (above);
-full-text search on Query if batch 11 caches it; the `location.search` caveat for a PWA
-`start_url`.
+full-text search on Query if batch 11 caches it.
 
 ## Decision log
 
 - Query and Router rather than hand-written: design.md D14.
 - `networkMode: 'always'`: keeps offline failures visible (Query would wait and show Loading).
 - `gcTime: 0` for notes: keeps "opening a note loads it" (no stale note first).
-- Hash history from `createHashHistory` as asked; its `location.search` handling noted above.
+- Hash history: TanStack's `createBrowserHistory` configured as a hash history (as
+  `createHashHistory` does) with its location read through the old parser (round 1), which also
+  ignores the page's `?query` as before.
 - Back depth kept in `history.state` rather than the router's own `__TSR_index`: the router does
   not number entries made by plain hash changes (links in note text), and entries recorded by the
   previous build keep working.

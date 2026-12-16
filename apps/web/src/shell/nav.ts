@@ -89,3 +89,21 @@ export function validateNoteSearch(raw: Record<string, unknown>): NoteSearch {
   if (typeof h === 'number' && Number.isInteger(h) && h >= 0 && h <= 999_999) return { h };
   return {};
 }
+
+/**
+ * The path the router matches for a hash: what `parseLocation` reads it as,
+ * written in the router's own form (the note ID as one encoded segment, `h`
+ * only when valid). The router never sees the raw hash, so a form its own
+ * normalisation would read differently (`#/note/abc/`, `#/note/abc#x`,
+ * `#/note//abc`, `#//note/abc`) still opens what it opened before, and the
+ * address bar keeps the hash as typed.
+ */
+export function routerPath(hash: string): string {
+  const at = parseLocation(hash);
+  if (at.noteId !== null) {
+    const h = at.heading !== undefined ? `?h=${at.heading}` : '';
+    return `/note/${encodeURIComponent(at.noteId)}${h}`;
+  }
+  if (/^#?\/?$/u.test(hash)) return '/';
+  return `/${at.route ?? 'today'}`;
+}
