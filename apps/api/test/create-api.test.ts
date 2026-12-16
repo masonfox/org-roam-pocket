@@ -6,10 +6,18 @@
  * the roam link rewrite goes into the same commit and never joins
  * overlapping edits.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import {
   parseOrgDocument,
@@ -2073,6 +2081,17 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
             ? m
             : `${m} ${readFileSync(join(gitDir, m), 'utf8')}`,
         ),
+        // Each file inside a marker directory, by relative name, with its
+        // bytes (review round 11).
+        markerFiles: MARKERS.filter(
+          (m) => existsSync(join(gitDir, m)) && lstatSync(join(gitDir, m)).isDirectory(),
+        ).flatMap((m) =>
+          readdirSync(join(gitDir, m), { recursive: true, encoding: 'utf8' })
+            .map((f) => join(m, f))
+            .filter((f) => lstatSync(join(gitDir, f)).isFile())
+            .sort()
+            .map((f) => [f.split(sep).join('/'), readFileSync(join(gitDir, f))] as const),
+        ),
         stage: await git(r.appDir, ['ls-files', '--stage']),
         status: await status(),
         head: await git(r.appDir, ['rev-parse', 'HEAD']),
@@ -2085,6 +2104,8 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       const before = await operationState();
       expect(before.markers.length + (before.stage.match(/ [123]\t/u) ? 1 : 0)).toBeGreaterThan(0);
       const log = await restart();
+      // Nothing touched by startup itself, checked before any sync (review round 11).
+      expect(await operationState()).toEqual(before);
       await expectBlocked(log, 'interrupted');
       expect(log.join('\n')).not.toMatch(/permanent|\.org|Sample|abort --|rebase --/iu);
       const h = await app.inject({ method: 'GET', url: '/healthz' });
@@ -2183,6 +2204,9 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
         git(r.appDir, ['rebase', '--exec', 'exit 1', `origin/${BRANCH}`]),
       ).rejects.toThrow();
       expect(existsSync(join(separate, 'rebase-merge'))).toBe(true);
+      expect((await operationState()).markerFiles.map(([f]) => f)).toContain(
+        'rebase-merge/git-rebase-todo',
+      );
       expect(await status()).toBe('');
       await expectOperationKept();
     });
