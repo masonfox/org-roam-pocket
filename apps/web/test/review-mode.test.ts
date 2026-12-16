@@ -26,15 +26,20 @@ import type { NotesRepo } from '../../api/src/git/repo';
 import { runGit } from '../../api/src/git/exec';
 import { makeRemote } from '../../api/test/bare-remote';
 import {
+  API_RELOADED,
   assertConfined,
   EMACS_ALIAS,
   FIXTURES,
   lanUrls,
   liveRootsSnapshot,
   makeRegisteredRemote,
+  RELOAD_DEBOUNCE_MS,
+  SERVER_CODE,
   startFixtureServer,
+  watchServerCode,
   type FixtureServer,
 } from '../scripts/fixture-server';
+import { EventEmitter } from 'node:events';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
 const SCRIPTS = join(import.meta.dirname, '..', 'scripts');
@@ -410,6 +415,100 @@ it('the API stops after a create it cannot fast-forward to, and comes back on th
   } finally {
     await s.stop();
   }
+});
+
+describe('server code changes reload the API in place (batch 9 round 1)', () => {
+  /** A stand-in for the dev server's file watcher. */
+  function fakeWatcher() {
+    const e = new EventEmitter();
+    const added: string[] = [];
+    return Object.assign(e, {
+      added,
+      add(paths: string | readonly string[]) {
+        added.push(...(typeof paths === 'string' ? [paths] : paths));
+        return e;
+      },
+    });
+  }
+  const ORG_FILE = join(SERVER_CODE[1]!, 'journal.ts');
+  const API_FILE = join(SERVER_CODE[0]!, 'git', 'repo.ts');
+
+  it('the watcher: both trees watched, a burst of changes is one reload, other files none', async () => {
+    vi.useFakeTimers();
+    try {
+      const w = fakeWatcher();
+      const onChange = vi.fn();
+      const stop = watchServerCode(w as never, SERVER_CODE, onChange);
+      expect(w.added.map((p) => basename(p))).toEqual(['src', 'src']);
+      w.emit('change', ORG_FILE);
+      w.emit('change', API_FILE);
+      w.emit('add', join(SERVER_CODE[0]!, 'new-file.ts'));
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS - 1);
+      expect(onChange).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      // The web app's own files (Vite hot-reloads those) and the tests: no reload.
+      w.emit('change', join(REPO_ROOT, 'apps', 'web', 'src', 'App.tsx'));
+      w.emit('change', join(REPO_ROOT, 'packages', 'org', 'test', 'journal.test.ts'));
+      w.emit('unlink', join(SERVER_CODE[1]!, 'gone.ts'));
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS);
+      expect(onChange).toHaveBeenCalledTimes(2);
+      stop();
+      w.emit('change', ORG_FILE);
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS);
+      expect(onChange).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a change restarts the API on the same port with freshly loaded code, the temp remote and its contents kept', async () => {
+    const repos: NotesRepo[] = [];
+    const w = fakeWatcher();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const s = await startFixtureServer({
+      lan: false,
+      webPort: 0,
+      logLevel: 'silent',
+      onRepo: (repo) => repos.push(repo),
+      serverCodeWatcher: w as never,
+    });
+    try {
+      // A write before the reload.
+      const res = await fetch(`${s.webUrl}/api/journal`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ date: '2026-12-20', topic: { heading: 'Before the reload' } }),
+      });
+      expect(res.status).toBe(201);
+      const head = await git(s.paths.bare, ['rev-parse', 'refs/heads/main']);
+      w.emit('change', ORG_FILE);
+      await new Promise((resolve) => setTimeout(resolve, RELOAD_DEBOUNCE_MS + 50));
+      await s.restarted();
+      expect(repos).toHaveLength(2);
+      // The server code was loaded afresh: another class than the one the kit started with.
+      expect(repos[1]!.constructor).not.toBe(repos[0]!.constructor);
+      expect(log.mock.calls.filter((c) => c[0] === API_RELOADED)).toHaveLength(1);
+      // The same port, the same temporary remote with the earlier write.
+      expect((await fetch(`${s.apiUrl}/healthz`)).status).toBe(200);
+      const day = await fetch(`${s.webUrl}/api/notes/2026-12-20`);
+      expect(day.status).toBe(200);
+      expect(((await day.json()) as { text: string }).text).toContain('* Before the reload');
+      expect(await git(s.paths.bare, ['rev-parse', 'refs/heads/main'])).toBe(head);
+      const origin = await git(s.paths.appDir, ['remote', 'get-url', 'origin']);
+      expect(realpathSync.native(origin)).toBe(realpathSync.native(s.paths.bare));
+      // And it still writes, with the reloaded code.
+      const after = await fetch(`${s.webUrl}/api/journal`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ date: '2026-12-20', topic: { heading: 'After the reload' } }),
+      });
+      expect(after.status).toBe(200);
+    } finally {
+      log.mockRestore();
+      await s.stop();
+    }
+  }, 60_000);
 });
 
 it('confinement compares the raw url bytes: FF in place of a literal U+FFFD in the fixture path is refused (review round 12)', async () => {

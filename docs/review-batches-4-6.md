@@ -33,6 +33,13 @@ temporary folder it prints; nothing else can be written. The start banner prints
   pushes it to the temporary bare remote, ignoring your git configuration; it accepts one tracked
   fixture file only (used in "Change made elsewhere" below).
 
+The web app reloads itself when its code changes. The API does too (batch 9 round 1): when a file
+under `apps/api/src` or `packages/org/src` changes (a `git pull`, a checkout, an edit), the API
+restarts in place on the same port with the new code, after the same confinement checks, keeping
+the temporary remote and everything written to it, and the terminal prints one line,
+`API reloaded (server code changed)`. Changes within 300 ms are one reload. If that line never
+appears after pulling server changes, stop and start `npm run dev` again.
+
 Press **Ctrl+C** to stop. The temporary folder is deleted; check that the printed folder is gone.
 On Windows npm then asks `Terminate batch job (Y/N)?`: answer `Y` (the servers have already
 stopped and the folder is already gone).

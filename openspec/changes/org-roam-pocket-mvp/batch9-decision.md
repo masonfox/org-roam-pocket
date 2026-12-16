@@ -377,6 +377,19 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
   and three lines): 5 px and 3 px gaps, the icons on the last line. The harness's touch audit
   passes (1437 controls, all at least 44 by 44). Batch 9's Today screenshots recaptured.
 
+## Round 1: the review kit reloads its API on server code changes (FH)
+
+- The cause of Mason's subtopic report: the kit ran from before the subtopic change; Vite
+  hot-reloads the web app, but the in-process API kept the server code it started with. Now
+  `fixture-server.ts` watches `apps/api/src` and `packages/org/src` with the dev server's file
+  watcher (`watchServerCode`, 300 ms debounce). A change loads the API's modules afresh through
+  Vite's SSR loader (the module graph invalidated first) and runs the existing in-place restart
+  (`restartApi`: the same port, the confinement checks first, the same temporary remote and its
+  contents), then prints `API reloaded (server code changed)`. A failure is printed and leaves
+  the API down, as a failed restart does. Tested in `review-mode.test.ts` (the watcher wiring with
+  fake timers; a reload against a real kit: a new class, one line, the same port and remote, the
+  earlier write kept, writes still work) and by hand with `npm run dev` (two touches, two lines).
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded
