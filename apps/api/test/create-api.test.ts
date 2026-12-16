@@ -2133,8 +2133,29 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(await git(r.appDir, ['ls-files', '--stage', '--', idea])).toMatch(
         / 1\t.* 2\t.* 3\t/su,
       );
+      // The unmerged entry is the only cause (review round 10).
+      expect((await operationState()).markers).toEqual([]);
       await expectOperationKept();
     });
+
+    // Each marker blocks on its own: exactly one, a clean tree, no unmerged
+    // entry (review round 10).
+    for (const marker of MARKERS) {
+      it(`exactly one marker, ${marker}, tree clean, no unmerged entry: blocked at startup and at an explicit sync, nothing changed (review round 10)`, async () => {
+        await start();
+        const gitDir = join(r.appDir, '.git');
+        if (marker === 'rebase-merge' || marker === 'rebase-apply' || marker === 'sequencer') {
+          mkdirSync(join(gitDir, marker));
+        } else {
+          writeFileSync(join(gitDir, marker), `${await repo.head()}\n`);
+        }
+        const state = await operationState();
+        expect(state.markers.map((m) => m.split(' ')[0])).toEqual([marker]);
+        expect(state.status).toBe('');
+        expect(state.stage).not.toMatch(/ [123]\t/u);
+        await expectOperationKept();
+      });
+    }
 
     it('a rebase directory alongside MERGE_HEAD, tree clean: blocked, never aborted (review round 9)', async () => {
       const { local } = await divergedIdea();
@@ -2501,6 +2522,44 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       release();
       expect((await sync).statusCode).toBe(200);
       vi.restoreAllMocks();
+      const after = await health();
+      expect(after.statusCode).toBe(200);
+      expect(after.json()).toMatchObject({ ok: true, rev: pulled });
+    });
+
+    // Each readiness guard on its own (review round 10): health between
+    // repo.sync() and refreshIndex(), with the index never stale.
+    it('an offline startup, then a pull of an unchanged remote: 503 until the refresh, 200 after', async () => {
+      await start();
+      const before = await repo.head();
+      await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+      await restart();
+      await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+      expect((await repo.sync()).status).toBe('synced');
+      expect(repo.pulled).toBe(true);
+      expect(await repo.head()).toBe(before);
+      expect(index.rev).toBe(before);
+      expect(index.stale).toBe(false);
+      expect((await health()).statusCode).toBe(503);
+      await refreshIndex(repo, index);
+      expect((await health()).statusCode).toBe(200);
+    });
+
+    it('a healthy startup, then a pull that advances HEAD: 503 until the refresh, 200 after', async () => {
+      await start();
+      await restart();
+      const before = await repo.head();
+      expect((await health()).statusCode).toBe(200);
+      const pulled = await r.emacs.commit(
+        'permanent/other_note.org',
+        '#+title: Other Note\n\nA plain line.\n',
+      );
+      expect((await repo.sync()).status).toBe('synced');
+      expect(await repo.head()).toBe(pulled);
+      expect(index.rev).toBe(before);
+      expect(index.stale).toBe(false);
+      expect((await health()).statusCode).toBe(503);
+      await refreshIndex(repo, index);
       const after = await health();
       expect(after.statusCode).toBe(200);
       expect(after.json()).toMatchObject({ ok: true, rev: pulled });
