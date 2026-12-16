@@ -1,10 +1,12 @@
 /**
- * `npm run review` (batch 6 decision R1): the app against invented fixture
- * notes with SAVING ENABLED, for a person to review batches 4 to 6 by hand.
- * Saves are committed and pushed to a temporary local bare remote only: no
- * environment variable, flag or file can point this at another remote or at
- * real notes. `npm run review -- --lan` (R2) also serves the web app (never
- * the API) to the local network.
+ * `npm run dev` (and its alias `npm run review`, batch 6 decision R1; the
+ * local run simplified on 2026-12-15): the full app against invented fixture
+ * notes with SAVING ENABLED, to run it locally and review it by hand. Saves are
+ * committed and pushed to a temporary local bare remote only: no environment
+ * variable, flag or file can point this at another remote or at real notes
+ * (running against a real notes repo comes with deployment, batch 14).
+ * `npm run dev -- --lan` (R2) also serves the web app (never the API) to the
+ * local network.
  *
  * Reads only `PORT` (the preferred web port) and the `--lan` argument; any
  * other argument is an error. Never calls loadConfig(). Ctrl+C, SIGTERM,
@@ -27,7 +29,7 @@ export const LAN_WARNING =
 const args = process.argv.slice(2);
 const unknown = args.filter((a) => a !== '--lan');
 if (unknown.length > 0) {
-  console.error(`review: unknown argument ${unknown.join(' ')} (the only option is --lan)`);
+  console.error(`dev: unknown argument ${unknown.join(' ')} (the only option is --lan)`);
   process.exit(2);
 }
 const lan = args.includes('--lan');
@@ -40,7 +42,7 @@ function banner(s: FixtureServer): string[] {
   const sample = s.notes.find((n) => n.title === 'Compost basics') ?? s.notes[0];
   const lines = [
     '',
-    'Review mode: invented fixture notes (fixtures/read-view), SAVING ENABLED.',
+    'Local app (npm run dev): invented fixture notes (fixtures/read-view), SAVING ENABLED.',
     `Saves are pushed only to a temporary bare remote, deleted when you press Ctrl+C.`,
     '',
     `Temp root:    ${root}`,
@@ -98,7 +100,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) {
 process.on('exit', () => removeLiveRootsSync());
 
 async function main(): Promise<void> {
-  server = await startFixtureServer({ writable: true, lan, webPort: PORT });
+  server = await startFixtureServer({ lan, webPort: PORT });
   if (stopping) return void (await server.stop());
   for (const line of banner(server)) console.log(line);
 }

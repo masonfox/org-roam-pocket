@@ -1,5 +1,6 @@
 /**
- * Review mode (`npm run review`, batch 6 decision R1 and R2; AC20 to AC22):
+ * Review mode, now the local run (`npm run dev`, alias `npm run review`;
+ * batch 6 decision R1 and R2, AC20 to AC22; local run simplified 2026-12-15):
  * real HTTP through the real Vite proxy to the real API over a temporary bare
  * remote, on ephemeral ports.
  */
@@ -69,7 +70,6 @@ const remoteHead = () => git(server.paths.bare, ['rev-parse', 'refs/heads/main']
 beforeAll(async () => {
   before = await checkoutState();
   server = await startFixtureServer({
-    writable: true,
     lan: false,
     webPort: 0,
     logLevel: 'silent',
@@ -287,13 +287,12 @@ describe('review mode', () => {
 
 it('temp root deleted on stop', async () => {
   const s = await startFixtureServer({
-    writable: true,
     lan: false,
     webPort: 0,
     logLevel: 'silent',
   });
   expect(existsSync(s.paths.bare)).toBe(true);
-  expect(existsSync(s.paths.conflictsDir!.replace(/conflicts$/, ''))).toBe(true);
+  expect(existsSync(s.paths.conflictsDir.replace(/conflicts$/, ''))).toBe(true);
   await s.stop();
   expect(existsSync(s.paths.root)).toBe(false);
   await s.stop(); // twice is harmless
@@ -365,7 +364,6 @@ describe('a redirected push destination in the app clone is refused before servi
       const apiSeen: string[] = [];
       await expect(
         startFixtureServer({
-          writable: true,
           lan: false,
           webPort: 0,
           logLevel: 'silent',
@@ -388,7 +386,6 @@ describe('a redirected push destination in the app clone is refused before servi
   it('baseline: the same hook without a plant serves normally', async () => {
     let ran = false;
     const s = await startFixtureServer({
-      writable: true,
       lan: false,
       webPort: 0,
       logLevel: 'silent',
@@ -405,29 +402,55 @@ describe('a redirected push destination in the app clone is refused before servi
   });
 });
 
-it('dev:fixtures mode stays read-only', async () => {
-  const s = await startFixtureServer({
-    writable: false,
-    lan: false,
-    webPort: 0,
-    logLevel: 'silent',
-  });
-  try {
-    const id = encodeURIComponent(s.notes[0]!.id);
-    expect((await fetch(`${s.webUrl}/api/notes/${id}`)).status).toBe(200);
-    const res = await fetch(`${s.webUrl}/api/notes/${id}/save`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
-    expect(res.status).toBe(405);
-    expect(res.headers.get('allow')).toBe('GET, HEAD');
-    expect(s.paths.conflictsDir).toBeNull();
-  } finally {
-    await s.stop();
-  }
-  expect(existsSync(s.paths.root)).toBe(false);
+it('npm run dev and npm run review start the same script; dev:fixtures is gone', () => {
+  const root = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  const web = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  // Both root entries hand their arguments (only --lan is accepted) to apps/web review.
+  expect(root.scripts.dev).toBe('npm run review -w @org-roam-pocket/web --');
+  expect(root.scripts.review).toBe(root.scripts.dev);
+  expect(web.scripts.review).toBe('node --import tsx scripts/review.ts');
+  // No read-only fixture mode and no other way to start the fixture server.
+  expect(root.scripts['dev:fixtures']).toBeUndefined();
+  expect(web.scripts['dev:fixtures']).toBeUndefined();
+  expect(existsSync(join(SCRIPTS, 'dev-fixtures.ts'))).toBe(false);
+  // apps/web's own dev (bare Vite, for component work) has no API and no proxy target.
+  expect(web.scripts.dev).toBe('vite');
 });
+
+it('npm run dev refuses any argument but --lan, before starting anything', async () => {
+  const r = await runNpm(['run', 'dev', '--', '--remote', 'x']);
+  expect(r.code, r.out + r.err).not.toBe(0);
+  expect(r.err).toMatch(/dev: unknown argument --remote x \(the only option is --lan\)/);
+  expect(r.out + r.err).not.toMatch(/Temp root:/);
+});
+
+/** npm itself, run by this Node (no shell), from the repository root. */
+function runNpm(args: string[]): Promise<{ code: number | null; out: string; err: string }> {
+  const candidates = [
+    process.env.npm_execpath ?? '',
+    join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  const cli = candidates.find((c) => /npm-cli\.js$/u.test(c) && existsSync(c));
+  if (!cli) throw new Error(`npm-cli.js not found (tried ${candidates.join(', ')})`);
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, ...args], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, PORT: '0' },
+      windowsHide: true,
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+    child.stderr.on('data', (d: Buffer) => (err += d.toString()));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, out, err }));
+  });
+}
 
 it('review sources read no env or argv beyond PORT and --lan', () => {
   for (const file of ['review.ts', 'fixture-server.ts']) {
@@ -455,7 +478,7 @@ it('review sources read no env or argv beyond PORT and --lan', () => {
 });
 
 it('--lan binds the web socket to 0.0.0.0 and the API socket to 127.0.0.1', async () => {
-  const s = await startFixtureServer({ writable: true, lan: true, webPort: 0, logLevel: 'silent' });
+  const s = await startFixtureServer({ lan: true, webPort: 0, logLevel: 'silent' });
   try {
     // From server.address(), whatever network adapters this machine has.
     expect(s.bound).toEqual({ web: '0.0.0.0', api: '127.0.0.1' });

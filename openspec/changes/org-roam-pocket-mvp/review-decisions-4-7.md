@@ -206,6 +206,23 @@ including the edited note's own headings ("in <note>").
 
 The picker's alias hint reads `aka <alias>`, as in Find and the note header.
 
+## Local run (extra decision)
+
+Local run simplified: `npm run dev`; `dev:fixtures` removed.
+
+- Root `npm run dev` runs `apps/web/scripts/review.ts`, the same script as `npm run review`
+  (kept as an alias); `npm run dev -- --lan` works as `npm run review -- --lan` did. The banner
+  now starts `Local app (npm run dev): invented fixture notes (fixtures/read-view), SAVING ENABLED.`
+- The safety guarantees are unchanged: the script reads no environment variable except `PORT`,
+  accepts no option except `--lan` (anything else stops it before it starts anything), and saves
+  are pushed only to a temporary bare remote built from `fixtures/read-view/`, deleted on Ctrl+C.
+- `dev:fixtures` (root and `apps/web`) and `apps/web/scripts/dev-fixtures.ts` are gone. The
+  fixture server lost its read-only mode, which only `dev:fixtures` used; the dev proxy still
+  refuses everything but reads and saves (405). `apps/web`'s bare `npm run dev -w
+  @org-roam-pocket/web` (Vite only, no API) stays for component work.
+- README "Run it locally", `docs/run-read-view.md` and section 1 of `docs/review-batches-4-6.md`
+  say `npm run dev`. Older decision files keep their history as written.
+
 ## Spec edits
 
 - `specs/link-picker/spec.md`: "Default results" gains the reserved places and order, scenario
@@ -232,6 +249,7 @@ The picker's alias hint reads `aka <alias>`, as in Find and the note header.
 | 22 | `apps/web/src/editor/id-lock.test.ts` › "decision 22: heading-level IDs are locked too (value, Backspace, Enter)", "decision 22: the heading stays a heading directly above its drawer", "decision 22: a planning line may sit between the heading and its drawer", "decision 22 (option B): one change removing the heading line and its whole drawer is allowed", "decision 22: an empty heading :ID: locks nothing until it has a value; remote text bypasses", "shows ID locked label", "locks the drawer of a CRLF file (lines end in \r)"; `id-lock-history.test.ts` › "decision 22: a heading ID filled in cannot be undone; a deleted ID heading comes back with undo" |
 | 35 | `id-lock.test.ts` › "decision 35: select all then paste goes below the file drawer" (4 tests: "select all then paste keeps the locked lines and puts the text below them", "a drawer that ends the file gets a line break before the pasted text", "with comment lines above the drawer and a CRLF file", "other pastes are the ordinary paste"); `apps/web/test/byte-preservation.test.ts` › "<fixture> (<variant>): select all then paste (decision 35) keeps the locked lines byte for byte, text below" (every fixture × 5 variants) |
 | 43 | `apps/web/test/review-mode.test.ts` › "lanUrls leaves out link-local and virtual-adapter addresses, but never lists none (decision 43)", "lanUrls lists non-internal IPv4 addresses of the given interfaces" |
+| Local run | `apps/web/test/review-mode.test.ts` › "npm run dev and npm run review start the same script; dev:fixtures is gone", "npm run dev refuses any argument but --lan, before starting anything", "save lands in the temp remote", "proxy rejects every other write", "temp root deleted on stop", "review sources read no env or argv beyond PORT and --lan" |
 | 51 | `apps/web/src/editor/picker-model.test.ts` › "decision 51: Empty query: parent MOC, recent, linked notes, yesterday, in that order", "each note once (a recent note that is also linked keeps its recent place)", "at most 12 rows"; `LinkPicker.test.tsx` › "spec: Empty query: \"Recent and related\", each row with a type label and title" |
 | 53 | `packages/org/test/title-search.test.ts` › "date text finds journal days (review decision 53)" (3 tests); `picker-model.test.ts` › "decision 53: journal days match ISO dates and their prefixes, today and yesterday"; `LinkPicker.test.tsx` › "decision 53: the Journal chip finds days by ISO date, a prefix of one, and yesterday"; `apps/web/src/search/FindScreen.test.tsx` › "decision 53: date text finds journal days (ISO date and its prefixes)" |
 | 54 | `apps/web/src/editor/link-insert.test.ts` › "decision 54: a selection is replaced by the link and becomes its description", "decision 54: the selection is read as org-link-display-format reads the region", "decision 54: a selection that reaches into the locked ID lines inserts nothing (all or nothing)"; `EditorScreen.test.tsx` › "decision 54: with text selected, the picker starts from it and the link replaces it"; `byte-preservation.test.ts` › "<fixture> (<variant>): a link replacing a selection (decision 54) changes only the selected bytes" |

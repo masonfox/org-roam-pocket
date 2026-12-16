@@ -1,18 +1,18 @@
 /**
- * Shared start-up for `npm run dev:fixtures` (read-only) and `npm run review`
- * (saving enabled; batch 6 decision R1 and R2): the REAL API (buildApp,
+ * Start-up for `npm run dev` (and its alias `npm run review`; batch 6
+ * decision R1 and R2, saving enabled): the REAL API (buildApp,
  * NotesRepo, ServedIndex, in-memory full-text search) over a temporary local
  * bare remote seeded from fixtures/read-view, then the Vite dev server with
  * /api proxied to it.
  *
  * Everything written lives in one `mkdtemp` root under the OS temp directory
- * (`orp-remote-*`): the bare remote, the app clone, an "Emacs" clone and, when
- * writable, the conflicts directory. `stop()` deletes it; so does a start-up
+ * (`orp-remote-*`): the bare remote, the app clone, an "Emacs" clone and the
+ * conflicts directory. `stop()` deletes it; so does a start-up
  * failure. Nothing selects another remote: the fixture directory is a constant
  * and the remote path comes from `mkdtemp`. This file reads no environment
  * variable and no command-line argument (a test scans for that).
  *
- * Confinement when writable: the clones' local config holds
+ * Confinement: the clones' local config holds
  * `protocol.allow=never` and `protocol.file.allow=always` (only local paths),
  * and before serving the app clone is checked to have exactly one remote,
  * `origin`, whose url is the bare path, with no pushurl, the bare path inside
@@ -51,9 +51,12 @@ export const ROOT_PREFIX = 'orp-remote-';
 /** Name of the git alias review mode installs in the "Emacs" clone. */
 export const EMACS_ALIAS = 'desktop-edit';
 
+/**
+ * Writes are always enabled: saves are committed and pushed to the temporary
+ * bare remote only, and the proxy lets the save route through. (The read-only
+ * `dev:fixtures` mode was removed with the move to `npm run dev`.)
+ */
 export interface FixtureServerOptions {
-  /** True for review mode: writes enabled, push to the temp remote, save allowed through the proxy. */
-  writable: boolean;
   /** Bind the web server (never the API) to every interface. */
   lan: boolean;
   /** Preferred web port; the next free one is used when taken (0: any free port). */
@@ -61,7 +64,7 @@ export interface FixtureServerOptions {
   /** Test hook: called for every request the API receives (method, raw URL). */
   onApiRequest?: (method: string, url: string) => void;
   /**
-   * Test hook (writable only): runs on the app clone after it is configured and
+   * Test hook: runs on the app clone after it is configured and
    * just before the confinement checks, e.g. to plant a pushurl they must refuse.
    */
   beforeConfinement?: (appDir: string) => Promise<void>;
@@ -95,7 +98,7 @@ export interface FixtureServer {
     bare: string;
     appDir: string;
     emacsDir: string;
-    conflictsDir: string | null;
+    conflictsDir: string;
   };
   /** File-level fixture notes, A to Z by title. */
   notes: FixtureNote[];
@@ -273,7 +276,7 @@ async function installEmacsAlias(remote: Remote): Promise<void> {
 }
 
 export async function startFixtureServer(options: FixtureServerOptions): Promise<FixtureServer> {
-  const { writable, lan } = options;
+  const { lan } = options;
   const remote = await makeRegisteredRemote(FIXTURES);
   let api: FastifyInstance | null = null;
   let web: ViteDevServer | null = null;
@@ -289,34 +292,30 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     }
   };
   try {
-    const conflictsDir = writable ? join(remote.root, 'conflicts') : null;
+    const conflictsDir = join(remote.root, 'conflicts');
     const repo = new NotesRepo({
       dir: remote.appDir,
       remote: remote.bare,
       branch: BRANCH,
       author: APP_AUTHOR,
-      canPush: writable,
-      ...(conflictsDir ? { conflicts: new FileConflictStore(conflictsDir) } : {}),
+      canPush: true,
+      conflicts: new FileConflictStore(conflictsDir),
     });
     // Full-text search in memory: nothing to clean up on exit.
     fts = FtsStore.open(null);
     const index = new ServedIndex(repo.dir, fts);
     await repo.ensureClone();
-    if (writable) {
-      await localOnly(remote.appDir);
-      await localOnly(remote.emacs.dir);
-      await installEmacsAlias(remote);
-      await options.beforeConfinement?.(remote.appDir);
-      await assertConfined(remote, remote.appDir);
-    }
+    await localOnly(remote.appDir);
+    await localOnly(remote.emacs.dir);
+    await installEmacsAlias(remote);
+    await options.beforeConfinement?.(remote.appDir);
+    await assertConfined(remote, remote.appDir);
     await refreshIndex(repo, index, true);
     api = buildApp({
       repo,
       index,
       // The remote is a local path: no deploy key is read and no SSH is involved.
-      writes: writable
-        ? { enabled: true, keyFile: '(none: local temporary remote)' }
-        : { enabled: false, reason: 'no deploy key', message: 'Writes disabled: no deploy key' },
+      writes: { enabled: true, keyFile: '(none: local temporary remote)' },
     });
     const onApiRequest = options.onApiRequest;
     if (onApiRequest) {
@@ -330,33 +329,25 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     const webHost = lan ? '0.0.0.0' : '127.0.0.1';
     const listen = { host: webHost, port: options.webPort, strictPort: false };
     const logLevel = options.logLevel ?? 'info';
-    web = writable
-      ? // Review mode: the save-permitting proxy exists only in this process and only
-        // targets the API above. No CORS middleware, so OPTIONS reaches the proxy (405)
-        // and no other origin gets a preflight answer.
-        await createServer({
-          configFile: false,
-          root: WEB_ROOT,
-          plugins: sharedPlugins(),
-          logLevel,
-          server: {
-            ...listen,
-            cors: false,
-            // Serve only what the app imports: its own folder, the workspace
-            // packages and the installed dependencies. Not the rest of the
-            // checkout (git-ignored notes, data/, *.db, docs) over --lan.
-            // Vite's default deny list (.env, *.pem, ...) still applies.
-            fs: { strict: true, allow: reviewFsAllow() },
-            proxy: { '/api': apiProxy(apiUrl, { allowSave: true }) },
-          },
-        })
-      : // dev:fixtures: vite.config.ts as before (same dependency cache), with its
-        // GET/HEAD-only proxy pointed at the API above.
-        await createServer({
-          root: WEB_ROOT,
-          logLevel,
-          server: { ...listen, proxy: { '/api': apiProxy(apiUrl) } },
-        });
+    // The save-permitting proxy exists only in this process and only targets the
+    // API above. No CORS middleware, so OPTIONS reaches the proxy (405) and no
+    // other origin gets a preflight answer.
+    web = await createServer({
+      configFile: false,
+      root: WEB_ROOT,
+      plugins: sharedPlugins(),
+      logLevel,
+      server: {
+        ...listen,
+        cors: false,
+        // Serve only what the app imports: its own folder, the workspace
+        // packages and the installed dependencies. Not the rest of the
+        // checkout (git-ignored notes, data/, *.db, docs) over --lan.
+        // Vite's default deny list (.env, *.pem, ...) still applies.
+        fs: { strict: true, allow: reviewFsAllow() },
+        proxy: { '/api': apiProxy(apiUrl, { allowSave: true }) },
+      },
+    });
     await web.listen();
     const address = web.httpServer?.address();
     if (!address || typeof address === 'string') throw new Error('the web server is not listening');

@@ -14,10 +14,11 @@ You need Node 24 or newer and git. From the repository root:
 
 ```sh
 npm ci
-npm run review
+npm run dev
 ```
 
-`npm run review` starts the real API and the web app over a temporary copy of the fixture notes
+`npm run dev` (`npm run review` is the same command under its earlier name) starts the real API
+and the web app over a temporary copy of the fixture notes
 with **saving turned on**. Saves commit and push only to the temporary bare remote inside the
 temporary folder it prints; nothing else can be written. The start banner prints:
 
@@ -38,25 +39,22 @@ stopped and the folder is already gone).
 If the terminal is closed or the process is killed hard instead, an `orp-remote-*` folder can be
 left in the system temp folder; it only holds fixture data and can be deleted by hand.
 
-(`npm run dev:fixtures` still exists and is read-only: Edit there cannot save. Use `npm run review`
-for this checklist.)
-
 ### Where to open it
 
 - [ ] **Desktop browser** on the same machine: open the printed `http://127.0.0.1:5173/`.
 - [ ] **iOS Simulator on the Mac mini**: the Simulator shares the Mac's network, so plain
-      `npm run review` is enough. Open Safari in the Simulator and go to `http://127.0.0.1:5173/`.
+      `npm run dev` is enough. Open Safari in the Simulator and go to `http://127.0.0.1:5173/`.
       Toggle the software keyboard with **I/O → Keyboard → Toggle Software Keyboard** (⌘K) so the
       accessory bar can be checked.
 - [ ] **iPhone on home Wi-Fi**: on the Mac mini (or PC) run
 
       ```sh
-      npm run review -- --lan
+      npm run dev -- --lan
       ```
 
       It prints one `http://<address>:5173/` line per network interface (use the
-      `192.168.x.y` one; `169.254.x.y` and virtual-adapter addresses such as `172.x.y.z` from
-      WSL or Hyper-V are listed too but are not reachable from the phone) and the warning
+      `192.168.x.y` one; link-local `169.254.x.y` and virtual-adapter addresses from WSL,
+      Hyper-V, Docker and similar are left out, decision 43) and the warning
       `Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.`
       Only the web server listens on the network; the API stays on the machine. On first run allow
       the firewall prompt (macOS: "Accept incoming connections"; Windows Defender: "Private
@@ -215,8 +213,8 @@ Simulator, tap into the text so the on-screen keyboard opens.
 
 ## 4b. Batch 7: link picker
 
-Same start as section 1 (`npm run review` to insert and save links, or `npm run dev:fixtures` to
-try the picker read-only; it searches on the device, so neither needed a new server route). Open
+Same start as section 1 (`npm run dev`; the picker searches on the device, so it needed no new
+server route). Open
 **Compost basics** in Edit. Before that, open **Pat Sample** and **Seed starting indoors** once
 each, so there is something recent.
 

@@ -10,7 +10,7 @@ as opened on this device (Recent dates). The theme is set the way a user sets it
 setting in localStorage). Reduced motion is on. All content is invented sample text from
 `fixtures/read-view/`.
 
-To try the same searches in a browser yourself (`npm run dev:fixtures`), see the "Search"
+To try the same searches in a browser yourself (`npm run dev`), see the "Search"
 section of [`docs/run-read-view.md`](../../run-read-view.md).
 
 | File                                | Task | Width  | Theme | Shows                                                                                                                                          |

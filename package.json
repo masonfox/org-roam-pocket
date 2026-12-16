@@ -22,7 +22,7 @@
     "conformance": "tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details",
     "conformance:local": "bash conformance/run-local.sh",
     "screenshots": "npm run screenshots -w @org-roam-pocket/web",
-    "dev:fixtures": "npm run dev:fixtures -w @org-roam-pocket/web",
+    "dev": "npm run review -w @org-roam-pocket/web --",
     "build": "npm run build --workspaces --if-present",
     "review": "npm run review -w @org-roam-pocket/web --"
   },

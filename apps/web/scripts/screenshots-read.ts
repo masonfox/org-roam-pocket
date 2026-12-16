@@ -235,7 +235,7 @@ function readme(shots: Shot[]): string {
     '(the saved setting in localStorage). Reduced motion is on. Headless Chromium reports zero',
     'safe-area insets. All content is invented sample text from `fixtures/read-view/`.',
     '',
-    'To open the same notes in a browser yourself (`npm run dev:fixtures`), see',
+    'To open the same notes in a browser yourself (`npm run dev`), see',
     '[`docs/run-read-view.md`](../../run-read-view.md).',
     '',
     '| File | Task | Width | Theme | Shows |',
