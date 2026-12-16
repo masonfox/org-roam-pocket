@@ -202,6 +202,34 @@ describe('titles (AC4 to AC6)', () => {
     expect(rowTitles()).toEqual(['December, 12 2026 (Sat)']);
   });
 
+  it('decision 53: today and yesterday follow the device clock, near midnight, under All and Journal', async () => {
+    // Local times on each side of midnight; the fixture journal days are Dec 10 and Dec 12.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const cases: [Date, string, string[]][] = [
+        [new Date(2026, 11, 12, 23, 59, 30), 'today', ['December, 12 2026 (Sat)']],
+        [new Date(2026, 11, 13, 0, 0, 30), 'yesterday', ['December, 12 2026 (Sat)']],
+        [new Date(2026, 11, 13, 0, 0, 30), 'today', []],
+        [new Date(2026, 11, 11, 0, 0, 5), 'yesterday', ['December, 10 2026 (Thu)']],
+      ];
+      for (const [now, query, want] of cases) {
+        vi.setSystemTime(now);
+        for (const filter of [/^All/u, /^Journal/u]) {
+          const { user } = renderFind();
+          await user.click(chip(filter));
+          await user.type(field(), query);
+          expect(rowTitles(), `${query} at ${now.toString()} under ${String(filter)}`).toEqual(
+            want,
+          );
+          cleanup();
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(Date.now()).toBeGreaterThan(new Date(2026, 11, 14).getTime());
+  });
+
   it('spec: MOC filter lists all MOCs A–Z with header and Sort: name', async () => {
     const node = (id: string, title: string, type: IndexNode['type']): IndexNode => ({
       id,
