@@ -1787,6 +1787,72 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
+  it('on a connected request the 201 finishes before the single onFatal call (review round 8)', async () => {
+    await start();
+    const events: string[] = [];
+    const onFatal = await serve(undefined, (a) =>
+      a.addHook('onRequest', async (_req, reply) => {
+        reply.raw.once('finish', () => events.push('finish'));
+      }),
+    );
+    onFatal.mockImplementation(() => events.push('fatal'));
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const ff = ffFails();
+    const { answered } = postCreate((app.server.address() as AddressInfo).port, {
+      kind: 'note',
+      title: 'Worm Bin',
+    });
+    expect(await answered).toBe(201);
+    await until(() => events.includes('fatal'));
+    ff.restore();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(events).toEqual(['finish', 'fatal']);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refresh and a sync queued behind the last merge attempt are refused: no rebuild, FTS write or git after the halt (review round 8)', async () => {
+    await start();
+    const fts = FtsStore.open(null, quiet);
+    await serve(fts);
+    const baseRev = await withSource();
+    const rebuild = vi.spyOn(index, 'rebuild');
+    const ftsSync = vi.spyOn(fts, 'sync');
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    let reached!: () => void;
+    const atLast = new Promise<void>((done) => (reached = done));
+    let attempts = 0;
+    const ff = ffFails(Infinity, async () => {
+      if (++attempts === 3) {
+        reached();
+        await gate;
+      }
+      return LOCKED;
+    });
+    const answer = roamCreate(baseRev);
+    await atLast;
+    // Queued behind the create on the git queue, before it halts.
+    const refresh = refreshIndex(repo, index).then(
+      () => 'resolved',
+      (err: Error) => err.name,
+    );
+    const sync = repo.sync().then(
+      () => 'resolved',
+      (err: Error) => err.name,
+    );
+    expect(repo.halted).toBe(false);
+    release();
+    expect((await answer).statusCode).toBe(201);
+    expect(await refresh).toBe('RestartingError');
+    expect(await sync).toBe('RestartingError');
+    ff.restore();
+    expect(repo.halted).toBe(true);
+    expect(ff.afterHalt).toEqual([]);
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(ftsSync).not.toHaveBeenCalled();
+    expect(index.rev).toBe(baseRev);
+  });
+
   it('a restart against that clone (startup path) serves the note and the rewritten source, and saves the new note', async () => {
     await start();
     await serve();
