@@ -1,10 +1,11 @@
 /**
  * Shared test note for the note screen component tests (not a test file).
  */
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import type { NoteResponse, NotesApi } from '../api/client';
 import { buildLookup } from './lookup';
 import { NoteScreen } from './NoteScreen';
+import { renderWithQuery as render } from '../test-utils';
 
 export const TEXT = [
   ':PROPERTIES:',

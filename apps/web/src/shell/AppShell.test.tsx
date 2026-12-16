@@ -4,18 +4,20 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AppShell } from './AppShell';
-import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
+import { appReady, installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { NAV_ITEMS, parseRoute, ROUTES, SCREEN_TITLES } from './nav';
 
 let mq: FakeDarkQuery;
 
-function renderApp() {
-  return render(
+async function renderApp() {
+  const result = render(
     <ThemeProvider>
       <App />
     </ThemeProvider>,
   );
+  await appReady();
+  return result;
 }
 
 beforeEach(() => {
@@ -30,8 +32,8 @@ afterEach(() => {
 });
 
 describe('navigation shell', () => {
-  it('has a tab bar with Today, Find, New and More', () => {
-    renderApp();
+  it('has a tab bar with Today, Find, New and More', async () => {
+    await renderApp();
     const [tabBar] = screen
       .getAllByRole('navigation', { name: 'Primary' })
       .filter((n) => n.tagName === 'NAV' && n.closest('aside') === null);
@@ -42,8 +44,8 @@ describe('navigation shell', () => {
     expect(tabBar!.className).toContain('pb-safe');
   });
 
-  it('has a sidebar for 1024px and above with New note, Recent and the sync status', () => {
-    renderApp();
+  it('has a sidebar for 1024px and above with New note, Recent and the sync status', async () => {
+    await renderApp();
     const aside = document.querySelector('aside')!;
     expect(aside.className).toContain('hidden');
     expect(aside.className).toContain('lg:flex');
@@ -58,8 +60,8 @@ describe('navigation shell', () => {
     expect(aside.querySelector('[data-status="saved"]')).not.toBeNull();
   });
 
-  it('opens Today by default with the Add to today action, disabled until the journal lands', () => {
-    renderApp();
+  it('opens Today by default with the Add to today action, disabled until the journal lands', async () => {
+    await renderApp();
     expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
     const adds = screen.getAllByRole('button', { name: /Add to today/ });
     expect(adds).toHaveLength(2);
@@ -73,7 +75,7 @@ describe('navigation shell', () => {
 
   it('switches screens from the tab bar and marks the current tab', async () => {
     const user = userEvent.setup();
-    renderApp();
+    await renderApp();
     const tabBar = screen
       .getAllByRole('navigation', { name: 'Primary' })
       .find((n) => n.closest('aside') === null)!;
@@ -91,20 +93,21 @@ describe('navigation shell', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 
-  it('follows the URL hash', () => {
-    renderApp();
+  it('follows the URL hash', async () => {
+    await renderApp();
     act(() => {
       window.location.hash = '#/find';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
+    // The router matches the new URL just after the change.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
     expect(screen.getByRole('searchbox', { name: 'Search titles and aliases' })).toBeTruthy();
   });
 
   it('skip to content keeps the current screen and focuses the main content', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/find';
-    renderApp();
+    await renderApp();
     await user.click(screen.getByRole('link', { name: 'Skip to content' }));
     expect(window.location.hash).toBe('#/find');
     expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
@@ -130,8 +133,8 @@ describe('navigation shell', () => {
     expect(onOpenStatus).toHaveBeenCalledWith({ kind: 'conflict' });
   });
 
-  it('pads the edges that meet the screen with the safe-area insets', () => {
-    renderApp();
+  it('pads the edges that meet the screen with the safe-area insets', async () => {
+    await renderApp();
     const header = document.querySelector('header')!;
     expect(header.className).toMatch(/pt-safe/);
     expect(header.className).toMatch(/pl-safe/);

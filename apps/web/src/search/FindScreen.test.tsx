@@ -17,7 +17,7 @@ import {
   type SearchGroup,
 } from '../api/client';
 import { recentNotes } from '../read/recent';
-import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
+import { appReady, installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
 import { titleSearch } from '@org-roam-pocket/org';
@@ -63,15 +63,17 @@ function renderFind(api: NotesApi = fx.api, snapshot: IndexSnapshot = index) {
   return { onOpen, user: userEvent.setup() };
 }
 
-function renderApp() {
+async function renderApp() {
   act(() => {
     window.location.hash = '#/find';
   });
-  render(
+  const result = render(
     <ThemeProvider>
       <App api={fx.api} />
     </ThemeProvider>,
   );
+  await appReady();
+  return result;
 }
 
 const field = () => screen.getByRole('searchbox');
@@ -92,7 +94,7 @@ function setOnline(online: boolean) {
 
 describe('opening Find (AC7, AC17)', () => {
   it('field focused on open', async () => {
-    renderApp();
+    await renderApp();
     const box = await screen.findByRole('searchbox', { name: 'Search titles and aliases' });
     expect(document.activeElement).toBe(box);
   });
@@ -152,7 +154,7 @@ describe('opening Find (AC7, AC17)', () => {
       'orp-recent',
       JSON.stringify([{ id: pat.id, at: yesterday.getTime() }]),
     );
-    renderApp();
+    await renderApp();
     const main = document.getElementById('main')!;
     const recent = await within(main).findByRole('heading', { name: 'Recent' });
     const rows = within(recent.closest('section')!).getAllByRole('listitem');
@@ -763,7 +765,7 @@ describe('full text (AC18)', () => {
       scrolled.push(this.textContent ?? '');
     };
     try {
-      renderApp();
+      await renderApp();
       const user = userEvent.setup();
       await user.click(await screen.findByRole('radio', { name: 'Full text' }));
       await user.type(field(), 'roadmap');

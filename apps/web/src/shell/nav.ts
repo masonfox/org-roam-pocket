@@ -73,3 +73,14 @@ export function parseLocation(hash: string): AppLocation {
   }
   return { route: parseRoute(hash), noteId: null };
 }
+
+/** A note route's search (`#/note/<id>?h=<n>`). */
+export interface NoteSearch {
+  h?: number;
+}
+
+/** `?h=<n>` is the 0-based heading to open at; anything but 1 to 6 digits is ignored. */
+export function validateNoteSearch(raw: Record<string, unknown>): NoteSearch {
+  const h = raw.h;
+  return typeof h === 'string' && /^\d{1,6}$/u.test(h) ? { h: Number(h) } : {};
+}

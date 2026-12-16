@@ -1,0 +1,75 @@
+import { createHashHistory, type RouterHistory } from '@tanstack/react-router';
+
+/**
+ * The app's one hash history (TanStack Router's), plus the in-app Back rule.
+ *
+ * Each history entry records how many in-app steps lead to it, in
+ * history.state: the entry the app was opened on is 0, and every new entry
+ * is one more than the entry it came from. Back and Forward restore an
+ * entry's own depth, so Back stays in the app only when the current entry has
+ * an in-app predecessor, even after returning to the deep-linked entry via
+ * Back.
+ *
+ * New entries come two ways: the router's own pushes (tab bar, opening a
+ * note), and plain hash changes (a link's `href`, `location.hash = ...`),
+ * which the router follows through popstate. Both are numbered here.
+ */
+const DEPTH_KEY = 'orpDepth';
+
+function entryDepth(): number | null {
+  const state: unknown = window.history.state;
+  if (state !== null && typeof state === 'object' && DEPTH_KEY in state) {
+    const depth = (state as Record<string, unknown>)[DEPTH_KEY];
+    if (typeof depth === 'number') return depth;
+  }
+  return null;
+}
+
+/** Merges the depth into the entry's state, keeping the router's keys. */
+function recordDepth(depth: number): void {
+  const state: unknown = window.history.state;
+  const base = state !== null && typeof state === 'object' ? state : {};
+  window.history.replaceState({ ...base, [DEPTH_KEY]: depth }, '');
+}
+
+let history: RouterHistory | null = null;
+/** Depth of the entry the app is on, to number the next new entry. */
+let currentDepth = 0;
+// From page load, as before the router: the entry the app opens on is 0.
+if (typeof window !== 'undefined') appHistory();
+
+/** The page's hash history, created on first use and kept for the page's life. */
+export function appHistory(): RouterHistory {
+  if (history) return history;
+  // Read before the router's history replaces a state without its own keys.
+  const opened = entryDepth();
+  const h = createHashHistory();
+  history = h;
+  currentDepth = opened ?? 0;
+  recordDepth(currentDepth);
+  window.addEventListener('hashchange', () => {
+    const depth = entryDepth();
+    if (depth === null) {
+      currentDepth += 1;
+      recordDepth(currentDepth);
+    } else {
+      currentDepth = depth;
+    }
+  });
+  h.subscribe(({ action }) => {
+    if (action.type !== 'PUSH') return;
+    // The router writes its push to the browser in a microtask; write it now
+    // so the depth lands on the new entry, not the one before it.
+    h.flush();
+    currentDepth += 1;
+    recordDepth(currentDepth);
+  });
+  return h;
+}
+
+/** Back within the app when this entry has an in-app predecessor, else to Today. */
+export function goBack(): void {
+  appHistory();
+  if ((entryDepth() ?? 0) > 0) window.history.back();
+  else window.location.hash = '#/today';
+}

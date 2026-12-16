@@ -16,7 +16,7 @@ describe('goBack', () => {
   it('goes back within the app, then to Today from the deep-linked entry', async () => {
     // Opened directly on a note: the module sees it as the first entry.
     window.history.replaceState(null, '', '#/note/a');
-    const { goBack } = await import('./useHashRoute');
+    const { goBack } = await import('./history');
 
     let changed = nextHashChange();
     window.location.hash = '#/note/b'; // follow an in-app link
