@@ -15,7 +15,7 @@ Regenerate with `npm run screenshots` (script: `apps/web/scripts/screenshots-tod
   write request was made and the remote's branch did not move. Animations are finished before
   each capture; reduced motion is on. The harness checks every visible control is at least
   44×44 px. All content is invented sample text.
-- Tap count (390 px, touch): launch at `/` (Today), then 1 tap on the floating "Add to today": the "New topic for today" field has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.
+- Tap count (390 px, touch): launch at `/` (Today), then 1 tap on "Add to today" (full width under the title): the "New topic for today" field has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.
 
 | File                                   | Task | Width  | Theme | Shows                                                                                                                                                                   |
 | -------------------------------------- | ---- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

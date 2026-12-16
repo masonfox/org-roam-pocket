@@ -60,11 +60,11 @@ describe('navigation shell', () => {
     expect(aside.querySelector('[data-status="saved"]')).not.toBeNull();
   });
 
-  it('opens Today by default with the Add to today action (header and floating button)', async () => {
+  it('opens Today by default with one Add to today action, by the title', async () => {
     await renderApp();
     expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
     const adds = screen.getAllByRole('button', { name: /Add to today/ });
-    expect(adds).toHaveLength(2);
+    expect(adds).toHaveLength(1);
     for (const add of adds) {
       expect((add as HTMLButtonElement).disabled).toBe(false);
       expect(add.className).toMatch(/min-h-1[14]/);

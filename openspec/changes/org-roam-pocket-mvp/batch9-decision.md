@@ -47,7 +47,8 @@ oracle sidecar.
 - Today stays the start screen (`/` already was). New typed route `#/today/<date>` (an invalid
   date falls back to today). Title, ‹ Today ›, a native `<input type="date">`, the day's text in
   the read view with **Add under** after each top-level topic, **Open as note**, and **Add to
-  today** (header button from `lg`, a floating action below that).
+  today** (beside the title from 768 px, full width under it on phones; see "Mason's layout
+  feedback" below).
 - The add field opens and takes focus inside the tap (`flushSync` then `focus()`, so iOS opens the
   keyboard), and the form scrolls clear of the tab bar.
 - Empty state, offline sentence, one write at a time (shared with creates), and the index and the
@@ -130,8 +131,19 @@ Built as planned. Deviations and technical calls:
   the end of the day and, disabled, was see-through over the offline sentence. Today now pads its
   bottom below `lg`, the disabled floating button is solid, the offline sentence sits under the
   day controls, and an opened form scrolls clear of the tab bar.
-- **Bundle size.** `vite build` main chunk: 218.49 kB (gzip 73.14 kB), from 203.71 kB (gzip
-  68.75 kB) at batch 8: +14.78 kB (+4.39 kB gzip). Today now renders the day through the read
+- **Mason's layout feedback (2026-12-16, review kit at about 760 px).** "Add to today" had wrapped
+  onto its own row below the stepper. Now, from 768 px (Tailwind `md`; the screenshots check 820
+  and 1280) it sits on the title's row, right-aligned and centred with the title line (the "TODAY"
+  / "JOURNAL" label moved above that row), and the stepper, date input and "Open as note" sit on
+  one row beneath with no wrapping. On phones it is a full-width primary button directly under the
+  title; the floating button (and the bottom padding it needed) is gone, so nothing covers the
+  day. The stepper row wraps cleanly at 390 px (‹ Today › on one row, the date and "Open as note"
+  on the next). At 1280 px the content column is about 520 px wide, so the title itself wraps onto
+  two lines beside the button. The harness now fails if the button is not centred with the title,
+  not right of it, or the controls wrap at 820 or 1280, or if the button is not full width under
+  the title at 390; the tap count is still 1, and every touch target is at least 44 px.
+- **Bundle size.** `vite build` main chunk: 218.17 kB (gzip 73.09 kB), from 203.71 kB (gzip
+  68.75 kB) at batch 8: +14.46 kB (+4.34 kB gzip). Today now renders the day through the read
   view and the journal functions, which pulls the Org parser and renderer into the start screen.
 - **Review kit.** `fixtures/journal-days/` is layered on `fixtures/read-view/` in `npm run dev`
   (fixed dates; the kit has no fixed clock, so its "today" is the real date and starts empty).
@@ -149,7 +161,7 @@ iOS keyboard. Record the count in the PR (review doc 4e, "One tap to type").
 - `queueId` does not de-duplicate a resent request yet (batch 11, D5).
 - No fixed clock in the review kit; the fixture days are fixed dates.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 113)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 114)
 
 Question 94 is reserved for the batch 8 blocked-server question.
 
@@ -178,9 +190,27 @@ Question 94 is reserved for the batch 8 blocked-server question.
 17. **Missing links in Today's read view open the day as a note** (Q111).
 18. **Wording** of the journal messages (Q112).
 19. **Commit message** `#pocket: UPDATE <date>.org - <time>`, also for a new day (Q113).
+20. **Typed lines join into one paragraph** (Q114, Mason, 2026-12-16). Each typed line is written
+    on its own line with nothing between, so two lines typed as "Let's see how this works" and
+    "Another test" are `Let's see how this works\nAnother test\n`, and Org (and the read view,
+    correctly) shows one paragraph: "Let's see how this works Another test". The same happens
+    with "Add under" after a topic whose last line is a paragraph line: the added text continues
+    that paragraph. The renderer is not changed. Options, with the bytes each writes for those
+    two lines (CRLF files get `\r\n` in place of each `\n`):
+    - **A (built now): lines as typed.** `Let's see how this works\nAnother test\n`. One
+      paragraph; exactly what was typed.
+    - **B: a blank line between lines.** `Let's see how this works\n\nAnother test\n`. Two
+      paragraphs. For "Add under" after a paragraph line, also one blank line before the added
+      text (`…bays.\n\nFleece back on the brassicas.\n`), so it does not join the paragraph
+      above.
+    - **C: each line a list item.** `- Let's see how this works\n- Another test\n`. A plain
+      list; under a topic it continues an existing list at its end (an Org list after a
+      paragraph line needs no blank line). A typed line already starting with `- ` would be kept
+      as is.
 
 ## Decision log
 
 | Date | Who | Verdict | Notes |
 | --- | --- | --- | --- |
 | 2026-12-16 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items 1 to 19 (review doc Q95 to Q113, Q94 reserved). Simplest design per the threat model: the journal write reuses the batch 8 create loop. The 9.2 iPhone tap check is open for Mason. |
+| 2026-12-16 | Mason (via coordinator) | Layout change | "Add to today" beside the title from 768 px, full width under it on phones, controls on one row beneath; typed lines joining into one paragraph recorded as open item 20 (Q114), renderer unchanged. |

@@ -75,7 +75,7 @@ interface State {
 
 const dayTitle = (page: Page, title: string) =>
   page.locator('[data-day-title]', { hasText: title }).waitFor();
-/** The visible "Add to today" (the floating action on phones, the header button wider). */
+/** "Add to today": full width under the title on phones, beside it from 768 px. */
 const addButton = (page: Page, name: string) => page.locator('button:visible', { hasText: name });
 
 const STATES: State[] = [
@@ -322,7 +322,7 @@ async function countTaps(
         const el = document.activeElement;
         return el instanceof HTMLInputElement && el.closest('[data-journal-form="topic"]') !== null;
       });
-    // Tap 1: the floating "Add to today".
+    // Tap 1: "Add to today", under the title.
     await addButton(page, 'Add to today').tap();
     taps++;
     if (!(await focused()))
@@ -331,11 +331,43 @@ async function countTaps(
     const typed = await page.getByRole('textbox', { name: 'New topic for today' }).inputValue();
     if (typed !== 'Q') throw new Error(`tap count: typing went elsewhere (field holds "${typed}")`);
     if (taps > 2) throw new Error(`tap count: ${taps} taps, the spec allows two`);
-    TAPS.note = `launch at \`/\` (Today), then ${taps} tap on the floating "Add to today": the "New topic for today" field has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.`;
+    TAPS.note = `launch at \`/\` (Today), then ${taps} tap on "Add to today" (full width under the title): the "New topic for today" field has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.`;
     console.log(`tap count ok: ${taps} tap from launch to a focused new-topic field`);
   } finally {
     await ctx.close();
   }
+}
+
+/**
+ * Mason's batch 9 layout: from 820 px "Add to today" shares the title's row,
+ * right of it and centred with it, and the day controls sit on one row below;
+ * at 390 px the button is full width under the title. Fails otherwise.
+ */
+async function checkLayout(page: Page, view: View, file: string): Promise<void> {
+  const box = async (sel: string) => {
+    const b = await page.locator(sel).first().boundingBox();
+    if (!b) throw new Error(`layout ${file}: ${sel} not visible`);
+    return b;
+  };
+  const title = await box('[data-day-title]');
+  const add = await box('[data-today] button:has-text("Add to today")');
+  const controls = await page
+    .locator('nav[aria-label="Day"] > *')
+    .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+  const problems: string[] = [];
+  if (view.phone) {
+    if (add.y < title.y + title.height - 1) problems.push('Add to today is not under the title');
+    if (add.width < view.width - 64)
+      problems.push(`Add to today is not full width (${add.width}px)`);
+  } else {
+    const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+    if (Math.abs(mid(add) - mid(title)) > 8)
+      problems.push('Add to today is not centred with the title');
+    if (add.x < title.x + title.width) problems.push('Add to today is not right of the title');
+    const rows = new Set(controls.map((t) => Math.round(t / 4)));
+    if (rows.size !== 1) problems.push(`the day controls wrap onto ${rows.size} rows`);
+  }
+  if (problems.length) throw new Error(`layout ${file}: ${problems.join('; ')}`);
 }
 
 async function capture(
@@ -389,6 +421,7 @@ async function capture(
       await page.evaluate(() => document.fonts.ready);
       await shot.state.run(page, ctx);
       await settle(page);
+      if (shot.state.slug === 'today') await checkLayout(page, view, shot.file);
       await page.screenshot({ path: join(staging, shot.file), caret: 'hide' });
       const [measured, failed] = await auditTouchTargets(page, shot.file, INLINE);
       touchMeasured += measured;

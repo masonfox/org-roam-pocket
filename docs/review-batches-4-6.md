@@ -397,12 +397,12 @@ directly with `#/today/2026-12-14`. Each add is one `#pocket: UPDATE <date>.org 
 temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's file is in
 `<temp root>/app/journal/<date>.org`.
 
-- [ ] **Start screen**: open the app's root URL. Today is the first screen: "TODAY", the title
+- [ ] **Start screen**: open the app's root URL. Today is the first screen: "TODAY", the title with **Add to today** beside it (full width under it on a phone), then the title
       in the journal format (`December, 16 2026 (Wed)`), ‹ **Today** ›, a date field, and
       "Nothing written today yet" with the file the first line will create, **Start a topic**
       and **Open yesterday**. Recently edited notes stay below (question 110).
 - [ ] **One tap to type** (on the iPhone: the human check for task 9.2): from the home-screen
-      icon (or a fresh load), tap the floating **Add to today**. The "New topic for today" field
+      icon (or a fresh load), tap **Add to today** (full width under the title). The "New topic for today" field
       has focus **and the keyboard is up**; count the taps (launch plus one). Write the count in
       the PR. The harness counts 1 in Chromium; iOS Safari's keyboard is what needs your hand.
 - [ ] **First topic creates the day**: type a topic and some text, **Add**. The day appears in
@@ -493,8 +493,7 @@ These need your eyes and hands:
   QuickType row appears, that tapping a row inserts without the keyboard closing and reopening, and
   the popover position with an iPad's hardware keyboard.
 - Today on a real iPhone: that one tap on **Add to today** from launch opens the keyboard in the
-  new-topic field (the harness counts the tap and the focus, not the keyboard), and that the
-  floating button clears the home indicator and the keyboard.
+  new-topic field (the harness counts the tap and the focus, not the keyboard).
 
 ## 7. Open product questions (batches 4 to 9)
 
@@ -939,6 +938,12 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       still being created or added. Nothing was sent. Try again when it is done." OK?
 113.  **Commit message** `#pocket: UPDATE <date>.org - <time>`, also when the add creates the
       day. Or a `CREATE` verb for a new day?
+114.  **Typed lines join into one paragraph.** Two lines typed as "Let's see how this works" and
+      "Another test" are written one after the other, and Org shows them as one paragraph ("Let's
+      see how this works Another test"); text added under a topic whose last line is a paragraph
+      continues it the same way. Keep the lines as typed (A), put a blank line between lines and
+      before added text (B), or make each line a list item `- ` (C)? The bytes of each are in
+      open item 20 of `batch9-decision.md`. _Look:_ add a topic with two lines of text in 4e.
 
 ### From batch 14 (deployment)
 

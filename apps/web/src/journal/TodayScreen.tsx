@@ -302,12 +302,25 @@ export function TodayScreen(props: TodayScreenProps) {
         onMissingId: () => node && onOpen(node.id),
       }}
     >
-      <div data-today={day} className="pb-24 lg:pb-0">
+      <div data-today={day}>
+        {/* The title, and "Add to today" one tap from launch: under it on phones
+            (full width), beside it from 768 px (Mason, batch 9 review). */}
         <p className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</p>
-        <p data-day-title className="type-display mt-1 mb-4 text-ink">
-          {journalTitle(day)}
-        </p>
-        <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-2">
+        <div className="mt-1 mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-6">
+          <p data-day-title className="type-display m-0 text-ink">
+            {journalTitle(day)}
+          </p>
+          <Button
+            variant="primary"
+            icon={<Icon name="new" size={20} />}
+            onClick={openTopic}
+            disabled={!online || pending}
+            className="w-full justify-center md:w-auto md:shrink-0"
+          >
+            {addLabel}
+          </Button>
+        </div>
+        <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-2 md:flex-nowrap">
           <Button
             aria-label="Previous day"
             icon={<Icon name="back" size={20} />}
@@ -342,11 +355,6 @@ export function TodayScreen(props: TodayScreenProps) {
               Open as note
             </a>
           )}
-          <div className="ml-auto hidden lg:block">
-            <Button variant="primary" onClick={openTopic} disabled={!online || pending}>
-              {addLabel}
-            </Button>
-          </div>
         </nav>
         {!online && !adding && (
           <p data-why className="type-ui -mt-2 mb-6 text-muted">
@@ -368,17 +376,6 @@ export function TodayScreen(props: TodayScreenProps) {
               ))}
             </RowList>
           </div>
-        )}
-        {adding === null && (
-          <button
-            type="button"
-            onClick={openTopic}
-            disabled={!online || pending}
-            className="fixed right-[max(16px,env(safe-area-inset-right))] bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] z-10 inline-flex min-h-14 cursor-pointer items-center gap-2 rounded-full border-0 bg-accent px-5 type-ui text-on-accent shadow-sheet disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted lg:hidden"
-          >
-            <Icon name="new" size={22} />
-            {addLabel}
-          </button>
         )}
       </div>
     </OrgProvider>

@@ -155,7 +155,7 @@ describe('spec: Today screen', () => {
   it('spec: Time to first keystroke (one tap from launch: the new-topic field has focus)', async () => {
     await openApp('#/');
     const user = userEvent.setup();
-    // Launch is tap 0; "Add to today" (the floating action on phones) is tap 1.
+    // Launch is tap 0; "Add to today" (under the title on phones, beside it wider) is tap 1.
     const [add] = screen.getAllByRole('button', { name: 'Add to today' });
     await user.click(add as HTMLElement);
     const field = screen.getByRole('textbox', { name: 'New topic for today' });
