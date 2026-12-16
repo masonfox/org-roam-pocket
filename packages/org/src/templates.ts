@@ -273,8 +273,18 @@ export function titleProblem(kind: TemplateKind, typed: string): TitleProblem | 
   const { base } = templateTitle(kind, typed);
   const s = slug(base);
   if (s === '') return 'no-slug';
-  if (new TextEncoder().encode(`${s}.org`).length > FILE_NAME_MAX_BYTES) return 'too-long';
+  if (utf8Length(`${s}.org`) > FILE_NAME_MAX_BYTES) return 'too-long';
   return null;
+}
+
+/** UTF-8 byte length (this package has no TextEncoder in its type environment). */
+function utf8Length(text: string): number {
+  let n = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    n += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+  }
+  return n;
 }
 
 export interface RenderInput {

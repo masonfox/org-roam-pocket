@@ -185,6 +185,12 @@ describe('titles that cannot be created', () => {
     expect(titleProblem('note', 'x'.repeat(201))).toBe('too-long');
     // A file name over 255 UTF-8 bytes (three bytes per character here).
     expect(titleProblem('note', '東'.repeat(90))).toBe('too-long');
+    // Boundaries: 83 × 3 + ".org" = 253 bytes; 84 × 3 + 4 = 256.
+    expect(titleProblem('note', '東'.repeat(83))).toBeNull();
+    expect(titleProblem('note', '東'.repeat(84))).toBe('too-long');
+    // Four-byte letters (Deseret): 62 × 4 + 4 = 252; 63 × 4 + 4 = 256.
+    expect(titleProblem('note', '\u{10428}'.repeat(62))).toBeNull();
+    expect(titleProblem('note', '\u{10428}'.repeat(63))).toBe('too-long');
     expect(() => render('note', '???')).toThrow(/no-slug/);
   });
 });
