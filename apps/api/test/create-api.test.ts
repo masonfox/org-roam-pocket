@@ -2237,6 +2237,70 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(index.rev).toBe(await remoteHead(r));
     });
 
+    /**
+     * Two tracked notes changed by remote commits whose files and stages are
+     * checked out while HEAD is still before them (all in a commit), and a
+     * restart whose first `restore` (sample_idea.org, first in path order)
+     * is followed by `change` on the second note: the per-path recheck must
+     * catch it before that note is touched (review round 9, tests-2).
+     */
+    async function restartChangingSecond(change: (file: string) => Promise<void>) {
+      await start();
+      const parent = await repo.head();
+      for (const path of ['permanent/sample_idea.org', 'permanent/tagged_map.org']) {
+        const file = join(r.appDir, ...path.split('/'));
+        await r.emacs.commit(path, `${readFileSync(file, 'utf8')}A line from the remote.\n`);
+      }
+      await repo.sync();
+      await git(r.appDir, ['update-ref', `refs/heads/${BRANCH}`, parent]);
+      expect(await status()).toBe('M  permanent/sample_idea.org\nM  permanent/tagged_map.org');
+      const second = join(r.appDir, 'permanent', 'tagged_map.org');
+      const restores: string[] = [];
+      const log = await restart(undefined, () => {
+        gitSpy((args, real) => {
+          if (args[0] !== 'restore') return undefined;
+          restores.push(args[args.length - 1] ?? '');
+          return real().then(async (res) => {
+            if (restores.length === 1) await change(second);
+            return res;
+          });
+        });
+      });
+      vi.restoreAllMocks();
+      await expectBlocked(log);
+      // Only the first note was put back; the second was never restored.
+      expect(restores).toEqual(['permanent/sample_idea.org']);
+      return second;
+    }
+
+    it('a work-only change to a second path after the first restore: blocked, its bytes kept, no second restore', async () => {
+      const bytes = Buffer.from('#+title: Tagged Map\n\nA work-tree line in no commit.\r\n');
+      let staged = '';
+      const second = await restartChangingSecond(async (file) => {
+        staged = await git(r.appDir, ['rev-parse', ':0:permanent/tagged_map.org']);
+        writeFileSync(file, bytes);
+      });
+      expect(readFileSync(second).equals(bytes)).toBe(true);
+      expect(await git(r.appDir, ['rev-parse', ':0:permanent/tagged_map.org'])).toBe(staged);
+    });
+
+    it('a stage-only change to a second path after the first restore: blocked, the exact blob and file kept, no second restore', async () => {
+      let blob = '';
+      let fileBytes = Buffer.alloc(0);
+      const second = await restartChangingSecond(async (file) => {
+        fileBytes = readFileSync(file);
+        writeFileSync(file, '#+title: Tagged Map\n\nA staged line in no commit.\n');
+        await git(r.appDir, ['add', '--', 'permanent/tagged_map.org']);
+        blob = await git(r.appDir, ['rev-parse', ':0:permanent/tagged_map.org']);
+        writeFileSync(file, fileBytes); // only the index has the change
+      });
+      expect(await git(r.appDir, ['rev-parse', ':0:permanent/tagged_map.org'])).toBe(blob);
+      expect(await git(r.appDir, ['cat-file', 'blob', blob])).toContain(
+        'A staged line in no commit.',
+      );
+      expect(readFileSync(second).equals(fileBytes)).toBe(true);
+    });
+
     it('the changed paths are never put on one command line: 600 long paths past the Windows limit (review round 9)', async () => {
       await start();
       const IDEA = 'permanent/sample_idea.org';
@@ -2370,9 +2434,9 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
         'permanent/other_note.org',
         '#+title: Other Note\n\nA plain line.\n',
       );
-      let release = () => undefined as void;
+      let release: () => void = () => undefined;
       const held = new Promise<void>((done) => (release = done));
-      let reached = () => undefined as void;
+      let reached: () => void = () => undefined;
       const atRefresh = new Promise<void>((done) => (reached = done));
       gitSpy((args, real) => {
         if (args[0] !== 'cat-file' || args[1] !== '--batch') return undefined;
