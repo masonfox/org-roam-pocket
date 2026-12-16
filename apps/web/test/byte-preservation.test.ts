@@ -409,6 +409,7 @@ describe('byte preservation end to end through the API (6.5)', () => {
       if (!run) return;
       {
         const { set, variant, source, fx } = run;
+        const index = await fx.api.getIndex();
         const nodes = index.nodes.filter((n) => n.level === 0);
         const where = `${set} (${variant})`;
         expect(nodes.map((n) => n.file).sort(), where).toEqual(SAVEABLE[set]);
