@@ -75,6 +75,7 @@ import {
   PathError,
   SaveError,
   type CreateAlso,
+  type CreateResult,
 } from './git/repo';
 import { ServedIndex } from './notes';
 import { registerSearch } from './search/route';
@@ -161,8 +162,34 @@ async function cloneReadable(repo: NotesRepo): Promise<boolean> {
 export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false): Promise<void> {
   return repo.exclusive(async () => {
     const head = await repo.head(); // unqueued read: we already hold the queue
-    if (force || head !== index.rev) index.rebuild(head);
+    if (!force && head === index.rev) return;
+    // Never back: the index may serve a confirmed create the clone has not
+    // fast-forwarded to yet (review Q); it waits for HEAD to catch up.
+    if (!force && index.rev !== null && (await repo.contains(index.rev, head))) return;
+    index.rebuild(head);
   });
+}
+
+/**
+ * The index after a create, which never turns the create's answer into an
+ * error: a confirmed create the clone could not take yet is served from its
+ * own files at its commit, so the new note opens straight away (review Q).
+ */
+async function refreshAfterCreate(
+  repo: NotesRepo,
+  index: ServedIndex,
+  res: CreateResult | null,
+  log: { error: (obj: object, msg: string) => void },
+): Promise<void> {
+  try {
+    if (res?.status === 'created' && !res.local) {
+      await repo.exclusive(async () => index.rebuild(res.rev, undefined, res.files));
+    } else {
+      await refreshIndex(repo, index);
+    }
+  } catch (err) {
+    log.error({ err }, 'index refresh after a create failed');
+  }
 }
 
 /** Every push of a create was rejected (the remote kept changing). */
@@ -286,9 +313,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         };
       }
       try {
-        const res = await repo
-          .create(note.path, note.text, { device, ...(also ? { also } : {}) })
-          .finally(() => refreshIndex(repo, index));
+        let res: CreateResult | null = null;
+        try {
+          res = await repo.create(note.path, note.text, { device, ...(also ? { also } : {}) });
+        } finally {
+          await refreshAfterCreate(repo, index, res, req.log);
+        }
         const created = { id, title: note.title, path: note.path };
         // Conflicts the create's pulls recorded for earlier saves, on every answer.
         const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};

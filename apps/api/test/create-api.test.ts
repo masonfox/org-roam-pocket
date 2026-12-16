@@ -985,3 +985,69 @@ describe('a create answers "nothing written" only when git says the branch refus
     expect(await repo.head()).toBe(head);
   });
 });
+
+describe('a confirmed create the clone could not take yet opens straight away (review Q)', () => {
+  const LOCKED: GitResult = {
+    code: 128,
+    stdout: '',
+    stderr: "fatal: Unable to create '.git/index.lock': File exists.",
+  };
+  /** Every merge in the clone fails once the push has run. */
+  function mergesFailAfterPush() {
+    let pushed = false;
+    return gitSpy((args) => {
+      if (args[0] === 'push') pushed = true;
+      return args[0] === 'merge' && pushed ? LOCKED : undefined;
+    });
+  }
+
+  it('roam create: GET of the new note and of the source serve the confirmed commit at once', async () => {
+    await start();
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const baseRev = await repo.head();
+    const spy = mergesFailAfterPush();
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(res.statusCode).toBe(201);
+    const { id, rev } = res.json();
+    expect(rev).toBe(await remoteHead(r));
+    expect(await repo.head()).toBe(baseRev);
+    const note = await app.inject({ method: 'GET', url: `/api/notes/${id}` });
+    expect(note.statusCode).toBe(200);
+    expect(note.json()).toMatchObject({ rev, title: 'Worm Bin', file: 'permanent/worm_bin.org' });
+    expect(note.json().text).toBe(await repo.readAt(rev, 'permanent/worm_bin.org'));
+    const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
+    expect(source.json().text).toContain(`[[id:${id}][Worm Bin]]`);
+    // A refresh while the clone is still behind keeps serving it.
+    await refreshIndex(repo, index);
+    expect((await app.inject({ method: 'GET', url: `/api/notes/${id}` })).statusCode).toBe(200);
+    spy.mockRestore();
+    // Editing it works: the save catches the clone up first.
+    const save = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/save`,
+      payload: { text: `${note.json().text}A first line.\n`, baseRev: rev },
+    });
+    expect(save.statusCode).toBe(200);
+    expect(await repo.head()).toBe(await remoteHead(r));
+    expect(await repo.readAt('HEAD', 'permanent/worm_bin.org')).toBe(
+      `${note.json().text}A first line.\n`,
+    );
+  });
+
+  it('an index refresh that fails after a confirmed create cannot turn it into an error', async () => {
+    await start();
+    const spy = vi.spyOn(index, 'rebuild').mockImplementation(() => {
+      throw new Error('disk error (test)');
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    expect(await filesOf(await remoteHead(r))).toEqual(['permanent/garden_plan.org']);
+  });
+});

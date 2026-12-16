@@ -74,9 +74,19 @@ export class ServedIndex {
     readonly fts: FtsStore | null = null,
   ) {}
 
-  rebuild(rev: string | null, now = new Date()): void {
+  /**
+   * Rebuilds from the work tree, labeled `rev`. `overlay` files replace or
+   * add to the work tree's: a create the remote has but the clone could not
+   * fast-forward to yet is served at its own commit (review Q).
+   */
+  rebuild(rev: string | null, now = new Date(), overlay: readonly SourceFile[] = []): void {
     const t0 = performance.now();
     const files = readNotes(this.root);
+    for (const f of overlay) {
+      const at = files.findIndex((g) => g.path === f.path);
+      if (at >= 0) files[at] = f;
+      else files.push(f);
+    }
     const index = indexCorpus(files);
     this.index = index;
     this.types = nodeTypes(index);

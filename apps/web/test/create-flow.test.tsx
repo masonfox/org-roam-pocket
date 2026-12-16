@@ -346,3 +346,35 @@ describe('spec: Create from a missing link (task 8.4)', () => {
     );
   });
 });
+
+describe('a confirmed create the clone could not take yet (review Q)', () => {
+  it('still opens in Edit with its text, straight away', async () => {
+    // Every merge in the API's clone fails once the push has run (a held index.lock).
+    type GitFn = (args: readonly string[], ...rest: unknown[]) => Promise<unknown>;
+    const target = fx.repo as unknown as { git: GitFn };
+    const real = target.git.bind(fx.repo);
+    let pushed = false;
+    const spy = vi.spyOn(target, 'git').mockImplementation((args, ...rest) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) {
+        return Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: index.lock (test)' });
+      }
+      return real(args, ...rest);
+    });
+    try {
+      const t = tracked();
+      await openApp('#/new/note?title=Sample+Bean+Poles', t.api);
+      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await t.created();
+      const view = await editorView();
+      expect(view.state.doc.toString()).toMatch(/#\+title: Sample Bean Poles\n/u);
+      expect(fileOnRemote('permanent/sample_bean_poles.org')).toBe(view.state.doc.toString());
+    } finally {
+      spy.mockRestore();
+      cleanup();
+      await fx.settled();
+      // Catch the clone up for the tests after this one.
+      await fx.repo.sync();
+    }
+  });
+});
