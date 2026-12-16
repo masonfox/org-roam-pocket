@@ -9,12 +9,15 @@
  *
  * Only the tapped link's bytes change. The new link is written as org-roam's
  * `org-roam-link-replace-at-point` writes it: `(org-link-make-string (concat
- * "id:" id) (or desc path))`, so the description stays as written (trimmed,
- * as `org-link-make-string` trims it) and a link without one gets its
+ * "id:" id) (or desc path))`, where `desc` is the buffer text between the
+ * description's brackets: so the description keeps its bytes, line breaks
+ * and indentation included (only its ends are trimmed, as
+ * `org-link-make-string` trims them), and a link without one gets its
  * `roam:` path as description.
  */
 import { orgIdLink } from './link-make';
-import { inlineSource, parseOrgDocument, type Block, type Inline, type OrgDoc } from './render';
+import { BRACKET_SRC } from './links';
+import { parseOrgDocument, type Block, type Inline, type OrgDoc } from './render';
 
 type LinkNode = Extract<Inline, { t: 'link' }>;
 
@@ -91,10 +94,22 @@ function lineStarts(text: string): number[] {
 }
 
 /**
+ * A pattern for the source bytes of a link whose parsed text is `raw`: the
+ * parser joins a paragraph's or list item's lines with `\n` and drops the
+ * item's indentation, so each `\n` of `raw` stands for any line break and
+ * the indentation after it.
+ */
+function sourcePattern(raw: string): RegExp {
+  const parts = raw.split('\n').map((p) => p.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+  return new RegExp(parts.join(String.raw`(?:\r\n|\r|\n)[ \t]*`), 'gu');
+}
+
+/**
  * Where site `ordinal` is in `text`: the range of its bytes, or null when the
  * site does not exist, is not the link `raw`, or cannot be told apart (the
  * same link text also sits in that block where it is not rendered as a link,
- * such as inside verbatim text).
+ * such as inside verbatim text). A link across lines is found through CRLF
+ * line breaks and list indentation.
  */
 export function locateRoamLink(
   text: string,
@@ -110,20 +125,27 @@ export function locateRoamLink(
   const starts = lineStarts(text);
   const from = starts[site.top.from] ?? text.length;
   const to = starts[site.top.to] ?? text.length;
-  const found: number[] = [];
-  for (let at = text.indexOf(raw, from); at !== -1 && at + raw.length <= to;) {
-    found.push(at);
-    at = text.indexOf(raw, at + raw.length);
+  const found: { from: number; to: number }[] = [];
+  const re = sourcePattern(raw);
+  re.lastIndex = from;
+  for (let m = re.exec(text); m && m.index + m[0].length <= to; m = re.exec(text)) {
+    found.push({ from: m.index, to: m.index + m[0].length });
   }
   if (found.length !== siblings.length) return null;
-  const at = found[nth] as number;
-  return { from: at, to: at + raw.length, site };
+  const at = found[nth] as { from: number; to: number };
+  return { ...at, site };
 }
 
-/** The `id:` link that replaces a `roam:` link, as org-roam writes it. */
-export function roamReplacement(link: LinkNode, id: string): string {
-  const description = link.desc !== null ? inlineSource(link.desc) : link.target;
-  return orgIdLink({ id, description });
+const WHOLE_LINK = new RegExp(`^(?:${BRACKET_SRC})$`, 'u');
+
+/**
+ * The `id:` link that replaces a `roam:` link, as org-roam writes it;
+ * `source` is the link's bytes in the file (the description is taken from
+ * them, as Emacs takes it from the buffer).
+ */
+export function roamReplacement(link: LinkNode, id: string, source: string): string {
+  const desc = link.desc !== null ? WHOLE_LINK.exec(source)?.[2] : undefined;
+  return orgIdLink({ id, description: desc ?? link.target }, { verbatim: true });
 }
 
 /**
@@ -139,5 +161,6 @@ export function rewriteRoamLink(
 ): string | null {
   const at = locateRoamLink(text, ordinal, raw);
   if (!at) return null;
-  return text.slice(0, at.from) + roamReplacement(at.site.link, id) + text.slice(at.to);
+  const source = text.slice(at.from, at.to);
+  return text.slice(0, at.from) + roamReplacement(at.site.link, id, source) + text.slice(at.to);
 }

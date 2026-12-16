@@ -78,3 +78,44 @@ describe('spec: Create from a missing link (rewrite of the tapped link)', () => 
     );
   });
 });
+
+describe('a roam link whose description spans a line break (review D)', () => {
+  const HEAD = ':PROPERTIES:\n:ID:       src\n:END:\n#+title: Source\n\n';
+  const site = (text: string) => {
+    const sites = roamLinkSites(parseOrgDocument(text));
+    expect(sites).toHaveLength(1);
+    return sites[0]!.link.raw;
+  };
+
+  it('LF paragraph: located, and the description keeps its line break (as Emacs replaces it)', () => {
+    const text = `${HEAD}Read about [[roam:Worm Bin][the worm\nbin]] today.\n`;
+    const out = rewriteRoamLink(text, 0, site(text), NEW);
+    expect(out).toBe(`${HEAD}Read about [[id:${NEW}][the worm\nbin]] today.\n`);
+  });
+
+  it('CRLF paragraph: located, and the CRLF inside the description is kept byte for byte', () => {
+    const text = `${HEAD}Read about [[roam:Worm Bin][the worm\nbin]] today.\n`.replace(
+      /\n/gu,
+      '\r\n',
+    );
+    const out = rewriteRoamLink(text, 0, site(text), NEW);
+    expect(out).toBe(
+      `${HEAD}Read about [[id:${NEW}][the worm\nbin]] today.\n`.replace(/\n/gu, '\r\n'),
+    );
+  });
+
+  it('list item continuation: located through the indentation, which stays in the description', () => {
+    const text = `${HEAD}- see [[roam:Worm Bin][the worm\n  bin]] here\n- next\n`;
+    const out = rewriteRoamLink(text, 0, site(text), NEW);
+    expect(out).toBe(`${HEAD}- see [[id:${NEW}][the worm\n  bin]] here\n- next\n`);
+  });
+
+  it('CRLF list item continuation', () => {
+    const lf = `${HEAD}- see [[roam:Worm Bin][the worm\n  bin]] here\n- next\n`;
+    const text = lf.replace(/\n/gu, '\r\n');
+    const out = rewriteRoamLink(text, 0, site(text), NEW);
+    expect(out).toBe(
+      `${HEAD}- see [[id:${NEW}][the worm\n  bin]] here\n- next\n`.replace(/\n/gu, '\r\n'),
+    );
+  });
+});

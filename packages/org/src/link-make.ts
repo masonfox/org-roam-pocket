@@ -42,14 +42,36 @@ export function escapeLinkPath(path: string): string {
  * always written on one line.
  */
 export function cleanDescription(description: string): string {
-  const trimmed = description.replace(/[\r\n]+/gu, ' ').trim();
+  return guardBrackets(description.replace(/[\r\n]+/gu, ' ').trim());
+}
+
+/**
+ * The description exactly as `org-link-make-string` writes it: `org-trim`
+ * (spaces, tabs and line breaks at the ends) and the bracket guard, with
+ * inner line breaks and indentation kept. Used where Emacs takes the
+ * description from the buffer (`org-roam-link-replace-at-point`).
+ */
+export function emacsDescription(description: string): string {
+  return guardBrackets(description.replace(/^[ \t\n\r]+|[ \t\n\r]+$/gu, ''));
+}
+
+function guardBrackets(trimmed: string): string {
   if (!trimmed) return '';
   return trimmed.replace(/\]$/u, `]${ZWSP}`).replace(/\](?=\])/gu, `]${ZWSP}`);
 }
 
-/** `[[id:<ID>][<description>]]`, or `[[id:<ID>]]` when the description is empty. */
-export function orgIdLink(target: { id: string; description: string }): string {
+/**
+ * `[[id:<ID>][<description>]]`, or `[[id:<ID>]]` when the description is
+ * empty. With `verbatim`, inner line breaks of the description are kept
+ * ({@link emacsDescription}); otherwise it is written on one line.
+ */
+export function orgIdLink(
+  target: { id: string; description: string },
+  opts: { verbatim?: boolean } = {},
+): string {
   const path = escapeLinkPath(`id:${target.id}`);
-  const desc = cleanDescription(target.description);
+  const desc = opts.verbatim
+    ? emacsDescription(target.description)
+    : cleanDescription(target.description);
   return desc ? `[[${path}][${desc}]]` : `[[${path}]]`;
 }
