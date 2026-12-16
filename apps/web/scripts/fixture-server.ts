@@ -20,6 +20,13 @@
  * and the root is deleted. The "Emacs" clone's `desktop-edit` alias runs
  * scripts/desktop-edit.ts, which refuses anything but one tracked fixture file
  * and runs its git without inherited configuration, against the bare path.
+ *
+ * Restart (review round 7): when the API stops after a confirmed create it
+ * could not fast-forward to (`onFatal`), this process does what the
+ * container's restart policy does: it closes that API and starts a new one
+ * on the same port from the clone on disk (a new NotesRepo, index and search
+ * store, then the startup pull), so the dev server keeps working. The remote
+ * is the same temporary bare one.
  */
 import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -32,7 +39,7 @@ import { FileConflictStore } from '../../api/src/git/conflicts.ts';
 import { NotesRepo } from '../../api/src/git/repo.ts';
 import { ServedIndex } from '../../api/src/notes.ts';
 import { FtsStore } from '../../api/src/search/store.ts';
-import { buildApp, refreshIndex } from '../../api/src/server.ts';
+import { buildApp, refreshIndex, startup } from '../../api/src/server.ts';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -70,6 +77,8 @@ export interface FixtureServerOptions {
   beforeConfinement?: (appDir: string) => Promise<void>;
   /** Vite's log level (default 'info'; tests pass 'silent'). */
   logLevel?: 'info' | 'warn' | 'error' | 'silent';
+  /** Test hook: the API's repo, at start and after every restart. */
+  onRepo?: (repo: NotesRepo) => void;
 }
 
 export interface FixtureNote {
@@ -104,6 +113,8 @@ export interface FixtureServer {
   notes: FixtureNote[];
   /** Closes both servers and deletes the temporary root. Safe to call twice. */
   stop(): Promise<void>;
+  /** Settles when the API restart in progress, if any, is done (for tests). */
+  restarted(): Promise<void>;
 }
 
 /** Roots created by this process and not yet deleted (for a last-resort cleanup). */
@@ -281,9 +292,13 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
   let api: FastifyInstance | null = null;
   let web: ViteDevServer | null = null;
   let fts: FtsStore | null = null;
+  let restarting: Promise<void> = Promise.resolve();
+  let closed = false;
   const closeAll = async () => {
+    closed = true;
     try {
       await web?.close();
+      await restarting.catch(() => undefined);
       await api?.close();
     } finally {
       fts?.close();
@@ -291,8 +306,9 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       removeRoot(remote.root);
     }
   };
-  try {
-    const conflictsDir = join(remote.root, 'conflicts');
+  const conflictsDir = join(remote.root, 'conflicts');
+  /** A NotesRepo, its index and a fresh in-memory search store over the clone on disk. */
+  const openRepo = () => {
     const repo = new NotesRepo({
       dir: remote.appDir,
       remote: remote.bare,
@@ -301,9 +317,46 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       canPush: true,
       conflicts: new FileConflictStore(conflictsDir),
     });
+    fts?.close();
     // Full-text search in memory: nothing to clean up on exit.
     fts = FtsStore.open(null);
-    const index = new ServedIndex(repo.dir, fts);
+    options.onRepo?.(repo);
+    return { repo, index: new ServedIndex(repo.dir, fts) };
+  };
+  const apiHost = '127.0.0.1';
+  const makeApi = (repo: NotesRepo, index: ServedIndex): FastifyInstance => {
+    const app = buildApp({
+      repo,
+      index,
+      // The remote is a local path: no deploy key is read and no SSH is involved.
+      writes: { enabled: true, keyFile: '(none: local temporary remote)' },
+      onFatal: () => {
+        restarting = restartApi().catch((err: unknown) => {
+          // Never an unhandled rejection: the dev server stays up, the API does not.
+          console.error(`review mode: the API could not restart (${(err as Error).name})`);
+        });
+      },
+    });
+    const onApiRequest = options.onApiRequest;
+    if (onApiRequest) {
+      app.addHook('onRequest', async (req) => onApiRequest(req.method, req.raw.url ?? ''));
+    }
+    return app;
+  };
+  /** What the restart policy does in a container: a new API from the clone on disk. */
+  const restartApi = async (): Promise<void> => {
+    const port = (api?.server.address() as AddressInfo | null)?.port;
+    await api?.close();
+    if (closed || port === undefined) return;
+    const { repo, index } = openRepo();
+    await startup(repo, index, (msg) => {
+      if ((options.logLevel ?? 'info') === 'info') console.log(`api restart: ${msg}`);
+    });
+    api = makeApi(repo, index);
+    await api.listen({ host: apiHost, port });
+  };
+  try {
+    const { repo, index } = openRepo();
     await repo.ensureClone();
     await localOnly(remote.appDir);
     await localOnly(remote.emacs.dir);
@@ -311,17 +364,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     await options.beforeConfinement?.(remote.appDir);
     await assertConfined(remote, remote.appDir);
     await refreshIndex(repo, index, true);
-    api = buildApp({
-      repo,
-      index,
-      // The remote is a local path: no deploy key is read and no SSH is involved.
-      writes: { enabled: true, keyFile: '(none: local temporary remote)' },
-    });
-    const onApiRequest = options.onApiRequest;
-    if (onApiRequest) {
-      api.addHook('onRequest', async (req) => onApiRequest(req.method, req.raw.url ?? ''));
-    }
-    const apiHost = '127.0.0.1';
+    api = makeApi(repo, index);
     await api.listen({ host: apiHost, port: 0 });
     const apiAddress = api.server.address() as AddressInfo;
     const apiUrl = `http://${apiHost}:${apiAddress.port}`;
@@ -377,6 +420,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       },
       notes,
       stop: () => (stopped ??= closeAll()),
+      restarted: () => restarting,
     };
   } catch (err) {
     await closeAll().catch(() => removeRoot(remote.root));

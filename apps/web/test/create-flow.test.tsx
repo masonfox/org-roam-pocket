@@ -10,10 +10,10 @@ import { EditorView } from '@codemirror/view';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NotesApi } from '../src/api/client';
+import { ApiError, type NotesApi } from '../src/api/client';
 import { App } from '../src/App';
 import { PREVIEW_ID } from '../src/create/CreateFlow';
-import { NOTE_CREATED_CATCHING_UP } from '../src/read/NoteScreen';
+import { NOTE_CREATED_RECONNECTING } from '../src/read/NoteScreen';
 import { markOpenedEntry } from '../src/shell/history';
 import {
   appReady,
@@ -384,37 +384,36 @@ describe('the index rebuild after a create fails once (review W, round 6)', () =
   });
 });
 
-describe('the clone cannot take a confirmed create yet (review round 6)', () => {
-  it('the new note says it was created, never an editor on missing text; Retry opens it in Edit once caught up', async () => {
-    const target = fx.repo as unknown as { git: (...a: unknown[]) => Promise<unknown> };
-    const real = target.git.bind(fx.repo);
-    let pushed = false;
-    // Every local merge fails from the push on, until restored.
-    const spy = vi.spyOn(target, 'git').mockImplementation((...a: unknown[]) => {
-      const args = a[0] as readonly string[];
-      if (args[0] === 'push') pushed = true;
-      if (args[0] === 'merge' && pushed) {
-        return Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: index.lock (test)' });
+describe('the server restarts right after a create (review round 7)', () => {
+  // The server answers 201, then every request 503 restarting until it is
+  // back (or, through a proxy, no answer at all): stood in for on the client.
+  for (const [name, title, fail] of [
+    ['503 restarting', 'Bean Poles', () => new ApiError(503, 'GET failed with 503', 'restarting')],
+    ['no answer (network error)', 'Pea Sticks', () => new TypeError('Failed to fetch')],
+  ] as const) {
+    it(`${name}: one sentence that the note was created, never an editor on missing text; Retry opens it in Edit`, async () => {
+      let down = true;
+      const base = tracked();
+      const api: NotesApi = {
+        ...base.api,
+        getNote: (id, signal) => (down ? Promise.reject(fail()) : base.api.getNote(id, signal)),
+      };
+      try {
+        await openApp(`#/new/note?title=Sample+${title.replace(' ', '+')}`, api);
+        await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+        await base.created();
+        expect(await screen.findByText(NOTE_CREATED_RECONNECTING)).toBeTruthy();
+        expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
+        down = false;
+        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        const view = await editorView();
+        expect(view.state.doc.toString()).toBe(
+          fileOnRemote(`permanent/sample_${title.toLowerCase().replace(' ', '_')}.org`),
+        );
+      } finally {
+        cleanup();
+        await fx.settled();
       }
-      return real(...a);
     });
-    try {
-      const t = tracked();
-      await openApp('#/new/note?title=Sample+Bean+Poles', t.api);
-      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
-      await t.created();
-      expect(await screen.findByText(NOTE_CREATED_CATCHING_UP)).toBeTruthy();
-      expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
-      spy.mockRestore();
-      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-      const view = await editorView();
-      expect(view.state.doc.toString()).toBe(fileOnRemote('permanent/sample_bean_poles.org'));
-    } finally {
-      spy.mockRestore();
-      cleanup();
-      await fx.settled();
-      // Caught up for the tests after this one.
-      await fx.repo.catchUp();
-    }
-  });
+  }
 });

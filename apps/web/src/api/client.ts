@@ -86,7 +86,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    /** The body's `error` code, when it has one (e.g. `catching-up`). */
+    /** The body's `error` code, when it has one (e.g. `restarting`). */
     readonly code?: string,
   ) {
     super(message);
@@ -144,7 +144,8 @@ export interface ExistingNote {
 /**
  * What a creation came back with, by HTTP status: 201 created (and pushed), 409
  * exists or source changed, 502 the repository could not be reached, 503 busy
- * (every push rejected), 500 `not-created` (failed before sending); other 4xx
+ * (every push rejected), 503 `restarting` or `blocked` (refused before any git ran),
+ * 500 `not-created` (failed before sending); other 4xx
  * refusals with the server's message; no response is `offline`. Everything
  * else is `uncertain`: a 504, any 5xx without one of those envelopes, a 2xx
  * whose body cannot be read as a created note. Apart from `uncertain`, only
@@ -278,6 +279,13 @@ function createResultOf(res: Response, body: Record<string, unknown> | null): Cr
   }
   if (res.status === 503 && body?.error === 'busy') {
     return { kind: 'busy', message: str(body.message) ?? CREATE_BUSY };
+  }
+  // The server refused before any git ran (review round 7): restarting, or a
+  // checkout with changes in no commit. Nothing was created.
+  if (res.status === 503 && (body?.error === 'restarting' || body?.error === 'blocked')) {
+    const restarting = 'The server is restarting. Nothing was created. Try again in a moment.';
+    const message = body.error === 'restarting' ? restarting : str(body.message);
+    return { kind: 'refused', status: 503, message: message ?? 'Nothing was created.' };
   }
   if (res.status === 500 && body?.error === 'not-created') {
     return { kind: 'refused', status: 500, message: str(body.message) ?? 'Nothing was created.' };

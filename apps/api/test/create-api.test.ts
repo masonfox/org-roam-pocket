@@ -6,7 +6,7 @@
  * the roam link rewrite goes into the same commit and never joins
  * overlapping edits.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -21,7 +21,7 @@ import type { GitResult } from '../src/git/exec';
 import { MemoryConflictSink, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { FtsStore } from '../src/search/store';
-import { buildApp, refreshIndex } from '../src/server';
+import { buildApp, refreshIndex, startup } from '../src/server';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -778,7 +778,7 @@ describe('a create is never on the local branch before the remote has it (review
     await untouched(baseRev, 'permanent/worm_bin.org');
   });
 
-  it('the push is accepted but the local fast-forward fails: 201, and the next sync catches up', async () => {
+  it('the push is accepted but the local fast-forward fails: 201, the repo stops, and a restart takes it', async () => {
     const baseRev = await withSource();
     const spy = gitSpy((args) =>
       args[0] === 'merge' && args[1] === '--ff-only' && !String(args[3] ?? '').startsWith('origin/')
@@ -795,8 +795,12 @@ describe('a create is never on the local branch before the remote has it (review
     const head = await remoteHead(r);
     expect(res.json().rev).toBe(head);
     expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
-    expect(await repo.head()).toBe(baseRev);
+    expect(repo.halted).toBe(true);
+    expect(await git(r.appDir, ['rev-parse', 'HEAD'])).toBe(baseRev);
     expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    // A restart (a new repo through the startup path) takes the create.
+    await app.close();
+    await start();
     expect((await repo.sync()).status).toBe('synced');
     expect(await repo.head()).toBe(head);
     expect(await remoteHead(r)).toBe(head);
@@ -1469,7 +1473,8 @@ describe('the index is rebuilt only from a real HEAD (review round 6)', () => {
     for (const url of [`/api/notes/${id}`, '/api/notes/roam-source-1']) {
       const got = await app.inject({ method: 'GET', url });
       expect(got.statusCode).toBe(503);
-      expect(got.json()).toMatchObject({ error: 'catching-up' });
+      expect(got.json()).toMatchObject({ error: 'stale' });
+      expect(got.body).not.toContain('[[roam:Worm Bin]]');
     }
     // Once the disk recovers, the next read serves both from HEAD.
     spy.mockRestore();
@@ -1482,33 +1487,54 @@ describe('the index is rebuilt only from a real HEAD (review round 6)', () => {
   });
 });
 
-describe('a confirmed create: the clone takes it before the answer, or is marked catching up (review round 6)', () => {
+describe('a stale index with both blob reads failing is never "unchanged" (review round 7, correctness-5)', () => {
+  it('an unchanged note while cat-file fails: 503 stale, never a 404; served once reads work', async () => {
+    await start();
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const other = index.snapshot().nodes.find((n) => n.level === 0 && n.file !== SOURCE)!;
+    const rebuild = vi.spyOn(index, 'rebuild').mockImplementation(() => {
+      throw new Error('disk error (test)');
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(201);
+    expect(index.stale).toBe(true);
+    const spy = gitSpy((args) =>
+      args[0] === 'cat-file' && args[1] === 'blob'
+        ? { code: 128, stdout: '', stderr: 'fatal: test' }
+        : undefined,
+    );
+    const got = await app.inject({ method: 'GET', url: `/api/notes/${other.id}` });
+    spy.mockRestore();
+    expect(got.statusCode).toBe(503);
+    expect(got.json()).toMatchObject({ error: 'stale' });
+    rebuild.mockRestore();
+    // Reads work again: unchanged since the index's commit, so served as indexed.
+    const again = await app.inject({ method: 'GET', url: `/api/notes/${other.id}` });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().text).toBe(await repo.readAt(res.json().rev, other.file));
+  });
+});
+
+describe('a confirmed create the clone cannot take: answered, then stop and restart (review round 7)', () => {
   const NEW_PATH = 'permanent/worm_bin.org';
   const LOCKED: GitResult = {
     code: 128,
     stdout: '',
     stderr: "fatal: Unable to create '.git/index.lock': File exists.",
   };
-  const marker = () => join(r.appDir, '.git', 'pocket-catch-up.json');
+  const quiet = () => undefined;
 
-  /**
-   * Local merges fail from the push on: `times` of them, or all while
-   * `ctl.failing`. Only a fast-forward to a known commit is a merge here.
-   */
-  function mergesFail(times = Infinity) {
-    let pushed = false;
-    let left = times;
-    const ctl = { failing: true, failed: 0 };
-    const spy = gitSpy((args) => {
-      if (args[0] === 'push') pushed = true;
-      if (args[0] === 'merge' && pushed && ctl.failing && left > 0) {
-        left--;
-        ctl.failed++;
-        return LOCKED;
-      }
-      return undefined;
-    });
-    return Object.assign(ctl, { restore: () => spy.mockRestore() });
+  /** The app rebuilt over a fresh index (search store `fts`) with an onFatal spy. */
+  async function serve(fts: FtsStore | undefined = FtsStore.open(null, quiet)) {
+    await app?.close();
+    const onFatal = vi.fn();
+    index = new ServedIndex(repo.dir, fts);
+    await refreshIndex(repo, index, true);
+    app = buildApp({ repo, index, writes: WRITES_ON, onFatal });
+    await app.ready();
+    return onFatal;
   }
 
   async function withSource() {
@@ -1518,6 +1544,35 @@ describe('a confirmed create: the clone takes it before the answer, or is marked
     return await repo.head();
   }
 
+  /**
+   * The create's local fast-forwards (merges of a commit ID after the push)
+   * fail: `times` of them. `calls` counts every git command from then on.
+   */
+  function ffFails(
+    times = Infinity,
+    fail: (real: () => Promise<GitResult>) => Promise<GitResult> = async () => LOCKED,
+  ) {
+    let pushed = false;
+    let left = times;
+    const ctl = { failed: 0, afterHalt: [] as string[] };
+    const spy = gitSpy((args, real) => {
+      if (repo.halted) ctl.afterHalt.push(args.join(' '));
+      if (args[0] === 'push') pushed = true;
+      if (
+        args[0] === 'merge' &&
+        pushed &&
+        !String(args[3] ?? '').startsWith('origin/') &&
+        left > 0
+      ) {
+        left--;
+        ctl.failed++;
+        return fail(real);
+      }
+      return undefined;
+    });
+    return Object.assign(ctl, { restore: () => spy.mockRestore() });
+  }
+
   const roamCreate = (baseRev: string) =>
     create({
       kind: 'note',
@@ -1525,7 +1580,7 @@ describe('a confirmed create: the clone takes it before the answer, or is marked
       roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
     });
 
-  /** The new note and the rewritten source read from HEAD, at the create's commit. */
+  /** The new note and the rewritten source, read from HEAD at the create's commit. */
   async function servedFromHead(id: string, rev: string) {
     const note = await app.inject({ method: 'GET', url: `/api/notes/${id}` });
     expect(note.statusCode).toBe(200);
@@ -1534,147 +1589,13 @@ describe('a confirmed create: the clone takes it before the answer, or is marked
     const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
     expect(source.statusCode).toBe(200);
     expect(source.json().text).toContain(`[[id:${id}][Worm Bin]]`);
+    expect(source.json().text).not.toContain('Second [[roam:Worm Bin]]');
     expect(await repo.head()).toBe(rev);
     expect(index.rev).toBe(rev);
-    expect(repo.catchingUp).toBeNull();
-    expect(existsSync(marker())).toBe(false);
   }
 
-  /** Reads of the new note and the source: a temporary error, never 404 or the old link. */
-  async function catchingUpReads(id: string) {
-    for (const url of [`/api/notes/${id}`, '/api/notes/roam-source-1']) {
-      const got = await app.inject({ method: 'GET', url });
-      expect(got.statusCode).toBe(503);
-      expect(got.json()).toMatchObject({ error: 'catching-up' });
-      expect(got.body).not.toContain('[[roam:Worm Bin]]');
-    }
-  }
-
-  it('the local fast-forward fails once, then succeeds: 201, and the first reads serve the create', async () => {
-    await start();
-    const baseRev = await withSource();
-    const lag = mergesFail(1);
-    const res = await roamCreate(baseRev);
-    lag.restore();
-    expect(lag.failed).toBe(1);
-    expect(res.statusCode).toBe(201);
-    const { id, rev } = res.json();
-    expect(rev).toBe(await remoteHead(r));
-    // Source first, then the new note.
-    const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
-    expect(source.json()).toMatchObject({ rev });
-    await servedFromHead(id, rev);
-  });
-
-  it('it keeps failing: 201; reads answer catching-up; saves, creates and syncs write nothing; the index stays on HEAD', async () => {
-    await start();
-    await app.close();
-    index = new ServedIndex(
-      repo.dir,
-      FtsStore.open(null, () => undefined),
-    );
-    app = buildApp({ repo, index, writes: WRITES_ON });
-    await app.ready();
-    const baseRev = await withSource();
-    const other = index.snapshot().nodes.find((n) => n.level === 0 && n.file !== SOURCE)!;
-    const otherText = (await app.inject({ method: 'GET', url: `/api/notes/${other.id}` })).json()
-      .text as string;
-    const lag = mergesFail();
-    const res = await roamCreate(baseRev);
-    expect(res.statusCode).toBe(201);
-    const { id, rev } = res.json();
-    expect(rev).toBe(await remoteHead(r));
-    expect(await repo.head()).toBe(baseRev);
-    expect(repo.catchingUp).toEqual({ rev, paths: [NEW_PATH, SOURCE] });
-    expect(JSON.parse(readFileSync(marker(), 'utf8'))).toEqual({ rev, paths: [NEW_PATH, SOURCE] });
-
-    await catchingUpReads(id);
-    // The index and the search cache: built from HEAD (before the create) only.
-    expect(index.rev).toBe(baseRev);
-    expect(index.fts?.rev).toBe(baseRev);
-    const snap = (await app.inject({ method: 'GET', url: '/api/index' })).json();
-    expect(snap.rev).toBe(baseRev);
-    expect(snap.nodes.some((n: { id: string }) => n.id === id)).toBe(false);
-    const found = (await app.inject({ method: 'GET', url: '/api/search?q=Worm' })).json();
-    expect(found.rev).toBe(baseRev);
-    expect(found.groups.some((g: { id: string }) => g.id === id)).toBe(false);
-    // Other notes still read from HEAD.
-    expect((await app.inject({ method: 'GET', url: `/api/notes/${other.id}` })).statusCode).toBe(
-      200,
-    );
-
-    // Nothing is written on top of a clone that lacks the create.
-    const save = await app.inject({
-      method: 'POST',
-      url: `/api/notes/${other.id}/save`,
-      payload: { text: `${otherText}A line.\n`, baseRev },
-    });
-    expect(save.statusCode).toBe(503);
-    expect(save.json()).toMatchObject({ error: 'busy' });
-    const second = await create({ kind: 'note', title: 'Seed Tray' });
-    expect(second.statusCode).toBe(503);
-    expect(second.json()).toMatchObject({ error: 'busy' });
-    expect(second.json().message).toMatch(/Nothing was saved or created/u);
-    const sync = await app.inject({ method: 'POST', url: '/api/sync' });
-    expect(sync.statusCode).toBe(502);
-    expect(sync.json()).toMatchObject({ status: 'not-synced' });
-    expect(await repo.head()).toBe(baseRev);
-    expect(await remoteHead(r)).toBe(rev);
-    expect(await repo.unpushedCount()).toBe(0);
-    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
-    lag.restore();
-  });
-
-  it('the catch-up succeeds on a later read: everything is served from HEAD, and an offline edit of the new note saves', async () => {
-    await start();
-    const baseRev = await withSource();
-    const lag = mergesFail();
-    const res = await roamCreate(baseRev);
-    const { id, rev } = res.json();
-    await catchingUpReads(id);
-    lag.restore();
-    // Source first: the read retries the catch-up.
-    const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
-    expect(source.statusCode).toBe(200);
-    expect(source.json()).toMatchObject({ rev });
-    await servedFromHead(id, rev);
-    // Offline, the new note's edit is a local commit (never a delete/modify conflict).
-    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
-    const note = (await app.inject({ method: 'GET', url: `/api/notes/${id}` })).json();
-    const save = await app.inject({
-      method: 'POST',
-      url: `/api/notes/${id}/save`,
-      payload: { text: `${note.text}A first line.\n`, baseRev: rev },
-    });
-    expect(save.statusCode).toBe(202);
-    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
-    expect((await repo.sync()).status).toBe('synced');
-    expect(await repo.readAt(await remoteHead(r), NEW_PATH)).toBe(`${note.text}A first line.\n`);
-  });
-
-  it('a restart with the marker set catches up before anything else, even with the remote unreachable', async () => {
-    await start();
-    const baseRev = await withSource();
-    const lag = mergesFail();
-    const { id, rev } = (await roamCreate(baseRev)).json();
-    lag.restore();
-    expect(existsSync(marker())).toBe(true);
-    await app.close();
-    // The restarted server cannot fetch: only the marker can bring the clone to the create.
-    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
-    await start();
-    expect(await repo.head()).toBe(rev);
-    expect(repo.catchingUp).toBeNull();
-    await servedFromHead(id, rev);
-    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
-  });
-
-  it('a restart while the catch-up still fails keeps the marker: writes refused until it succeeds', async () => {
-    await start();
-    const baseRev = await withSource();
-    const lag = mergesFail();
-    const { id, rev } = (await roamCreate(baseRev)).json();
-    lag.restore();
+  /** A new repo, index and app over the same clone, through the startup path (a restart). */
+  async function restart(fts?: FtsStore) {
     await app.close();
     repo = new NotesRepo({
       dir: r.appDir,
@@ -1683,29 +1604,283 @@ describe('a confirmed create: the clone takes it before the answer, or is marked
       author: APP_AUTHOR,
       now: () => SERVER_TIME,
     });
-    const spy = gitSpy((args) => (args[0] === 'merge' ? LOCKED : undefined));
-    await repo.ensureClone();
-    expect(repo.catchingUp).toEqual({ rev, paths: [NEW_PATH, SOURCE] });
-    expect((await repo.sync()).status).toBe('not-synced');
-    index = new ServedIndex(repo.dir);
-    await refreshIndex(repo, index, true);
-    expect(index.rev).toBe(baseRev);
+    index = new ServedIndex(repo.dir, fts);
+    const log: string[] = [];
+    await startup(repo, index, (m) => log.push(m));
     app = buildApp({ repo, index, writes: WRITES_ON });
     await app.ready();
-    await catchingUpReads(id);
-    spy.mockRestore();
+    return log;
+  }
+
+  it('the fast-forward fails once, then succeeds: 201 with HEAD and the index on the create before any read', async () => {
+    await start();
+    const onFatal = await serve();
+    const baseRev = await withSource();
+    const ff = ffFails(1);
+    const res = await roamCreate(baseRev);
+    ff.restore();
+    expect(res.statusCode).toBe(201);
+    const { id, rev } = res.json();
+    expect(rev).toBe(await remoteHead(r));
+    // Retried before the answer, not on a later read (tests-4).
+    expect(ff.failed).toBe(1);
+    expect(repo.halted).toBe(false);
+    expect(await repo.head()).toBe(rev);
+    expect(index.rev).toBe(rev);
+    expect(index.node(id)).toBeTruthy();
+    // The source first, then the new note: both post-create.
+    const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
+    expect(source.json()).toMatchObject({ rev });
     await servedFromHead(id, rev);
-    expect((await repo.sync()).status).toBe('synced');
+    expect(onFatal).not.toHaveBeenCalled();
   });
 
-  it('an unreadable marker is dropped: the next sync brings the remote, create included', async () => {
+  it('it keeps failing: 201, onFatal once, then every request 503 restarting and no git or index work', async () => {
     await start();
-    await withSource();
+    const fts = FtsStore.open(null, quiet);
+    const onFatal = await serve(fts);
+    const baseRev = await withSource();
+    const rebuild = vi.spyOn(index, 'rebuild');
+    const ftsSync = vi.spyOn(fts, 'sync');
+    const ff = ffFails();
+    const res = await roamCreate(baseRev);
+    expect(res.statusCode).toBe(201);
+    const { id, rev } = res.json();
+    expect(res.json()).toMatchObject({ status: 'created', path: NEW_PATH });
+    expect(rev).toBe(await remoteHead(r));
+    expect(ff.failed).toBe(3);
+    expect(repo.halted).toBe(true);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+    // No index or search rebuild after the push: the old snapshot is never re-labeled.
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(ftsSync).not.toHaveBeenCalled();
+    expect(index.rev).toBe(baseRev);
+    expect(fts.rev).toBe(baseRev);
+
+    const requests = [
+      { method: 'GET', url: '/healthz' },
+      { method: 'GET', url: '/api/index' },
+      { method: 'GET', url: `/api/notes/${id}` },
+      { method: 'GET', url: '/api/notes/roam-source-1' },
+      { method: 'GET', url: '/api/search?q=Worm' },
+      { method: 'POST', url: '/api/sync' },
+      {
+        method: 'POST',
+        url: `/api/notes/${id}/save`,
+        payload: { text: 'A first line.\n', baseRev: rev },
+      },
+      {
+        method: 'POST',
+        url: '/api/notes',
+        payload: {
+          kind: 'note',
+          title: 'Seed Tray',
+          now: NOW_TEXT,
+          roam: { sourceId: id, baseRev: rev, ordinal: 0, raw: '[[roam:Seed Tray]]' },
+        },
+      },
+    ] as const;
+    for (const req of requests) {
+      const got = await app.inject(req);
+      expect(got.statusCode, req.url).toBe(503);
+      expect(got.json(), req.url).toMatchObject({ error: 'restarting' });
+      // Never the pre-create source link.
+      expect(got.body).not.toContain('[[roam:Worm Bin]]');
+    }
+    // A direct call on the repo refuses too: nothing runs git once stopped.
+    await expect(repo.sync()).rejects.toThrow('restarting');
+    await expect(refreshIndex(repo, index)).rejects.toThrow('restarting');
+    expect(ff.afterHalt).toEqual([]);
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(ftsSync).not.toHaveBeenCalled();
+    expect(onFatal).toHaveBeenCalledTimes(1);
+    ff.restore();
+    // The clone was left as the failed fast-forwards left it: nothing pushed or lost.
+    expect(await remoteHead(r)).toBe(rev);
+  });
+
+  it('a restart against that clone (startup path) serves the note and the rewritten source, and saves the new note', async () => {
+    await start();
+    await serve();
+    const baseRev = await withSource();
+    const ff = ffFails();
+    const { id, rev } = (await roamCreate(baseRev)).json();
+    ff.restore();
+    expect(repo.halted).toBe(true);
+    const log = await restart();
+    expect(log).toContain('pull: synced');
+    expect(repo.halted).toBe(false);
+    // The startup pull fast-forwarded the clone (nothing unpushed) to the create.
+    expect(await repo.unpushedCount()).toBe(0);
+    await servedFromHead(id, rev);
+    // The confirmed new ID is a save target and a roam source at once (finding 4).
+    const note = (await app.inject({ method: 'GET', url: `/api/notes/${id}` })).json();
+    const save = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/save`,
+      payload: { text: `${note.text}A first line [[roam:Seed Tray]].\n`, baseRev: rev },
+    });
+    expect(save.statusCode).toBe(200);
+    const saved = save.json().rev as string;
+    const seeded = await create({
+      kind: 'note',
+      title: 'Seed Tray',
+      roam: { sourceId: id, baseRev: saved, ordinal: 0, raw: '[[roam:Seed Tray]]' },
+    });
+    expect(seeded.statusCode).toBe(201);
+    expect(await repo.readAt(await remoteHead(r), NEW_PATH)).toContain(
+      `[[id:${seeded.json().id}][Seed Tray]]`,
+    );
+  });
+
+  describe('a fast-forward stopped at a held branch lock (security r7 repro, real git)', () => {
+    const lock = () => join(r.appDir, '.git', 'refs', 'heads', `${BRANCH}.lock`);
+    const status = () => git(r.appDir, ['status', '--porcelain', '--untracked-files=all']);
+    const OTHER = 'permanent/other_note.org';
+    /** Disk-backed search stores, closed before the temporary root is removed. */
+    const stores: FtsStore[] = [];
+    const diskStore = (dir: string) => {
+      const s = FtsStore.open(dir, quiet);
+      stores.push(s);
+      return s;
+    };
+    afterEach(() => {
+      for (const s of stores.splice(0)) s.close();
+    });
+
+    /**
+     * Holds the branch ref's lock from the create's first fast-forward on:
+     * real git checks out the new files, then cannot move the branch.
+     */
+    async function createUnderBranchLock() {
+      await start();
+      await serve();
+      await r.emacs.commit(
+        OTHER,
+        ':PROPERTIES:\n:ID:       other-note-1\n:END:\n#+title: Other Note\n\nA plain line.\n',
+      );
+      const baseRev = await withSource();
+      const ff = ffFails(Infinity, (real) => {
+        writeFileSync(lock(), '');
+        return real();
+      });
+      const res = await roamCreate(baseRev);
+      ff.restore();
+      expect(res.statusCode).toBe(201);
+      expect(repo.halted).toBe(true);
+      // The mixed tree: HEAD before the create, the create's files checked out.
+      expect(await git(r.appDir, ['rev-parse', 'HEAD'])).toBe(baseRev);
+      expect(await status()).toMatch(/A {2}permanent\/worm_bin\.org/u);
+      expect(await status()).toMatch(/M {2}permanent\/roam_source\.org/u);
+      return { baseRev, ...(res.json() as { id: string; rev: string }) };
+    }
+
+    it('every changed path is in a commit: put back to HEAD and indexed from HEAD while locked, then the pull takes the create', async () => {
+      const { baseRev, id, rev } = await createUnderBranchLock();
+      const cache = join(r.root, 'cache');
+      const fts = diskStore(cache);
+      // Restart with the lock still held and a cold search cache.
+      const log = await restart(fts);
+      expect(log.some((l) => l.startsWith('clone or pull failed'))).toBe(true);
+      expect(repo.worktreeBlocked).toBe(false);
+      expect(await status()).toBe('');
+      expect(await repo.head()).toBe(baseRev);
+      // Indexed from HEAD: neither the new note nor the rewritten link.
+      expect(index.rev).toBe(baseRev);
+      expect(index.node(id)).toBeNull();
+      const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
+      expect(source.json()).toMatchObject({ rev: baseRev, text: SOURCE_TEXT });
+      const found = (await app.inject({ method: 'GET', url: '/api/search?q=Worm' })).json();
+      expect(found.rev).toBe(baseRev);
+      expect(found.groups.some((g: { id: string }) => g.id === id)).toBe(false);
+      fts.close();
+      const reopened = diskStore(cache);
+      expect(reopened.rev).toBe(baseRev);
+      reopened.close();
+      // Once the lock is gone, a sync takes the create.
+      rmSync(lock());
+      expect((await app.inject({ method: 'POST', url: '/api/sync' })).statusCode).toBe(200);
+      await servedFromHead(id, rev);
+    });
+
+    it('an extra edit in no commit: kept byte for byte, never indexed, writes refused, /healthz 503', async () => {
+      const { id, rev } = await createUnderBranchLock();
+      const otherFile = join(r.appDir, ...OTHER.split('/'));
+      const extra = `${readFileSync(otherFile, 'utf8')}An edit no commit has.\r\n`;
+      writeFileSync(otherFile, extra);
+      const newFile = join(r.appDir, ...NEW_PATH.split('/'));
+      const newBytes = readFileSync(newFile);
+      const fts = diskStore(join(r.root, 'cache'));
+      rmSync(lock());
+      const before = await status();
+      const log = await restart(fts);
+      expect(log).toContain(
+        'index not built: the notes checkout has changes in no commit (kept as they are)',
+      );
+      expect(repo.worktreeBlocked).toBe(true);
+      // Nothing touched: the extra edit, the checked-out create and HEAD.
+      expect(readFileSync(otherFile, 'utf8')).toBe(extra);
+      expect(readFileSync(newFile).equals(newBytes)).toBe(true);
+      expect(await status()).toBe(before);
+      expect(await git(r.appDir, ['rev-parse', 'HEAD'])).not.toBe(rev);
+      // Never indexed (nor searched) as if it were HEAD.
+      expect(index.rev).toBeNull();
+      expect(index.node(id)).toBeNull();
+      expect(fts.rev).toBeNull();
+      const health = await app.inject({ method: 'GET', url: '/healthz' });
+      expect(health.statusCode).toBe(503);
+      expect(health.json()).toMatchObject({ error: 'notes checkout has changes in no commit' });
+      const save = await app.inject({
+        method: 'POST',
+        url: '/api/notes/roam-source-1/save',
+        payload: { text: SOURCE_TEXT, baseRev: rev },
+      });
+      // Unknown to the empty index: no write either way.
+      expect(save.statusCode).toBe(404);
+      const second = await create({ kind: 'note', title: 'Seed Tray' });
+      expect(second.statusCode).toBe(503);
+      expect(second.json()).toMatchObject({ error: 'blocked' });
+      await expect(repo.save(SOURCE, SOURCE_TEXT, { baseRev: rev })).rejects.toThrow(
+        'changes in no commit',
+      );
+      const sync = await app.inject({ method: 'POST', url: '/api/sync' });
+      expect(sync.statusCode).toBe(502);
+      expect(sync.json()).toMatchObject({ status: 'not-synced' });
+      expect(readFileSync(otherFile, 'utf8')).toBe(extra);
+      expect(await status()).toBe(before);
+      expect(await remoteHead(r)).toBe(rev);
+      fts.close();
+    });
+  });
+
+  it('a startup failure never exits: the server serves with /healthz 503', async () => {
+    await start();
     await app.close();
-    const { writeFileSync } = await import('node:fs');
-    writeFileSync(marker(), '{"rev": "not a commit"');
-    await start();
-    expect(repo.catchingUp).toBeNull();
-    expect(existsSync(marker())).toBe(false);
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    try {
+      // Not a clone, not empty: the clone fails, startup goes on.
+      const dir = join(r.root, 'not-a-clone');
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'stray.txt'), 'x');
+      repo = new NotesRepo({ dir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
+      index = new ServedIndex(dir);
+      const log: string[] = [];
+      await startup(repo, index, (m) => log.push(m));
+      expect(log.some((l) => l.startsWith('clone or pull failed'))).toBe(true);
+      const onFatal = vi.fn();
+      app = buildApp({ repo, index, writes: WRITES_ON, onFatal });
+      await app.ready();
+      expect((await app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(503);
+      // An unreachable remote on a real clone: the same.
+      await app.close();
+      await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+      await restart();
+      expect(index.rev).toBe(await repo.head());
+      expect(repo.halted).toBe(false);
+      expect(onFatal).not.toHaveBeenCalled();
+      expect(exit).not.toHaveBeenCalled();
+    } finally {
+      exit.mockRestore();
+    }
   });
 });

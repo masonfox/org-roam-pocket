@@ -101,7 +101,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 14. Batch 14: deployment
 
-- [ ] 14.1 Reference compose file (no published port, tunnel network), `.env.example` final, README deployment section. Verify: `docker compose config` passes; no real remote or key in files.
+- [ ] 14.1 Reference compose file (no published port, tunnel network, `restart: unless-stopped`: the server exits 1 on purpose after a create it cannot apply locally, batch 8 review round 7), `.env.example` final, README deployment section. Verify: `docker compose config` passes; no real remote or key in files.
 - [ ] 14.2 Image publication on `main` to the registry with SHA and `latest` tags. Verify: workflow run URL and the pulled image's file listing.
 - [ ] 14.3 Hand off to ops: Dockge stack, Cloudflare Access application, blind deploy-key check (outside this repo). Verify: ops card id recorded in the PR.
 

@@ -45,13 +45,11 @@ const EditorScreen = lazy(() => import('../editor/EditorScreen'));
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
 /**
- * The server is still catching up with a confirmed create (review round 6,
- * open item 28): the note just created, or another one it changed.
+ * The note was just created (201) but the server is restarting to take it
+ * (503 restarting, or no answer meanwhile): review round 7, open item 28.
  */
-export const NOTE_CREATED_CATCHING_UP =
-  'The note was created. It opens here once the server has caught up.';
-export const NOTE_CATCHING_UP =
-  'This note changed just now. It opens here once the server has caught up.';
+export const NOTE_CREATED_RECONNECTING =
+  'The note was created. The app is reconnecting to the server.';
 
 interface NoteScreenProps {
   id: string;
@@ -314,20 +312,22 @@ export function NoteScreen({
   }
   if (!note || !doc) {
     const err = noteLoad.error;
-    const catchingUp = err instanceof ApiError && err.status === 503 && err.code === 'catching-up';
+    const restarting = err instanceof ApiError && err.status === 503 && err.code === 'restarting';
+    // Just created: anything but a 404 is the server restarting (or its
+    // proxy meanwhile), never an editor on missing text.
+    const reconnecting =
+      justCreated && !(err instanceof ApiError && err.status >= 400 && err.status < 500);
     return (
       <EmptyState
         message={
-          catchingUp
-            ? justCreated
-              ? NOTE_CREATED_CATCHING_UP
-              : NOTE_CATCHING_UP
+          reconnecting
+            ? NOTE_CREATED_RECONNECTING
             : err instanceof ApiError && err.status === 404
               ? NOTE_NOT_FOUND
               : 'Could not load this note.'
         }
         detail={
-          catchingUp
+          reconnecting || restarting
             ? 'Try again in a moment.'
             : online
               ? 'Check the connection and try again.'

@@ -1,18 +1,31 @@
 /**
  * HTTP API (task 2.5).
  *
- *   GET  /healthz              200 when the clone is readable and indexed (last pull, unpushed count), else 503
+ *   GET  /healthz              200 when the clone is readable, matches its HEAD and is indexed
+ *                              (last pull, unpushed count), else 503
  *   GET  /api/index            index snapshot (nodes with type, links) and the commit it was built from
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks; 503
- *                              { error: 'catching-up' } while the server cannot serve it from a
- *                              HEAD that has every confirmed create (review round 6, see below)
+ *                              { error: 'stale' } when the last index refresh failed and the
+ *                              note is missing or changed since the index's commit
  *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
  *   POST /api/notes            { kind, title, now, device?, roam? } -> create a note (task 8.3), see below
  *   POST /api/sync             pull (and push anything unpushed), then rebuild the index
  *   GET  /api/search?q=&offset=&limit=   full-text search (task 5.2), see below
  *
- * The index is rebuilt after every pull and every write. Responses never carry
- * raw git output, the remote URL or anything about the deploy key.
+ * The index is rebuilt after every pull and every write, only from a work tree
+ * that matches HEAD (NotesRepo.settleWorktreeHeld). Responses never carry raw
+ * git output, the remote URL or anything about the deploy key.
+ *
+ * Restart (review round 7): when a confirmed create cannot be fast-forwarded
+ * into the clone, the repo stops. From then on every request but that
+ * create's answer (201, the remote has it) gets 503 { error: 'restarting',
+ * message }, no git or index work starts, and `onFatal` runs once the 201 is
+ * flushed: the container exits non-zero and its restart policy starts it
+ * again, whose startup pull (startup()) takes the create.
+ *
+ * A checkout with changes no commit has (an interrupted git operation, kept
+ * byte for byte) is never indexed: /healthz 503, saves, creates and syncs
+ * refused (503 { error: 'blocked' }; a sync 502 not-synced) until a person fixes it.
  *
  * GET /api/search (task 5.2) searches note text with SQLite FTS5 (search/store.ts),
  * rebuilt with the index from the same file texts, so its `rev` equals `/api/index` rev.
@@ -44,10 +57,7 @@
  *   201 { status: 'created', id, title, path, rev }: written and pushed. A create is
  *       never left unpushed: every 4xx, 502, 503 and the 500 `not-created` wrote nothing.
  *       The clone is brought to `rev` before the answer (a local fast-forward). When it
- *       cannot be, the repo is marked catching up: saves, creates and syncs answer busy /
- *       not-synced, and reads of the new note or the rewritten source answer 503
- *       catching-up, each retrying the catch-up first, until the clone has it. The index
- *       is only ever built from the clone's HEAD.
+ *       cannot be, the server answers 201 and restarts (see Restart above).
  *   409 { error: 'exists', path, existing: { id, title, path } | null }: nothing written
  *       (checked after pulling the latest remote, file names compared ignoring case).
  *   409 { error: 'ignored', path, message }: the repository's ignore rules exclude the file name;
@@ -61,8 +71,8 @@
  *       connection, an unexpected exit, a thrown subprocess) and the remote was not shown to
  *       have the create: it may be there, and the next sync brings it if so. Never on the local
  *       branch before then. Any other 5xx (an unexpected error) is just as unsure to the client.
- *   503 { error: 'busy', message }: every push was rejected (the remote kept changing), or the
- *       clone is still catching up with an earlier create; nothing written.
+ *   503 { error: 'busy', message }: every push was rejected (the remote kept changing); nothing
+ *       written.
  *   400 invalid kind, title (message says why) or time; 403 writes disabled; 404 unknown source.
  */
 import { randomUUID } from 'node:crypto';
@@ -78,12 +88,14 @@ import {
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { WriteAccess } from './config';
 import {
-  CatchingUpError,
+  CAUSE_MESSAGES,
   CreateNotSentError,
   GitError,
   NotesRepo,
   PathError,
+  RestartingError,
   SaveError,
+  WorktreeBlockedError,
   type CreateAlso,
   type CreateResult,
 } from './git/repo';
@@ -95,6 +107,12 @@ export interface AppDeps {
   index: ServedIndex;
   writes: WriteAccess;
   logger?: FastifyServerOptions['logger'];
+  /**
+   * Called once, after a create's answer is flushed, when the repo stopped
+   * (a confirmed create the clone could not take). main.ts exits non-zero;
+   * review mode rebuilds the API from disk as a restart would.
+   */
+  onFatal?: () => void;
 }
 
 const ID_PARAM = {
@@ -168,13 +186,13 @@ async function cloneReadable(repo: NotesRepo): Promise<boolean> {
  * Rebuilds the index from the clone's current commit, only when HEAD moved
  * since the last build, the last one failed, or with `force` (as at
  * startup). Runs on the repo's git queue, so the work tree read matches the
- * commit it is labeled with. A confirmed create the clone lacks is caught up
- * first; the index is only ever built from the real HEAD (review round 6).
+ * commit it is labeled with, and only from a work tree that matches HEAD
+ * (review round 7): otherwise it throws WorktreeBlockedError, building nothing.
  */
 export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false): Promise<void> {
   return repo.exclusive(async () => {
     try {
-      await repo.catchUpHeld();
+      if (!(await repo.settleWorktreeHeld())) throw new WorktreeBlockedError();
       const head = await repo.head(); // unqueued read: we already hold the queue
       if (force || index.stale || head !== index.rev) index.rebuild(head);
     } catch (err) {
@@ -185,23 +203,52 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
 }
 
 /**
- * True when note `id` cannot be served as it is in the clone's HEAD with
- * every confirmed create: the clone is catching up and the note is missing
- * or one the create wrote, or the last refresh failed and the note is
- * missing or changed since the index's commit.
+ * The startup path (main.ts, a review-mode restart, the restart tests):
+ * clone on first start, pull and push anything unpushed, then build the
+ * index. Never throws: a failure leaves /healthz at 503 and the server
+ * serving what it can (never an exit, so a broken remote cannot crash-loop).
+ */
+export async function startup(
+  repo: NotesRepo,
+  index: ServedIndex,
+  log: (msg: string) => void,
+): Promise<void> {
+  try {
+    await repo.ensureClone();
+    const res = await repo.sync();
+    log(`pull: ${res.status === 'not-synced' ? res.message : res.status}`);
+  } catch (err) {
+    const cause = err instanceof GitError ? err.failure : 'unknown';
+    log(`clone or pull failed: ${CAUSE_MESSAGES[cause]}`);
+  }
+  if (!repo.cloned) return;
+  try {
+    await refreshIndex(repo, index, true);
+  } catch (err) {
+    log(
+      err instanceof WorktreeBlockedError
+        ? 'index not built: the notes checkout has changes in no commit (kept as they are)'
+        : 'index build failed: the notes checkout is not readable',
+    );
+  }
+}
+
+/**
+ * True when the last refresh failed and note `id` is missing from the
+ * index, or may differ in HEAD from the index's commit (either read failing
+ * counts as different: review round 7, correctness-5).
  */
 async function notServable(repo: NotesRepo, index: ServedIndex, id: string): Promise<boolean> {
-  const node = index.node(id);
-  const lag = repo.catchingUp;
-  if (lag && (!node || lag.paths.includes(node.file))) return true;
   if (!index.stale) return false;
+  const node = index.node(id);
   const rev = index.rev;
   if (!node || rev === null) return true;
   try {
     const head = await repo.head();
-    return (
-      head !== rev && (await repo.readAt(head, node.file)) !== (await repo.readAt(rev, node.file))
-    );
+    if (head === rev) return false;
+    const now = await repo.readAt(head, node.file);
+    const then = await repo.readAt(rev, node.file);
+    return now === null || then === null || now !== then;
   } catch {
     return true;
   }
@@ -239,13 +286,16 @@ export const CREATE_BUSY =
 export const CREATE_UNCERTAIN =
   'Could not confirm whether the note was created. If it was, it appears after the next sync.';
 
-/** A read while the server catches up with a confirmed create, or after a failed refresh. */
-export const NOTE_CATCHING_UP =
-  'The server is still catching up with a recent change. Try again in a moment.';
+/** A read after a failed index refresh, of a note the index may have stale. */
+export const NOTE_STALE =
+  'The server could not update its index after a recent change. Try again in a moment.';
 
-/** A save or create refused while the clone lacks a confirmed create: nothing written. */
-export const WRITE_CATCHING_UP =
-  'The server is still catching up with a note just created. Nothing was saved or created. Try again.';
+/** Every request once the repo stopped, until the process restarts (review round 7). */
+export const RESTARTING = 'The server is restarting. Try again in a moment.';
+
+/** A save or create refused while the checkout has changes in no commit. */
+export const WRITE_BLOCKED =
+  'The notes checkout on the server has changes that are in no commit. Nothing was saved or created.';
 
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
@@ -259,6 +309,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     disableRequestLogging: false,
   });
 
+  // Once the repo stopped, nothing but the create's own answer is served.
+  app.addHook('onRequest', async (_req, reply) => {
+    if (repo.halted) return reply.code(503).send({ error: 'restarting', message: RESTARTING });
+  });
+  let fatalArmed = false;
+  /** Runs onFatal once, after `reply` is flushed (or its connection closed). */
+  const fatalAfter = (raw: { once(e: string, f: () => void): unknown }) => {
+    if (fatalArmed) return;
+    fatalArmed = true;
+    let done = false;
+    const fire = () => {
+      if (done) return;
+      done = true;
+      deps.onFatal?.();
+    };
+    raw.once('finish', fire);
+    raw.once('close', fire);
+  };
+
   app.get('/healthz', async (_req, reply) => {
     const writesInfo = writes.enabled
       ? { enabled: true }
@@ -267,6 +336,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return reply
         .code(503)
         .send({ ok: false, error: 'notes clone not readable', writes: writesInfo });
+    }
+    if (repo.worktreeBlocked) {
+      return reply
+        .code(503)
+        .send({ ok: false, error: 'notes checkout has changes in no commit', writes: writesInfo });
     }
     if (index.rev === null) {
       // The startup index build failed: the app would serve an empty index.
@@ -286,8 +360,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   app.get('/api/index', async (req) => {
-    // A confirmed create the clone lacks, or a failed refresh: retried first.
-    if (index.stale || repo.catchingUp) await refreshQuietly(repo, index, req.log);
+    // A failed refresh: retried first.
+    if (index.stale) await refreshQuietly(repo, index, req.log);
     return index.snapshot();
   });
 
@@ -297,12 +371,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     '/api/notes/:id',
     { schema: { params: ID_PARAM } },
     async (req, reply) => {
-      // Never stale text or a 404 for a confirmed create: retry the catch-up
-      // and the refresh, else a temporary error (review round 6).
+      // Never stale text after a failed refresh: retry it, else a temporary error.
       if (await notServable(repo, index, req.params.id)) {
         await refreshQuietly(repo, index, req.log);
         if (await notServable(repo, index, req.params.id)) {
-          return reply.code(503).send({ error: 'catching-up', message: NOTE_CATCHING_UP });
+          return reply.code(503).send({ error: 'stale', message: NOTE_STALE });
         }
       }
       // Take rev and backlinks before awaiting, so a concurrent rebuild cannot mix commits.
@@ -337,8 +410,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         if (err instanceof SaveError || err instanceof PathError) {
           return reply.code(400).send({ error: err.message });
         }
-        if (err instanceof CatchingUpError) {
-          return reply.code(503).send({ error: 'busy', message: WRITE_CATCHING_UP });
+        if (err instanceof WorktreeBlockedError) {
+          return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
         }
         throw err;
       }
@@ -379,7 +452,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         try {
           res = await repo.create(note.path, note.text, { device, ...(also ? { also } : {}) });
         } finally {
-          await refreshQuietly(repo, index, req.log);
+          // Stopped: no more index work; the process exits once this answer is out.
+          if (repo.halted) fatalAfter(reply.raw);
+          else await refreshQuietly(repo, index, req.log);
         }
         const created = { id, title: note.title, path: note.path };
         // Conflicts the create's pulls recorded for earlier saves, on every answer.
@@ -428,8 +503,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         if (err instanceof SaveError || err instanceof PathError) {
           return reply.code(400).send({ error: err.message });
         }
-        if (err instanceof CatchingUpError) {
-          return reply.code(503).send({ error: 'busy', message: WRITE_CATCHING_UP });
+        if (err instanceof WorktreeBlockedError) {
+          return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
         }
         if (err instanceof CreateNotSentError) {
           req.log.error({ err: logSafe(err.cause) }, 'create failed before sending');
@@ -453,7 +528,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       }
     }
     const res = await repo.sync();
-    await refreshIndex(repo, index);
+    // A blocked checkout: the sync result says so (not-synced), nothing indexed.
+    await refreshIndex(repo, index).catch((err: unknown) => {
+      if (!(err instanceof WorktreeBlockedError)) throw err;
+    });
     if (res.status === 'conflict') return reply.code(409).send(res);
     if (res.status === 'not-synced') return reply.code(502).send(res);
     return res;
@@ -462,6 +540,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Fixed text for unexpected errors: git or fs messages can carry paths.
   app.setErrorHandler((err: { statusCode?: number; validation?: unknown }, req, reply) => {
     if (err.validation) return reply.code(400).send({ error: 'invalid request' });
+    if (err instanceof RestartingError) {
+      return reply.code(503).send({ error: 'restarting', message: RESTARTING });
+    }
+    if (err instanceof WorktreeBlockedError) {
+      return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
+    }
     req.log.error({ err: { name: (err as Error).name } }, 'request failed');
     return reply.code(err.statusCode && err.statusCode < 500 ? err.statusCode : 500).send({
       error: 'internal error',

@@ -18,7 +18,9 @@ import {
 import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { GitResult } from '../../api/src/git/exec';
+import type { NotesRepo } from '../../api/src/git/repo';
 import { runGit } from '../../api/src/git/exec';
 import { makeRemote } from '../../api/test/bare-remote';
 import {
@@ -326,6 +328,56 @@ it('temp root deleted on stop', async () => {
   await s.stop();
   expect(existsSync(s.paths.root)).toBe(false);
   await s.stop(); // twice is harmless
+});
+
+it('the API stops after a create it cannot fast-forward to, and comes back on the same port (review round 7)', async () => {
+  const repos: NotesRepo[] = [];
+  const s = await startFixtureServer({
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+    onRepo: (repo) => repos.push(repo),
+  });
+  try {
+    expect(repos).toHaveLength(1);
+    // The first API's local fast-forwards after the push fail (index.lock held).
+    const target = repos[0] as unknown as {
+      git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+    };
+    const real = target.git.bind(repos[0]);
+    let pushed = false;
+    vi.spyOn(target, 'git').mockImplementation((args, ...rest) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) {
+        return Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: index.lock (test)' });
+      }
+      return real(args, ...rest);
+    });
+    const res = await fetch(`${s.webUrl}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'Sample Cold Frame', now: '2026-12-16T09:00' }),
+    });
+    expect(res.status).toBe(201);
+    const { id, path, rev } = (await res.json()) as { id: string; path: string; rev: string };
+    expect(repos[0]!.halted).toBe(true);
+    await s.restarted();
+    expect(repos).toHaveLength(2);
+    // The same port, a new API from the clone on disk, the create pulled in.
+    const note = await fetch(`${s.webUrl}/api/notes/${id}`);
+    expect(note.status).toBe(200);
+    const body = (await note.json()) as { rev: string; text: string };
+    expect(body.rev).toBe(rev);
+    const blob = await runGit(['cat-file', 'blob', `main:${path}`], { cwd: s.paths.bare });
+    expect(body.text).toBe(blob.stdout);
+    expect((await fetch(`${s.apiUrl}/healthz`)).status).toBe(200);
+    // Still only the temporary bare remote.
+    expect(await git(s.paths.bare, ['rev-parse', 'refs/heads/main'])).toBe(rev);
+    const origin = await git(s.paths.appDir, ['remote', 'get-url', 'origin']);
+    expect(realpathSync.native(origin)).toBe(realpathSync.native(s.paths.bare));
+  } finally {
+    await s.stop();
+  }
 });
 
 describe('temp root registration during construction', () => {
