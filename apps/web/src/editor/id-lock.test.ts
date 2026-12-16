@@ -355,6 +355,61 @@ describe('ID lock', () => {
     }
   });
 
+  it('decision 22: a heading drawer stays with its own heading', () => {
+    const drawer = `:PROPERTIES:\n${HID}\n:END:\n`;
+    const two = `* A\n* B\n${drawer}Body.\n`;
+    const one = `* A\n${drawer}Body.\n`;
+    const after = (doc: string, changes: { from: number; to?: number; insert?: string }) => {
+      const v = makeView(doc);
+      v.dispatch({ changes });
+      return text(v);
+    };
+    // Refused: the heading line removed on its own (its drawer would pass to the
+    // heading above), and a heading put between a heading and its drawer.
+    expect(after(two, { from: 4, to: 8 })).toBe(two);
+    expect(after(one, { from: 3, insert: '\n* B' })).toBe(one);
+    expect(after(one, { from: 4, insert: '* B\n' })).toBe(one);
+    // Refused: the heading line joined to the line above.
+    const joined = `* A x\n* B\n${drawer}`;
+    expect(after(joined, { from: 3, to: 8 })).toBe(joined);
+    // Allowed: lines above the heading (Enter at its start, a heading above it),
+    // the line above removed, and the heading's own title, level, keyword,
+    // priority, tags and planning line.
+    const allowed: [string, { from: number; to?: number; insert?: string }][] = [
+      [one, { from: 0, insert: '\n' }],
+      [one, { from: 0, insert: '* Above\n' }],
+      [two, { from: 0, to: 4 }],
+      [`* A\nbody\n* B\n${drawer}`, { from: 0, to: 9 }],
+      [one, { from: 2, to: 3, insert: 'Renamed' }],
+      [one, { from: 0, to: 3, insert: '* C' }],
+      [one, { from: 0, insert: '*' }],
+      [one, { from: 2, insert: 'TODO [#A] ' }],
+      [one, { from: 3, insert: ' :tag:' }],
+      [one, { from: 3, insert: '\nSCHEDULED: <2026-12-16 Wed>' }],
+    ];
+    for (const [doc, changes] of allowed) {
+      const want =
+        doc.slice(0, changes.from) + (changes.insert ?? '') + doc.slice(changes.to ?? changes.from);
+      expect(after(doc, changes)).toBe(want);
+    }
+  });
+
+  it('decision 22: two adjacent changes (heading line, then drawer) do not release the drawer', () => {
+    const doc = '* Old\n:PROPERTIES:\n:ID: old\n:END:\n';
+    const v = makeView(doc);
+    v.dispatch({
+      changes: [
+        { from: 0, to: 6, insert: '* New\n' },
+        { from: 6, to: doc.length, insert: ':PROPERTIES:\n:ID: changed\n:END:\n' },
+      ],
+    });
+    expect(text(v)).toBe('* New\n:PROPERTIES:\n:ID: old\n:END:\n');
+    // The same span as one change removes the heading with its drawer (option B).
+    const w = makeView(doc);
+    w.dispatch({ changes: { from: 0, to: doc.length, insert: 'Gone.\n' } });
+    expect(text(w)).toBe('Gone.\n');
+  });
+
   it('decision 22: a planning line may sit between the heading and its drawer', () => {
     const doc = `* TODO Task\nSCHEDULED: <2026-12-16 Wed>\n:PROPERTIES:\n${HID}\n:END:\nBody.\n`;
     const v = makeView(doc);

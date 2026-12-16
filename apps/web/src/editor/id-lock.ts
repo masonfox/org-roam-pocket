@@ -14,11 +14,13 @@
  *   protected line is protected too, so a deletion that ends at a protected
  *   line cannot glue it to the line above;
  * - after filtering, every locked drawer must still be there, byte for byte,
- *   as the same kind of drawer (the file's, or a heading's: directly under a
- *   heading line, or its planning line); otherwise the whole transaction is
- *   refused (for example text typed in front of a `:PROPERTIES:` line at the
- *   very start of the file, a prose line inserted above the file drawer, a line
- *   inserted between a heading and its drawer, or a heading's stars removed).
+ *   as the same kind of drawer (the file's, or a heading's: directly under its
+ *   own heading line, or that heading's planning line); otherwise the whole
+ *   transaction is refused (for example text typed in front of a
+ *   `:PROPERTIES:` line at the very start of the file, a prose line inserted
+ *   above the file drawer, a line or another heading inserted between a heading
+ *   and its drawer, a heading line removed on its own so its drawer would pass
+ *   to the heading above, or a heading's stars removed).
  *
  * One exception (decision 22, option B): a heading drawer is released when one
  * change removes its whole heading line together with its whole drawer (from
@@ -282,10 +284,26 @@ function flatRanges(blocks: readonly [number, number][]): number[] {
 }
 
 /**
+ * Whether a heading drawer of `after` (`n`) is still under the heading that
+ * owned it in `before` (`d`): the new heading line starts where the old one
+ * maps to (a pure insertion at the old start may go either side of it; a range
+ * replaced around it maps to that range). So a heading line removed on its own
+ * (the drawer would pass to the heading above) or a heading inserted between a
+ * heading and its drawer is refused, while the title, level, TODO keyword,
+ * priority, tags and planning line stay editable (decision 22).
+ */
+function sameHeading(d: LockedDrawer, n: LockedDrawer, changes: ChangeSet): boolean {
+  if (d.owner !== 'heading') return true;
+  const lo = changes.mapPos(d.headingFrom, -1);
+  const hi = changes.mapPos(d.headingFrom, 1);
+  return n.headingFrom >= lo && n.headingFrom <= hi;
+}
+
+/**
  * Whether every drawer of `locked` (drawers of `before`) is still in `after`
  * (`before` changed by `changes`): at its mapped place, the same kind of
- * drawer, with the same locked lines byte for byte. New drawers in `after`
- * (an ID typed or pasted) are fine.
+ * drawer, a heading drawer under its own heading, with the same locked lines
+ * byte for byte. New drawers in `after` (an ID typed or pasted) are fine.
  */
 function sameLock(
   before: Text,
@@ -300,6 +318,7 @@ function sameLock(
     return (
       n !== undefined &&
       n.owner === d.owner &&
+      sameHeading(d, n, changes) &&
       n.lines.length === d.lines.length &&
       n.lines.every((l, i) => {
         const old = d.lines[i] as Locked;
@@ -318,11 +337,12 @@ function sameLock(
 /**
  * The drawers `changes` must keep: all but heading drawers that one change
  * removes whole, from the start of the heading line to the end of the
- * `:END:` line's text (decision 22, option B).
+ * `:END:` line's text (decision 22, option B). Changes are taken one by one:
+ * two adjacent changes (the heading line, then the drawer) do not release it.
  */
 function keptDrawers(drawers: readonly LockedDrawer[], changes: ChangeSet): LockedDrawer[] {
   const removed: [number, number][] = [];
-  changes.iterChangedRanges((fromA, toA) => removed.push([fromA, toA]));
+  changes.iterChangedRanges((fromA, toA) => removed.push([fromA, toA]), true);
   return drawers.filter((d) => {
     if (d.owner !== 'heading') return true;
     const end = (d.lines.at(-1) as Locked).textTo;
