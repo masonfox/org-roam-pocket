@@ -155,7 +155,7 @@ export type SyncResult =
  * `source-changed` and `unreachable`.
  */
 export type CreateResult =
-  | ({ status: 'created'; rev: string; sourceConflictId?: string } & OtherConflicts)
+  | ({ status: 'created'; rev: string } & OtherConflicts)
   | ({ status: 'not-synced'; rev: string; cause: FailureCause; message: string } & OtherConflicts)
   /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
   | { status: 'exists'; path: string }
@@ -482,66 +482,82 @@ export class NotesRepo {
       alsoBase = await this.readAt(also.baseRev, also.path);
       if (alsoBase === null) return { status: 'source-changed' };
     }
-    // Unlike a save, an unreachable remote creates nothing: the duplicate check
-    // must see the latest remote, and a new file is no draft to keep.
-    const fetchError = await this.fetch();
-    if (fetchError) {
-      return { status: 'unreachable', cause: fetchError.cause, message: fetchError.message };
-    }
-    const pulled = (await this.rebaseOntoRemote()).conflicts;
-    this.lastPullAt = this.now();
-    const others: OtherConflicts =
-      pulled.length > 0 ? { otherConflictIds: pulled.map((c) => c.id) } : {};
+    const otherIds: string[] = [];
+    const others = (): OtherConflicts =>
+      otherIds.length > 0 ? { otherConflictIds: otherIds } : {};
+    // A create commit is never replayed file by file: when the push is
+    // rejected it is dropped and the whole create runs again on the new remote
+    // (pull, duplicate check, source merge), so a file or an overlapping source
+    // edit arriving in the race refuses it exactly as before the push.
+    for (let attempt = 0; ; attempt++) {
+      // Unlike a save, an unreachable remote creates nothing: the duplicate
+      // check must see the latest remote, and a new file is no draft to keep.
+      const fetchError = await this.fetch();
+      if (fetchError) {
+        return { status: 'unreachable', cause: fetchError.cause, message: fetchError.message };
+      }
+      // Only earlier unpushed saves are rebased here (the create commit of a
+      // rejected attempt was dropped below); their conflicts are reported.
+      const pulled = (await this.rebaseOntoRemote()).conflicts;
+      this.lastPullAt = this.now();
+      otherIds.push(...pulled.map((c) => c.id));
 
-    const existing = await this.existingAtHead(path);
-    if (existing !== null) return { status: 'exists', path: existing };
+      const existing = await this.existingAtHead(path);
+      if (existing !== null) return { status: 'exists', path: existing };
 
-    const files: { path: string; text: string }[] = [{ path, text }];
-    if (also && alsoBase !== null) {
-      // An unpushed edit to the source that conflicted upstream: refuse.
-      if (pulled.some((c) => c.path === also.path)) return { status: 'source-changed' };
-      const mine = also.edit(alsoBase);
-      const current = await this.readAt('HEAD', also.path);
-      if (mine === null || current === null) return { status: 'source-changed' };
-      const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
-      if (merged === null) return { status: 'source-changed' };
-      if (merged !== current) files.push({ path: also.path, text: merged });
-    }
-    for (const f of files) await this.writeWorktree(f.path, f.text);
-    try {
-      await this.commit(
-        files.map((f) => f.path),
-        opts,
-      );
-    } catch (err) {
-      // Leave no new file behind in the work tree when the commit failed.
-      await rm(join(this.dir, ...path.split('/')), { force: true }).catch(() => undefined);
-      if (files[1]) await this.git(['checkout', '-q', 'HEAD', '--', files[1].path]);
-      throw err;
-    }
+      const files: { path: string; text: string }[] = [{ path, text }];
+      if (also && alsoBase !== null) {
+        // An unpushed edit to the source that conflicted upstream: refuse.
+        if (pulled.some((c) => c.path === also.path)) return { status: 'source-changed' };
+        const mine = also.edit(alsoBase);
+        const current = await this.readAt('HEAD', also.path);
+        if (mine === null || current === null) return { status: 'source-changed' };
+        const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
+        if (merged === null) return { status: 'source-changed' };
+        if (merged !== current) files.push({ path: also.path, text: merged });
+      }
+      const before = await this.head();
+      try {
+        for (const f of files) await this.writeWorktree(f.path, f.text);
+        await this.commit(
+          files.map((f) => f.path),
+          opts,
+        );
+      } catch (err) {
+        // Leave nothing behind in the work tree: a new file left there would
+        // refuse this title for ever, and a half-written source must go back.
+        await rm(join(this.dir, ...path.split('/')), { force: true }).catch(() => undefined);
+        if (files[1]) {
+          await this.git(['checkout', '-q', 'HEAD', '--', files[1].path]).catch(() => undefined);
+        }
+        throw err;
+      }
 
-    const pushed = await this.pushWithRetries();
-    // The remote created the same file between the pull and the push: the
-    // rebase captured ours as a conflict and the branch holds theirs.
-    if (pushed.conflicts.some((c) => c.path === path)) {
-      return { status: 'exists', path: (await this.existingAtHead(path)) ?? path };
+      await this.hooks.beforePush?.(attempt);
+      const r = await this.push();
+      if (r.code === 0) {
+        this.lastPushAt = this.now();
+        this.lastError = null;
+        return { status: 'created', rev: await this.head(), ...others() };
+      }
+      const output = `${r.stdout}\n${r.stderr}`;
+      if (!isRetryablePushFailure(output) || attempt >= this.pushRetries) {
+        // As a save: the commit stays local (Not synced) and is pushed by a
+        // later sync or save. That pull rebases it like any local commit: a
+        // file or an overlapping source change arriving meanwhile is captured
+        // as a conflict, never joined.
+        const error = this.fail(classifyFailure(output));
+        return {
+          status: 'not-synced',
+          rev: await this.head(),
+          cause: error.cause,
+          message: error.message,
+          ...others(),
+        };
+      }
+      // Drop the create commit (new file and source edit alike) and start over.
+      await this.gitOk(['reset', '--keep', before]);
     }
-    const source = also ? pushed.conflicts.find((c) => c.path === also.path) : undefined;
-    if (pushed.error) {
-      return {
-        status: 'not-synced',
-        rev: await this.head(),
-        cause: pushed.error.cause,
-        message: pushed.error.message,
-        ...others,
-      };
-    }
-    return {
-      status: 'created',
-      rev: await this.head(),
-      ...(source ? { sourceConflictId: source.id } : {}),
-      ...others,
-    };
   }
 
   /**

@@ -16,7 +16,7 @@ import {
 } from '@org-roam-pocket/org';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WriteAccess } from '../src/config';
-import { NotesRepo, type NotesRepoOptions } from '../src/git/repo';
+import { MemoryConflictSink, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { buildApp, refreshIndex } from '../src/server';
 import {
@@ -417,5 +417,110 @@ describe('POST /api/notes with roam (task 8.4)', () => {
     });
     expect(unknownRev.statusCode).toBe(400);
     expect(await remoteHead(r)).toBe(baseRev);
+  });
+});
+
+describe('a push race re-runs the whole create, never a file-by-file replay (review A)', () => {
+  const RAW = '[[roam:Worm Bin]]';
+  /** The source committed by Emacs and pulled; `race` runs before the first push only. */
+  async function racing(race: () => Promise<string>) {
+    const sink = new MemoryConflictSink();
+    let competing = '';
+    await start({
+      conflicts: sink,
+      hooks: {
+        beforePush: async (attempt) => {
+          if (attempt === 0) competing = await race();
+        },
+      },
+    });
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const baseRev = await repo.head();
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: RAW },
+    });
+    return { res, sink, competing: () => competing };
+  }
+
+  async function nothingLeft(sink: MemoryConflictSink, head: string) {
+    expect(await remoteHead(r)).toBe(head);
+    expect(await repo.head()).toBe(head);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+    expect(sink.items).toEqual([]);
+    // The source is untouched: no dangling [[id:<new>]] link anywhere.
+    expect(await repo.readAt(head, SOURCE)).toBe(SOURCE_TEXT);
+  }
+
+  it('roam create, the remote creates the same file (another ID) in the race: 409, source unchanged', async () => {
+    const { res, sink, competing } = await racing(() =>
+      r.emacs.commit('permanent/worm_bin.org', '#+title: Worm Bin\n'),
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'exists', path: 'permanent/worm_bin.org' });
+    await nothingLeft(sink, competing());
+  });
+
+  it('the same with a case variant of the file name arriving in the race', async () => {
+    const { res, sink, competing } = await racing(() =>
+      r.emacs.commit('permanent/Worm_Bin.org', '#+title: Worm Bin\n'),
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'exists', path: 'permanent/Worm_Bin.org' });
+    await nothingLeft(sink, competing());
+  });
+
+  it('roam create, an overlapping change to the source in the race: refused, nothing written', async () => {
+    const { res, sink, competing } = await racing(() =>
+      r.emacs.commit(
+        SOURCE,
+        SOURCE_TEXT.replace('Second [[roam:Worm Bin]] there.', 'Second [[roam:Worm Bin]] moved.'),
+      ),
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'source-changed' });
+    const head = competing();
+    expect(await remoteHead(r)).toBe(head);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+    expect(sink.items).toEqual([]);
+    expect(await repo.readAt('HEAD', 'permanent/worm_bin.org')).toBeNull();
+  });
+
+  it('roam create racing a non-overlapping source change: created on top, one commit, merged', async () => {
+    const theirs = SOURCE_TEXT.replace('A line Emacs may change.', 'A line Emacs changed.');
+    const { res, sink, competing } = await racing(() => r.emacs.commit(SOURCE, theirs));
+    expect(res.statusCode).toBe(201);
+    const { id } = res.json();
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).parents).toEqual([competing()]);
+    expect(await filesOf(head)).toEqual(['permanent/roam_source.org', 'permanent/worm_bin.org']);
+    expect(await repo.readAt(head, SOURCE)).toBe(
+      theirs.replace('Second [[roam:Worm Bin]]', `Second [[id:${id}][Worm Bin]]`),
+    );
+    expect(sink.items).toEqual([]);
+  });
+
+  it('plain create racing the same file: 409 with no conflict record', async () => {
+    const sink = new MemoryConflictSink();
+    let competing = '';
+    await start({
+      conflicts: sink,
+      hooks: {
+        beforePush: async (attempt) => {
+          if (attempt === 0)
+            competing = await r.emacs.commit('permanent/garden_plan.org', '#+title: Theirs\n');
+        },
+      },
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(409);
+    expect(await remoteHead(r)).toBe(competing);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(sink.items).toEqual([]);
   });
 });
