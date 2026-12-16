@@ -24,7 +24,7 @@ import type { SheetAnchor } from '../components/Sheet';
 import { Toast } from '../components/Toast';
 import type { Viewed } from '../read/recent';
 import { relativeTime } from '../search/relative-time';
-import { isActionable, type StatusUpdate, type SyncStatus } from '../sync/status';
+import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { Outline } from '../read/Sections';
 import { ACCESSORY_BAR_HEIGHT, AccessoryBar, useBarBottom, useKeyboardOpen } from './AccessoryBar';
 import { addTag, runAction, runTransform, type ActionId } from './commands';
@@ -280,17 +280,14 @@ export default function EditorScreen({
 
   // The status as this editor opens; later changes are reported by the save
   // flow itself, also once the editor is gone (a save started by Back, C21).
-  // An editor with nothing of its own to report (Saved) leaves an actionable
-  // status the shell shows alone: Not synced or Conflict from another write
-  // (a just-created note not pushed yet, say) is still true.
+  // An editor with nothing of its own to report (Saved) writes nothing, so
+  // whatever else the shell shows stays (open items 21 and 24): a Conflict
+  // or Not synced from another write is still true, a queued count is still
+  // queued, another writer's Saving (a save started by Back, C21) ends with
+  // that save's own result, and a running create keeps its claim.
   useEffect(() => {
     const now = flowRef.current.current();
-    onStatus?.(
-      now.status.kind === 'saved'
-        ? (current) => (isActionable(current) ? current : now.status)
-        : now.status,
-      now.message,
-    );
+    if (now.status.kind !== 'saved') onStatus?.(now.status, now.message);
   }, [onStatus]);
 
   // The restored draft is decided by the note screen (against the server's
