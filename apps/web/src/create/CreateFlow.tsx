@@ -22,7 +22,7 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
 import { ListRow, RowList } from '../components/ListRow';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
-import type { SyncStatus } from '../sync/status';
+import type { StatusUpdate } from '../sync/status';
 import { useWallClock } from './clock';
 import { useCreateNote, type Created } from './useCreateNote';
 
@@ -81,7 +81,7 @@ export interface TitleStepProps {
   kind: TemplateKind;
   initialTitle?: string;
   online: boolean;
-  onStatus?: ((s: SyncStatus) => void) | undefined;
+  onStatus?: ((s: StatusUpdate) => void) | undefined;
   onCreated: (note: Created) => void;
   /** Open the note that already has the file name. */
   onOpenExisting: (id: string) => void;

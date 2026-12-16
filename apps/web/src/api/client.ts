@@ -145,7 +145,16 @@ export interface ExistingNote {
  * reached; other refusals with the server's message; no response is `offline`.
  */
 export type CreateResult =
-  | { kind: 'created'; id: string; title: string; path: string; rev: string; notSynced?: string }
+  | {
+      kind: 'created';
+      id: string;
+      title: string;
+      path: string;
+      rev: string;
+      notSynced?: string;
+      /** Conflicts the create's pull recorded for earlier saves (as a save reports them). */
+      otherConflictIds?: string[];
+    }
   | ({ kind: 'exists' } & ExistingNote)
   | { kind: 'source-changed' }
   | { kind: 'unreachable'; message: string }
@@ -215,6 +224,7 @@ export async function readCreateResponse(res: Response): Promise<CreateResult> {
   const path = str(body?.path);
   const rev = str(body?.rev);
   if ((res.status === 201 || res.status === 202) && id && title && path && rev) {
+    const others = strings(body?.otherConflictIds);
     return {
       kind: 'created',
       id,
@@ -224,6 +234,7 @@ export async function readCreateResponse(res: Response): Promise<CreateResult> {
       ...(res.status === 202
         ? { notSynced: str(body?.message) ?? 'Created on the server but not pushed yet.' }
         : {}),
+      ...(others ? { otherConflictIds: others } : {}),
     };
   }
   if (res.status === 409 && body?.error === 'exists' && path) {

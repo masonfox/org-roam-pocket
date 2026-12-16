@@ -16,7 +16,7 @@ import {
 import { NoteScreen } from '../read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
-import type { SyncStatus } from '../sync/status';
+import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { AppShell } from './AppShell';
 import { goBack, hasInAppBack } from './history';
 import {
@@ -42,7 +42,7 @@ interface Screens {
   tags: readonly string[];
   viewed: readonly Viewed[];
   status: SyncStatus;
-  onStatus: (s: SyncStatus) => void;
+  onStatus: (s: StatusUpdate) => void;
   openNote: (id: string, heading?: number) => void;
   openFromFind: (id: string, heading?: number) => void;
   focusNote: string | null;
@@ -135,7 +135,7 @@ export function AppFrame() {
   const at = useAppLocation();
   // Driven by the editor's save flow (batch 6) until the sync state machine lands (batch 10).
   const [status, setStatus] = useState<SyncStatus>({ kind: 'saved' });
-  const onStatus = useCallback((s: SyncStatus) => setStatus(s), []);
+  const onStatus = useCallback((s: StatusUpdate) => setStatus(s), []);
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
   const indexLoad = useQuery(indexQuery(api));

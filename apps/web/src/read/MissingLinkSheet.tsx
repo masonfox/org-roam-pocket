@@ -5,7 +5,7 @@ import { Button } from '../components/Button';
 import { Sheet } from '../components/Sheet';
 import { CreateFlow } from '../create/CreateFlow';
 import { useCreateNote, type Created } from '../create/useCreateNote';
-import type { SyncStatus } from '../sync/status';
+import type { StatusUpdate } from '../sync/status';
 
 /** Spec wording when the device is offline (read-view "Missing roam link", "Offline"). */
 export const CREATE_OFFLINE = 'Creating notes needs a connection';
@@ -26,7 +26,7 @@ interface MissingLinkSheetProps {
   api: NotesApi;
   /** The note holding the link, at the revision its shown text came from; null while saving. */
   source: { id: string; rev: string } | null;
-  onStatus?: ((s: SyncStatus) => void) | undefined;
+  onStatus?: ((s: StatusUpdate) => void) | undefined;
   /** The note exists and the link was rewritten: open the new note. */
   onCreated: (note: Created) => void;
   /** Open an existing note (the one that already has the file name). */

@@ -3,7 +3,7 @@ import type { NotesApi } from '../../api/client';
 import { useOnline } from '../../api/useOnline';
 import { TemplateCards, TitleStep } from '../../create/CreateFlow';
 import type { Created } from '../../create/useCreateNote';
-import type { SyncStatus } from '../../sync/status';
+import type { StatusUpdate } from '../../sync/status';
 
 /**
  * New (task 8.2): the four template cards and the journal shortcut
@@ -23,7 +23,7 @@ interface NewTitleScreenProps {
   api: NotesApi;
   kind: TemplateKind;
   title: string;
-  onStatus: (s: SyncStatus) => void;
+  onStatus: (s: StatusUpdate) => void;
   onCreated: (note: Created) => void;
   onOpenExisting: (id: string) => void;
   onBack: () => void;

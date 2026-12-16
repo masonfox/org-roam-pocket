@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CreateRequest, ExistingNote, NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
-import type { SyncStatus } from '../sync/status';
+import type { StatusUpdate, SyncStatus } from '../sync/status';
 
 /** Spec sentence wherever creating is offline (read-view, link-picker, note-creation). */
 export { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
@@ -44,11 +44,16 @@ export interface CreateInput {
 
 /**
  * Sends one creation at a time. `onCreated` runs once the note exists; the
- * shell's status shows Saving, then Saved (or Not synced).
+ * shell's status shows Saving, then Saved (or Not synced, or Conflict when the
+ * create's pull recorded conflicts for earlier saves).
+ *
+ * The status is the whole app's: a create that wrote nothing puts back the
+ * status it replaced, and a status someone else set while it ran (the editor's
+ * own Saving, say) is left alone unless the create has worse news.
  */
 export function useCreateNote(
   api: NotesApi,
-  onStatus: ((s: SyncStatus) => void) | undefined,
+  onStatus: ((s: StatusUpdate) => void) | undefined,
   onCreated: (note: Created) => void,
 ) {
   const queryClient = useQueryClient();
@@ -67,7 +72,13 @@ export function useCreateNote(
       if (busy.current) return;
       busy.current = true;
       setState({ kind: 'pending' });
-      onStatus?.({ kind: 'saving' });
+      // This exact object marks the status as the create's own.
+      const mine: SyncStatus = { kind: 'saving' };
+      let before: SyncStatus = { kind: 'saved' };
+      onStatus?.((current) => {
+        before = current;
+        return mine;
+      });
       const res = await api.createNote({
         kind: input.kind,
         title: input.title,
@@ -77,7 +88,12 @@ export function useCreateNote(
       });
       busy.current = false;
       if (res.kind === 'created') {
-        onStatus?.(res.notSynced ? { kind: 'not-synced' } : { kind: 'saved' });
+        const after: SyncStatus = res.otherConflictIds?.length
+          ? { kind: 'conflict' }
+          : res.notSynced
+            ? { kind: 'not-synced' }
+            : { kind: 'saved' };
+        onStatus?.((current) => (current === mine || after.kind !== 'saved' ? after : current));
         // The index changed: refetch it (a request of its own, after the write).
         void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
         if (alive.current) setState({ kind: 'idle' });
@@ -89,8 +105,8 @@ export function useCreateNote(
         });
         return;
       }
-      // Nothing was written.
-      onStatus?.({ kind: 'saved' });
+      // Nothing was written: put back what the create replaced, if still shown.
+      onStatus?.((current) => (current === mine ? before : current));
       if (!alive.current) return;
       switch (res.kind) {
         case 'exists':
