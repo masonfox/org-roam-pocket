@@ -39,5 +39,8 @@ VOLUME ["/data"]
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
   CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
+# Run with a restart policy (--restart unless-stopped): the server exits 1 on
+# purpose when a note it created on the remote cannot be applied to its checkout,
+# and the startup pull of the restarted container takes it (batch 8, review round 7).
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "/app/server.mjs"]

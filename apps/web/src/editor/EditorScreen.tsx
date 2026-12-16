@@ -24,7 +24,7 @@ import type { SheetAnchor } from '../components/Sheet';
 import { Toast } from '../components/Toast';
 import type { Viewed } from '../read/recent';
 import { relativeTime } from '../search/relative-time';
-import type { SyncStatus } from '../sync/status';
+import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { Outline } from '../read/Sections';
 import { ACCESSORY_BAR_HEIGHT, AccessoryBar, useBarBottom, useKeyboardOpen } from './AccessoryBar';
 import { addTag, runAction, runTransform, type ActionId } from './commands';
@@ -104,7 +104,7 @@ export interface EditorScreenProps {
    * `saved` settles once the save started on the way out has finished.
    */
   onExit: (text: string, saved: Promise<void>) => void;
-  onStatus?: (status: SyncStatus, message: string | null) => void;
+  onStatus?: (status: StatusUpdate, message: string | null) => void;
   /** The index snapshot (link picker search); null while it loads. */
   index?: IndexSnapshot | null;
   /** The snapshot request failed (and none is loaded): the picker offers Retry. */
@@ -116,6 +116,8 @@ export interface EditorScreenProps {
   createNote?: CreateNoteHandler;
   /** Device-local now (yesterday's journal day); injectable for tests. */
   now?: () => Date;
+  /** Just created (batch 8): put the cursor at the end of the body and focus the text. */
+  cursorAtEnd?: boolean;
 }
 
 /**
@@ -140,6 +142,7 @@ export default function EditorScreen({
   viewed = NO_VIEWED,
   createNote,
   now = () => new Date(),
+  cursorAtEnd = false,
 }: EditorScreenProps) {
   const host = useRef<HTMLDivElement>(null);
   const editable = useRef(new Compartment());
@@ -277,9 +280,14 @@ export default function EditorScreen({
 
   // The status as this editor opens; later changes are reported by the save
   // flow itself, also once the editor is gone (a save started by Back, C21).
+  // An editor with nothing of its own to report (Saved) writes nothing, so
+  // whatever else the shell shows stays (open items 21 and 24): a Conflict
+  // or Not synced from another write is still true, a queued count is still
+  // queued, another writer's Saving (a save started by Back, C21) ends with
+  // that save's own result, and a running create keeps its claim.
   useEffect(() => {
     const now = flowRef.current.current();
-    onStatus?.(now.status, now.message);
+    if (now.status.kind !== 'saved') onStatus?.(now.status, now.message);
   }, [onStatus]);
 
   // The restored draft is decided by the note screen (against the server's
@@ -336,6 +344,11 @@ export default function EditorScreen({
     };
     v.contentDOM.addEventListener('focus', onFocus);
     v.contentDOM.addEventListener('blur', onBlur);
+    if (cursorAtEnd) {
+      // A new note (note-creation "Open after create"): the cursor in the body.
+      v.dispatch({ selection: EditorSelection.cursor(v.state.doc.length), scrollIntoView: true });
+      v.focus();
+    }
     return () => {
       clearTimeout(outline);
       v.contentDOM.removeEventListener('focus', onFocus);

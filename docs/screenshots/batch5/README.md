@@ -27,7 +27,7 @@ section of [`docs/run-read-view.md`](../../run-read-view.md).
 | `5.3-find-full-text-390-dark.png`   | 5.3  | 390px  | dark  | Full text for "roadmap": "2 notes", groups with type label and title, snippets with the matched word marked, heading name over a heading hit   |
 | `5.3-find-full-text-1280-light.png` | 5.3  | 1280px | light | Full text for "roadmap": "2 notes", groups with type label and title, snippets with the matched word marked, heading name over a heading hit   |
 | `5.3-find-full-text-1280-dark.png`  | 5.3  | 1280px | dark  | Full text for "roadmap": "2 notes", groups with type label and title, snippets with the matched word marked, heading name over a heading hit   |
-| `5.3-find-no-result-390-light.png`  | 5.3  | 390px  | light | No title match for "worm bin": the sentence, "Search full text for …" and the disabled "Create note …" with its reason                         |
-| `5.3-find-no-result-390-dark.png`   | 5.3  | 390px  | dark  | No title match for "worm bin": the sentence, "Search full text for …" and the disabled "Create note …" with its reason                         |
-| `5.3-find-no-result-1280-light.png` | 5.3  | 1280px | light | No title match for "worm bin": the sentence, "Search full text for …" and the disabled "Create note …" with its reason                         |
-| `5.3-find-no-result-1280-dark.png`  | 5.3  | 1280px | dark  | No title match for "worm bin": the sentence, "Search full text for …" and the disabled "Create note …" with its reason                         |
+| `5.3-find-no-result-390-light.png`  | 5.3  | 390px  | light | No title match for "worm bin": the sentence, "Search full text for …" and "Create note …" (enabled since batch 8: it opens the title step)     |
+| `5.3-find-no-result-390-dark.png`   | 5.3  | 390px  | dark  | No title match for "worm bin": the sentence, "Search full text for …" and "Create note …" (enabled since batch 8: it opens the title step)     |
+| `5.3-find-no-result-1280-light.png` | 5.3  | 1280px | light | No title match for "worm bin": the sentence, "Search full text for …" and "Create note …" (enabled since batch 8: it opens the title step)     |
+| `5.3-find-no-result-1280-dark.png`  | 5.3  | 1280px | dark  | No title match for "worm bin": the sentence, "Search full text for …" and "Create note …" (enabled since batch 8: it opens the title step)     |

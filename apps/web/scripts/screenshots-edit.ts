@@ -109,7 +109,7 @@ async function startApi() {
     canPush: true,
   });
   const fts = FtsStore.open(null);
-  const index = new ServedIndex(repo.dir, fts);
+  const index = new ServedIndex(fts);
   await repo.ensureClone();
   await refreshIndex(repo, index, true);
   // Writes enabled in code against the local temporary remote (no key is read).

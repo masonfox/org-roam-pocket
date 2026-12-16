@@ -738,3 +738,34 @@ describe('leaving while a save is in flight (the editor is gone)', () => {
     expect(statuses()).toContain('saved');
   });
 });
+
+describe('opening an editor keeps an actionable status (open item 21)', () => {
+  it('Not synced from an earlier save stays when another note opens in Edit', async () => {
+    // Saves really commit and push; the app is told the push did not happen.
+    const api: NotesApi = {
+      ...fx.api,
+      async saveNote(id, body, opts) {
+        const res = await fx.api.saveNote(id, body, opts);
+        return res.kind === 'saved'
+          ? { kind: 'not-synced', rev: res.rev, message: 'Not pushed yet (test).' }
+          : res;
+      },
+    };
+    const view = await openEditor('Raised bed layout', api);
+    typeAt(view, view.state.doc.length, '\nOne more line.');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(
+      () => expect(document.querySelector('[data-status="not-synced"]')).not.toBeNull(),
+      WAIT,
+    );
+    await fx.settled();
+    act(() => {
+      window.location.hash = `#/note/${encodeURIComponent(fx.idOf('Seed starting indoors'))}`;
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Seed starting indoors' }, WAIT);
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    await editorView();
+    expect(document.querySelector('[data-status="not-synced"]')).not.toBeNull();
+    expect(document.querySelector('[data-status="saved"]')).toBeNull();
+  });
+});

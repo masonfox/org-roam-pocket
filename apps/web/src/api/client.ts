@@ -1,9 +1,10 @@
-import type { NoteType } from '@org-roam-pocket/org';
+import type { NoteType, TemplateKind } from '@org-roam-pocket/org';
 
 /**
  * The API client: the reads the read view and Find use (task 2.5 and 5.2
  * endpoints, GET only: they never save, normalise or send note text back), and
- * the editor's one write, `saveNote` (POST `/api/notes/:id/save`, batch 6).
+ * the editor's write, `saveNote` (POST `/api/notes/:id/save`, batch 6), and
+ * note creation, `createNote` (POST `/api/notes`, batch 8).
  */
 
 /** A node in the index snapshot (`GET /api/index`). */
@@ -85,6 +86,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The body's `error` code, when it has one (e.g. `restarting`). */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -120,6 +123,67 @@ export type SaveResult =
   | { kind: 'refused'; status: number; message: string }
   | { kind: 'offline' };
 
+/** The body of `POST /api/notes` (batch 8). */
+export interface CreateRequest {
+  kind: TemplateKind;
+  /** As typed; the server trims it and adds the MOC suffix. */
+  title: string;
+  /** The device's local wall clock shown in the preview, `YYYY-MM-DDTHH:MM`. */
+  now: string;
+  device?: string;
+  /** Rewrite this `roam:` link of the source note in the same commit (task 8.4). */
+  roam?: { sourceId: string; baseRev: string; ordinal: number; raw: string };
+}
+
+/** The note that already has the file name (`existing` is null when it has no ID). */
+export interface ExistingNote {
+  path: string;
+  existing: { id: string; title: string; path: string } | null;
+}
+
+/**
+ * What a creation came back with, by HTTP status: 201 created (and pushed), 409
+ * exists or source changed, 502 the repository could not be reached, 503 busy
+ * (every push rejected), 503 `restarting` or `blocked` (refused before any git ran),
+ * 500 `not-created` (failed before sending); other 4xx
+ * refusals with the server's message; no response is `offline`. Everything
+ * else is `uncertain`: a 504, any 5xx without one of those envelopes, a 2xx
+ * whose body cannot be read as a created note. Apart from `uncertain`, only
+ * `created` wrote anything: a create is never left unpushed.
+ */
+/** Every push of a create was rejected; the server's sentence, also used when it sends none. */
+export const CREATE_BUSY =
+  'The notes repository kept changing while creating. Nothing was created. Try again.';
+
+/**
+ * The create may or may not have been written (open item 25): the server's
+ * 504, or any answer the client cannot read as created or as one of the
+ * no-write envelopes (a proxy's 5xx, a cut-off 2xx body).
+ */
+export const CREATE_UNCERTAIN =
+  'Could not confirm whether the note was created. If it was, it appears after the next sync.';
+
+export type CreateResult = (
+  | {
+      kind: 'created';
+      id: string;
+      title: string;
+      path: string;
+      rev: string;
+    }
+  | ({ kind: 'exists' } & ExistingNote)
+  | { kind: 'source-changed' }
+  | { kind: 'unreachable'; message: string }
+  | { kind: 'busy'; message: string }
+  /** It may or may not have been created: never "Nothing was created". */
+  | { kind: 'uncertain'; message: string }
+  | { kind: 'refused'; status: number; message: string }
+  | { kind: 'offline' }
+) & {
+  /** Conflicts the create's pulls recorded for earlier saves, whatever the answer. */
+  otherConflictIds?: string[];
+};
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
@@ -127,6 +191,8 @@ export interface NotesApi {
   search(q: string, offset: number, signal?: AbortSignal): Promise<SearchResponse>;
   /** Saves a note's whole text. Never throws for an HTTP or network failure. */
   saveNote(id: string, body: SaveRequest, opts?: SaveRequestOptions): Promise<SaveResult>;
+  /** Creates a note from a template (batch 8). Never throws for an HTTP or network failure. */
+  createNote(body: CreateRequest): Promise<CreateResult>;
 }
 
 /** Reads a JSON object body, or null when there is none. */
@@ -173,9 +239,74 @@ export async function readSaveResponse(res: Response): Promise<SaveResult> {
   };
 }
 
+/** Maps a create response to a `CreateResult`. */
+export async function readCreateResponse(res: Response): Promise<CreateResult> {
+  const body = await jsonOrNull(res);
+  const result = createResultOf(res, body);
+  const others = strings(body?.otherConflictIds);
+  return others ? { ...result, otherConflictIds: others } : result;
+}
+
+function createResultOf(res: Response, body: Record<string, unknown> | null): CreateResult {
+  const id = str(body?.id);
+  const title = str(body?.title);
+  const path = str(body?.path);
+  const rev = str(body?.rev);
+  if (res.status === 201 && id && title && path && rev) {
+    return {
+      kind: 'created',
+      id,
+      title,
+      path,
+      rev,
+    };
+  }
+  if (res.status === 409 && body?.error === 'exists' && path) {
+    const e = body.existing as Record<string, unknown> | null | undefined;
+    const eid = str(e?.id);
+    const etitle = str(e?.title);
+    const epath = str(e?.path);
+    return {
+      kind: 'exists',
+      path,
+      existing:
+        eid && etitle !== undefined && epath ? { id: eid, title: etitle, path: epath } : null,
+    };
+  }
+  if (res.status === 409 && body?.error === 'source-changed') return { kind: 'source-changed' };
+  if (res.status === 502 && body?.error === 'unreachable') {
+    return { kind: 'unreachable', message: str(body.message) ?? 'The repository is unavailable.' };
+  }
+  if (res.status === 503 && body?.error === 'busy') {
+    return { kind: 'busy', message: str(body.message) ?? CREATE_BUSY };
+  }
+  // The server refused before any git ran (review round 7): restarting, or a
+  // checkout with changes in no commit. Nothing was created.
+  if (res.status === 503 && (body?.error === 'restarting' || body?.error === 'blocked')) {
+    const restarting = 'The server is restarting. Nothing was created. Try again in a moment.';
+    const message = body.error === 'restarting' ? restarting : str(body.message);
+    return { kind: 'refused', status: 503, message: message ?? 'Nothing was created.' };
+  }
+  if (res.status === 500 && body?.error === 'not-created') {
+    return { kind: 'refused', status: 500, message: str(body.message) ?? 'Nothing was created.' };
+  }
+  // Only a 4xx or one of the envelopes above says nothing was written. A 2xx
+  // whose body is unreadable or cut short (the server may well have pushed),
+  // a 504, any other 5xx (a proxy's, an unexpected error) or any other status
+  // cannot say either way (review S, open item 25).
+  if (res.status < 400 || res.status >= 500) {
+    return { kind: 'uncertain', message: CREATE_UNCERTAIN };
+  }
+  return {
+    kind: 'refused',
+    status: res.status,
+    message: str(body?.message) ?? str(body?.error) ?? `Create failed with ${res.status}`,
+  };
+}
+
 /**
- * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` is the only
- * POST. `fetchImpl` is injectable for tests.
+ * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` and
+ * `createNote` are the POSTs. `fetchImpl` is injectable for tests.
  */
 export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...a)): NotesApi {
   async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -184,7 +315,10 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
       headers: { accept: 'application/json' },
       ...(signal ? { signal } : {}),
     });
-    if (!res.ok) throw new ApiError(res.status, `GET ${path} failed with ${res.status}`);
+    if (!res.ok) {
+      const code = str((await jsonOrNull(res))?.error);
+      throw new ApiError(res.status, `GET ${path} failed with ${res.status}`, code);
+    }
     return (await res.json()) as T;
   }
   return {
@@ -210,6 +344,19 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         return { kind: 'offline' };
       }
       return readSaveResponse(res);
+    },
+    async createNote(body) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/notes`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      return readCreateResponse(res);
     },
   };
 }

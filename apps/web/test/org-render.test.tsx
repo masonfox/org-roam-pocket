@@ -146,7 +146,10 @@ describe('constructs', () => {
     expect(roam.className).not.toContain('text-org-link');
     await userEvent.click(roam);
     await userEvent.click(id);
-    expect(actions.onMissingRoam).toHaveBeenCalledWith('Not Yet Written');
+    expect(actions.onMissingRoam).toHaveBeenCalledWith(
+      'Not Yet Written',
+      expect.objectContaining({ t: 'link', linkType: 'roam', target: 'Not Yet Written' }),
+    );
     expect(actions.onMissingId).toHaveBeenCalledWith('gone');
   });
 

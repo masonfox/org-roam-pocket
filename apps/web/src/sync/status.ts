@@ -13,6 +13,12 @@ export type SyncStatus =
 
 export type SyncStatusKind = SyncStatus['kind'];
 
+/**
+ * A change to the shell's one status: a value, or a function of the current
+ * one (so a writer can leave a status someone else set since alone).
+ */
+export type StatusUpdate = SyncStatus | ((current: SyncStatus) => SyncStatus);
+
 export const SYNC_STATUS_KINDS: readonly SyncStatusKind[] = [
   'saved',
   'saving',

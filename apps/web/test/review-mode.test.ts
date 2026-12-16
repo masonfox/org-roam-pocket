@@ -7,21 +7,26 @@
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { spawn } from 'node:child_process';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { GitResult } from '../../api/src/git/exec';
+import type { NotesRepo } from '../../api/src/git/repo';
 import { runGit } from '../../api/src/git/exec';
 import { makeRemote } from '../../api/test/bare-remote';
 import {
+  assertConfined,
   EMACS_ALIAS,
   FIXTURES,
   lanUrls,
@@ -109,6 +114,27 @@ describe('review mode', () => {
     expect(blob.stdout).toBe(text);
   });
 
+  it('create (batch 8) lands in the temp remote as one #pocket: commit', async () => {
+    const headBefore = await remoteHead();
+    const res = await fetch(`${server.webUrl}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'Review Sample', now: '2026-12-15T09:30' }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { path: string; id: string };
+    expect(body.path).toBe('permanent/review_sample.org');
+    const log = await git(server.paths.bare, ['log', '--format=%s', `${headBefore}..main`]);
+    expect(log.split('\n')).toEqual([
+      expect.stringMatching(/^#pocket: UPDATE review_sample\.org - /),
+    ]);
+    const files = await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main']);
+    expect(files).toBe('permanent/review_sample.org');
+    expect(await git(server.paths.bare, ['show', `main:${body.path}`])).toContain(
+      '#+title: Review Sample\n#+created: [2026-12-15 Tue 09:30]',
+    );
+  });
+
   it('proxy rejects every other write', async () => {
     const id = encodeURIComponent(server.notes[0]!.id);
     const json = { 'content-type': 'application/json' };
@@ -123,6 +149,11 @@ describe('review mode', () => {
       `/api/notes/${id}%2Fsave`,
       '/api/notes/../save',
       '/api/notes/./save',
+      '/api/notes/',
+      '/api/notes?x=1',
+      '/api//notes',
+      '/api/notes%2F',
+      '/api/notes/new',
     ];
     const cases: { method: string; path: string; headers: Record<string, string> }[] = [];
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -130,6 +161,7 @@ describe('review mode', () => {
     }
     for (const method of ['PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
       cases.push({ method, path: `/api/notes/${id}/save`, headers: json });
+      cases.push({ method, path: '/api/notes', headers: json });
     }
     const save = `/api/notes/${id}/save`;
     cases.push(
@@ -145,6 +177,9 @@ describe('review mode', () => {
       { method: 'POST', path: save, headers: { ...json, 'x-http-method': 'DELETE' } },
       { method: 'POST', path: save, headers: { ...json, 'x-method-override': 'PUT' } },
       { method: 'GET', path: '/api/index', headers: { 'x-http-method-override': 'POST' } },
+      { method: 'POST', path: '/api/notes', headers: { 'content-type': 'text/plain' } },
+      { method: 'POST', path: '/api/notes', headers: {} },
+      { method: 'POST', path: '/api/notes', headers: { ...json, 'x-http-method-override': 'PUT' } },
     );
     const head = await remoteHead();
     apiSeen.length = 0;
@@ -298,6 +333,246 @@ it('temp root deleted on stop', async () => {
   await s.stop(); // twice is harmless
 });
 
+it('the API stops after a create it cannot fast-forward to, and comes back on the same port (review round 7)', async () => {
+  const repos: NotesRepo[] = [];
+  const s = await startFixtureServer({
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+    onRepo: (repo) => repos.push(repo),
+  });
+  try {
+    expect(repos).toHaveLength(1);
+    // The first API's local fast-forwards after the push fail (index.lock held).
+    const target = repos[0] as unknown as {
+      git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+    };
+    const real = target.git.bind(repos[0]);
+    let pushed = false;
+    vi.spyOn(target, 'git').mockImplementation((args, ...rest) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) {
+        return Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: index.lock (test)' });
+      }
+      return real(args, ...rest);
+    });
+    const res = await fetch(`${s.webUrl}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'Sample Cold Frame', now: '2026-12-16T09:00' }),
+    });
+    expect(res.status).toBe(201);
+    const { id, path, rev } = (await res.json()) as { id: string; path: string; rev: string };
+    expect(repos[0]!.halted).toBe(true);
+    await s.restarted();
+    expect(repos).toHaveLength(2);
+    // The same port, a new API from the clone on disk, the create pulled in.
+    const note = await fetch(`${s.webUrl}/api/notes/${id}`);
+    expect(note.status).toBe(200);
+    const body = (await note.json()) as { rev: string; text: string };
+    expect(body.rev).toBe(rev);
+    const blob = await runGit(['cat-file', 'blob', `main:${path}`], { cwd: s.paths.bare });
+    expect(body.text).toBe(blob.stdout);
+    expect((await fetch(`${s.apiUrl}/healthz`)).status).toBe(200);
+    // Still only the temporary bare remote.
+    expect(await git(s.paths.bare, ['rev-parse', 'refs/heads/main'])).toBe(rev);
+    const origin = await git(s.paths.appDir, ['remote', 'get-url', 'origin']);
+    expect(realpathSync.native(origin)).toBe(realpathSync.native(s.paths.bare));
+  } finally {
+    await s.stop();
+  }
+});
+
+it('confinement compares the raw url bytes: FF in place of a literal U+FFFD in the fixture path is refused (review round 12)', async () => {
+  // A temp directory whose path holds U+FFFD (UTF-8 EF BF BD), so the
+  // generated fixture path does too.
+  const outer = mkdtempSync(join(tmpdir(), 'orp-fffd-\uFFFD-'));
+  const keys = process.platform === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR'];
+  const saved = keys.map((k) => process.env[k]);
+  for (const k of keys) process.env[k] = outer;
+  try {
+    const remote = await makeRemote();
+    expect(remote.bare).toContain('\uFFFD');
+    const appDir = join(remote.root, 'app');
+    await git(remote.root, ['clone', '--quiet', remote.bare, appDir]);
+    await git(appDir, ['config', '--local', 'protocol.allow', 'never']);
+    await assertConfined(remote, appDir);
+    // The url's U+FFFD bytes become the single byte FF: on POSIX another
+    // path, yet it decodes to the same text as the fixture path.
+    const config = join(appDir, '.git', 'config');
+    const bytes = readFileSync(config);
+    const fffd = Buffer.from('\uFFFD', 'utf8');
+    const parts: Buffer[] = [];
+    let at = 0;
+    for (let i = bytes.indexOf(fffd); i !== -1; i = bytes.indexOf(fffd, at)) {
+      parts.push(bytes.subarray(at, i), Buffer.from([0xff]));
+      at = i + fffd.length;
+    }
+    parts.push(bytes.subarray(at));
+    expect(parts.length).toBeGreaterThan(1);
+    writeFileSync(config, Buffer.concat(parts));
+    const url = await runGit(['remote', 'get-url', 'origin'], { cwd: appDir });
+    expect(url.raw?.includes(0xff)).toBe(true);
+    expect(url.stdout.trim()).toBe(remote.bare);
+    await expect(assertConfined(remote, appDir)).rejects.toThrow('an origin url is not UTF-8');
+  } finally {
+    keys.forEach((k, i) => {
+      if (saved[i] === undefined) Reflect.deleteProperty(process.env, k);
+      else process.env[k] = saved[i];
+    });
+    rmSync(outer, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+/** Ways the clone can change after launch so its pushes would go elsewhere. */
+const RESTART_PLANTS: [
+  string,
+  (appDir: string, fixture: string, wrong: string) => Promise<void>,
+][] = [
+  [
+    'a pushurl to another bare repository (review round 8)',
+    async (appDir, _fixture, wrong) => {
+      await git(appDir, ['config', '--local', 'remote.origin.pushurl', wrong]);
+    },
+  ],
+  [
+    'another url first, the fixture url last (review round 9)',
+    async (appDir, fixture, wrong) => {
+      await git(appDir, ['config', '--local', 'remote.origin.url', wrong]);
+      await git(appDir, ['config', '--local', '--add', 'remote.origin.url', fixture]);
+    },
+  ],
+  [
+    // On POSIX a sibling path ending in LF is another repository (review round 10).
+    'the fixture url followed by a line feed (review round 10)',
+    async (appDir, fixture) => {
+      await git(appDir, ['config', '--local', 'remote.origin.url', `${fixture}\n`]);
+    },
+  ],
+  [
+    // On POSIX a sibling path ending in CR is another repository (review round 11).
+    'the fixture url followed by a carriage return (review round 11)',
+    async (appDir, fixture) => {
+      await git(appDir, ['config', '--local', 'remote.origin.url', `${fixture}\r`]);
+    },
+  ],
+  [
+    // A directory link then "..": lexically the fixture, but POSIX follows the
+    // link first and reaches the other bare copy (review round 11). A junction
+    // on Windows needs no privilege.
+    'a directory link followed by .. in the url (review round 11)',
+    async (appDir, fixture, wrong) => {
+      const target = join(dirname(wrong), 'child');
+      mkdirSync(target);
+      const link = join(dirname(fixture), 'link');
+      symlinkSync(target, link, 'junction');
+      const url = [link, '..', basename(fixture)].join(sep);
+      await git(appDir, ['config', '--local', 'remote.origin.url', url]);
+    },
+  ],
+  [
+    // Absolute, no "..", the same real path: refused only by the exact
+    // generated spelling (review round 12).
+    'a literal . component in the url (review round 12)',
+    async (appDir, fixture) => {
+      const url = [dirname(fixture), '.', basename(fixture)].join(sep);
+      await git(appDir, ['config', '--local', 'remote.origin.url', url]);
+    },
+  ],
+];
+for (const [name, plant] of RESTART_PLANTS)
+  it(`the restart re-runs the confinement checks first: ${name} keeps the API down`, async () => {
+    const repos: NotesRepo[] = [];
+    const s = await startFixtureServer({
+      lan: false,
+      webPort: 0,
+      logLevel: 'silent',
+      onRepo: (repo) => repos.push(repo),
+    });
+    const other = mkdtempSync(join(tmpdir(), 'orp-wrong-dest-'));
+    // Named as the fixture, so a url reaching it by a link spells the fixture path.
+    const wrongBare = join(other, basename(s.paths.bare));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await git(other, ['init', '--quiet', '--bare', wrongBare]);
+      const target = repos[0] as unknown as {
+        git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+      };
+      const real = target.git.bind(repos[0]);
+      let pushed = false;
+      vi.spyOn(target, 'git').mockImplementation(async (args, ...rest) => {
+        if (args[0] === 'push') pushed = true;
+        if (args[0] === 'merge' && pushed) {
+          // The clone changes after launch: its pushes would go elsewhere.
+          await plant(s.paths.appDir, s.paths.bare, wrongBare);
+          return { code: 128, stdout: '', stderr: 'fatal: index.lock (test)' };
+        }
+        return real(args, ...rest);
+      });
+      const res = await fetch(`${s.webUrl}/api/notes`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'note', title: 'Sample Cold Frame', now: '2026-12-16T09:00' }),
+      });
+      expect(res.status).toBe(201);
+      const { rev } = (await res.json()) as { rev: string };
+      await s.restarted();
+      // Refused before any new repo, sync or push: the API stays down.
+      expect(repos).toHaveLength(1);
+      expect(errors.mock.calls.flat().join(' ')).toContain('the API could not restart');
+      await expect(fetch(`${s.apiUrl}/healthz`)).rejects.toThrow();
+      expect(await git(wrongBare, ['for-each-ref'])).toBe('');
+      expect(await git(s.paths.bare, ['rev-parse', 'refs/heads/main'])).toBe(rev);
+    } finally {
+      errors.mockRestore();
+      await s.stop();
+      rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  });
+
+it('the restart fails closed when the fixture clone is gone (review round 8)', async () => {
+  const repos: NotesRepo[] = [];
+  const s = await startFixtureServer({
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+    onRepo: (repo) => repos.push(repo),
+  });
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const target = repos[0] as unknown as {
+      git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+    };
+    const real = target.git.bind(repos[0]);
+    let pushed = false;
+    let merges = 0;
+    vi.spyOn(target, 'git').mockImplementation(async (args, ...rest) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) {
+        // The last local attempt: the clone is gone before the restart runs.
+        if (++merges === 3) {
+          rmSync(join(s.paths.appDir, '.git'), { recursive: true, force: true, maxRetries: 5 });
+        }
+        return { code: 128, stdout: '', stderr: 'fatal: index.lock (test)' };
+      }
+      return real(args, ...rest);
+    });
+    const res = await fetch(`${s.webUrl}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'Sample Seed Bed', now: '2026-12-16T09:00' }),
+    });
+    expect(res.status).toBe(201);
+    expect(merges).toBe(3);
+    await s.restarted();
+    expect(repos).toHaveLength(1);
+    await expect(fetch(`${s.apiUrl}/healthz`)).rejects.toThrow();
+  } finally {
+    errors.mockRestore();
+    await s.stop();
+  }
+});
+
 describe('temp root registration during construction', () => {
   it('makeRemote removes its root when construction throws', async () => {
     const seen: string[] = [];
@@ -357,6 +632,8 @@ describe('a redirected push destination in the app clone is refused before servi
       (_, bare) => [`url.${sentinelBare}.pushInsteadOf`, bare],
       /rewrites urls/,
     ],
+    // A second url: git pushes to every one (review round 9).
+    ['second url', () => ['--add', 'remote.origin.url', sentinelBare], /origin has 2 fetch urls/],
   ];
   for (const [name, plant, reason] of plants) {
     it(`refuses a local ${name}, deletes the root, leaves the sentinel repo alone`, async () => {

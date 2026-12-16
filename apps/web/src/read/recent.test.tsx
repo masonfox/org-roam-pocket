@@ -176,6 +176,7 @@ describe('Recent rows open notes', () => {
   const api: NotesApi = {
     getIndex: () => Promise.resolve(INDEX),
     search: () => Promise.reject(new Error('unused')),
+    createNote: () => Promise.reject(new Error('unused')),
     saveNote: () => Promise.reject(new Error('unused')),
     getNote: (id) =>
       Promise.resolve({

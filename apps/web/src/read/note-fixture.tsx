@@ -47,6 +47,7 @@ export const api = (note: NoteResponse | Error): NotesApi => ({
   getIndex: () => Promise.reject(new Error('unused')),
   getNote: () => (note instanceof Error ? Promise.reject(note) : Promise.resolve(note)),
   search: () => Promise.reject(new Error('unused')),
+  createNote: () => Promise.reject(new Error('unused')),
   saveNote: () => Promise.reject(new Error('unused')),
 });
 

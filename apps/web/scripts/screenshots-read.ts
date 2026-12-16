@@ -103,7 +103,7 @@ const SHOTS: Shot[] = [
       theme,
       task: '4.3',
       shows:
-        'Missing roam: link sheet: "“Worm Bin” doesn\'t exist yet", Create and Choose a template disabled with the reason, Cancel',
+        'Missing roam: link sheet: "“Worm Bin” doesn\'t exist yet", "Create as Note (permanent)" and "Choose a template…" (enabled since batch 8; this harness runs with writes disabled, so a tap would be refused), Cancel',
       tapMissing: 'Worm Bin',
     })),
   ),
@@ -124,7 +124,7 @@ async function startApi(): Promise<{
   });
   // Full-text search in memory: nothing to clean up on exit.
   const fts = FtsStore.open(null);
-  const index = new ServedIndex(repo.dir, fts);
+  const index = new ServedIndex(fts);
   await repo.ensureClone();
   await refreshIndex(repo, index, true);
   // Writes disabled: the harness only reads.

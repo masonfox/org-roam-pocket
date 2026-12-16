@@ -14,17 +14,27 @@
  *
  * Confinement: the clones' local config holds
  * `protocol.allow=never` and `protocol.file.allow=always` (only local paths),
- * and before serving the app clone is checked to have exactly one remote,
- * `origin`, whose url is the bare path, with no pushurl, the bare path inside
- * the root and the root inside the OS temp directory. Otherwise start-up stops
- * and the root is deleted. The "Emacs" clone's `desktop-edit` alias runs
+ * and before serving (and before every restart) the app clone is checked to
+ * have exactly one remote, `origin`, with no pushurl and no url rewrite in
+ * its local config, and exactly one effective fetch url and one effective
+ * push url (`git remote get-url --all`, and with `--push`), both the bare
+ * path as generated (absolute, no `..`; on Windows `/` separators too) and
+ * that real path; the bare path inside the root and the root inside the OS temp
+ * directory. Otherwise start-up stops and the root is deleted. The "Emacs" clone's `desktop-edit` alias runs
  * scripts/desktop-edit.ts, which refuses anything but one tracked fixture file
  * and runs its git without inherited configuration, against the bare path.
+ *
+ * Restart (review round 7): when the API stops after a confirmed create it
+ * could not fast-forward to (`onFatal`), this process does what the
+ * container's restart policy does: it closes that API and starts a new one
+ * on the same port from the clone on disk (a new NotesRepo, index and search
+ * store, then the startup pull), so the dev server keeps working. The remote
+ * is the same temporary bare one.
  */
 import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { createServer, type ViteDevServer } from 'vite';
 import { runGit } from '../../api/src/git/exec.ts';
@@ -32,7 +42,7 @@ import { FileConflictStore } from '../../api/src/git/conflicts.ts';
 import { NotesRepo } from '../../api/src/git/repo.ts';
 import { ServedIndex } from '../../api/src/notes.ts';
 import { FtsStore } from '../../api/src/search/store.ts';
-import { buildApp, refreshIndex } from '../../api/src/server.ts';
+import { buildApp, refreshIndex, startup } from '../../api/src/server.ts';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -70,6 +80,8 @@ export interface FixtureServerOptions {
   beforeConfinement?: (appDir: string) => Promise<void>;
   /** Vite's log level (default 'info'; tests pass 'silent'). */
   logLevel?: 'info' | 'warn' | 'error' | 'silent';
+  /** Test hook: the API's repo, at start and after every restart. */
+  onRepo?: (repo: NotesRepo) => void;
 }
 
 export interface FixtureNote {
@@ -104,6 +116,8 @@ export interface FixtureServer {
   notes: FixtureNote[];
   /** Closes both servers and deletes the temporary root. Safe to call twice. */
   stop(): Promise<void>;
+  /** Settles when the API restart in progress, if any, is done (for tests). */
+  restarted(): Promise<void>;
 }
 
 /** Roots created by this process and not yet deleted (for a last-resort cleanup). */
@@ -199,8 +213,38 @@ const inside = (parent: string, child: string) => {
 };
 
 /**
- * The checks review mode runs before serving (decision R1). Throws with a
- * reason when the clone could push anywhere but the temporary bare remote.
+ * origin's effective fetch or push URLs as git resolves them (`remote
+ * get-url --all`, with `--push`): every configured value, after any
+ * insteadOf or pushInsteadOf rewrite from any config scope. Throws when git
+ * cannot tell, or when the output's raw bytes do not round-trip as UTF-8
+ * (review round 12): a POSIX url holding a byte such as FF names another
+ * path, yet decodes to U+FFFD, which a fixture path may hold literally.
+ */
+async function originUrls(appDir: string, push: boolean): Promise<string[]> {
+  const r = await runGit(['remote', 'get-url', ...(push ? ['--push'] : []), '--all', 'origin'], {
+    cwd: appDir,
+  });
+  if (r.code !== 0 || !r.stdout.endsWith('\n')) {
+    throw new Error('confinement: the urls of origin cannot be read');
+  }
+  if (r.raw === undefined || !Buffer.from(r.stdout, 'utf8').equals(r.raw)) {
+    throw new Error('confinement: an origin url is not UTF-8');
+  }
+  // Exactly one terminator per record; a url holding CR or LF, or a blank
+  // one, is never trimmed into another (review round 10).
+  const urls = r.stdout.split('\n').slice(0, -1);
+  if (urls.some((u) => u === '' || u.includes('\r'))) {
+    throw new Error('confinement: an origin url is blank or holds a line break');
+  }
+  return urls;
+}
+
+/**
+ * The checks review mode runs before serving (decision R1), at the first
+ * start and before every restart. Throws with a reason when the clone could
+ * fetch from or push to anywhere but the temporary bare remote: exactly one
+ * effective fetch URL and one effective push URL, both that bare remote
+ * (review round 9: a second url would be pushed to as well).
  */
 export async function assertConfined(remote: Remote, appDir: string): Promise<void> {
   const tmp = realpathSync.native(tmpdir());
@@ -215,15 +259,37 @@ export async function assertConfined(remote: Remote, appDir: string): Promise<vo
   if (remotes.length !== 1 || remotes[0] !== 'origin') {
     throw new Error(`confinement: expected only the origin remote, found ${remotes.join(', ')}`);
   }
-  const url = await gitConfig(appDir, ['--local', '--get', 'remote.origin.url']);
-  if (url === null || realpathSync.native(resolve(url)) !== bare) {
-    throw new Error('confinement: origin does not point at the temporary bare remote');
-  }
   if ((await gitConfig(appDir, ['--local', '--get-all', 'remote.origin.pushurl'])) !== null) {
     throw new Error('confinement: origin has a pushurl');
   }
   if ((await gitConfig(appDir, ['--local', '--get-regexp', '^url\\.'])) !== null) {
     throw new Error('confinement: the clone rewrites urls (url.*)');
+  }
+  // The generated absolute spelling, or Git's Windows one with `/`, before
+  // any real path (review round 11): never relative and never `..`, which
+  // POSIX would apply after following a link the lexical resolve skips.
+  const spellings = new Set([remote.bare]);
+  if (process.platform === 'win32') spellings.add(remote.bare.replace(/\\/g, '/'));
+  const isBare = (url: string) => {
+    if (!spellings.has(url) || !isAbsolute(url) || url.split(/[\\/]/).includes('..')) {
+      return false;
+    }
+    try {
+      return realpathSync.native(resolve(appDir, url)) === bare;
+    } catch {
+      return false;
+    }
+  };
+  for (const push of [false, true]) {
+    const urls = await originUrls(appDir, push);
+    if (urls.length !== 1) {
+      throw new Error(
+        `confinement: origin has ${urls.length} ${push ? 'push' : 'fetch'} urls, not one`,
+      );
+    }
+    if (!isBare(urls[0] ?? '')) {
+      throw new Error('confinement: origin does not point at the temporary bare remote');
+    }
   }
   if ((await gitConfig(appDir, ['--local', '--get', 'protocol.allow'])) !== 'never') {
     throw new Error('confinement: protocol.allow is not never');
@@ -281,9 +347,13 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
   let api: FastifyInstance | null = null;
   let web: ViteDevServer | null = null;
   let fts: FtsStore | null = null;
+  let restarting: Promise<void> = Promise.resolve();
+  let closed = false;
   const closeAll = async () => {
+    closed = true;
     try {
       await web?.close();
+      await restarting.catch(() => undefined);
       await api?.close();
     } finally {
       fts?.close();
@@ -291,8 +361,9 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       removeRoot(remote.root);
     }
   };
-  try {
-    const conflictsDir = join(remote.root, 'conflicts');
+  const conflictsDir = join(remote.root, 'conflicts');
+  /** A NotesRepo, its index and a fresh in-memory search store over the clone on disk. */
+  const openRepo = () => {
     const repo = new NotesRepo({
       dir: remote.appDir,
       remote: remote.bare,
@@ -301,9 +372,55 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       canPush: true,
       conflicts: new FileConflictStore(conflictsDir),
     });
+    fts?.close();
     // Full-text search in memory: nothing to clean up on exit.
     fts = FtsStore.open(null);
-    const index = new ServedIndex(repo.dir, fts);
+    options.onRepo?.(repo);
+    return { repo, index: new ServedIndex(fts) };
+  };
+  const apiHost = '127.0.0.1';
+  const makeApi = (repo: NotesRepo, index: ServedIndex): FastifyInstance => {
+    const app = buildApp({
+      repo,
+      index,
+      // The remote is a local path: no deploy key is read and no SSH is involved.
+      writes: { enabled: true, keyFile: '(none: local temporary remote)' },
+      onFatal: () => {
+        restarting = restartApi().catch((err: unknown) => {
+          // Never an unhandled rejection: the dev server stays up, the API does not.
+          console.error(`review mode: the API could not restart (${(err as Error).name})`);
+        });
+      },
+    });
+    const onApiRequest = options.onApiRequest;
+    if (onApiRequest) {
+      app.addHook('onRequest', async (req) => onApiRequest(req.method, req.raw.url ?? ''));
+    }
+    return app;
+  };
+  /**
+   * What the restart policy does in a container: a new API from the clone on
+   * disk. The clone passes the same confinement checks as at the first start
+   * before anything can sync or push (review round 8); a missing or changed
+   * clone or remote fails closed: the API stays down.
+   */
+  const restartApi = async (): Promise<void> => {
+    const port = (api?.server.address() as AddressInfo | null)?.port;
+    await api?.close();
+    if (closed || port === undefined) return;
+    if (!existsSync(join(remote.appDir, '.git'))) {
+      throw new Error('confinement: the fixture clone is missing');
+    }
+    await assertConfined(remote, remote.appDir);
+    const { repo, index } = openRepo();
+    await startup(repo, index, (msg) => {
+      if ((options.logLevel ?? 'info') === 'info') console.log(`api restart: ${msg}`);
+    });
+    api = makeApi(repo, index);
+    await api.listen({ host: apiHost, port });
+  };
+  try {
+    const { repo, index } = openRepo();
     await repo.ensureClone();
     await localOnly(remote.appDir);
     await localOnly(remote.emacs.dir);
@@ -311,17 +428,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     await options.beforeConfinement?.(remote.appDir);
     await assertConfined(remote, remote.appDir);
     await refreshIndex(repo, index, true);
-    api = buildApp({
-      repo,
-      index,
-      // The remote is a local path: no deploy key is read and no SSH is involved.
-      writes: { enabled: true, keyFile: '(none: local temporary remote)' },
-    });
-    const onApiRequest = options.onApiRequest;
-    if (onApiRequest) {
-      api.addHook('onRequest', async (req) => onApiRequest(req.method, req.raw.url ?? ''));
-    }
-    const apiHost = '127.0.0.1';
+    api = makeApi(repo, index);
     await api.listen({ host: apiHost, port: 0 });
     const apiAddress = api.server.address() as AddressInfo;
     const apiUrl = `http://${apiHost}:${apiAddress.port}`;
@@ -377,6 +484,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       },
       notes,
       stop: () => (stopped ??= closeAll()),
+      restarted: () => restarting,
     };
   } catch (err) {
     await closeAll().catch(() => removeRoot(remote.root));

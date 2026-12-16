@@ -81,6 +81,12 @@ jobs:
           cache-to: type=gha,scope=conformance-oracle,mode=max
       - name: Compare the TypeScript indexer with the oracle over fixtures/edge-notes
         run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --image org-roam-pocket-oracle:ci
+      # Batch 8: the four template goldens index in org-roam as in the app.
+      - name: Compare the indexer with the oracle over the template goldens
+        run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --image org-roam-pocket-oracle:ci --notes-dir fixtures/templates/notes
+      # Batch 8: the app's file slug against org-roam's own org-roam-node-slug.
+      - name: Compare file slugs with org-roam-node-slug
+        run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/slug.ts --no-build --image org-roam-pocket-oracle:ci
       # The maintainer's counts-only entry point, so a break in it fails CI too.
       - name: Run the local counts-only entry point over fixtures/edge-notes
         run: bash conformance/run-local.sh --notes-dir fixtures/edge-notes --no-build --image org-roam-pocket-oracle:ci

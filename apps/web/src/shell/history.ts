@@ -93,6 +93,12 @@ export function markOpenedEntry(): void {
   recordDepth(0);
 }
 
+/** True when this entry has an in-app predecessor (Back stays in the app). */
+export function hasInAppBack(): boolean {
+  appHistory();
+  return (entryDepth() ?? 0) > 0;
+}
+
 /** Back within the app when this entry has an in-app predecessor, else to Today. */
 export function goBack(): void {
   appHistory();

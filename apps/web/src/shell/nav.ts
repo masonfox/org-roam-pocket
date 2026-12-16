@@ -1,3 +1,4 @@
+import { isTemplateKind } from '@org-roam-pocket/org';
 import type { IconName } from '../components/icons';
 
 /**
@@ -99,6 +100,17 @@ export function validateNoteSearch(raw: Record<string, unknown>): NoteSearch {
   return { h: noteHeading(raw.h) };
 }
 
+/** New's search (`#/new?title=<t>`, `#/new/<template>?title=<t>`): a title to start from. */
+export interface NewSearch extends Record<string, unknown> {
+  title?: string | undefined;
+}
+
+/** A non-empty title string (at most 1,000 characters), or nothing. */
+export function validateNewSearch(raw: Record<string, unknown>): NewSearch {
+  const t = raw.title;
+  return { title: typeof t === 'string' && t !== '' ? t.slice(0, 1000) : undefined };
+}
+
 /**
  * Search strings as plain strings, first value wins (as `URLSearchParams.get`
  * read them before), not the router's default JSON parsing.
@@ -138,6 +150,14 @@ export function stringifySearch(search: Record<string, unknown>): string {
  * own must extend this function (design.md D14).
  */
 export function routerPath(hash: string): string {
+  // `#/new/<template>` (batch 8): the title step. The old parser reads it as
+  // New; the router has a route of its own for it (design.md D14 rule 2).
+  const step = /^#\/new\/([^/?#]+)(\?[^#]*)?$/u.exec(hash);
+  if (step && isTemplateKind(step[1])) {
+    const search =
+      step[2] === undefined ? '' : stringifySearch(validateNewSearch(parseSearch(step[2])));
+    return `/new/${step[1]}${search}`;
+  }
   const at = parseLocation(hash);
   const typed = /^#(\/[^?#]*)(\?[^#]*)?$/u.exec(hash);
   let path: string;
@@ -150,6 +170,7 @@ export function routerPath(hash: string): string {
   } else {
     // `#/?…` is the index route (Today), as `#/` is.
     path = typed?.[1] === '/' ? '/' : `/${at.route ?? 'today'}`;
+    if (path === '/new') validate = (raw) => ({ ...validateNewSearch(raw) });
   }
   if (typed?.[1] === path && typed[2] !== undefined) {
     const raw = parseSearch(typed[2]);

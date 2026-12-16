@@ -48,6 +48,7 @@ function memoryApi(initial: NoteResponse = NOTE) {
   const api: NotesApi = {
     getIndex: () => Promise.reject(new Error('unused')),
     search: () => Promise.reject(new Error('unused')),
+    createNote: () => Promise.reject(new Error('unused')),
     getNote: () => {
       if (state.offline) return Promise.reject(new TypeError('Failed to fetch'));
       if (!state.hold) return Promise.resolve(note);

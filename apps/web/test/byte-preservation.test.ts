@@ -15,7 +15,9 @@
  * the bytes of the link. Review decisions 4–7: a link replacing a selection
  * (decision 54) changes only the selected bytes, and select all then paste
  * (decision 35) leaves exactly the file drawer's locked lines, byte for byte,
- * with the pasted text below them.
+ * with the pasted text below them. Batch 8: creating a note (each template)
+ * adds exactly one file and leaves every other file byte-identical; creating
+ * from a missing `roam:` link changes only that link's bytes in its note.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,9 +26,9 @@ import { basename, join, relative } from 'node:path';
 import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { linkDisplayFormat } from '@org-roam-pocket/org';
+import { linkDisplayFormat, orgIdLink } from '@org-roam-pocket/org';
 import { fileIdLockRanges, idLockRanges } from '../src/editor/id-lock';
-import { insertLink, orgIdLink } from '../src/editor/link-insert';
+import { insertLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
 import { EditorState } from '@codemirror/state';
 import { EDGE_NOTES, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
@@ -439,6 +441,196 @@ describe('byte preservation end to end through the API (6.5)', () => {
           expect(blob.equals(want), at).toBe(true);
         }
       }
+    },
+  );
+});
+
+/** `path → blob id` of every file on the remote's main branch. */
+function treeOf(bare: string): Map<string, string> {
+  const out = execFileSync('git', ['-C', bare, 'ls-tree', '-r', '-z', 'main'], {
+    encoding: 'utf8',
+  });
+  const m = new Map<string, string>();
+  for (const entry of out.split('\0').filter(Boolean)) {
+    const [meta = '', path = ''] = entry.split('\t');
+    m.set(path, meta.split(' ')[2] ?? '');
+  }
+  return m;
+}
+
+describe('byte preservation through note creation (batch 8)', () => {
+  const runs: { set: string; variant: string; source: string; fx: FixtureApi }[] = [];
+  const cleanups: (() => void)[] = [];
+  beforeAll(async () => {
+    for (const set of [EDGE_NOTES, READ_VIEW]) {
+      for (const v of API_VARIANTS) {
+        const copy = variantCopy(set, v.make);
+        cleanups.push(copy.cleanup);
+        const fx = await startFixtureApi(copy.dir);
+        runs.push({ set: basename(set), variant: v.name, source: copy.dir, fx });
+      }
+    }
+  }, 120_000);
+  afterAll(async () => {
+    for (const r of runs) await r.fx.close();
+    for (const c of cleanups) c();
+  });
+
+  const CASES = [EDGE_NOTES, READ_VIEW].flatMap((dir) =>
+    API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
+  );
+  it.for(CASES)(
+    '$set ($variant): each template adds one file and every other file stays byte-identical; a roam link rewrite changes only that link',
+    { timeout: 120_000 },
+    async (c) => {
+      const run = runs.find((r) => r.set === c.set && r.variant === c.variant);
+      expect(run).toBeDefined();
+      if (!run) return;
+      const { fx, set, variant } = run;
+      const where = `${set} (${variant})`;
+      const post = (payload: Record<string, unknown>) =>
+        fx.app.inject({
+          method: 'POST',
+          url: '/api/notes',
+          payload: { now: '2026-12-15T09:30', device: 'Browser', ...payload },
+        });
+      for (const kind of ['note', 'literature', 'moc', 'person'] as const) {
+        const before = treeOf(fx.remote.bare);
+        const res = await post({ kind, title: `Byte Check ${kind}` });
+        expect(res.statusCode, `${where} ${kind}`).toBe(201);
+        const after = treeOf(fx.remote.bare);
+        const added = [...after.keys()].filter((p) => !before.has(p));
+        expect(added, `${where} ${kind}`).toEqual([res.json().path]);
+        for (const [path, blob] of before) expect(after.get(path), `${where} ${path}`).toBe(blob);
+      }
+      const blobOf = (file: string) =>
+        execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${file}`]).toString('utf8');
+      /**
+       * Creates the note for site `ordinal` of `file` and checks the source
+       * became `want(id)` (computed by the caller, not by the production
+       * locator), one file was added and every other blob is unchanged.
+       */
+      const rewrite = async (
+        file: string,
+        kind: 'note' | 'literature',
+        title: string,
+        ordinal: number,
+        raw: string,
+        want: (id: string) => string,
+      ) => {
+        const at = `${where} ${file} #${ordinal}`;
+        const node = (await fx.api.getIndex()).nodes.find((n) => n.level === 0 && n.file === file);
+        expect(node, at).toBeDefined();
+        const note = await fx.api.getNote(node!.id);
+        const before = treeOf(fx.remote.bare);
+        const res = await post({
+          kind,
+          title,
+          roam: { sourceId: node!.id, baseRev: note.rev, ordinal, raw },
+        });
+        expect(res.statusCode, `${at}: ${res.body}`).toBe(201);
+        const { id, path } = res.json();
+        expect(blobOf(file), at).toBe(want(id));
+        const after = treeOf(fx.remote.bare);
+        for (const [pth, blob] of before) {
+          if (pth !== file) expect(after.get(pth), `${at} ${pth}`).toBe(blob);
+        }
+        expect(
+          [...after.keys()].filter((pth) => !before.has(pth)),
+          at,
+        ).toEqual([path]);
+      };
+      /** `text` with its one occurrence of `from` replaced (asserts it is there once). */
+      const once = (text: string, from: string, to: string) => {
+        expect(text.split(from).length - 1, from).toBe(1);
+        return text.replace(from, () => to);
+      };
+
+      // Pinned roam links of the fixtures: ordinal, link text and a unique context.
+      const PINNED: Record<string, [string, number, string, string, string, string][]> = {
+        'edge-notes': [
+          [
+            'aliases.org',
+            0,
+            '[[roam:Some Roam Title]]',
+            'Some Roam Title',
+            '- list [[roam:Some Roam Title]]',
+            '- list [[id:%][Some Roam Title]]',
+          ],
+        ],
+        'read-view': [
+          [
+            'people/pat_sample.org',
+            0,
+            '[[roam:Soil Test Kit][soil test kit]]',
+            'Soil Test Kit',
+            'Lend the [[roam:Soil Test Kit][soil test kit]]',
+            'Lend the [[id:%][soil test kit]]',
+          ],
+          // A later link of the file first, then the first one.
+          [
+            'permanent/compost_basics.org',
+            1,
+            '[[roam:Worm Bin]]',
+            'Worm Bin',
+            'Missing link to [[roam:Worm Bin]] and',
+            'Missing link to [[id:%][Worm Bin]] and',
+          ],
+          [
+            'permanent/compost_basics.org',
+            0,
+            '[[roam:Leaf Mould][leaf mould]]',
+            'Leaf Mould',
+            '[[roam:Leaf Mould][leaf mould]] for the',
+            '[[id:%][leaf mould]] for the',
+          ],
+        ],
+      };
+      const pinned = PINNED[set] ?? [];
+      expect(pinned.length, where).toBeGreaterThan(0);
+      for (const [file, ordinal, raw, title, context, replaced] of pinned) {
+        const src = blobOf(file);
+        await rewrite(file, 'note', title, ordinal, raw, (id) =>
+          once(src, context, replaced.replace('%', id)),
+        );
+      }
+
+      // The same link twice in one paragraph of a fresh source, in this variant's line endings:
+      // the later occurrence, then (source restored) the first one.
+      const make = API_VARIANTS.find((v) => v.name === variant)!.make;
+      const TWICE = make(
+        [
+          ':PROPERTIES:',
+          ':ID:       twice-source-1',
+          ':END:',
+          '#+title: Twice Source',
+          '',
+          // Both in one paragraph, so the locator must tell them apart.
+          'First [[roam:Twice Target]] here and',
+          'second [[roam:Twice Target]] there.',
+          '',
+        ].join('\n'),
+      );
+      const LINK = '[[roam:Twice Target]]';
+      const first = TWICE.indexOf(LINK);
+      const second = TWICE.indexOf(LINK, first + LINK.length);
+      expect(first, where).toBeGreaterThan(0);
+      expect(second, where).toBeGreaterThan(first);
+      const splice = (at: number, id: string) =>
+        TWICE.slice(0, at) + `[[id:${id}][Twice Target]]` + TWICE.slice(at + LINK.length);
+      const fresh = async () => {
+        await fx.remote.emacs.commit('permanent/twice_source.org', TWICE);
+        const synced = await fx.app.inject({ method: 'POST', url: '/api/sync' });
+        expect(synced.statusCode, where).toBe(200);
+      };
+      await fresh();
+      await rewrite('permanent/twice_source.org', 'note', 'Twice Target', 1, LINK, (id) =>
+        splice(second, id),
+      );
+      await fresh();
+      await rewrite('permanent/twice_source.org', 'literature', 'Twice Target', 0, LINK, (id) =>
+        splice(first, id),
+      );
     },
   );
 });

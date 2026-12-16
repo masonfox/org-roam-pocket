@@ -7,7 +7,8 @@ const READ_METHODS = new Set(['GET', 'HEAD']);
 export interface ApiProxyOptions {
   /**
    * Review mode only (`npm run review`, batch 6 decision R1): also forward
-   * `POST /api/notes/<id>/save` with a JSON body. Never set by vite.config.ts.
+   * `POST /api/notes/<id>/save` and (batch 8) `POST /api/notes` (create) with
+   * a JSON body. Never set by vite.config.ts.
    */
   allowSave?: boolean;
 }
@@ -21,6 +22,14 @@ const SAVE_URL = /^\/api\/notes\/([A-Za-z0-9._:-]{1,200})\/save$/;
 const JSON_TYPE = /^application\/json\s*(;\s*charset=[A-Za-z0-9._-]+\s*)?$/i;
 const METHOD_OVERRIDE = ['x-http-method-override', 'x-http-method', 'x-method-override'];
 
+/** The create route (batch 8), exactly: no query string, no trailing slash. */
+const CREATE_URL = '/api/notes';
+
+/** True when `url` is exactly the create path. */
+export function isCreateUrl(url: string): boolean {
+  return url === CREATE_URL;
+}
+
 /** True when `url` is exactly a save path (the id is not "." or ".." and holds no ".."). */
 export function isSaveUrl(url: string): boolean {
   const m = SAVE_URL.exec(url);
@@ -28,11 +37,11 @@ export function isSaveUrl(url: string): boolean {
   return id !== undefined && !id.includes('..') && id !== '.';
 }
 
-/** The one write review mode lets through: POST to a save path with a JSON body. */
+/** The writes review mode lets through: POST to a save path or the create path with a JSON body. */
 function isAllowedSave(req: IncomingMessage): boolean {
   if (req.method !== 'POST') return false;
   const raw = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
-  if (raw !== req.url || !isSaveUrl(raw)) return false;
+  if (raw !== req.url || !(isSaveUrl(raw) || isCreateUrl(raw))) return false;
   if (METHOD_OVERRIDE.some((h) => req.headers[h] !== undefined)) return false;
   return JSON_TYPE.test(req.headers['content-type'] ?? '');
 }
@@ -43,7 +52,8 @@ function isAllowedSave(req: IncomingMessage): boolean {
  * reachable dev listener cannot be used to save notes or trigger a sync.
  *
  * With `{ allowSave: true }` (review mode, scripts/review.ts) it also forwards
- * `POST /api/notes/<id>/save` with `content-type: application/json`; every
+ * `POST /api/notes/<id>/save` and `POST /api/notes` (create, batch 8) with
+ * `content-type: application/json`; every
  * other write (sync, index, other paths, other methods, method-override
  * headers) still gets 405 from the proxy and never reaches the API.
  */
@@ -58,7 +68,8 @@ export function apiProxy(target: string, options: ApiProxyOptions = {}): ProxyOp
           return undefined;
         }
         res.statusCode = 405;
-        res.setHeader('allow', isSaveUrl(req.url ?? '') ? 'POST' : 'GET, HEAD');
+        const url = req.url ?? '';
+        res.setHeader('allow', isSaveUrl(url) || isCreateUrl(url) ? 'POST' : 'GET, HEAD');
         res.end();
         return req.url;
       },

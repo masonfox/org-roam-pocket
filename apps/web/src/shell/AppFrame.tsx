@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouteContext, useRouterState } from '@tanstack/react-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { TemplateKind } from '@org-roam-pocket/org';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
+import type { Created } from '../create/useCreateNote';
 import { indexQuery, queryKeys } from '../api/queries';
 import { Icon } from '../components/icons';
 import {
@@ -14,9 +16,10 @@ import {
 import { NoteScreen } from '../read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
-import type { SyncStatus } from '../sync/status';
+import type { StatusUpdate, SyncStatus } from '../sync/status';
+import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { AppShell } from './AppShell';
-import { goBack } from './history';
+import { goBack, hasInAppBack } from './history';
 import {
   noteHeading,
   parseLocation,
@@ -26,7 +29,7 @@ import {
   type Route,
 } from './nav';
 import { MoreScreen } from './screens/MoreScreen';
-import { NewScreen } from './screens/NewScreen';
+import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { TodayScreen } from './screens/TodayScreen';
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
@@ -40,7 +43,9 @@ interface Screens {
   tags: readonly string[];
   viewed: readonly Viewed[];
   status: SyncStatus;
-  onStatus: (s: SyncStatus) => void;
+  onStatus: (s: StatusUpdate) => void;
+  /** A passing claim on the status (a create's Saving), see sync/status-owner. */
+  claimStatus: ClaimStatus;
   openNote: (id: string, heading?: number) => void;
   openFromFind: (id: string, heading?: number) => void;
   focusNote: string | null;
@@ -48,6 +53,20 @@ interface Screens {
   onLoaded: (note: NoteResponse) => void;
   findState: FindState;
   setFindState: (s: FindState) => void;
+  /** Find's "Create note “q”": New with the query as title. */
+  createFrom: (title: string) => void;
+  /** New: a template chosen, on to its title step. */
+  chooseTemplate: (kind: TemplateKind, title: string) => void;
+  /** Back from the title step to the cards. */
+  backToTemplates: (title: string) => void;
+  /**
+   * A note was just created: open it in Edit with the cursor in the body.
+   * `replace` (from the New title step) replaces the title step's entry.
+   */
+  openCreated: (note: Created, replace: boolean) => void;
+  /** The note to open in Edit once loaded (used once). */
+  createdNote: string | null;
+  createdOpened: () => void;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -119,7 +138,10 @@ export function AppFrame() {
   const at = useAppLocation();
   // Driven by the editor's save flow (batch 6) until the sync state machine lands (batch 10).
   const [status, setStatus] = useState<SyncStatus>({ kind: 'saved' });
-  const onStatus = useCallback((s: SyncStatus) => setStatus(s), []);
+  // The one owner of the status value: writers set it, a create claims it.
+  const [owner] = useState(() => statusOwner(setStatus, { kind: 'saved' }));
+  const onStatus = owner.set;
+  const claimStatus = owner.claim;
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
   const indexLoad = useQuery(indexQuery(api));
@@ -183,6 +205,52 @@ export function AppFrame() {
     [openNote],
   );
   const focused = useCallback(() => setFocusNote(null), []);
+  const createFrom = useCallback(
+    (title: string) => void navigate({ to: '/new', search: { title }, state: (prev) => prev }),
+    [navigate],
+  );
+  const chooseTemplate = useCallback(
+    (kind: TemplateKind, title: string) =>
+      void navigate({
+        to: '/new/$kind',
+        params: { kind },
+        search: title ? { title } : {},
+        state: (prev) => prev,
+      }),
+    [navigate],
+  );
+  const backToTemplates = useCallback(
+    (title: string) => {
+      // The cards are the entry before (the usual way here): go back to it.
+      // Opened directly on a title step: replace it with the cards.
+      if (hasInAppBack()) goBack();
+      else
+        void navigate({
+          to: '/new',
+          search: title ? { title } : {},
+          replace: true,
+          state: (prev) => prev,
+        });
+    },
+    [navigate],
+  );
+  // A note just created opens in Edit once loaded (used once).
+  const [createdNote, setCreatedNote] = useState<string | null>(null);
+  const openCreated = useCallback(
+    (note: Created, replace: boolean) => {
+      setCreatedNote(note.id);
+      void navigate({
+        to: '/note/$id',
+        params: { id: note.id },
+        search: {},
+        replace,
+        // Keep the entry's state (its in-app depth) when replacing.
+        state: (prev) => prev,
+      });
+    },
+    [navigate],
+  );
+  const createdOpened = useCallback(() => setCreatedNote(null), []);
   // Find keeps its query, mode and chip while a note is open, so Back returns to the results.
   const [findState, setFindState] = useState<FindState>(FIND_START);
   // Retry starts over: no snapshot, Loading, then the answer.
@@ -218,6 +286,7 @@ export function AppFrame() {
     viewed,
     status,
     onStatus,
+    claimStatus,
     openNote,
     openFromFind,
     focusNote,
@@ -225,6 +294,12 @@ export function AppFrame() {
     onLoaded,
     findState,
     setFindState,
+    createFrom,
+    chooseTemplate,
+    backToTemplates,
+    openCreated,
+    createdNote,
+    createdOpened,
   };
 
   return (
@@ -276,13 +351,37 @@ export function AreaScreen({ route }: { route: Route }) {
           onOpen={s.openFromFind}
           initial={s.findState}
           onStateChange={s.setFindState}
+          onCreate={s.createFrom}
         />
       );
     case 'new':
-      return <NewScreen />;
+      // The router serves New through NewArea; one entry point either way.
+      return <NewArea title="" />;
     case 'more':
       return <MoreScreen status={s.status} />;
   }
+}
+
+/** New (`#/new?title=`): the cards; the title travels on to the title step. */
+export function NewArea({ title }: { title: string }) {
+  const s = useScreens();
+  return <NewScreen onChoose={(kind) => s.chooseTemplate(kind, title)} />;
+}
+
+/** New, title step (`#/new/<template>?title=`). */
+export function NewTitleArea({ kind, title }: { kind: TemplateKind; title: string }) {
+  const s = useScreens();
+  return (
+    <NewTitleScreen
+      api={s.api}
+      kind={kind}
+      title={title}
+      claimStatus={s.claimStatus}
+      onCreated={(note) => s.openCreated(note, true)}
+      onOpenExisting={(id) => s.openNote(id)}
+      onBack={() => s.backToTemplates(title)}
+    />
+  );
 }
 
 /** A note's screen (`#/note/<id>`, optionally at heading `?h=<n>`). */
@@ -300,11 +399,15 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       focusOnOpen={s.focusNote === id}
       tags={s.tags}
       onStatus={s.onStatus}
+      claimStatus={s.claimStatus}
       index={s.index}
       indexError={s.indexError}
       onRetryIndex={s.retryIndex}
       viewed={s.viewed}
       onFocused={s.focused}
+      openInEdit={s.createdNote === id}
+      onOpenedInEdit={s.createdOpened}
+      onCreated={(note) => s.openCreated(note, false)}
     />
   );
 }

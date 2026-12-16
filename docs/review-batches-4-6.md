@@ -1,7 +1,7 @@
-# Hands-on review checklist: batches 4 to 7 (read, search, edit, link picker)
+# Hands-on review checklist: batches 4 to 8 (read, search, edit, link picker, note creation)
 
 A plain checklist for trying the read view (batch 4), Find (batch 5) and the editor with its save
-flow (batch 6), and the link picker (batch 7) by hand, on the Mac mini or the PC, in a desktop browser, the iOS Simulator or an
+flow (batch 6), the link picker (batch 7) and note creation (batch 8) by hand, on the Mac mini or the PC, in a desktop browser, the iOS Simulator or an
 iPhone. Everything runs against **invented fixture notes** (`fixtures/read-view/`) in a temporary
 git remote that is deleted when you stop it. Your real notes are never touched.
 
@@ -258,8 +258,7 @@ each, so there is something recent.
       stays in the text exactly as typed and nothing else changes.
 - [ ] **Keyboard (desktop)**: ⌘K, type, ↓ / ↑ move the highlight, Enter inserts.
 - [ ] **No match**: type `Mulch depth`: "No titles or aliases match “Mulch depth”" and a
-      **Create note “Mulch depth”** row. Tapping it says "Creating notes from the link picker
-      arrives in batch 8." and inserts nothing (creation is batch 8).
+      **Create note “Mulch depth”** row. Since batch 8 tapping it creates a real note: see 4d.
 - [ ] **Create below the results** (decision 56): type `Compost`: the results, then **Create note
       “Compost”** below them. Type `compost basics` (a title exactly, any case): no create row.
 - [ ] **Offline**: turn the connection off (DevTools offline, or airplane mode with the page already
@@ -302,10 +301,96 @@ Same start as section 1.
 
 No new open questions.
 
+## 4d. Batch 8: note creation and templates
+
+Same start as section 1 (`npm run dev`: review mode can now create notes, still only in the
+temporary remote; `npm run dev:fixtures` refuses creation as it refuses saves). After each create,
+`git -C <temp root>/notes.git log --stat -1 main` shows the one `#pocket:` commit and the files it
+touched. New files are in the clone at `<temp root>/app/<folder>/<slug>.org`.
+
+**Golden comparison (task 8.1, a stop before merge).** Open these four files next to what your
+Emacs capture templates produce for the same title and compare them byte for byte (header order,
+spaces after the colons, the blank line after the header, the `:ID:` padding, the final newline):
+
+- `fixtures/templates/notes/permanent/sample_idea.org` (Note, title "Sample Idea")
+- `fixtures/templates/notes/literature/sample_novel.org` (Literature, title "Sample Novel")
+- `fixtures/templates/notes/maps/sample_topic.org` (Map of content, typed "Sample Topic")
+- `fixtures/templates/notes/people/robin_sample.org` (Person, title "Robin Sample")
+
+They were rendered by `renderTemplate` at 13 December 2026, 10:00, and indexed by the Emacs oracle
+with 0 mismatches. The slug table checked against `org-roam-node-slug` is
+`fixtures/templates/slug-cases.json` (59 titles). Questions 65 to 67 are the bytes to look at.
+
+- [ ] **New tab**: tap **New**: "Pick a template." and four cards, **Note** (`permanent/`),
+      **Literature** (`literature/`), **Map of content** (`maps/`), **Person** (`people/`),
+      each with a short detail; below them a disabled journal shortcut with "Adding a topic to
+      today's journal arrives in a later build." (question 69).
+- [ ] **Title step and preview**, for each template: tap the card, type a title. The path
+      (`permanent/mulch_depth.org` for "Mulch depth") and the whole file appear below as you
+      type, with `(new ID on create)` where the ID goes and `#+created:` at the device's current
+      minute (Person: date only). Map of content adds ` (MOC)` to the title but not to the file
+      name; typing `Soil topics (MOC)` does not double it (question 71).
+- [ ] **Create**: tap **Create**: the note opens in **Edit** with the cursor at the end of the body
+      (after `* Notes` for a map), the status goes Saving → Saved, and the file in the clone is
+      exactly the preview with a real ID. Header **Back** goes to the template cards, not the title
+      step (question 70). The note is in Find straight away.
+- [ ] **Titles that cannot be created**: an empty title, `???` or `🌱` (no letter or digit):
+      Create stays disabled and the reason is shown under the field (question 66).
+- [ ] **Duplicate**: Note, title `Compost basics`: "“Compost basics” already has this file name
+      (permanent/compost_basics.org). Nothing was created." with **Open “Compost basics”**.
+      Nothing is committed. Try `COMPOST BASICS` too: the same (question 75).
+- [ ] **Duplicate from elsewhere**: in the "Emacs" clone (`<temp root>/emacs`) add a file
+      `permanent/mulch_depth.org`, commit it and push it to the temporary remote with git. Then,
+      without reloading the app, create Note "Mulch depth": still refused, because the server
+      pulls before it checks.
+- [ ] **Offline**: DevTools offline (or airplane mode with the app open): the cards and Create are
+      disabled and "Creating notes needs a connection" shows (question 81). Back online: enabled.
+- [ ] **From Find**: search `worm bin` (no match), tap **Create note “worm bin”**: the template
+      cards with the title carried; pick one: the title step with `worm bin` filled in.
+- [ ] **From the link picker**: in Compost basics' editor, open the picker, type `Mulch depth`,
+      tap **Create note “Mulch depth”**: a "New note" sheet with the cards; pick Note, Create: the
+      sheet closes and `[[id:<new>][Mulch depth]]` is at the cursor. On a duplicate, **Open “X”**
+      leaves the editor (saving it) and opens that note (question 76).
+- [ ] **Missing link, direct**: open Compost basics (read view), tap the dashed **Worm Bin**:
+      **Create as Note (permanent)**: the new note `permanent/worm_bin.org` opens in Edit; Back
+      returns to Compost basics, where the link is now a normal link. One commit,
+      `#pocket: UPDATE worm_bin.org, compost_basics.org - …`; in Compost basics only
+      `[[roam:Worm Bin]]` changed, to `[[id:<new>][Worm Bin]]` (question 72).
+- [ ] **Missing link with a description**: tap **leaf mould** (`[[roam:Leaf Mould][leaf mould]]`),
+      **Choose a template…**, pick Literature: the title step says `Leaf Mould`; Create: the link
+      becomes `[[id:<new>][leaf mould]]` (its description kept).
+- [ ] **Same link twice** (by hand): in Edit, add a second `[[roam:Worm Bin]]` line, Done, then tap
+      the second one and create: only that one changes (question 72).
+- [ ] **Changed elsewhere**: open Compost basics, run the "Emacs" clone's `desktop-edit` on it
+      (section 1), then tap **Worm Bin** and create without reloading: it still works, and the
+      Emacs line and the new link are both in the file (merged). Overlapping edits are refused
+      with "The note with this link changed elsewhere. Nothing was created. Open it again and
+      retry." and nothing is committed; that case is hard to make by hand (test: "overlapping
+      edits are never joined…" in `apps/api/test/create-api.test.ts`; question 73).
+- [ ] **Remote down** (tests only: "an unreachable remote creates nothing (502)…" in
+      `apps/api/test/create-api.test.ts`): unlike a save, nothing is created (question 74).
+- [ ] **Not sure it was created** (test: "a push whose answer was lost (review L)" in
+      `apps/api/test/create-api.test.ts`): a push that timed out after the remote took it answers
+      created; if the remote does not show it (or cannot be checked), "Could not confirm whether
+      the note was created. If it was, it appears after the next sync." (question 89). By hand,
+      in `<temp root>/app` run
+      `git remote set-url --push origin /nowhere`
+      and create a note: that sentence, not "Nothing was created". Then run
+      `git config --unset remote.origin.pushurl`
+      and sync: nothing appears.
+- [ ] **Ignored file name** (question 91): in the "Emacs" clone add `permanent/sample_hidden.org`
+      to `.gitignore`, commit and push; create Note "Sample Hidden": "The notes repository
+      ignores this file name (permanent/sample_hidden.org). Nothing was created."
+- [ ] **One create at a time**: in Compost basics' editor, open the picker, start a create and
+      close the sheet before it finishes, then create from the New tab straight away: "Another
+      note is still being created. Nothing was sent. Try again when it is done." The status comes
+      back to what it was (question 90). Hard to time by hand; test: "overlapping creates from two
+      mounts (review M)" in `apps/web/src/create/useCreateNote.test.tsx`.
+
 ## 5. Still placeholders (expected, not bugs)
 
-- Creating a note from the link picker: the create row is a stub until batch 8.
-- Creating notes: from a missing link, from search, New note templates (batch 8).
+- The journal shortcut on the New tab (batch 9).
+- Creating a note under a MOC ("Create a person under a MOC", task 12.3).
 - Adding to today's journal, including "Add to today's journal instead" when offline (batches 9 and 11).
 - The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
 - Sync / pull UI and Sync now (batch 10); review mode blocks `POST /api/sync`.
@@ -325,11 +410,15 @@ These need your eyes and hands:
 - Reaching `--lan` from a real phone on your Wi-Fi (firewall prompts, the printed address).
 - The iOS Simulator route on the Mac mini.
 - macOS in general (agents ran on Windows and Linux CI), including SQLite FTS5 on a Mac.
+- Note creation on a real iPhone: the title field and keyboard on the title step (the screenshots do
+  not emulate the keyboard), and that the new note's editor opens with the keyboard up and the
+  cursor in the body.
+- That the four goldens match your Emacs capture templates (section 4d; only you can check).
 - The link picker on a real iPhone: that the sheet stays on the keyboard as it opens and when the
   QuickType row appears, that tapping a row inserts without the keyboard closing and reopening, and
   the popover position with an iPad's hardware keyboard.
 
-## 7. Open product questions (batches 4 to 7)
+## 7. Open product questions (batches 4 to 8)
 
 Each is a question for you, with what the app did when it was asked and where to look. Mason
 decided them on 2026-12-15: each question has its decision below it (_Now:_ is the behaviour
@@ -616,3 +705,109 @@ the table, what was built and the tests. Only question 16 is still open.
     is the centred dialog whenever the room at the cursor is short. Which? _Look:_ step 4b "Open on
     a wide screen", with the browser window made short.
     _Decided 2026-12-15:_ Keep: the popover stays at the cursor and scrolls.
+
+### From batch 8 (note creation)
+
+Not decided yet. Each matches an open item in `batch8-decision.md`.
+
+65. **Clock and zone for `#+created`.** The device's local wall clock at the moment you tap
+    Create, sent by the app; the server does not convert. OK? _Look:_ the preview in 4d.
+66. **Title rule.** Trimmed only. Refused: empty, a line break, a tab or other control character, no
+    letter or digit (`🌱`, `???`), over 200 characters, or a file name over 255 bytes. Everything
+    else kept as typed. OK? _Look:_ 4d "Titles that cannot be created".
+67. **Bytes the spec does not pin.** One blank line between the header and the body; `#+source:`
+    with no trailing space; `* Notes` with one final newline; Note, Literature and Person end with
+    the blank line after the header and no body. Same as your capture templates? _Look:_ the four
+    goldens in 4d.
+68. **Folder for Note:** `permanent/`. OK? (proposal question 1.)
+69. **Journal shortcut** is a disabled stub until batch 9. OK?
+70. **Back after create.** From New, Back goes to the cards (the title step is replaced); from a
+    missing link, Back goes to the source note; from the picker you stay in the editor. OK?
+71. **MOC suffix.** Recognised only when typed exactly as ` (MOC)` at the end; `x (moc)` becomes
+    `x (moc) (MOC)` (file `maps/x_moc.org`). Spaces before a recognised suffix go. OK?
+72. **Only the tapped roam link is rewritten**, to `[[id:<new>][<description or path>]]`. Emacs'
+    `org-roam-link-replace-all` would rewrite every roam link to that title on save. Tapped only,
+    or all of them?
+73. **All or nothing.** The rewrite is in the create commit; if the source changed elsewhere in the
+    same place, or the link cannot be told apart, nothing is created, also when the change arrives
+    while the app is pushing (the create runs again). Or create the note anyway and leave the link?
+74. **Remote unreachable:** nothing is created (a save would commit locally). OK?
+75. **Duplicate check ignores case.** OK?
+76. **Duplicate from the picker:** "Open “X”" opens the existing note rather than linking it. Link
+    it instead?
+77. **Wording:** the duplicate sentence, the title-problem sentences, "Could not reach the notes
+    repository. Nothing was created.", "The note with this link changed elsewhere. Nothing was
+    created. Open it again and retry.", "This note is still saving. Try again in a moment.". OK?
+78. **Parent MOC on create** waits for task 12.3. OK?
+79. **Commit message** for a missing-link create: `#pocket: UPDATE <new>.org, <source>.org - <time>`
+    (one commit). Or a `CREATE` verb?
+80. **Preview ID** shows `(new ID on create)`. OK?
+81. **Cards disabled offline** as well as Create. OK?
+82. **A roam link whose text also appears outside a link in the same paragraph** (for example in
+    `~code~`) is refused rather than guessed. OK?
+83. **Writes disabled** (no deploy key): the create buttons look enabled and a tap is refused with
+    the server's message, as saves are. Disable them up front instead?
+84. **Card names and order.** The New tab shows **Note**, **Literature**, **Map of content**,
+    **Person**, in that order; the spec lists "Note (permanent), Person, MOC and Literature". The
+    labels and order come from the `TEMPLATES` table in `packages/org/src/templates.ts` (its
+    `label` fields and row order); the missing-link sheet says "Create as Note (permanent)". Keep,
+    or use the spec's names and order? _Look:_ 4d "New tab".
+85. **Opening a note keeps Not synced / Conflict.** An editor with nothing of its own pending no
+    longer shows Saved on opening while an unpushed commit or a conflict exists; the status stays
+    until a save or sync changes it. OK? _Look:_ the test "Not synced from an earlier save stays
+    when another note opens in Edit" in `apps/web/src/editor/EditorScreen.test.tsx`.
+86. **Conflicts found by a create's pull** (for earlier unpushed saves) turn the status to
+    Conflict after the create, also when the create itself was refused. OK?
+87. **Under heavy contention a create fails rather than queues.** A create is never left
+    unpushed: if the notes repository keeps changing through the first push and three retries,
+    nothing is created and the app says "The notes repository kept changing while creating.
+    Nothing was created. Try again." (a save would instead commit on the device and show Not
+    synced). OK, or should a create wait and retry like a save? _Look:_ tests "every push
+    rejected: a create is never left unpushed (review H)" in `apps/api/test/create-api.test.ts`.
+88. **Status after creating.** The spec says the status shows Saving then Saved. If Conflict, Not
+    synced or a queued count was showing before (or the editor was saving), that comes back after
+    the create's Saving instead of Saved, since it is still true, and the new note's editor does
+    not cover it either (also a queued count or another note's save still running). OK? _Look:_
+    `apps/web/test/create-status.test.tsx`.
+89. **A create the app cannot confirm.** The app says "Nothing was created" only when it is
+    sure: the create failed before sending, or the notes repository refused it. For any other push
+    failure (it timed out, the connection dropped, git failed, a wrong push address or key) the
+    server checks the notes repository: when it has the note, the create counts as done.
+    Otherwise (or when even that check fails) the app says "Could not confirm whether the note was
+    created. If it was, it appears after the next sync." and does not keep the note on the device;
+    the same sentence shows for an answer the app cannot read. Is that wording right, and is it OK
+    that a misconfigured push shows this rather than "Nothing was created"? _Look:_ the table in
+    "Review round 4 fixes" in `openspec/changes/org-roam-pocket-mvp/batch8-decision.md` and the
+    tests "(review P)" and "(review U)" in `apps/api/test/create-api.test.ts`.
+90. **One create at a time.** While a note is being created (also from a sheet you already
+    closed), any other create is refused with "Another note is still being created. Nothing was
+    sent. Try again when it is done."; the buttons stay enabled. OK, or disable them instead?
+91. **A file name the repository ignores** (in `.gitignore`) is refused: "The notes repository
+    ignores this file name (path). Nothing was created." OK?
+92. **A note created just before the server restarts.** The note is created. If the server's
+    copy of the notes cannot take the new commit straight away (rare: a local file lock), the
+    server answers that the note was created and then restarts itself, which pulls the note in.
+    Meanwhile, opening the new note shows "The note was created. The app is reconnecting to the
+    server." with "Try again in a moment." and Retry; anything else sent during the restart is
+    refused with "The server is restarting. Try again in a moment." (a create adds "Nothing was
+    created"). Is that wording right? _Look:_ "Review round 7 fixes" in
+    `openspec/changes/org-roam-pocket-mvp/batch8-decision.md` and the tests "(review round 7)"
+    in `apps/web/test/create-flow.test.tsx`. In `npm run dev` the API restarts in place.
+    Since round 8 that restart first re-checks that the temporary clone still points only at the
+    temporary remote; if it does not, the API stays down (stop and start `npm run dev` again). Also
+    since round 8: the server serves only notes committed in its clone (a `.org` file dropped
+    into the server's clone by hand, or one its ignore rules exclude, is not shown or found); after
+    a restart whose pull fails, `/healthz` answers 503 until a pull succeeds; and while the
+    server's clone needs attention, a save or create shows "The notes checkout on the server has
+    changes that are in no commit. Nothing was saved or created." (not "not found"). _Look:_
+    "Review round 8 fixes" in the same decision record.
+93. **An interrupted sync needs a manual abort on the NAS.** If the server is stopped while it
+    is putting saves it could not push yet on top of the notes repository (rare: a reboot, power
+    loss or a container stop at that moment), it never undoes that itself. It keeps its copy of
+    the notes as it is, refuses saves and creates with "A git operation in the notes checkout on
+    the server was interrupted. Nothing was saved or created. Someone must finish or abort it by
+    hand in the server's clone.", and `/healthz` answers 503. You fix it on the NAS with
+    `docker exec <container> git -C /data/notes rebase --abort` and then
+    `docker restart <container>`; the restarted server sends those saves again. Is a manual step
+    acceptable here? _Look:_ open item 29 and "Review round 9 fixes" in
+    `openspec/changes/org-roam-pocket-mvp/batch8-decision.md`.

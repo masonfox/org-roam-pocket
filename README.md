@@ -19,7 +19,7 @@ Open <http://127.0.0.1:5173/>. This is the full app (the real API and the web ap
 
 `npm run dev -- --lan` also serves the web app to your Wi-Fi, to open it on an iPhone (or use the iOS Simulator with plain `npm run dev`); it prints the address to use. `npm run review` is the same command under its earlier name. Hands-on checklist: [docs/review-batches-4-6.md](docs/review-batches-4-6.md); more detail: [docs/run-read-view.md](docs/run-read-view.md).
 
-Running against a real notes repository comes with deployment (batch 14).
+Running against a real notes repository comes with deployment (batch 14). The container must run with a restart policy (`docker run --restart unless-stopped`, or `restart: unless-stopped` in compose). In one rare case the server exits on purpose: a note it created is on the remote but cannot be applied to its own checkout. It answers that the note was created, exits with status 1, and the restart pulls the note in. Without a restart policy the server stays down. The image's `HEALTHCHECK` only marks the container unhealthy; it does not restart it.
 
 ## Web app
 

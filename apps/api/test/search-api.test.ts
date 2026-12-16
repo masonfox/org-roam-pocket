@@ -49,7 +49,7 @@ async function start(fixtures = READ_VIEW, afterClone?: () => Promise<void>) {
     canPush: true,
   });
   fts = FtsStore.open(join(r.appDir, '..', 'cache'), () => undefined);
-  index = new ServedIndex(repo.dir, fts);
+  index = new ServedIndex(fts);
   await repo.ensureClone();
   await afterClone?.();
   await refreshIndex(repo, index, true);
@@ -359,7 +359,7 @@ describe('GET /api/search', () => {
   it('is 503 for a cache the current index was not built with', async () => {
     await start();
     // A later start whose clone or build failed: the cache from before is still on disk.
-    const unbuilt = new ServedIndex(repo.dir, fts!);
+    const unbuilt = new ServedIndex(fts!);
     const stale = buildApp({ repo, index: unbuilt, writes: WRITES_ON });
     try {
       for (const q of ['roadmap', 'x']) {

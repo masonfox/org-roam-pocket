@@ -138,4 +138,21 @@
       (with-temp-file sidecar-timing (insert json "\n"))
       (princ (concat json "\n")))))
 
+;;; ---- file slugs (batch 8, note creation) ----------------------------------
+;; Entry point: emacs --batch -Q -l /opt/sidecar.el -f sidecar-slug
+;;   SLUG_IN   JSON array of titles      (default /in/titles.json)
+;;   SLUG_OUT  JSON array of their slugs (default /out/slugs.json)
+;; Each slug is org-roam's own `org-roam-node-slug' of a node with that title,
+;; the `${slug}' the capture templates put in the file name.
+(defun sidecar-slug ()
+  (let* ((in (sidecar-env "SLUG_IN" "/in/titles.json"))
+         (out (sidecar-env "SLUG_OUT" "/out/slugs.json"))
+         (titles (with-temp-buffer
+                   (let ((coding-system-for-read 'utf-8)) (insert-file-contents in))
+                   (json-parse-buffer :array-type 'list)))
+         (slugs (mapcar (lambda (title) (org-roam-node-slug (org-roam-node-create :title title)))
+                        titles)))
+    (let ((coding-system-for-write 'utf-8))
+      (with-temp-file out (insert (json-serialize (vconcat slugs)) "\n")))))
+
 ;;; sidecar.el ends here

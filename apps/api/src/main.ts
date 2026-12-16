@@ -3,15 +3,21 @@
  * missing variable), clone the notes on first start, pull and push anything
  * left unpushed, build the index and serve. Logs carry no remote URL, key path
  * content or note text.
+ *
+ * A startup failure never exits (the server serves, /healthz 503). The one
+ * exit at runtime: a confirmed create the clone could not fast-forward to
+ * (review round 7). The process exits 1 after answering it, and the
+ * container's restart policy (`--restart unless-stopped`) starts it again;
+ * the startup pull takes the create.
  */
 import { mkdirSync } from 'node:fs';
 import { ConfigError, describeConfig, loadConfig } from './config';
 import { FileConflictStore } from './git/conflicts';
 import { sshCommand } from './git/exec';
-import { CAUSE_MESSAGES, GitError, NotesRepo } from './git/repo';
+import { NotesRepo } from './git/repo';
 import { ServedIndex } from './notes';
 import { FtsStore } from './search/store';
-import { buildApp, refreshIndex } from './server';
+import { buildApp, startup } from './server';
 
 const log = (msg: string) => console.log(`org-roam-pocket: ${msg}`);
 
@@ -47,31 +53,31 @@ async function main(): Promise<void> {
   });
   // Full-text index in $DATA_DIR/cache (derived, deletable), never inside the clone.
   const fts = FtsStore.open(config.cacheDir, log);
-  const index = new ServedIndex(config.notesDir, fts);
+  const index = new ServedIndex(fts);
 
-  try {
-    await repo.ensureClone();
-    const res = await repo.sync();
-    log(`pull: ${res.status === 'not-synced' ? res.message : res.status}`);
-  } catch (err) {
-    // Serve anyway: /healthz reports 503 until the clone is readable.
-    const cause = err instanceof GitError ? err.failure : 'unknown';
-    log(`clone or pull failed: ${CAUSE_MESSAGES[cause]}`);
-  }
-  if (repo.cloned) {
-    try {
-      await refreshIndex(repo, index, true);
-      log(`index built: ${index.snapshot().nodes.length} nodes in ${index.buildMs.toFixed(0)} ms`);
-      if (index.ftsResult === 'rebuilt')
-        log(`search index rebuilt in ${fts.buildMs.toFixed(0)} ms`);
-      if (index.ftsResult === 'reused') log('search index reused from the cache');
-    } catch {
-      // Serve anyway: /healthz reports 503 until a sync builds the index.
-      log('index build failed: the notes checkout is not readable');
-    }
+  // Serve anyway on any failure: /healthz reports 503 until the clone is readable and indexed.
+  await startup(repo, index, log);
+  if (index.rev !== null) {
+    log(`index built: ${index.snapshot().nodes.length} nodes in ${index.buildMs.toFixed(0)} ms`);
+    if (index.ftsResult === 'rebuilt') log(`search index rebuilt in ${fts.buildMs.toFixed(0)} ms`);
+    if (index.ftsResult === 'reused') log('search index reused from the cache');
   }
 
-  const app = buildApp({ repo, index, writes: config.writes, logger: { level: 'warn' } });
+  const app = buildApp({
+    repo,
+    index,
+    writes: config.writes,
+    logger: { level: 'warn' },
+    onFatal: () => {
+      // No path, title or note text: the restart policy starts the server again.
+      console.error('org-roam-pocket: a created note could not be applied locally; restarting');
+      try {
+        fts.close();
+      } finally {
+        process.exit(1);
+      }
+    },
+  });
   await app.listen({ host: '0.0.0.0', port: config.port });
   log(
     `ready on port ${config.port} (${config.writes.enabled ? 'writes enabled' : config.writes.message})`,

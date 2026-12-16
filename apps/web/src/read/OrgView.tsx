@@ -16,8 +16,8 @@ import { EMPTY_LOOKUP, noteHref, type NoteLookup } from './lookup';
  */
 
 export interface LinkActions {
-  /** A `roam:` link whose title matches no note was tapped. */
-  onMissingRoam: (title: string) => void;
+  /** A `roam:` link whose title matches no note was tapped (with the parsed link). */
+  onMissingRoam: (title: string, link: Extract<Inline, { t: 'link' }>) => void;
   /** An `id:` link whose ID is not in the index was tapped. */
   onMissingId: (id: string) => void;
 }
@@ -89,7 +89,7 @@ function OrgLink({ n }: { n: Extract<Inline, { t: 'link' }> }) {
         data-inline
         data-link="missing"
         className={MISSING_LINK}
-        onClick={() => (n.linkType === 'roam' ? onMissingRoam(n.target) : onMissingId(n.target))}
+        onClick={() => (n.linkType === 'roam' ? onMissingRoam(n.target, n) : onMissingId(n.target))}
       >
         {label}
         <span className="sr-only">

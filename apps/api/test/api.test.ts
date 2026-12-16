@@ -4,14 +4,15 @@
  * through the bare remote: the commit lands with the `#pocket:` prefix and the
  * app identity, and the index is rebuilt after the write and after a pull.
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { indexCorpus } from '@org-roam-pocket/org';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WriteAccess } from '../src/config';
 import { NotesRepo } from '../src/git/repo';
-import { readNotes, ServedIndex, type IndexSnapshot } from '../src/notes';
+import { readNotes, ServedIndex, walkOrder, type IndexSnapshot } from '../src/notes';
+import { FtsStore } from '../src/search/store';
 import { buildApp, refreshIndex } from '../src/server';
 import {
   APP_AUTHOR,
@@ -44,7 +45,7 @@ async function start(writes: WriteAccess = WRITES_ON, dir?: string) {
     author: APP_AUTHOR,
     canPush: writes.enabled,
   });
-  index = new ServedIndex(repo.dir);
+  index = new ServedIndex();
   if (dir === undefined) {
     await repo.ensureClone();
     await refreshIndex(repo, index);
@@ -94,7 +95,7 @@ describe('API with a fixture remote', () => {
   it('GET /healthz is 503 when the clone is readable but the index was never built', async () => {
     repo = new NotesRepo({ dir: r.appDir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
     await repo.ensureClone();
-    index = new ServedIndex(repo.dir);
+    index = new ServedIndex();
     app = buildApp({ repo, index, writes: WRITES_ON });
     await app.ready();
     const res = await app.inject({ method: 'GET', url: '/healthz' });
@@ -121,6 +122,101 @@ describe('API with a fixture remote', () => {
     expect(snap.rev).toBe(await remoteHead(r));
     const topic = snap.nodes.find((n) => n.title === 'Sample Topic (MOC)');
     expect(topic?.type).toBe('moc');
+  });
+
+  it('walkOrder over the fixture paths is the directory walk (hidden directories and non-notes skipped)', () => {
+    const walked = readNotes(FIXTURES).map((f) => f.path);
+    const all = [
+      ...walked,
+      '.hidden/secret.org',
+      'sub/.git/x.org',
+      'readme.txt',
+      'people/.cache/y.org',
+    ].reverse();
+    expect(walkOrder(all)).toEqual(walked);
+  });
+
+  it('serves HEAD only (review round 8): an ignored or untracked note and a work-tree edit are never indexed or searched', async () => {
+    const fts = FtsStore.open(null, () => undefined);
+    try {
+      repo = new NotesRepo({ dir: r.appDir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
+      await repo.ensureClone();
+      // Excluded locally: git status never reports it.
+      writeFileSync(join(r.appDir, '.git', 'info', 'exclude'), 'permanent/private_draft.org\n');
+      writeFileSync(
+        join(r.appDir, 'permanent', 'private_draft.org'),
+        ':PROPERTIES:\n:ID:       private-draft-1\n:END:\n#+title: Private Draft\n\nZanzibar quokka.\n',
+      );
+      index = new ServedIndex(fts);
+      await refreshIndex(repo, index, true);
+      app = buildApp({ repo, index, writes: WRITES_ON });
+      await app.ready();
+      expect(index.node('private-draft-1')).toBeNull();
+      expect((await getIndex()).nodes.some((n) => n.title === 'Private Draft')).toBe(false);
+      const got = await app.inject({ method: 'GET', url: '/api/notes/private-draft-1' });
+      expect(got.statusCode).toBe(404);
+      const found = (await app.inject({ method: 'GET', url: '/api/search?q=quokka' })).json();
+      expect(found.total).toBe(0);
+      expect(index.rev).toBe(await remoteHead(r));
+    } finally {
+      await app?.close();
+      fts.close();
+    }
+  });
+
+  it('serves HEAD only (review round 9): a tracked edit keeping its ID and an ordinary untracked note, present at the rebuild, are never read', async () => {
+    const fts = FtsStore.open(null, () => undefined);
+    try {
+      repo = new NotesRepo({ dir: r.appDir, remote: r.bare, branch: BRANCH, author: APP_AUTHOR });
+      await repo.ensureClone();
+      const ideaFile = join(r.appDir, 'permanent', 'sample_idea.org');
+      const committed = readFileSync(ideaFile, 'utf8');
+      const ID = /^:ID:\s+(\S+)$/mu.exec(committed)?.[1] ?? '';
+      expect(ID).not.toBe('');
+      // The same ID, a new title and an invented token only the work tree has.
+      writeFileSync(
+        ideaFile,
+        committed.replace('#+title: Sample Idea', '#+title: Drafted Idea') +
+          '\nWombat marmalade.\n',
+      );
+      writeFileSync(
+        join(r.appDir, 'permanent', 'untracked_draft.org'),
+        ':PROPERTIES:\n:ID:       untracked-draft-1\n:END:\n#+title: Untracked Draft\n\nPlatypus chutney.\n',
+      );
+      // Recovery would block on these (review round 7): with it set aside, the
+      // rebuild's own reading is what is tested.
+      vi.spyOn(repo, 'settleWorktreeHeld').mockResolvedValue(true);
+      index = new ServedIndex(fts);
+      await refreshIndex(repo, index, true);
+      app = buildApp({ repo, index, writes: WRITES_ON });
+      await app.ready();
+      expect(index.rev).toBe(await remoteHead(r));
+      expect(index.node(ID)?.title).toBe('Sample Idea');
+      expect(index.node('untracked-draft-1')).toBeNull();
+      const titles = (await getIndex()).nodes.map((n) => n.title);
+      expect(titles).toContain('Sample Idea');
+      expect(titles).not.toContain('Drafted Idea');
+      expect(titles).not.toContain('Untracked Draft');
+      const got = (await app.inject({ method: 'GET', url: `/api/notes/${ID}` })).json();
+      expect(got.text).toBe(committed);
+      expect(got.title).toBe('Sample Idea');
+      expect(
+        (await app.inject({ method: 'GET', url: '/api/notes/untracked-draft-1' })).statusCode,
+      ).toBe(404);
+      const search = async (q: string) =>
+        (await app.inject({ method: 'GET', url: `/api/search?q=${q}` })).json() as {
+          total: number;
+          groups: { id: string }[];
+        };
+      expect((await search('Zettelkasten')).groups.map((g) => g.id)).toContain(ID);
+      for (const token of ['wombat', 'marmalade', 'platypus', 'chutney', 'drafted']) {
+        expect((await search(token)).total, token).toBe(0);
+      }
+    } finally {
+      vi.restoreAllMocks();
+      await app?.close();
+      fts.close();
+    }
   });
 
   it('GET /api/notes/:id returns the file text at the indexed commit and its backlinks', async () => {

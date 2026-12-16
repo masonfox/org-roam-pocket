@@ -88,7 +88,7 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
     expect(seen).toEqual([]);
   });
 
-  it('default proxy is GET/HEAD only (save path included)', async () => {
+  it('default proxy is GET/HEAD only (save and create paths included)', async () => {
     seen.length = 0;
     for (const type of ['application/json', 'application/json; charset=utf-8', 'text/plain']) {
       const res = await fetch(`${base}/api/notes/sample/save`, {
@@ -102,6 +102,14 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
     for (const path of ['/api/sync', '/api/index']) {
       expect((await fetch(`${base}${path}`, { method: 'POST' })).status).toBe(405);
     }
+    // The create route (batch 8) is a write too: only review mode forwards it.
+    const create = await fetch(`${base}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'x', now: '2026-12-15T09:30' }),
+    });
+    expect(create.status).toBe(405);
+    expect(create.headers.get('allow')).toBe('GET, HEAD');
     expect(seen).toEqual([]);
   });
 });

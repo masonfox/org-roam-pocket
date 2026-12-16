@@ -7,3 +7,6 @@ export { compareCodePoints } from './pycompat';
 export * from './render';
 export * from './search-query';
 export * from './title-search';
+export * from './link-make';
+export * from './templates';
+export * from './roam-rewrite';

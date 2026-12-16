@@ -9,6 +9,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { IndexNode, IndexSnapshot, NotesApi, SearchGroup } from '../api/client';
 import { useOnline } from '../api/useOnline';
+import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { EmptyState } from '../components/EmptyState';
@@ -110,6 +111,8 @@ interface FindScreenProps {
   /** State to start from (Find kept while a note is open). */
   initial?: FindState;
   onStateChange?: (state: FindState) => void;
+  /** "Create note “q”": template choice with the query as the title (batch 8). */
+  onCreate?: (title: string) => void;
 }
 
 /**
@@ -127,6 +130,7 @@ export function FindScreen({
   onOpen,
   initial = FIND_START,
   onStateChange,
+  onCreate,
 }: FindScreenProps) {
   const [state, setState] = useState<FindState>(initial);
   const { query, mode, filter } = state;
@@ -196,6 +200,7 @@ export function FindScreen({
         recent={recent}
         onOpen={onOpen}
         onFullText={() => switchMode('text')}
+        {...(onCreate ? { onCreate } : {})}
       />
     );
   } else if (!online) {
@@ -231,7 +236,12 @@ export function FindScreen({
     );
   } else if (text.total === 0) {
     announce = `No notes mention “${q}”`;
-    body = <EmptyState message={`No notes mention “${q}”`} action={<CreateNote query={q} />} />;
+    body = (
+      <EmptyState
+        message={`No notes mention “${q}”`}
+        action={<CreateNote query={q} {...(onCreate ? { onCreate } : {})} />}
+      />
+    );
   } else {
     announce = text.query !== q ? SEARCHING : textAnnouncement(text.groups, text.total, filter);
     body = (
@@ -321,17 +331,29 @@ function useQuietAnnouncement(text: string, quiet: boolean, context: string): st
   return defer ? spoken.text : text;
 }
 
-/** "Create note “q”": a disabled stub with its reason until batch 8 (template chooser). */
-function CreateNote({ query }: { query: string }) {
+/**
+ * "Create note “q”" (search "Create from search"): opens the template choice
+ * with the query as the title (review decision 13, batch 8). Offline it is
+ * disabled with "Creating notes needs a connection".
+ */
+function CreateNote({ query, onCreate }: { query: string; onCreate?: (title: string) => void }) {
   const reason = useId();
+  const online = useOnline();
+  const why = !onCreate ? CREATE_LATER : online ? null : CREATE_NEEDS_CONNECTION;
   return (
     <div className="flex flex-col items-center">
-      <Button disabled aria-describedby={reason}>
+      <Button
+        disabled={why !== null}
+        aria-describedby={why ? reason : undefined}
+        onClick={() => onCreate?.(query)}
+      >
         Create note “{query}”
       </Button>
-      <p id={reason} className="type-ui m-0 mt-1.5 text-muted">
-        {CREATE_LATER}
-      </p>
+      {why && (
+        <p id={reason} className="type-ui m-0 mt-1.5 text-muted">
+          {why}
+        </p>
+      )}
     </div>
   );
 }
@@ -440,6 +462,7 @@ interface TitlesBodyProps {
   recent: readonly NoteSummary[];
   onOpen: (id: string) => void;
   onFullText: () => void;
+  onCreate?: (title: string) => void;
 }
 
 /** Recent, a type's A–Z list, or title and alias results: all from the device. */
@@ -454,6 +477,7 @@ function TitlesBody({
   recent,
   onOpen,
   onFullText,
+  onCreate,
 }: TitlesBodyProps) {
   const key = `${filter}\u0000${query}`;
   const [shown, setShown] = useState({ key, n: TITLE_PAGE });
@@ -576,7 +600,7 @@ function TitlesBody({
               <Button variant="primary" onClick={onFullText}>
                 Search full text for “{query}”
               </Button>
-              <CreateNote query={query} />
+              <CreateNote query={query} {...(onCreate ? { onCreate } : {})} />
             </div>
           }
         />
