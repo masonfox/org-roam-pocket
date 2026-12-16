@@ -18,13 +18,11 @@ export const CREATE_SOURCE_CHANGED =
   'The note with this link changed elsewhere. Nothing was created. Open it again and retry.';
 export const CREATE_REFUSED = 'Could not create the note. Nothing was created.';
 
-/** A note that was created (pushed, or committed and not pushed yet). */
+/** A note that was created (committed and pushed). */
 export interface Created {
   id: string;
   title: string;
   path: string;
-  /** Set when the commit is not pushed yet (Not synced). */
-  notSynced?: string;
 }
 
 export type CreateState =
@@ -42,8 +40,8 @@ export interface CreateInput {
 
 /**
  * Sends one creation at a time. `onCreated` runs once the note exists; the
- * shell's status shows Saving, then Saved (or Not synced, or Conflict when the
- * create's pull recorded conflicts for earlier saves).
+ * shell's status shows Saving, then Saved (or Conflict when the create's pull
+ * recorded conflicts for earlier saves). A create is all or nothing.
  *
  * The status is the whole app's: a create that wrote nothing puts back the
  * status it replaced, and a status someone else set while it ran (the editor's
@@ -88,19 +86,12 @@ export function useCreateNote(
       if (res.kind === 'created') {
         const after: SyncStatus = res.otherConflictIds?.length
           ? { kind: 'conflict' }
-          : res.notSynced
-            ? { kind: 'not-synced' }
-            : { kind: 'saved' };
+          : { kind: 'saved' };
         onStatus?.((current) => (current === mine || after.kind !== 'saved' ? after : current));
         // The index changed: refetch it (a request of its own, after the write).
         void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
         if (alive.current) setState({ kind: 'idle' });
-        onCreated({
-          id: res.id,
-          title: res.title,
-          path: res.path,
-          ...(res.notSynced ? { notSynced: res.notSynced } : {}),
-        });
+        onCreated({ id: res.id, title: res.title, path: res.path });
         return;
       }
       // Nothing was written: put back what the create replaced, if still shown.
@@ -120,6 +111,9 @@ export function useCreateNote(
           return;
         case 'source-changed':
           setState({ kind: 'error', message: CREATE_SOURCE_CHANGED });
+          return;
+        case 'busy':
+          setState({ kind: 'error', message: res.message });
           return;
         case 'refused':
           setState({

@@ -39,13 +39,15 @@
  *           text at `baseRev`) as an id link to the new note, in the same commit.
  *   The server generates the ID (UUID v4). One commit `#pocket: UPDATE <file>[, <source>]`,
  *   pushed fast-forward only, under the same git queue as saves.
- *   201 { status: 'created', id, title, path, rev }   202 the same, `status: 'not-synced'`
- *       (committed, not pushed, as a save).
+ *   201 { status: 'created', id, title, path, rev }: written and pushed. A create is
+ *       never left unpushed: anything else wrote nothing.
  *   409 { error: 'exists', path, existing: { id, title, path } | null }: nothing written
  *       (checked after pulling the latest remote, file names compared ignoring case).
  *   409 { error: 'source-changed' }: the roam link could not be rewritten in the latest
  *       source text (moved, or overlapping changes): nothing written.
- *   502 { error: 'unreachable', cause, message }: the fetch failed, nothing written.
+ *   502 { error: 'unreachable', cause, message }: the fetch or push failed, nothing written.
+ *   503 { error: 'busy', message }: every push was rejected (the remote kept changing), nothing
+ *       written.
  *   400 invalid kind, title (message says why) or time; 403 writes disabled; 404 unknown source.
  */
 import { randomUUID } from 'node:crypto';
@@ -149,6 +151,10 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
     if (force || head !== index.rev) index.rebuild(head);
   });
 }
+
+/** Every push of a create was rejected (the remote kept changing). */
+export const CREATE_BUSY =
+  'The notes repository kept changing while creating. Nothing was created. Try again.';
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { repo, index, writes } = deps;
@@ -267,8 +273,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         switch (res.status) {
           case 'created':
             return reply.code(201).send({ ...res, ...created });
-          case 'not-synced':
-            return reply.code(202).send({ ...res, ...created });
+          case 'busy':
+            return reply.code(503).send({ error: 'busy', message: CREATE_BUSY });
           case 'exists': {
             const lower = res.path.toLowerCase();
             const hit = index

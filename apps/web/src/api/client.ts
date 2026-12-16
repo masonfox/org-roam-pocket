@@ -140,10 +140,15 @@ export interface ExistingNote {
 }
 
 /**
- * What a creation came back with, by HTTP status: 201 created, 202 created but
- * not pushed, 409 exists or source changed, 502 the repository could not be
- * reached; other refusals with the server's message; no response is `offline`.
+ * What a creation came back with, by HTTP status: 201 created (and pushed), 409
+ * exists or source changed, 502 the repository could not be reached, 503 busy
+ * (every push rejected); other refusals with the server's message; no response
+ * is `offline`. Only `created` wrote anything: a create is never left unpushed.
  */
+/** Every push of a create was rejected; the server's sentence, also used when it sends none. */
+export const CREATE_BUSY =
+  'The notes repository kept changing while creating. Nothing was created. Try again.';
+
 export type CreateResult =
   | {
       kind: 'created';
@@ -151,13 +156,13 @@ export type CreateResult =
       title: string;
       path: string;
       rev: string;
-      notSynced?: string;
       /** Conflicts the create's pull recorded for earlier saves (as a save reports them). */
       otherConflictIds?: string[];
     }
   | ({ kind: 'exists' } & ExistingNote)
   | { kind: 'source-changed' }
   | { kind: 'unreachable'; message: string }
+  | { kind: 'busy'; message: string }
   | { kind: 'refused'; status: number; message: string }
   | { kind: 'offline' };
 
@@ -223,7 +228,7 @@ export async function readCreateResponse(res: Response): Promise<CreateResult> {
   const title = str(body?.title);
   const path = str(body?.path);
   const rev = str(body?.rev);
-  if ((res.status === 201 || res.status === 202) && id && title && path && rev) {
+  if (res.status === 201 && id && title && path && rev) {
     const others = strings(body?.otherConflictIds);
     return {
       kind: 'created',
@@ -231,9 +236,6 @@ export async function readCreateResponse(res: Response): Promise<CreateResult> {
       title,
       path,
       rev,
-      ...(res.status === 202
-        ? { notSynced: str(body?.message) ?? 'Created on the server but not pushed yet.' }
-        : {}),
       ...(others ? { otherConflictIds: others } : {}),
     };
   }
@@ -252,6 +254,9 @@ export async function readCreateResponse(res: Response): Promise<CreateResult> {
   if (res.status === 409 && body?.error === 'source-changed') return { kind: 'source-changed' };
   if (res.status === 502 && body?.error === 'unreachable') {
     return { kind: 'unreachable', message: str(body.message) ?? 'The repository is unavailable.' };
+  }
+  if (res.status === 503 && body?.error === 'busy') {
+    return { kind: 'busy', message: str(body.message) ?? CREATE_BUSY };
   }
   return {
     kind: 'refused',

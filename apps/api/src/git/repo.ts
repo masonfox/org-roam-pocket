@@ -151,12 +151,14 @@ export type SyncResult =
   | { status: 'conflict'; conflictIds: string[]; rev: string };
 
 /**
- * What a note creation came to (task 8.3). Nothing is written for `exists`,
- * `source-changed` and `unreachable`.
+ * What a note creation came to (task 8.3). A create is all or nothing when it
+ * is answered: only `created` wrote anything, and it is pushed; a create is
+ * never left unpushed.
  */
 export type CreateResult =
   | ({ status: 'created'; rev: string } & OtherConflicts)
-  | ({ status: 'not-synced'; rev: string; cause: FailureCause; message: string } & OtherConflicts)
+  /** Every push was rejected (the remote kept moving): the create was dropped. */
+  | { status: 'busy' }
   /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
   | { status: 'exists'; path: string }
   /** The second file's edit cannot be applied to its latest text (task 8.4). */
@@ -541,22 +543,21 @@ export class NotesRepo {
         return { status: 'created', rev: await this.head(), ...others() };
       }
       const output = `${r.stdout}\n${r.stderr}`;
-      if (!isRetryablePushFailure(output) || attempt >= this.pushRetries) {
-        // As a save: the commit stays local (Not synced) and is pushed by a
-        // later sync or save. That pull rebases it like any local commit: a
-        // file or an overlapping source change arriving meanwhile is captured
-        // as a conflict, never joined.
-        const error = this.fail(classifyFailure(output));
-        return {
-          status: 'not-synced',
-          rev: await this.head(),
-          cause: error.cause,
-          message: error.message,
-          ...others(),
-        };
-      }
-      // Drop the create commit (new file and source edit alike) and start over.
+      // Drop the create commit (new file and source edit alike): a create is
+      // never left unpushed, because a later pull would replay it file by
+      // file (a source rewrite pushed while the new file became a conflict).
       await this.gitOk(['reset', '--keep', before]);
+      const retry = isRetryablePushFailure(output);
+      if (retry && attempt < this.pushRetries) continue; // start over on the new remote
+      const error = this.fail(classifyFailure(output));
+      // Leave the clone on the latest remote, as a refused create would.
+      if (!(await this.fetch())) {
+        await this.rebaseOntoRemote();
+        this.lastPullAt = this.now();
+      }
+      return retry
+        ? { status: 'busy' }
+        : { status: 'unreachable', cause: error.cause, message: error.message };
     }
   }
 

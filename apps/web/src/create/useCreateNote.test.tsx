@@ -96,6 +96,7 @@ describe('the shell status around a create (review B)', () => {
     const results: CreateResult[] = [
       { kind: 'unreachable', message: 'x' },
       { kind: 'source-changed' },
+      { kind: 'busy', message: 'x' },
       { kind: 'refused', status: 403, message: 'Writes disabled' },
     ];
     for (const r of results) {
@@ -111,11 +112,8 @@ describe('the shell status around a create (review B)', () => {
     expect(status).toBe(editorSaving);
   });
 
-  it('a create that wrote something reports it: Saved, Not synced, or Conflict for pulled conflicts', async () => {
+  it('a create that wrote something reports it: Saved, or Conflict for pulled conflicts', async () => {
     expect((await run({ kind: 'saved' }, CREATED)).status).toEqual({ kind: 'saved' });
-    expect((await run({ kind: 'saved' }, { ...CREATED, notSynced: 'x' })).status).toEqual({
-      kind: 'not-synced',
-    });
     expect((await run({ kind: 'saved' }, { ...CREATED, otherConflictIds: ['c1'] })).status).toEqual(
       { kind: 'conflict' },
     );
@@ -123,7 +121,7 @@ describe('the shell status around a create (review B)', () => {
 });
 
 describe('readCreateResponse keeps the conflicts the create pulled (review B)', () => {
-  it('otherConflictIds from a 201 or 202 body', async () => {
+  it('otherConflictIds from a 201 body', async () => {
     const body = {
       status: 'created',
       id: 'new-1',
@@ -140,5 +138,23 @@ describe('readCreateResponse keeps the conflicts the create pulled (review B)', 
       kind: 'created',
       otherConflictIds: ['c1', 'c2'],
     });
+  });
+});
+
+describe('a create whose pushes were all rejected (review H)', () => {
+  it('503 busy is read as a no-write answer with the server sentence; there is no 202 create', async () => {
+    const busy = new Response(
+      JSON.stringify({ error: 'busy', message: 'The notes repository kept changing.' }),
+      { status: 503, headers: { 'content-type': 'application/json' } },
+    );
+    expect(await readCreateResponse(busy)).toEqual({
+      kind: 'busy',
+      message: 'The notes repository kept changing.',
+    });
+    const accepted = new Response(
+      JSON.stringify({ id: 'n', title: 't', path: 'permanent/t.org', rev: 'r' }),
+      { status: 202, headers: { 'content-type': 'application/json' } },
+    );
+    expect((await readCreateResponse(accepted)).kind).toBe('refused');
   });
 });

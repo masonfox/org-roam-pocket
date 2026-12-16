@@ -277,32 +277,6 @@ describe('push rejected: as the save flow', () => {
     expect((await commitInfo(r, head)).parents).toEqual([emacsCommit]);
     expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
   });
-
-  it('rejected every time: 202 Not synced, the commit kept locally, nothing retried after that', async () => {
-    let n = 0;
-    await start({
-      hooks: {
-        beforePush: async () => {
-          n++;
-          await r.emacs.commit('maps/sample_topic.org', `#+title: Race ${n}\n`);
-        },
-      },
-    });
-    const res = await create({ kind: 'note', title: 'Garden Plan' });
-    expect(res.statusCode).toBe(202);
-    const body = res.json();
-    expect(body).toMatchObject({
-      status: 'not-synced',
-      cause: 'rejected',
-      path: 'permanent/garden_plan.org',
-    });
-    expect(n).toBe(4); // first push plus the save flow's three retries
-    expect(await repo.unpushedCount()).toBe(1);
-    // The note exists in the clone and the index (Not synced), as a save's commit would.
-    expect(index.node(body.id)).toMatchObject({ file: 'permanent/garden_plan.org' });
-    // A second create of the same title is now a duplicate, never a second file.
-    expect((await create({ kind: 'note', title: 'Garden Plan' })).statusCode).toBe(409);
-  });
 });
 
 /** A source note with roam links, committed by Emacs. */
@@ -556,5 +530,78 @@ describe('a failed source write leaves nothing behind (review C)', () => {
     expect(await repo.head()).toBe(baseRev);
     const again = await create({ kind: 'note', title: 'Worm Bin', roam });
     expect(again.statusCode).toBe(201);
+  });
+});
+
+describe('every push rejected: a create is never left unpushed (review H)', () => {
+  /** Rejects the next `times` pushes with a racing Emacs commit; then pushes go through. */
+  async function contended(times: number) {
+    const sink = new MemoryConflictSink();
+    let left = 0;
+    let raced = 0;
+    await start({
+      conflicts: sink,
+      hooks: {
+        beforePush: async () => {
+          if (left <= 0) return;
+          left--;
+          raced++;
+          await r.emacs.commit('maps/sample_topic.org', `#+title: Race ${raced}\n`);
+        },
+      },
+    });
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const baseRev = await repo.head();
+    left = times;
+    return { sink, baseRev, raced: () => raced };
+  }
+
+  async function nothingWritten(sink: MemoryConflictSink, path: string) {
+    const head = await remoteHead(r);
+    expect(await repo.head()).toBe(head);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    expect(sink.items).toEqual([]);
+    expect(await repo.readAt(head, path)).toBeNull();
+    expect(await repo.readAt(head, SOURCE)).toBe(SOURCE_TEXT);
+    // The next save pushes only its own change.
+    const edited = SOURCE_TEXT.replace('A line Emacs may change.', 'A line the app changed.');
+    const save = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${encodeURIComponent('roam-source-1')}/save`,
+      payload: { text: edited, baseRev: head },
+    });
+    expect(save.statusCode).toBe(200);
+    const after = await remoteHead(r);
+    expect((await commitInfo(r, after)).parents).toEqual([head]);
+    expect(await filesOf(after)).toEqual([SOURCE]);
+    expect(await repo.readAt(after, path)).toBeNull();
+  }
+
+  it('plain create: 503 busy, nothing created, the clone at the remote head, nothing to push', async () => {
+    const { sink, raced } = await contended(4);
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(raced()).toBe(4); // the first push and three retries
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({
+      error: 'busy',
+      message: 'The notes repository kept changing while creating. Nothing was created. Try again.',
+    });
+    await nothingWritten(sink, 'permanent/garden_plan.org');
+  });
+
+  it('roam create: 503 busy, the source untouched, no dangling link anywhere', async () => {
+    const { sink, baseRev, raced } = await contended(4);
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(raced()).toBe(4);
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ error: 'busy' });
+    await nothingWritten(sink, 'permanent/worm_bin.org');
   });
 });
