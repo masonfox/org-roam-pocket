@@ -9,11 +9,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CreateRequest, ExistingNote, NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
+import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { currentDevice } from '../editor/device';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
-
-/** Spec sentence wherever creating is offline (read-view, link-picker, note-creation). */
-export { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 
 export const CREATE_UNREACHABLE = 'Could not reach the notes repository. Nothing was created.';
 export const CREATE_SOURCE_CHANGED =
@@ -115,7 +113,7 @@ export function useCreateNote(
           setState({ kind: 'exists', path: res.path, existing: res.existing });
           return;
         case 'offline':
-          setState({ kind: 'error', message: 'Creating notes needs a connection' });
+          setState({ kind: 'error', message: CREATE_NEEDS_CONNECTION });
           return;
         case 'unreachable':
           setState({ kind: 'error', message: CREATE_UNREACHABLE });

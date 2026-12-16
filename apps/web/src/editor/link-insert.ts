@@ -25,7 +25,6 @@
  */
 import { linkDisplayFormat, orgIdLink } from '@org-roam-pocket/org';
 
-export { cleanDescription, escapeLinkPath, orgIdLink } from '@org-roam-pocket/org';
 import { EditorSelection, Text, type EditorState, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 

@@ -69,8 +69,22 @@ function blockLinks(b: Block, out: LinkNode[]): void {
     case 'keyword':
       inlineLinks(b.value, out);
       return;
-    default:
+    // Shown as written: no links are rendered in these.
+    case 'src':
+    case 'example':
+    case 'export':
+    case 'comment-block':
+    case 'fixed':
+    case 'comment':
+    case 'drawer':
+    case 'rule':
+    case 'literal':
       return;
+    default: {
+      // A new block type must say here whether it renders links.
+      const unknown: never = b;
+      return unknown;
+    }
   }
 }
 

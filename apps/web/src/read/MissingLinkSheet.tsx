@@ -4,11 +4,11 @@ import type { NotesApi } from '../api/client';
 import { Button } from '../components/Button';
 import { Sheet } from '../components/Sheet';
 import { CreateFlow } from '../create/CreateFlow';
+import { CreateOutcome } from '../create/CreateOutcome';
+import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { useCreateNote, type Created } from '../create/useCreateNote';
 import type { StatusUpdate } from '../sync/status';
 
-/** Spec wording when the device is offline (read-view "Missing roam link", "Offline"). */
-export const CREATE_OFFLINE = 'Creating notes needs a connection';
 /** The note's text on screen is not yet the server's (a save on the way out is settling). */
 export const CREATE_WAIT_SAVE = 'This note is still saving. Try again in a moment.';
 
@@ -75,7 +75,7 @@ function MissingLinkBody({
     : undefined;
   const problem = titleProblem('note', link.title);
   const why = !online
-    ? CREATE_OFFLINE
+    ? CREATE_NEEDS_CONNECTION
     : !source
       ? CREATE_WAIT_SAVE
       : problem
@@ -129,25 +129,7 @@ function MissingLinkBody({
             {why}
           </p>
         )}
-        {state.kind === 'exists' && (
-          <div role="alert" data-duplicate className="flex flex-col gap-2">
-            <p className="type-ui m-0 text-ink">
-              {state.existing
-                ? `“${state.existing.title}” already has this file name (${state.path}). Nothing was created.`
-                : `A file named ${state.path} already exists. Nothing was created.`}
-            </p>
-            {state.existing && (
-              <Button block onClick={() => state.existing && onOpen(state.existing.id)}>
-                Open “{state.existing.title}”
-              </Button>
-            )}
-          </div>
-        )}
-        {state.kind === 'error' && (
-          <p role="alert" className="type-ui m-0 text-status-error">
-            {state.message}
-          </p>
-        )}
+        <CreateOutcome state={state} onOpenExisting={onOpen} block />
         <Button variant="quiet" block onClick={onClose}>
           Cancel
         </Button>

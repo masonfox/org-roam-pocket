@@ -22,6 +22,7 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
 import { ListRow, RowList } from '../components/ListRow';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
+import { CreateOutcome } from './CreateOutcome';
 import type { StatusUpdate } from '../sync/status';
 import { useWallClock } from './clock';
 import { useCreateNote, type Created } from './useCreateNote';
@@ -200,25 +201,7 @@ export function TitleStep({
           </p>
         )}
       </div>
-      {state.kind === 'exists' && (
-        <div role="alert" data-duplicate className="flex flex-col items-start gap-2">
-          <p className="type-ui m-0 text-ink">
-            {state.existing
-              ? `“${state.existing.title}” already has this file name (${state.path}). Nothing was created.`
-              : `A file named ${state.path} already exists. Nothing was created.`}
-          </p>
-          {state.existing && (
-            <Button onClick={() => state.existing && onOpenExisting(state.existing.id)}>
-              Open “{state.existing.title}”
-            </Button>
-          )}
-        </div>
-      )}
-      {state.kind === 'error' && (
-        <p role="alert" className="type-ui m-0 text-status-error">
-          {state.message}
-        </p>
-      )}
+      <CreateOutcome state={state} onOpenExisting={onOpenExisting} />
     </form>
   );
 }

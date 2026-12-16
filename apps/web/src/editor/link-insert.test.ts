@@ -8,15 +8,8 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { indexFile } from '@org-roam-pocket/org';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  cleanDescription,
-  escapeLinkPath,
-  insertLink,
-  linkInsertion,
-  orgIdLink,
-  selectionDescription,
-  type LinkTrigger,
-} from './link-insert';
+import { cleanDescription, escapeLinkPath, orgIdLink } from '@org-roam-pocket/org';
+import { insertLink, linkInsertion, selectionDescription, type LinkTrigger } from './link-insert';
 import { createEditorState } from './setup';
 
 const ID = 'watering-log-id';

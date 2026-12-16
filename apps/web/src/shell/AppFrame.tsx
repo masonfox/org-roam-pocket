@@ -348,7 +348,8 @@ export function AreaScreen({ route }: { route: Route }) {
         />
       );
     case 'new':
-      return <NewScreen onChoose={(kind) => s.chooseTemplate(kind, '')} />;
+      // The router serves New through NewArea; one entry point either way.
+      return <NewArea title="" />;
     case 'more':
       return <MoreScreen status={s.status} />;
   }

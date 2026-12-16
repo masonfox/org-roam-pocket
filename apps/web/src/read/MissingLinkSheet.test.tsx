@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialogPolyfill } from '../test-utils';
 import type { CreateRequest, CreateResult, NotesApi } from '../api/client';
 import { renderWithQuery } from '../test-utils';
-import { CREATE_OFFLINE, MissingLinkSheet } from './MissingLinkSheet';
+import { CREATE_NEEDS_CONNECTION as CREATE_OFFLINE } from '../editor/create-note';
+import { MissingLinkSheet } from './MissingLinkSheet';
 import { NoteScreen, NOTE_NOT_FOUND } from './NoteScreen';
 import { api as fixtureApi, lookup, NOTE, renderNote } from './note-fixture';
 
