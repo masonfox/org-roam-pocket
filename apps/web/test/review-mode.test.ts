@@ -470,6 +470,15 @@ const RESTART_PLANTS: [
       await git(appDir, ['config', '--local', 'remote.origin.url', url]);
     },
   ],
+  [
+    // Absolute, no "..", the same real path: refused only by the exact
+    // generated spelling (review round 12).
+    'a literal . component in the url (review round 12)',
+    async (appDir, fixture) => {
+      const url = [dirname(fixture), '.', basename(fixture)].join(sep);
+      await git(appDir, ['config', '--local', 'remote.origin.url', url]);
+    },
+  ],
 ];
 for (const [name, plant] of RESTART_PLANTS)
   it(`the restart re-runs the confinement checks first: ${name} keeps the API down`, async () => {
