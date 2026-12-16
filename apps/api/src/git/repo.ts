@@ -1077,8 +1077,9 @@ export class NotesRepo {
   private async settle(): Promise<'clean' | BlockReason> {
     const seen = await this.inventory();
     if (seen.interrupted) return 'interrupted';
-    if (!(await this.allCommitted(seen.entries))) return 'changes';
+    // HEAD read once, for the check and the restores (review round 10).
     const inHead = await this.pathsIn('HEAD', [...seen.entries.keys()]);
+    if (!(await this.allCommitted(seen.entries, inHead))) return 'changes';
     for (const [path, then] of seen.entries) {
       const now = await this.entryOf(path, await this.stagedOf(path));
       if (now.staged !== then.staged || now.work !== then.work) return 'changes';
@@ -1203,13 +1204,15 @@ export class NotesRepo {
   /**
    * True when every entry's staged blob and file are each absent or the
    * very bytes of that path in HEAD or `origin/<branch>`. An unmerged entry
-   * or anything but a regular file is false.
+   * or anything but a regular file is false. `head` is pathsIn('HEAD') for
+   * the entries' paths, read once by the caller.
    */
-  private async allCommitted(entries: ReadonlyMap<string, WorktreeEntry>): Promise<boolean> {
+  private async allCommitted(
+    entries: ReadonlyMap<string, WorktreeEntry>,
+    head: ReadonlyMap<string, string>,
+  ): Promise<boolean> {
     if (entries.size === 0) return true;
-    const paths = [...entries.keys()];
-    const head = await this.pathsIn('HEAD', paths);
-    const remote = await this.pathsIn(this.remoteRef, paths);
+    const remote = await this.pathsIn(this.remoteRef, [...entries.keys()]);
     for (const [path, e] of entries) {
       const known = new Set([head.get(path), remote.get(path)]);
       known.delete(undefined);
