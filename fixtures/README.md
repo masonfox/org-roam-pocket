@@ -48,7 +48,7 @@ Invented content only (see the repository README). IDs are synthetic
   `npm run conformance` indexes `notes/` with the Emacs oracle (title, date ID
   and tags must agree). The two CRLF files are `-text` in `.gitattributes`.
 - `journal-days/`: four invented journal days (2026-11-21, 2026-12-11 with a
-  UUID ID, 2026-12-14 with two topics and a subheading, 2026-12-15) layered on
+  UUID ID, 2026-12-14 with two topics, a subheading and a sub-subheading (three heading levels), 2026-12-15) layered on
   `read-view/` for the Today tests, the batch 9 screenshots and `npm run dev`.
 - `render-snapshots/`: the read view's rendered markup of every note in
   `edge-notes/` and `read-view/` (`apps/web/test/org-render.test.tsx`; update

@@ -28,6 +28,7 @@
   --color-org-link: var(--org-link);
   --color-org-date: var(--org-date);
   --color-org-meta: var(--org-meta);
+  --color-org-star: var(--org-star);
 
   --color-toast-surface: var(--toast-surface);
   --color-toast-ink: var(--toast-ink);
@@ -36,6 +37,14 @@
   --font-reading: var(--font-reading);
   --font-ui: var(--font-ui);
   --font-code: var(--font-code);
+
+  --text-org-h1: var(--org-h1-size);
+  --text-org-h2: var(--org-h2-size);
+  --text-org-h3: var(--org-h3-size);
+  --spacing-org-indent: var(--org-indent);
+  --spacing-org-h1: var(--org-space-h1);
+  --spacing-org-h2: var(--org-space-h2);
+  --spacing-org-h3: var(--org-space-h3);
 
   --radius-sm: 4px;
   --radius-md: 10px;

@@ -21,6 +21,11 @@ TEXT_FG = [
     ("status-conflict", 4.5), ("status-error", 4.5),
     ("org-todo", 4.5), ("org-done", 4.5), ("org-tag", 4.5), ("org-link", 4.5),
     ("org-date", 4.5), ("org-meta", 3.0),  # org-meta: syntax chrome, large-text/UI threshold
+    # Heading stars in the margin (batch 9): non-text decoration, 3:1. An alias
+    # of --org-meta until the colour review; resolved below, so a later own
+    # value is checked too. --muted (4.5 above) also covers the quiet
+    # "Add under" button text (13px).
+    ("org-star", 3.0),
 ]
 PAIRS = [
     ("on-accent", "accent", 4.5),
@@ -52,6 +57,10 @@ def parse(css):
         for n in names:
             d = themes.setdefault(n, {})
             d.update({k: v.upper() for k, v in re.findall(r"--([\w-]+):\s*(#[0-9A-Fa-f]{6})\s*;", body)})
+            # Aliases (`--a: var(--b);`) resolve to the theme's value of --b.
+            for k, ref in re.findall(r"--([\w-]+):\s*var\(--([\w-]+)\)\s*;", body):
+                if ref in d:
+                    d[k] = d[ref]
     return themes
 
 

@@ -149,19 +149,62 @@ describe('spec: Today screen', () => {
       return el as HTMLElement;
     });
     const headings = within(body).getAllByRole('heading');
-    expect(headings.map((h) => h.textContent?.replace(/\s+/gu, ' ').trim())).toEqual([
-      'Frost:garden::weather:',
-      'Beds',
-      'Kitchen',
-    ]);
+    // The heading text, without its stars in the margin (aria-hidden).
+    const shown = (h: HTMLElement) =>
+      [...h.childNodes]
+        .filter((n) => !(n instanceof HTMLElement && n.dataset.org === 'stars'))
+        .map((n) => n.textContent)
+        .join('')
+        .replace(/\s+/gu, ' ')
+        .trim();
+    expect(headings.map(shown)).toEqual(['Frost:garden::weather:', 'Beds', 'North bed', 'Kitchen']);
     // Tag chips on the topic, body text under it.
     expect(within(headings[0] as HTMLElement).getByText(':garden:')).toBeTruthy();
     expect(within(headings[0] as HTMLElement).getByText(':weather:')).toBeTruthy();
     expect(within(body).getByText(/Hard frost overnight/u)).toBeTruthy();
     expect(within(body).getByText(/Leek and potato soup/u)).toBeTruthy();
     // "Add under" after each top-level topic.
-    expect(screen.getByRole('button', { name: 'Add under “Frost”' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add under “Kitchen”' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add under Frost' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add under Kitchen' })).toBeTruthy();
+  });
+
+  it('heading hierarchy (Mason, 2026-12-16): nested sections, one quiet add per topic, a pencil per heading', async () => {
+    await openApp('#/');
+    const body = await waitFor(() => {
+      const el = document.querySelector('[data-day-body]');
+      if (!el?.querySelector('section')) throw new Error('not loaded');
+      return el as HTMLElement;
+    });
+    // * Frost (h2) holds ** Beds (h3) in its own section.
+    const frost = within(body).getByRole('heading', { name: /^Frost/u });
+    const beds = within(body).getByRole('heading', { name: 'Beds' });
+    expect([frost.tagName, beds.tagName]).toEqual(['H2', 'H3']);
+    const topic = frost.closest('section') as HTMLElement;
+    expect(topic.dataset.level).toBe('1');
+    expect(beds.closest('section')?.parentElement).toBe(topic);
+    expect(frost.querySelector('[data-org="stars"]')?.getAttribute('aria-hidden')).toBe('true');
+    // Exactly one add button per top-level topic, after its last child; none for deeper headings.
+    const adds = within(body).getAllByRole('button', { name: /^Add under/u });
+    expect(adds.map((b) => b.textContent)).toEqual(['Add under Frost', 'Add under Kitchen']);
+    const lastChild = topic.lastElementChild;
+    expect(lastChild).toBe(adds[0]);
+    expect(within(body).queryByRole('button', { name: 'Add under Beds' })).toBeNull();
+    // Quiet: muted text, never the accent.
+    for (const b of adds) {
+      expect(b.className).toContain('text-muted');
+      expect(b.className).not.toMatch(/accent/u);
+    }
+    // A pencil per heading at every level, after the heading (not inside it), muted.
+    const headings = within(body).getAllByRole('heading');
+    const pencils = within(body).getAllByRole('button', { name: /^Edit “/u });
+    expect(pencils).toHaveLength(headings.length);
+    for (const [i, h] of headings.entries()) {
+      const p = pencils[i] as HTMLElement;
+      expect(h.contains(p)).toBe(false);
+      expect(h.nextElementSibling).toBe(p);
+      expect(p.className).toContain('text-muted');
+      expect(p.className).toContain('size-11');
+    }
   });
 
   it('spec: Time to first keystroke (one tap from launch: the new-topic field has focus)', async () => {
@@ -284,7 +327,7 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under “Kitchen”' }));
+    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
     const field = screen.getByRole('textbox', { name: 'New subtopic under “Kitchen”' });
     expect(document.activeElement).toBe(field);
     expect((field as HTMLTextAreaElement).placeholder).toBe(SUBTOPIC_PLACEHOLDER);
@@ -293,7 +336,7 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     await t.written();
     const after = blob('journal/2026-12-14.org');
     expect(after).toBe(
-      appendUnderTopic(before, { ordinal: 2, line: '* Kitchen' }, 'Bread\nIn the oven at six.'),
+      appendUnderTopic(before, { ordinal: 3, line: '* Kitchen' }, 'Bread\nIn the oven at six.'),
     );
     expect(after).toBe(`${before}** Bread\nIn the oven at six.\n`);
     expect(await screen.findByRole('heading', { name: 'Bread' })).toBeTruthy();
@@ -305,13 +348,13 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under “Frost”' }));
+    await user.click(await screen.findByRole('button', { name: 'Add under Frost' }));
     await user.keyboard('Garlic looks fine.');
     // Meanwhile Emacs rewrites the topic's last lines.
     const text = blob('journal/2026-12-14.org') as string;
     await fx.remote.emacs.commit(
       'journal/2026-12-14.org',
-      text.replace('- [ ] check the garlic\n', '- [X] check the garlic\n'),
+      text.replace('pegged down on both sides.\n', 'pegged down on one side.\n'),
     );
     const before = await head();
     await user.click(screen.getByRole('button', { name: 'Add' }));
@@ -346,7 +389,7 @@ describe('spec: Existing duplicate IDs', () => {
     expect(dayTitle()).toBe('December, 11 2026 (Fri)');
     expect(await screen.findByText(/Cut back the currants/u)).toBeTruthy();
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under “Pruning”' }));
+    await user.click(screen.getByRole('button', { name: 'Add under Pruning' }));
     await user.keyboard('And the gooseberries.');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await t.written();
@@ -405,7 +448,7 @@ describe('offline, and the New tab shortcut', () => {
     }
     expect(screen.getByText(TODAY_OFFLINE)).toBeTruthy();
     expect(
-      (screen.getByRole('button', { name: 'Add under “Frost”' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Add under Frost' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(
       (screen.getByRole('button', { name: 'Edit “Frost”' }) as HTMLButtonElement).disabled,
@@ -479,7 +522,7 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
       (screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(
-      (screen.getByRole('button', { name: 'Add under “Kitchen”' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Add under Kitchen' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(screen.getByText(finishEditingFirst('Frost'))).toBeTruthy();
     // Cancel discards: nothing written, nothing kept.

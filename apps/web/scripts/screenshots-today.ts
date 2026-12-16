@@ -40,7 +40,7 @@ const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch9');
 const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures');
 const SEED = [join(FIXTURES, 'read-view'), join(FIXTURES, 'journal-days')];
-const THEMES = ['light', 'dark'] as const;
+const THEMES = ['light', 'sepia', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
 /** Inline links in running text are exempt, as in screenshots-read.ts. */
 const INLINE = '[data-inline]';
@@ -82,7 +82,7 @@ const STATES: State[] = [
   {
     slug: 'today',
     shows:
-      'Today (Monday 14 December 2026): title, day stepper, date input, "Open as note", the two topics in the read view with "Add under" each, "Add to today", recently edited',
+      'Today (Monday 14 December 2026): title, day stepper, date input, "Open as note"; the heading hierarchy (* Frost h2, ** Beds h3, *** North bed h4, each smaller and indented, stars in the margin), a quiet pencil after every heading, one quiet "Add under <topic>" after each topic; "Add to today", recently edited',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
@@ -115,11 +115,11 @@ const STATES: State[] = [
   {
     slug: 'add-under',
     shows:
-      '"Add under" tapped on the topic "Frost": its field opens below the topic (after the "Beds" subheading, where the text will go), with focus',
+      '"Add under Frost" tapped: its field opens at the end of the topic (after the "Beds" and "North bed" subheadings, where the subtopic will go), with focus',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
-      await page.getByRole('button', { name: 'Add under “Frost”' }).click();
+      await page.getByRole('button', { name: 'Add under Frost' }).click();
       const field = page.getByRole('textbox', { name: 'New subtopic under “Frost”' });
       await field.waitFor();
       await field.fill('Fleece back on the brassicas.');
@@ -390,6 +390,109 @@ async function checkLayout(page: Page, view: View, file: string): Promise<void> 
 }
 
 /**
+ * The heading hierarchy (Mason, 2026-12-16), measured: each level smaller,
+ * a child indented by --org-indent (20 px, 12 px on phones), body text at its
+ * own heading's indent, stars 10 px left of the heading text and inside the
+ * viewport, more space above a heading than below, and the add button quiet
+ * (muted, at least 32 px tall).
+ */
+async function checkHierarchy(page: Page, view: View, file: string): Promise<void> {
+  // tsx keeps function names with an `__name` helper the page does not have.
+  await page.evaluate('window.__name = (f) => f');
+  const m = await page.evaluate(() => {
+    const q = (sel: string) => document.querySelector<HTMLElement>(sel);
+    const heading = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('[data-day-body] .org-heading')].find((h) =>
+        h.textContent?.includes(name),
+      );
+    const textLeft = (el: HTMLElement) => {
+      // The left of the heading's text: after the absolutely placed stars.
+      const r = document.createRange();
+      const node = [...el.childNodes].find(
+        (n) => !(n instanceof HTMLElement && n.dataset.org === 'stars'),
+      );
+      if (!node) return el.getBoundingClientRect().left;
+      r.selectNodeContents(node);
+      return r.getBoundingClientRect().left;
+    };
+    const one = (name: string) => {
+      const h = heading(name);
+      if (!h) return null;
+      const stars = h.querySelector<HTMLElement>('[data-org="stars"]');
+      const cs = getComputedStyle(h);
+      const sec = h.closest('section') as HTMLElement;
+      const before = sec.previousElementSibling?.getBoundingClientRect().bottom ?? null;
+      const next = (h.closest('[data-heading-row]') ?? h).nextElementSibling as HTMLElement | null;
+      return {
+        tag: h.tagName,
+        size: parseFloat(cs.fontSize),
+        weight: cs.fontWeight,
+        style: cs.fontStyle,
+        left: textLeft(h),
+        top: h.getBoundingClientRect().top,
+        bottom: (h.closest('[data-heading-row]') ?? h).getBoundingClientRect().bottom,
+        aboveGap: before === null ? null : h.getBoundingClientRect().top - before,
+        nextTop: next && next.tagName !== 'SECTION' ? next.getBoundingClientRect().top : null,
+        nextLeft: next && next.tagName !== 'SECTION' ? next.getBoundingClientRect().left : null,
+        starsRight: stars?.getBoundingClientRect().right ?? null,
+        starsLeft: stars?.getBoundingClientRect().left ?? null,
+        starsHidden: stars?.getAttribute('aria-hidden') ?? null,
+        starsColor: stars ? getComputedStyle(stars).color : null,
+      };
+    };
+    const add = q('[data-day-body] [data-topic] > button:last-child');
+    const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted');
+    const probe = document.createElement('span');
+    probe.style.color = muted;
+    document.body.append(probe);
+    const mutedRgb = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      frost: one('Frost'),
+      beds: one('Beds'),
+      north: one('North bed'),
+      addHeight: add?.getBoundingClientRect().height ?? 0,
+      addColor: add ? getComputedStyle(add).color : '',
+      addText: add?.textContent ?? '',
+      mutedRgb,
+    };
+  });
+  const problems: string[] = [];
+  const { frost, beds, north } = m;
+  if (!frost || !beds || !north) throw new Error(`hierarchy ${file}: headings not found`);
+  const phone = view.width < 480;
+  const indent = phone ? 12 : 20;
+  const near = (a: number, b: number, tol = 1.5) => Math.abs(a - b) <= tol;
+  if (`${frost.tag}${beds.tag}${north.tag}` !== 'H2H3H4')
+    problems.push('levels are not h2, h3, h4');
+  if (!(frost.size > beds.size && beds.size >= north.size)) problems.push('sizes do not step down');
+  if (!near(frost.size, phone ? 20 : 22, 0.1) || !near(beds.size, phone ? 17 : 18, 0.1))
+    problems.push(`sizes ${frost.size}/${beds.size}`);
+  if (north.style !== 'italic' || north.weight !== '400') problems.push('*** is not italic 400');
+  if (!near(beds.left - frost.left, indent)) problems.push(`** indent ${beds.left - frost.left}`);
+  if (!near(north.left - beds.left, indent)) problems.push(`*** indent ${north.left - beds.left}`);
+  for (const [name, h] of [
+    ['Frost', frost],
+    ['Beds', beds],
+    ['North bed', north],
+  ] as const) {
+    if (h.nextLeft !== null && !near(h.nextLeft, h.left))
+      problems.push(`${name}: body not at its indent`);
+    if (h.starsRight === null || !near(h.left - h.starsRight, 10, 2))
+      problems.push(`${name}: stars not 10px left of the text`);
+    if ((h.starsLeft ?? -1) < 0) problems.push(`${name}: stars clipped`);
+    if (h.starsHidden !== 'true') problems.push(`${name}: stars not aria-hidden`);
+    const below = h.nextTop === null ? null : h.nextTop - h.bottom;
+    if (h.aboveGap !== null && below !== null && !(h.aboveGap > below))
+      problems.push(`${name}: ${h.aboveGap}px above is not more than ${below}px below`);
+  }
+  if (m.addHeight < 32) problems.push(`add button ${m.addHeight}px tall`);
+  if (m.addColor !== m.mutedRgb) problems.push(`add button colour ${m.addColor} is not --muted`);
+  if (!m.addText.startsWith('Add under Frost')) problems.push(`add button reads "${m.addText}"`);
+  if (problems.length) throw new Error(`hierarchy ${file}: ${problems.join('; ')}`);
+}
+
+/**
  * "Today title and Add to today share a row at 1280" (Mason, batch 9), also at
  * 1440 (the width he checked): the layout check without a capture.
  */
@@ -473,7 +576,10 @@ async function capture(
       await page.evaluate(() => document.fonts.ready);
       await shot.state.run(page, ctx);
       await settle(page);
-      if (shot.state.slug === 'today') await checkLayout(page, view, shot.file);
+      if (shot.state.slug === 'today') {
+        await checkLayout(page, view, shot.file);
+        await checkHierarchy(page, view, shot.file);
+      }
       await page.screenshot({ path: join(staging, shot.file), caret: 'hide' });
       const [measured, failed] = await auditTouchTargets(page, shot.file, INLINE);
       touchMeasured += measured;

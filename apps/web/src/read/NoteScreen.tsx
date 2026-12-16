@@ -481,7 +481,7 @@ export function NoteScreen({
               </div>,
             )}
             {mode === 'read' ? (
-              <div data-note-body className="type-body max-w-[75ch] text-ink">
+              <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                 <OrgBlocks blocks={doc.blocks} replace={replace} />
                 {mocEmpty}
               </div>

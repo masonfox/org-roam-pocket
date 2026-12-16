@@ -26,6 +26,9 @@
   --org-link: #2B59C3;   /* [PROPOSED] = accent */
   --org-date: #5C6B1F;   /* [PROPOSED] */
   --org-meta: #6B6862;   /* [PROPOSED] properties, #+keywords */
+  /* Heading stars in the margin (batch 9). An alias until Mason's colour
+   * review (task 3.5) gives it its own value; checked at 3:1 (decoration). */
+  --org-star: var(--org-meta);
 
   /* Toasts are dark in every theme (theming spec, "Toasts"). */
   --toast-surface: #1F1F1E; /* [PROPOSED] */
@@ -55,6 +58,7 @@
   --org-link: #2D57A8;
   --org-date: #566016;
   --org-meta: #6A5B42;
+  --org-star: var(--org-meta);
 
   --toast-surface: #1F1F1E;
   --toast-ink: #F4F2ED;
@@ -83,6 +87,7 @@
   --org-link: #8DA9F0;
   --org-date: #B5C46A;
   --org-meta: #A09C94;
+  --org-star: var(--org-meta);
 
   /* Lifted off the dark surface so the toast still reads as a layer. */
   --toast-surface: #383734;
@@ -113,6 +118,16 @@
 
   --elev-1: 0 -8px 30px color-mix(in srgb, var(--ink) 25%, transparent); /* sheet */
   --touch-min: 44px;
+
+  /* Org heading hierarchy (batch 9, Mason 2026-12-16): sizes of the * / ** /
+   * *** levels (h2 / h3 / h4), the space above each, and the indent per level. */
+  --org-h1-size: 22px;
+  --org-h2-size: 18px;
+  --org-h3-size: 17px;
+  --org-space-h1: 32px;
+  --org-space-h2: 20px;
+  --org-space-h3: 14px;
+  --org-indent: 20px;
   --tabbar-height: 56px; /* plus safe-area-inset-bottom */
   --focus-ring: 2px solid var(--accent);
   --focus-offset: 2px;
@@ -125,5 +140,17 @@
     --text-body: 400 18px/1.65 var(--font-reading);
     --text-ui: 500 14px/1.4 var(--font-ui);
     --text-code: 400 14px/22px var(--font-code);
+  }
+}
+
+/* Phones: smaller headings, less space above them, a narrower indent. */
+@media (max-width: 479.98px) {
+  :root {
+    --org-h1-size: 20px;
+    --org-h2-size: 17px;
+    --org-space-h1: 28px;
+    --org-space-h2: 18px;
+    --org-space-h3: 12px;
+    --org-indent: 12px;
   }
 }

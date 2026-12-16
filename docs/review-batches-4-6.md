@@ -413,10 +413,19 @@ temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's 
 - [ ] **Append at the end**: add a second topic: it goes after the last line of the file, no
       blank line added (question 95).
 - [ ] **Add under a topic** (a subtopic, your decision of 2026-12-16): open `#/today/2026-12-14`,
-      tap **Add under** below "Frost" (the field says "New subtopic under “Frost”"), type `Fleece`,
-      a new line and `Back on the brassicas.`, **Add**: `** Fleece` with that line below it goes
-      after "check the garlic" (the end of the "Beds" subheading), before `* Kitchen`, and shows as
-      a subheading. Nothing else in the file changes.
+      tap **Add under Frost** (after "North bed"; the field says "New subtopic under “Frost”"),
+      type `Fleece`, a new line and `Back on the brassicas.`, **Add**: `** Fleece` with that line
+      below it goes after "Fleece pegged down on both sides." (the end of the "North bed"
+      subheading), before `* Kitchen`, and shows as a subheading. Nothing else in the file changes.
+- [ ] **Heading hierarchy** (your design task of 2026-12-16): on `#/today/2026-12-14` "Frost",
+      "Beds" and "North bed" are three visibly different levels (serif 22 / 18 / 17 italic, 20 / 17
+      / 17 on the phone), each indented 20 px (12 px on the phone) from its parent, with body text
+      at its heading's indent and the stars `*`, `**`, `***` muted in the margin. Switch Light,
+      Sepia and Dark (More): nothing moves. With VoiceOver, the stars are not read and the headings
+      are levels 2, 3 and 4. Each topic has one muted "+ Add under <topic>" after its last
+      subheading and no blue "Add under" links; each heading has a muted pencil after it. Open a
+      note (`Compost basics`): the Read view uses the same levels; Edit is unchanged. The
+      phone artboard's compact stepper and pinned input were not built (question 117).
 - [ ] **Day stepping**: ‹ and › move a day; **Today** comes back. Browser **Back** then leaves
       Today rather than walking back through the days (question 105). Pick **11 December 2026**
       in the date field: its topic shows, and adding to it works (question 103); in the clone its
@@ -428,8 +437,8 @@ temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's 
       Nothing was added." (question 98).
 - [ ] **Changed elsewhere**: open `#/today/2026-12-14`, then in the "Emacs" clone edit
       `journal/2026-12-14.org` by hand (add a line under `* Kitchen`), commit and push with git.
-      Without reloading, **Add under** "Frost": it still works (merged). Now edit the "Frost"
-      heading line in the Emacs clone, push, and **Add under** "Frost" again without reloading:
+      Without reloading, **Add under Frost**: it still works (merged). Now edit the "Frost"
+      heading line in the Emacs clone, push, and **Add under Frost** again without reloading:
       "This topic changed elsewhere since the day was loaded. Nothing was added; your text is
       kept." and nothing is committed (question 100).
 - [ ] **New tab shortcut**: **New** → **Or add a topic to today's journal**: Today opens with the
@@ -966,6 +975,10 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       (or is in conflict) is never opened in a field: Today shows a notice pointing to the note
       view, and the pencils wait until it is saved or discarded there. A section save that could
       not be sent closes the field (as the editor's Done) and reopens on the next load. OK?
+117.  **The phone artboard's compact day stepper and pinned "Add to today…" input** were not
+      built (the written task does not ask for them). Build them, and when?
+118.  **"Add under Frost" without quotes**: the button's accessible name is now its visible text;
+      the field keeps "New subtopic under “Frost”". OK?
 
 ### From batch 14 (deployment)
 

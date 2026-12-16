@@ -83,9 +83,12 @@ oracle sidecar.
 - **AC7** `#/today/<date>` survives reload, hash change and Back.
 - **AC8** Midnight, DST, UTC+14 / UTC−11, month and year ends and the leap day, with an injected
   clock; the 23:50 → 00:10 case.
-- **AC9** Screenshots 390/820/1280 × Light/Dark: Today with topics, empty today, add field
+- **AC9** Screenshots 390/820/1280 × Light/Sepia/Dark: Today with topics, empty today, add field
   focused, add under, a past date picked, offline.
 
+- **AC11** Heading hierarchy (Mason's design task, 2026-12-16): nested sections, h2 to h4, sizes,
+  space and indent from tokens, stars in the margin (aria-hidden), one quiet add per top-level
+  topic, quiet pencils, the same rendering in Read; `--org-star` checked by `npm run contrast`.
 - **AC10** Edit a heading in place (Mason, 2026-12-16): a pencil on every heading opens that
   heading's own section as a field on Today; Save is the note save with the section spliced in at
   the loaded rev (no new write path); every byte outside the section is unchanged; Conflict keeps
@@ -104,7 +107,8 @@ oracle sidecar.
 | AC7 | `apps/web/src/router.test.tsx` › `routerPath` cases `#/today/2026-12-15`, `#/today/2026-02-30`, `/x`, `?x=1`, `/yesterday`; "batch 9: #/today/<date> opens that day on reload, on a hash change and on Back" |
 | AC8 | `apps/web/src/journal/clock.test.ts` (11 tests: 23:59:59 / 00:00:00, midnight turn-over, foreground re-read, DST spring and fall in America/New_York, Pacific/Kiritimati, Pacific/Pago_Pago, month and year ends, leap day, 23:50 → 00:10); `today.test.tsx` › "spec: Written offline before midnight, synced after…", "the field opened before midnight writes to the day it showed…" |
 | AC10 | `journal.test.ts` › "spec: Edit a heading in place (sections: Mason, 2026-12-16)" (first, middle and last section; with children; deeply nested; CRLF; no final newline; structure typed in the field saved as typed; `editedSection`); `today.test.tsx` › "spec: Edit a heading in place (Mason's decision, 2026-12-16)" (pencils and the field's slice, one at a time, adds wait, Cancel discards; edit, save: one commit, only the section changed, the view shows the saved text; Conflict when the same section changed elsewhere; a section draft survives a reload; the editor and the section field share the draft); `byte-preservation.test.ts` › batch 9 (a section with a child and a last section, edited through `POST /api/notes/:id/save`, × 2 sets × 3 line-break variants) |
-| AC9 | `apps/web/scripts/screenshots-today.ts` (part of `npm run screenshots`) → `docs/screenshots/batch9/` (36 images + README) |
+| AC9 | `apps/web/scripts/screenshots-today.ts` (part of `npm run screenshots`) → `docs/screenshots/batch9/` (63 images: 7 states × 390/820/1280 × Light/Sepia/Dark, + README) |
+| AC11 | `apps/web/src/read/OrgView.sections.test.tsx` (5 tests: levels to h2/h3/h4 with anchors; nesting incl. a skipped level and body in its own section; aria-hidden stars per level, not in the heading's name; `outlineOf`; the indent, space and star CSS and tokens, `--org-star` an alias in 3 themes); `today.test.tsx` › "heading hierarchy (Mason, 2026-12-16): nested sections, one quiet add per topic, a pencil per heading"; `screenshots-today.ts` `checkHierarchy` (measured in Chromium at 390, 820, 1280 × 3 themes); `npm run contrast` (`--org-star` 3:1); `screenshots-read.ts` → `docs/screenshots/batch4/` (390/820/1280) |
 
 The end-to-end tests run the real API and git against local bare remotes; they wait on the
 request's promise and on the UI, never on a fixed time limit (`c03-flake.md`).
@@ -190,13 +194,47 @@ Built as planned. Deviations and technical calls:
   (`checkWideToday`, run by CI's `web-shell` job as part of `npm run screenshots`). The batch 4
   read-view harness's own layout check still passes at 1280. The 1280 px captures of earlier
   batches are now out of date (batch 13 regenerates them): batch 3 `3.2-shell-*` (also 390 and
-  820, which show Today), batch 4 `4-missing-link-1280-*`, `4-moc-1280-*`, `4-person-1280-*`,
-  `4.3-missing-link-sheet-1280-*`, batch 5 `5.3-find-*-1280-*`, batch 6
-  `6.6-edit-desktop-1280-*`, and by the same width change (not re-run here) the 1280 px captures
-  of batch 7 (picker) and batch 8 (note creation).
-- **Bundle size.** `vite build` main chunk: 218.18 kB (gzip 73.11 kB), from 203.71 kB (gzip
-  68.75 kB) at batch 8: +14.47 kB (+4.36 kB gzip). Today now renders the day through the read
-  view and the journal functions, which pulls the Org parser and renderer into the start screen.
+  820, which show Today), batch 5 `5.3-find-*-1280-*`, batch 6 `6.6-edit-desktop-1280-*`, and
+  by the same width change (not re-run here) the 1280 px captures of batch 7 (picker) and batch 8
+  (note creation). The batch 4 read-view captures were recaptured with the heading hierarchy
+  below, so they are current (now also at 820).
+- **Heading hierarchy, Today and Read (Mason's design task, 2026-12-16).** `OrgBlocks` renders
+  the org tree as nested `<section class="org-section" data-level="N">` (`outlineOf`: a heading
+  holds its own blocks and every deeper heading before the next one of the same or a higher
+  level; a skipped level nests under the nearer heading). `*` is h2, `**` h3, `***` and deeper
+  h4 (the page h1 is the title). Sizes, space and indent are new tokens in `tokens.css` and the
+  Tailwind theme: `--org-h1-size` 22/20 px, `--org-h2-size` 18/17, `--org-h3-size` 17 (italic
+  400), `--org-space-h1` 32/28, `--org-space-h2` 20/18, `--org-space-h3` 14/12, `--org-indent`
+  20/12 (phone values below 480 px); headings keep 4 px below (2 px for h4) and the first block
+  after a heading loses its own top margin, so there is always more space above a heading than
+  below. Stars sit in the margin (`.org-stars`: IBM Plex Mono 13 px, `right: 100%`, 10 px left of
+  the text, `aria-hidden`); the reading column has 20 px of left padding on phones (`.org-body`)
+  so level-1 stars are not clipped. **`--org-star` is an alias, `var(--org-meta)`, in every
+  theme**: the 3.5 colour freeze holds, and Mason can give it its own value in the colour review;
+  `npm run contrast` now resolves aliases and checks `--org-star` at 3:1 (decoration) on every
+  surface (light 4.62 to 5.55, sepia 4.85 to 6.11, dark 5.59 to 6.62); the muted button text is
+  `--muted`, already checked at 4.5:1. No colour value changed. Tags stay chips, now on the
+  heading's baseline. The read view uses the same component (outline anchors, `?h=` jumps,
+  keywords, planning lines, tags, drawers and the MOC list unchanged; the read-view tests pass
+  unchanged); Edit (CodeMirror) is untouched. On Today the accent "Add under" links are gone:
+  each top-level topic has one quiet button after its last child ("+ Add under <topic>", Inter
+  500 13 px, `--muted`, 44 px tall, always visible), and its accessible name is its text ("Add
+  under Frost", no quotes). The edit pencils stay, one per heading at every level, now quiet: a
+  16 px muted pencil right after the heading and its tags, outside the heading element (so not
+  part of its name), with a 44 px target. The fixture day 2026-12-14 gained `*** North bed` so
+  Today shows three levels. Body text keeps the existing `--text-body` (17 px/1.6 on phones,
+  18 px/1.65 from 1024 px; the brief's 1.6 on desktop was not applied, as the brief says body text
+  "stays"). The Today harness now captures Light, Sepia and Dark (63 images) and measures the
+  hierarchy in Chromium (`checkHierarchy`: h2/h3/h4, sizes, a 20 px or 12 px indent per level,
+  body at its heading's indent, stars 10 px left and not clipped, more space above than below,
+  the add button muted and at least 32 px tall); the batch 4 Read harness adds 820 px (31
+  images).
+- **Bundle size.** `vite build` main chunk: 222.83 kB (gzip 74.55 kB), from 203.71 kB (gzip
+  68.75 kB) at batch 8: +19.12 kB (+5.80 kB gzip). Today now renders the day through the read
+  view and the journal functions, which pulls the Org parser and renderer into the start screen;
+  the section functions, the pencils and the heading hierarchy add the rest. The section field is
+  its own lazy chunk (`SectionEditor`, 3.59 kB, gzip 1.71 kB) and shares the editor's lazy chunk
+  (CodeMirror, `EditorScreen` 345.17 kB, unchanged).
 - **Review kit.** `fixtures/journal-days/` is layered on `fixtures/read-view/` in `npm run dev`
   (fixed dates; the kit has no fixed clock, so its "today" is the real date and starts empty).
 
@@ -217,7 +255,7 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
 - `queueId` does not de-duplicate a resent request yet (batch 11, D5).
 - No fixed clock in the review kit; the fixture days are fixed dates.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 116)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 118)
 
 Question 94 is reserved for the batch 8 blocked-server question.
 
@@ -264,6 +302,12 @@ Question 94 is reserved for the batch 8 blocked-server question.
     disables the pencils until it is saved or discarded there. A section save that could not be
     sent closes the field like the editor's Done and reopens on the next load.
 
+23. **The phone artboard's compact day stepper and pinned "Add to today…" input** (Q117) were
+    not built: the written task does not ask for them. Build them?
+24. **"Add under <topic>" without quotes** (Q118): the button's name is its visible text, so it
+    reads "Add under Frost" (it was "Add under “Frost”" as a hidden label). The field's label
+    keeps the quotes ("New subtopic under “Frost”"). OK?
+
 ## Decision log
 
 | Date | Who | Verdict | Notes |
@@ -273,3 +317,4 @@ Question 94 is reserved for the batch 8 blocked-server question.
 | 2026-12-16 | Mason (via coordinator) | Desktop width | Shell columns 896 / 1152 px from 1024 px, rail 19rem, gap 3rem, 75ch measure, Today title row wraps rather than splitting; pulled forward from batch 13. |
 | 2026-12-16 | Mason (via coordinator) | Decided | "Add under" writes a subtopic (child heading one level below, first line the heading, the rest its body, at the end of the subtree); spec requirement updated; open items 2 and 20 (Q96, Q114) decided. Same request shape (the batch 11 queue entry is unchanged). |
 | 2026-12-16 | Mason (via coordinator) | Decided | Edit a heading in place on Today: the note save applied to one section, no new write path, shared draft, one section at a time; spec requirement "Edit a heading in place" added; open items 21 and 22 (Q115, Q116). |
+| 2026-12-16 | Mason (via coordinator) | Design | Heading hierarchy on Today and Read: nested sections, h2 to h4, tokens for size, space and indent, stars in the margin with `--org-star` aliasing `--org-meta` (3.5 colour freeze), one quiet "Add under <topic>" per top-level topic, quiet pencils kept; open items 23 and 24 (Q117, Q118). |

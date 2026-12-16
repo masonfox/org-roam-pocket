@@ -762,7 +762,10 @@ describe('full text (AC18)', () => {
     const scrolled: string[] = [];
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this.textContent ?? '');
+      // Without the heading's stars in the margin (aria-hidden, batch 9).
+      const copy = this.cloneNode(true) as Element;
+      copy.querySelectorAll('[data-org="stars"]').forEach((e) => e.remove());
+      scrolled.push(copy.textContent ?? '');
     };
     try {
       await renderApp();
@@ -778,7 +781,8 @@ describe('full text (AC18)', () => {
       await screen.findByRole('heading', { level: 1, name: 'Raised bed layout' });
       await waitFor(() => expect(scrolled).toEqual(['Next season']));
       // Focus follows the view: the heading scrolled to, not the removed button.
-      expect(document.activeElement?.textContent).toBe('Next season');
+      expect(document.activeElement?.tagName).toMatch(/^H[2-4]$/u);
+      expect(document.activeElement?.textContent).toBe('*Next season');
       expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
     } finally {
       Element.prototype.scrollIntoView = original;

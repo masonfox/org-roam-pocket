@@ -35,7 +35,7 @@ const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch4');
 const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures', 'read-view');
 const THEMES = ['light', 'sepia', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
-const HEIGHTS: Record<number, number> = { 390: 844, 1280: 800 };
+const HEIGHTS: Record<number, number> = { 390: 844, 820: 1180, 1280: 800 };
 const FIXED_NOW = new Date('2026-12-14T09:30:00');
 /** Inline links in running text: exempt from the 44px rule (WCAG 2.5.8 "inline"). */
 const INLINE = '[data-inline]';
@@ -84,7 +84,8 @@ interface Shot {
 
 const SHOTS: Shot[] = [
   ...NOTES.flatMap((n) =>
-    [390, 1280].flatMap((width) =>
+    // 820: the heading hierarchy at tablet width (batch 9, Mason 2026-12-16).
+    [390, 820, 1280].flatMap((width) =>
       THEMES.map((theme): Shot => ({
         file: `4-${n.slug}-${width}-${theme}.png`,
         title: n.title,

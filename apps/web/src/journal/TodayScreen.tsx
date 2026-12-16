@@ -546,10 +546,17 @@ export function TodayScreen(props: TodayScreenProps) {
   );
 }
 
+/** Quiet controls on the day (Mason, 2026-12-16): muted, never accent, 44 px tap targets. */
+const QUIET_PENCIL =
+  'inline-flex size-11 -my-2.5 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40';
+const QUIET_ADD =
+  'mt-2 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent p-0 font-ui text-[13px] font-medium text-muted no-underline hover:text-ink disabled:cursor-default disabled:opacity-50';
+
 /**
- * The day's text in the read view: each heading with a pencil (its section
- * edited in place, or the open field instead), and "Add under" after each
- * top-level topic's subtree (in file order, tags shown by the heading renderer).
+ * The day's text in the read view's nested sections: every heading with a
+ * quiet pencil after it (its section edited in place, or the open field
+ * instead), and one quiet "Add under <topic>" after each top-level topic's
+ * last child.
  */
 function DayBody({
   text,
@@ -574,60 +581,60 @@ function DayBody({
   const doc = parseOrgDocument(text);
   const heads = journalHeadings(text);
   const sections = headingSections(text);
-  const topics = heads.filter((h) => h.level === 1);
-  const before = doc.blocks.filter(
-    (b) => topics.length === 0 || b.from < (topics[0] as TopicSite).lineNo,
-  );
-  /** A heading's own blocks: up to the next heading of any level. */
-  const own = (h: TopicSite) => {
-    const next = heads[h.ordinal + 1];
-    return doc.blocks.filter((b) => b.from >= h.lineNo && (!next || b.from < next.lineNo));
-  };
+  // Heading blocks and journal headings are the same lines, in the same order.
+  const byLine = new Map(heads.map((h) => [h.lineNo, h]));
+  const siteOf = (from: number) => byLine.get(from);
   return (
-    <div data-day-body className="type-body text-ink">
-      <OrgBlocks blocks={before} />
-      {topics.map((t) => {
-        const name = topicName(doc, t);
-        const inTopic = heads.filter((h) => h.lineNo >= t.lineNo && h.lineNo < t.endLine);
-        return (
-          <section key={`${t.ordinal}-${t.line}`} data-topic={t.ordinal}>
-            {inTopic.map((h) => {
-              const section = sections[h.ordinal] as Section;
-              const hName = topicName(doc, h);
-              return (
-                <div key={`${h.ordinal}-${h.line}`} data-section={h.ordinal}>
-                  {editor(section) ?? (
-                    <div className="flex items-start gap-2">
-                      <div className="min-w-0 flex-1">
-                        <OrgBlocks blocks={own(h)} />
-                      </div>
-                      <Button
-                        variant="quiet"
-                        aria-label={`Edit “${hName}”`}
-                        icon={<Icon name="edit" size={20} />}
-                        disabled={!canEdit}
-                        onClick={() => onEdit(section, hName)}
-                        className="mt-2 shrink-0"
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            {form(t) ?? (
-              <Button
-                variant="quiet"
-                className="-ml-4"
-                aria-label={`Add under “${name}”`}
-                disabled={!canAdd}
-                onClick={() => onAdd(t, rev)}
+    <div data-day-body className="org-body type-body text-ink">
+      <OrgBlocks
+        blocks={doc.blocks}
+        hooks={{
+          sectionData: (b) => {
+            const h = siteOf(b.from);
+            if (!h) return {};
+            return h.level === 1
+              ? { 'data-section': h.ordinal, 'data-topic': h.ordinal }
+              : { 'data-section': h.ordinal };
+          },
+          headingEnd: (b) => {
+            const h = siteOf(b.from);
+            if (!h) return null;
+            const name = topicName(doc, h);
+            return (
+              <button
+                type="button"
+                className={QUIET_PENCIL}
+                aria-label={`Edit “${name}”`}
+                disabled={!canEdit}
+                onClick={() => onEdit(sections[h.ordinal] as Section, name)}
               >
-                Add under
-              </Button>
-            )}
-          </section>
-        );
-      })}
+                <Icon name="edit" size={16} />
+              </button>
+            );
+          },
+          replaceOwn: (b) => {
+            const h = siteOf(b.from);
+            return h ? editor(sections[h.ordinal] as Section) : null;
+          },
+          sectionEnd: (b) => {
+            const h = siteOf(b.from);
+            if (!h || h.level !== 1) return null;
+            return (
+              form(h) ?? (
+                <button
+                  type="button"
+                  className={QUIET_ADD}
+                  disabled={!canAdd}
+                  onClick={() => onAdd(h, rev)}
+                >
+                  <Icon name="new" size={16} />
+                  Add under {topicName(doc, h)}
+                </button>
+              )
+            );
+          },
+        }}
+      />
     </div>
   );
 }

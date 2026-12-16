@@ -52,7 +52,10 @@ beforeEach(() => {
   mq = installMatchMedia(false);
   scrolledTo = [];
   Element.prototype.scrollIntoView = function (this: Element) {
-    scrolledTo.push(this.textContent ?? '');
+    // The heading's text, without its stars in the margin (aria-hidden, batch 9).
+    const copy = this.cloneNode(true) as Element;
+    copy.querySelectorAll('[data-org="stars"]').forEach((e) => e.remove());
+    scrolledTo.push(copy.textContent ?? '');
   };
 });
 afterEach(() => {
