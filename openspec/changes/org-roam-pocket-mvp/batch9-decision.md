@@ -291,6 +291,31 @@ Also on the iPhone: tap a heading's pencil. The field is a lazy chunk, so its fo
 the tap's gesture; iOS may show the caret without raising the keyboard until a second tap. Record
 whether the keyboard comes up (review doc 4e, "Edit in place").
 
+## Review round 1 (Codex, 5 lenses): server write safety (FD)
+
+- **A day that is not UTF-8 is never rewritten** (security-4). The journal write reads the day
+  (at its path, by ID, and at `baseRev` for text under a topic) from the blob's raw bytes
+  (`readUtf8At`); bytes that do not round-trip as UTF-8 answer 409 `not-utf8` ("The day's file
+  (<path>) is not UTF-8 text, so Pocket will not change it. Nothing was added."), nothing written.
+- **Blobs are the exact bytes, with no filters** (security-5). One helper, `exactBlob`, writes
+  every blob with `git hash-object -w --no-filters --stdin`. It is now used by `createCommit`
+  (batch 8 creates and batch 9 journal writes, which used `hash-object --path`, so filters
+  applied) and by the note save (`saveLocked`, which used `git add` and `commit --only`, both
+  filtering: it now writes the blob, stages it with `update-index --cacheinfo` and commits the
+  index, which is otherwise HEAD's). When the path's attributes would give a different blob (a
+  clean filter, `ident`, an eol rule), the write is refused with a 400 ("The notes repository's
+  .gitattributes would change this file's bytes when committed. Nothing was written.") before the
+  work tree is touched: committing the exact bytes would leave a checkout that never matches
+  HEAD, and blocks the server at its next settle. A replay of an already-made commit after a
+  pull keeps its bytes whatever the attributes say (never lost).
+- **The day is found by its ID on every attempt** (spec-3). When `journal/<date>.org` is missing
+  at the freshly pulled HEAD, every `.org` file of HEAD with the date as its file ID is found
+  (`git grep` for the `:ID:` line, each candidate parsed); the index's path is preferred, else
+  the first by path. A day moved since the index was built is written where it now is; a second
+  file with the date's ID is never created.
+- Known debt: a repository whose own checkout does not match HEAD under its attributes (a CRLF
+  file under `text eol=lf`) is blocked at startup, as before this round.
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded

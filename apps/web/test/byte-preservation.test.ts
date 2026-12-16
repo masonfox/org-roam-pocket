@@ -850,4 +850,46 @@ describe('byte preservation through journal writes (batch 9)', () => {
       );
     },
   );
+
+  it(
+    'refused, every blob kept: a day that is not UTF-8, and a text .gitattributes would change (round 1)',
+    {
+      timeout: 120_000,
+    },
+    async () => {
+      const fx = runs[0]?.fx;
+      if (!fx) throw new Error('no run');
+      const post = (payload: Record<string, unknown>) =>
+        fx.app.inject({
+          method: 'POST',
+          url: '/api/journal',
+          payload: { device: 'Browser', ...payload },
+        });
+      // A day with a Latin-1 byte (0xE9) in its body.
+      const latin1 = Buffer.concat([
+        Buffer.from(':PROPERTIES:\n:ID:       2026-12-21\n:END:\n#+title: Sample\n* Seeds\n'),
+        Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]),
+      ]);
+      await fx.remote.emacs.commit('journal/2026-12-21.org', latin1 as unknown as string);
+      await fx.remote.emacs.commit('.gitattributes', '*.org ident\n');
+      const before = treeOf(fx.remote.bare);
+      const a = await post({ date: '2026-12-21', topic: { heading: 'Another' } });
+      expect(a.statusCode, a.body).toBe(409);
+      const b = await post({
+        date: DAYS['edge-notes']!.date,
+        topic: { heading: 'Tag $Id: sample $' },
+      });
+      expect(b.statusCode, b.body).toBe(400);
+      expect(treeOf(fx.remote.bare)).toEqual(before);
+      expect(
+        execFileSync('git', [
+          '-C',
+          fx.remote.bare,
+          'cat-file',
+          'blob',
+          'main:journal/2026-12-21.org',
+        ]),
+      ).toEqual(latin1);
+    },
+  );
 });

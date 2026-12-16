@@ -310,8 +310,9 @@ export interface JournalWrite {
   dayId: string;
   /**
    * Another file the index knows with the date as its ID, when the day has no
-   * file at `journal/<date>.org`. Written to only when HEAD still has it with
-   * that ID.
+   * file at `journal/<date>.org`: preferred when HEAD still has it with that
+   * ID. Any other file of HEAD with that ID is found too (round 1, spec-3), so
+   * a second file with the date's ID is never created.
    */
   byIdPath: string | null;
   entry: JournalEntry;
@@ -335,6 +336,11 @@ export type JournalResult =
    * edits are never joined). Nothing written; the client keeps the text.
    */
   | ({ status: 'topic-changed' } & OtherConflicts)
+  /**
+   * The day's file is not UTF-8 text (its bytes do not survive decoding):
+   * never rewritten, nothing written (round 1, security-4).
+   */
+  | ({ status: 'not-utf8'; path: string } & OtherConflicts)
   | Exclude<CreateResult, { status: 'created' } | { status: 'source-changed' }>;
 
 export interface SaveOptions extends CommitTrailers {
@@ -453,6 +459,14 @@ export class SaveError extends Error {
     this.name = 'SaveError';
   }
 }
+
+/**
+ * The clone's `.gitattributes` (a clean filter, `ident`, an end-of-line rule)
+ * would change the bytes of the text on commit: nothing is written, rather
+ * than a blob other than the text, or a checkout that never matches HEAD.
+ */
+export const FILTERED_BYTES =
+  "The notes repository's .gitattributes would change this file's bytes when committed. Nothing was written.";
 
 export class PathError extends Error {
   constructor(message: string) {
@@ -718,6 +732,49 @@ export class NotesRepo {
     return r.code === 0 ? Number(r.stdout.trim()) : 0;
   }
 
+  /**
+   * Text of `path` at `rev` from the blob's raw bytes, or null when it does
+   * not exist there, or `'not-utf8'` when the bytes do not round-trip as
+   * UTF-8 (a decoded text written back would change them).
+   */
+  private async readUtf8At(rev: string, path: string): Promise<string | null | 'not-utf8'> {
+    const r = await this.git(['cat-file', 'blob', `${rev}:${path}`]);
+    if (r.code !== 0) return null;
+    const raw = r.raw ?? Buffer.from(r.stdout, 'utf8');
+    const text = raw.toString('utf8');
+    return Buffer.from(text, 'utf8').equals(raw) ? text : 'not-utf8';
+  }
+
+  /**
+   * The files of HEAD (other than `except`) whose file-level ID is `id`, in
+   * path order: one `git grep` over HEAD for the `:ID:` line (no pathspec:
+   * every git run takes pathspecs literally), each `.org` candidate then
+   * checked by parsing.
+   */
+  private async filesWithIdAtHead(id: string, except: string): Promise<string[]> {
+    const r = await this.git([
+      'grep',
+      '-l',
+      '-z',
+      '-i',
+      '-I',
+      '-E',
+      `^[[:blank:]]*:ID:[[:blank:]]+${id}[[:space:]]*$`,
+      'HEAD',
+    ]);
+    // 1: no match.
+    if (r.code === 1) return [];
+    if (r.code !== 0) throw new GitError('grep', r);
+    const found: string[] = [];
+    for (const name of r.stdout.split('\0').filter(Boolean)) {
+      const path = name.replace(/^HEAD:/, '');
+      if (path === except || !path.endsWith('.org')) continue;
+      const text = await this.readAt('HEAD', path);
+      if (text !== null && fileIdOf(text) === id) found.push(path);
+    }
+    return found.sort();
+  }
+
   /** Text of `path` at `rev`, or null when it does not exist there. */
   async readAt(rev: string, path: string): Promise<string | null> {
     const r = await this.git(['cat-file', 'blob', `${rev}:${path}`]);
@@ -839,16 +896,25 @@ export class NotesRepo {
       const changed = (): { result: JournalResult } => ({
         result: { status: 'topic-changed', ...others() },
       });
-      // The day's file at the latest HEAD.
+      const notUtf8 = (at: string): { result: JournalResult } => ({
+        result: { status: 'not-utf8', path: at, ...others() },
+      });
+      // The day's file at the latest HEAD (pulled on this attempt): its path,
+      // else a file with the date as ID (the index's, else any: never a second
+      // file with that ID, even when one moved since the index was built).
       let file = path;
-      let current = await this.readAt('HEAD', path);
-      if (current === null && write.byIdPath !== null && write.byIdPath !== path) {
-        const other = await this.readAt('HEAD', write.byIdPath);
-        if (other !== null && fileIdOf(other) === dayId) {
-          file = write.byIdPath;
-          current = other;
+      let current = await this.readUtf8At('HEAD', path);
+      if (current === null) {
+        const byId = await this.filesWithIdAtHead(dayId, path);
+        const found =
+          write.byIdPath !== null && byId.includes(write.byIdPath) ? write.byIdPath : byId[0];
+        if (found !== undefined) {
+          file = found;
+          current = await this.readUtf8At('HEAD', found);
         }
       }
+      // Bytes a decoded text would not give back: never rewritten.
+      if (current === 'not-utf8') return notUtf8(file);
       if (current === null) {
         // Only a new topic creates the day, and never over a case variant.
         if (entry.kind === 'under') return changed();
@@ -864,7 +930,8 @@ export class NotesRepo {
       if (entry.kind === 'topic') {
         text = appendTopic(current, entry.entry);
       } else {
-        const base = await this.readAt(entry.baseRev, file);
+        const base = await this.readUtf8At(entry.baseRev, file);
+        if (base === 'not-utf8') return notUtf8(file);
         if (base === null) return changed();
         const mine = appendUnderTopic(base, entry.target, entry.text);
         if (mine === null) return changed();
@@ -1088,7 +1155,7 @@ export class NotesRepo {
   /**
    * Commits `files` on top of HEAD without moving the branch, the index or
    * the work tree (a temporary index file, removed on every exit), and returns
-   * the commit ID. Blobs go through the same clean filters as `git add`.
+   * the commit ID. Blobs are the exact bytes of each text (`exactBlob`).
    */
   private async createCommit(
     files: readonly { path: string; text: string }[],
@@ -1107,18 +1174,7 @@ export class NotesRepo {
     const env = { GIT_INDEX_FILE: indexFile };
     try {
       await this.gitOk(['read-tree', 'HEAD'], undefined, env);
-      for (const f of files) {
-        const blob = (
-          await this.gitOk(['hash-object', '-w', '--stdin', `--path=${f.path}`], f.text)
-        ).trim();
-        const mode =
-          (await this.gitOk(['ls-tree', 'HEAD', '--', f.path])).split(' ')[0] || '100644';
-        await this.gitOk(
-          ['update-index', '--add', '--cacheinfo', `${mode},${blob},${f.path}`],
-          undefined,
-          env,
-        );
-      }
+      for (const f of files) await this.stageBlob(f.path, await this.exactBlob(f), env);
       const tree = (await this.gitOk(['write-tree'], undefined, env)).trim();
       const head = await this.head();
       return (
@@ -1603,11 +1659,7 @@ export class NotesRepo {
     await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
     const writable = localOnly.filter((f) => f.text !== null) as { path: string; text: string }[];
     if (writable.length > 0) {
-      for (const f of writable) await this.writeWorktree(f.path, f.text);
-      await this.commit(
-        writable.map((f) => f.path),
-        {},
-      );
+      await this.writeAndCommit(writable, {}, false);
     }
     return { conflicts };
   }
@@ -1670,13 +1722,58 @@ export class NotesRepo {
     }
   }
 
-  private async commit(paths: readonly string[], trailers: CommitTrailers): Promise<void> {
-    // Commit only the named paths; on failure unstage them so nothing leaks
-    // into the next commit.
+  /**
+   * Writes `text` as a blob, byte for byte, and returns its ID:
+   * `hash-object --no-filters` from the text itself, so no `.gitattributes`
+   * clean filter, `ident` or end-of-line conversion can change a byte (round
+   * 1, security-5). When `path`'s attributes would give another blob
+   * (`--path`), it throws SaveError(FILTERED_BYTES) instead: the checkout of
+   * such a blob would never match HEAD again. Callers ask before writing
+   * anything to the work tree. `refuse: false` (replaying a commit already
+   * made) keeps the bytes whatever the attributes say: never lost.
+   */
+  private async exactBlob(f: { path: string; text: string }, refuse = true): Promise<string> {
+    const blob = (
+      await this.gitOk(['hash-object', '-w', '--no-filters', '--stdin'], f.text)
+    ).trim();
+    if (!refuse) return blob;
+    const filtered = (
+      await this.gitOk(['hash-object', '--stdin', `--path=${f.path}`], f.text)
+    ).trim();
+    if (filtered !== blob) throw new SaveError(FILTERED_BYTES);
+    return blob;
+  }
+
+  /** Stages `blob` as `path` with HEAD's mode (a new file is 100644); `env` names a temporary index. */
+  private async stageBlob(path: string, blob: string, env?: Record<string, string>): Promise<void> {
+    const mode = (await this.gitOk(['ls-tree', 'HEAD', '--', path])).split(' ')[0] || '100644';
+    await this.gitOk(
+      ['update-index', '--add', '--cacheinfo', `${mode},${blob},${path}`],
+      undefined,
+      env,
+    );
+  }
+
+  /**
+   * Writes `files` to the work tree and commits their exact bytes
+   * (`exactBlob`, checked before anything is written): the index otherwise
+   * equals HEAD (the checkout is settled before every write), so the commit
+   * holds these paths only.
+   */
+  private async writeAndCommit(
+    files: readonly { path: string; text: string }[],
+    trailers: CommitTrailers,
+    refuse = true,
+  ): Promise<void> {
+    const blobs: string[] = [];
+    for (const f of files) blobs.push(await this.exactBlob(f, refuse));
+    for (const f of files) await this.writeWorktree(f.path, f.text);
+    const paths = files.map((f) => f.path);
+    // On failure unstage them so nothing leaks into the next commit.
     try {
-      await this.gitOk(['add', '--', ...paths]);
+      for (const [i, f] of files.entries()) await this.stageBlob(f.path, blobs[i] as string);
       await this.gitOk(
-        ['commit', '--quiet', '--no-verify', '--file=-', '--only', '--', ...paths],
+        ['commit', '--quiet', '--no-verify', '--file=-'],
         commitMessage(paths, this.now(), trailers),
       );
     } catch (err) {
@@ -1912,8 +2009,7 @@ export class NotesRepo {
     if ('conflictId' in resolved)
       return { status: 'conflict', conflictId: resolved.conflictId, path, ...others };
     if (resolved.text !== null && current !== resolved.text) {
-      await this.writeWorktree(path, resolved.text);
-      await this.commit([path], opts);
+      await this.writeAndCommit([{ path, text: resolved.text }], opts);
     }
     const changed = current !== resolved.text;
 

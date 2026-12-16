@@ -18,9 +18,9 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WriteAccess } from '../src/config';
 import type { GitResult } from '../src/git/exec';
-import { NotesRepo, type NotesRepoOptions } from '../src/git/repo';
+import { FILTERED_BYTES, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
-import { buildApp, refreshIndex, WRITE_BLOCKED } from '../src/server';
+import { buildApp, journalNotUtf8, refreshIndex, WRITE_BLOCKED } from '../src/server';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -553,5 +553,100 @@ describe('POST /api/journal: the create path machinery (batch 8)', () => {
     expect(text.endsWith('* First\n* Second\n') || text.endsWith('* Second\n* First\n')).toBe(true);
     const log = await git(r.bare, ['log', '--format=%s', '-2', BRANCH]);
     expect(log.split('\n')).toHaveLength(2);
+  });
+});
+
+describe('POST /api/journal: write safety (review round 1)', () => {
+  /** Emacs commits `bytes` as they are (a Buffer through the same commit helper). */
+  const commitBytes = (path: string, bytes: Buffer) =>
+    r.emacs.commit(path, bytes as unknown as string);
+  /** A day whose body holds a Latin-1 "é" (0xE9): not UTF-8. */
+  const latin1Day = (day: string, heading: string) =>
+    Buffer.concat([
+      Buffer.from(newJournalText(day, { heading }), 'utf8'),
+      Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]),
+    ]);
+
+  it('a day file that is not UTF-8 is never rewritten: 409 not-utf8, nothing written (security-4)', async () => {
+    await commitBytes('journal/2026-12-04.org', latin1Day('2026-12-04', 'Seeds'));
+    await start();
+    const before = await remoteHead(r);
+    const res = await post({ date: '2026-12-04', topic: { heading: 'Another' } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({
+      error: 'not-utf8',
+      path: 'journal/2026-12-04.org',
+      message: journalNotUtf8('journal/2026-12-04.org'),
+    });
+    await nothingWritten(before);
+  });
+
+  it('also a day found by its ID at another path, and text under a topic (security-4)', async () => {
+    await commitBytes('daily/2026-12-06.org', latin1Day('2026-12-06', 'Seeds'));
+    await start();
+    const before = await remoteHead(r);
+    const topic = await post({ date: '2026-12-06', topic: { heading: 'Another' } });
+    expect(topic.statusCode).toBe(409);
+    expect(topic.json()).toMatchObject({ error: 'not-utf8', path: 'daily/2026-12-06.org' });
+    const under = await post({
+      date: '2026-12-06',
+      under: { ordinal: 0, line: '* Seeds', baseRev: before, text: 'More' },
+    });
+    expect(under.statusCode).toBe(409);
+    expect(under.json()).toMatchObject({ error: 'not-utf8' });
+    await nothingWritten(before);
+  });
+
+  it('`ident` in .gitattributes: refused rather than committed changed, nothing written (security-5)', async () => {
+    await r.emacs.commit('.gitattributes', '*.org ident\n');
+    await start();
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-13',
+      topic: { heading: 'Version', body: 'The tag reads $Id: sample $ here.' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: FILTERED_BYTES });
+    await nothingWritten(before);
+    // A text the attributes leave alone is written with its exact bytes.
+    const ok = await post({ date: '2026-12-13', topic: { heading: 'Plain' } });
+    expect(ok.statusCode).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${await blobAt(before, DAY)}* Plain\n`);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+  });
+
+  it('the note save path: the same byte check before the work tree is touched (security-5)', async () => {
+    await r.emacs.commit('.gitattributes', '*.org ident\n');
+    await start();
+    const before = await remoteHead(r);
+    const note = await app.inject({ method: 'GET', url: '/api/notes/2026-12-13' });
+    const { text, rev } = note.json() as { text: string; rev: string };
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/notes/2026-12-13/save',
+      payload: { text: `${text}$Id: sample $\n`, baseRev: rev },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: FILTERED_BYTES });
+    await nothingWritten(before);
+  });
+
+  it('a day moved elsewhere since the index was built: written there, never a second file (spec-3)', async () => {
+    const text = newJournalText('2026-12-09', { heading: 'Moved' });
+    await r.emacs.commit('journal/2026-12-09.org', text);
+    // The index knows the day at its own path ...
+    await start();
+    // ... then Emacs moves it, keeping its date ID.
+    await r.emacs.pull();
+    await git(r.emacs.dir, ['mv', 'journal/2026-12-09.org', 'archive-2026-12-09.org']);
+    await git(r.emacs.dir, ['commit', '--quiet', '-m', '#desktop: move']);
+    await git(r.emacs.dir, ['push', '--quiet', 'origin', `${BRANCH}:${BRANCH}`]);
+    const res = await post({ date: '2026-12-09', topic: { heading: 'After the move' } });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(res.json()).toMatchObject({ path: 'archive-2026-12-09.org', created: false });
+    expect(await filesOf(head)).toEqual(['archive-2026-12-09.org']);
+    expect(await blobAt(head, 'journal/2026-12-09.org')).toBeNull();
+    expect(await blobAt(head, 'archive-2026-12-09.org')).toBe(`${text}* After the move\n`);
   });
 });

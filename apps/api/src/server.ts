@@ -97,6 +97,7 @@
  *   200 { status: 'written', created: false, id, path, rev }: appended. Both pushed.
  *   409 { error: 'topic-changed', message }: the topic is not as the client saw it, or the
  *       remote changed the lines around the insertion; nothing written (never joined).
+ *   409 { error: 'not-utf8', path, message }: the day's file is not UTF-8 text; never rewritten.
  *   409 exists (a case variant of the path) and ignored, 400 invalid (message says why),
  *   403, 502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain:
  *   as for a create.
@@ -427,6 +428,9 @@ export const JOURNAL_BUSY =
 export const JOURNAL_UNCERTAIN =
   'Could not confirm whether the text was added. If it was, it appears after the next sync.';
 export const JOURNAL_NOT_SENT = 'Could not add to the journal. Nothing was added.';
+/** The day's file has bytes that are not UTF-8 text: Pocket never rewrites it. */
+export const journalNotUtf8 = (path: string) =>
+  `The day's file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was added.`;
 
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
@@ -739,6 +743,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               error: 'ignored',
               path: res.path,
               message: `The notes repository ignores this file name (${res.path}). Nothing was added.`,
+              ...others,
+            });
+          case 'not-utf8':
+            return reply.code(409).send({
+              error: 'not-utf8',
+              path: res.path,
+              message: journalNotUtf8(res.path),
               ...others,
             });
           case 'unreachable':
