@@ -146,8 +146,8 @@ Built as planned. Deviations and technical calls:
   `NoteScreen` always passes the real handler.
 
 Bundle (`vite build`, apps/web), against the base commit built the same way: `main` 189.82 kB
-(gzip 64.07) → **203.81 kB (gzip 68.59)**, +14.0 kB (+4.5 gzip: templates, slug, the create flow
-and routes); `EditorScreen` 345.11 kB (gzip 113.63) → 344.86 kB (gzip 113.54) (the link writer
+(gzip 64.07) → **203.89 kB (gzip 68.62)**, +14.1 kB (+4.6 gzip: templates, slug, the create flow
+and routes); `EditorScreen` 345.11 kB (gzip 113.63) → 344.86 kB (gzip 113.55) (the link writer
 moved to `packages/org`, shared with `main`); `ThemeSwitcher` unchanged at 234.15 kB. (Batch 7's
 record, before the refactor split the chunks: `main` 75.99 kB, `EditorScreen` 340.73 kB.)
 
