@@ -1,0 +1,248 @@
+// Task 9.1: journal file text, title and appends (specs/journal-today; design D12).
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  addDays,
+  appendTopic,
+  appendUnderTopic,
+  dayIdOf,
+  dayNodeOf,
+  entryLines,
+  fileIdOf,
+  findTopic,
+  indexCorpus,
+  journalHeadings,
+  journalPath,
+  journalTitle,
+  lineEndingOf,
+  newJournalText,
+  nodeTypes,
+  parseDayId,
+  relocateTopic,
+  topicProblem,
+  underProblem,
+} from '../src/index';
+import { applyJournalCase } from './journal-golden';
+import { JOURNAL_CASES } from './journal-cases';
+
+const fixtures = fileURLToPath(new URL('../../../fixtures/journal/', import.meta.url));
+const read = (p: string) => readFileSync(`${fixtures}${p}`, 'utf8');
+
+const TWO_TOPICS =
+  ':PROPERTIES:\n:ID:       2026-12-13\n:END:\n#+title: December, 13 2026 (Sun)\n' +
+  '#+filetags: :journal:daily:\n\n* Sample topic\nFirst line.\n\n* Second topic\nMore.\n';
+
+describe('spec: Journal file shape', () => {
+  it('spec: New journal file text', () => {
+    expect(journalPath('2026-12-13')).toBe('journal/2026-12-13.org');
+    expect(newJournalText('2026-12-13', { heading: 'Sample topic' })).toBe(
+      ':PROPERTIES:\n:ID:       2026-12-13\n:END:\n#+title: December, 13 2026 (Sun)\n' +
+        '#+filetags: :journal:daily:\n\n* Sample topic\n',
+    );
+  });
+
+  it('a new day with body lines: each on its own line, blank lines at the ends dropped', () => {
+    expect(
+      newJournalText('2026-12-13', { heading: '  Sample topic ', body: '\n\nOne\n\n  two\n\n' }),
+    ).toMatch(/\n\n\* Sample topic\nOne\n\n {2}two\n$/u);
+  });
+});
+
+describe('spec: Journal title format', () => {
+  it('spec: Single-digit day', () => {
+    expect(journalTitle('2026-12-05')).toBe('December, 05 2026 (Sat)');
+  });
+
+  it('every month name in English, the comma kept, the weekday abbreviated', () => {
+    const titles = Array.from({ length: 12 }, (_, m) =>
+      journalTitle({ year: 2027, month: m + 1, day: 1 }),
+    );
+    expect(titles).toEqual([
+      'January, 01 2027 (Fri)',
+      'February, 01 2027 (Mon)',
+      'March, 01 2027 (Mon)',
+      'April, 01 2027 (Thu)',
+      'May, 01 2027 (Sat)',
+      'June, 01 2027 (Tue)',
+      'July, 01 2027 (Thu)',
+      'August, 01 2027 (Sun)',
+      'September, 01 2027 (Wed)',
+      'October, 01 2027 (Fri)',
+      'November, 01 2027 (Mon)',
+      'December, 01 2027 (Wed)',
+    ]);
+    expect(journalTitle('2028-02-29')).toBe('February, 29 2028 (Tue)');
+  });
+
+  it('day IDs: only real dates', () => {
+    expect(parseDayId('2026-02-29')).toBeNull();
+    expect(parseDayId('2028-02-29')).toEqual({ year: 2028, month: 2, day: 29 });
+    expect(parseDayId('2026-1-05')).toBeNull();
+    expect(parseDayId('2026-13-01')).toBeNull();
+    expect(() => journalPath('../x')).toThrow();
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
+    expect(dayIdOf(new Date(2026, 0, 9, 23, 59))).toBe('2026-01-09');
+  });
+});
+
+describe('spec: Add a topic', () => {
+  it('spec: Append at the end', () => {
+    const out = appendTopic(TWO_TOPICS, { heading: 'Another topic' });
+    expect(out).toBe(`${TWO_TOPICS}* Another topic\n`);
+    const heads = journalHeadings(out);
+    expect(heads.at(-1)?.line).toBe('* Another topic');
+  });
+
+  it('a file without a final line break gets one before the topic', () => {
+    expect(appendTopic('* A\nx', { heading: 'B', body: 'y' })).toBe('* A\nx\n* B\ny\n');
+  });
+
+  it('trailing blank lines stay as they are (open item 1)', () => {
+    expect(appendTopic('* A\nx\n\n\n', { heading: 'B' })).toBe('* A\nx\n\n\n* B\n');
+  });
+
+  it('a CRLF file gets CRLF lines; an LF file LF lines', () => {
+    expect(appendTopic('* A\r\nx\r\n', { heading: 'B', body: 'one\ntwo' })).toBe(
+      '* A\r\nx\r\n* B\r\none\r\ntwo\r\n',
+    );
+    expect(lineEndingOf('a\nb\r\n')).toBe('\n');
+    expect(lineEndingOf('a\r\nb\n')).toBe('\r\n');
+    expect(lineEndingOf('no break')).toBe('\n');
+  });
+});
+
+describe('spec: Add under an existing topic', () => {
+  it('spec: Append to a topic', () => {
+    const out = appendUnderTopic(TWO_TOPICS, { ordinal: 0, line: '* Sample topic' }, 'Added.');
+    expect(out).toBe(TWO_TOPICS.replace('First line.\n', 'First line.\nAdded.\n'));
+    // After the topic's last body line, before the second heading.
+    const lines = (out as string).split('\n');
+    expect(lines.indexOf('Added.')).toBe(lines.indexOf('First line.') + 1);
+    expect(lines.indexOf('Added.')).toBeLessThan(lines.indexOf('* Second topic'));
+  });
+
+  it('a topic with nothing beneath: right after its heading line', () => {
+    expect(appendUnderTopic('* A\n* B\n', { ordinal: 0, line: '* A' }, 'x')).toBe('* A\nx\n* B\n');
+  });
+
+  it('the last topic at the end of a file without a final line break', () => {
+    expect(appendUnderTopic('* A\nx', { ordinal: 0, line: '* A' }, 'y')).toBe('* A\nx\ny\n');
+  });
+
+  it('subheadings belong to the topic: the text goes after them (open item 2)', () => {
+    const text = '* A\na\n** A1\nb\n*** A1a\nc\n** A2\n\n* B\n';
+    expect(appendUnderTopic(text, { ordinal: 0, line: '* A' }, 'z')).toBe(
+      '* A\na\n** A1\nb\n*** A1a\nc\n** A2\nz\n\n* B\n',
+    );
+    // Under a subheading: before its sibling.
+    expect(appendUnderTopic(text, { ordinal: 1, line: '** A1' }, 'z')).toBe(
+      '* A\na\n** A1\nb\n*** A1a\nc\nz\n** A2\n\n* B\n',
+    );
+  });
+
+  it('headings as the parser reads them: `* ` at a line start is one even inside a block', () => {
+    // Org ends a block at a heading (fixtures/edge-notes "a heading inside a would-be block").
+    const text = '* A\n#+begin_example\n* inside\n#+end_example\n* B\n';
+    expect(journalHeadings(text).map((h) => h.line)).toEqual(['* A', '* inside', '* B']);
+    // A bare `*` line is not a heading.
+    expect(journalHeadings('* A\n*\n* B\n').map((h) => h.line)).toEqual(['* A', '* B']);
+  });
+
+  it('a topic is named by its ordinal and its exact line: anything else is not found', () => {
+    expect(appendUnderTopic(TWO_TOPICS, { ordinal: 0, line: '* Second topic' }, 'x')).toBeNull();
+    expect(appendUnderTopic(TWO_TOPICS, { ordinal: 5, line: '* Sample topic' }, 'x')).toBeNull();
+    expect(findTopic(TWO_TOPICS, { ordinal: 1, line: '* Second topic' })?.level).toBe(1);
+  });
+
+  it('relocating a topic in a newer text: the same occurrence of the same line', () => {
+    const base = '* G\na\n* G\nb\n';
+    const current = '* New\n* G\na\n* G\nb\n';
+    expect(relocateTopic(base, current, { ordinal: 1, line: '* G' })).toEqual({
+      ordinal: 2,
+      line: '* G',
+    });
+    expect(relocateTopic(base, '* G\na\n', { ordinal: 1, line: '* G' })).toBeNull();
+  });
+});
+
+describe('what may be typed (open item 4)', () => {
+  it('a heading is one non-empty line', () => {
+    expect(topicProblem({ heading: '  ' })).toBe('empty-heading');
+    expect(topicProblem({ heading: 'a\nb' })).toBe('heading-line-break');
+    expect(topicProblem({ heading: 'a\tb' })).toBe('control');
+    expect(topicProblem({ heading: '*bold* start' })).toBeNull();
+  });
+
+  it('a line that would change the outline is refused, not escaped', () => {
+    expect(topicProblem({ heading: 'A', body: 'fine\n* not allowed' })).toBe('structure');
+    expect(topicProblem({ heading: 'A', body: '  #+begin_src' })).toBe('structure');
+    expect(underProblem('** deeper')).toBe('structure');
+    expect(underProblem('*bold* is fine\n- a list\n  indented * star')).toBeNull();
+    expect(underProblem('#hash is fine')).toBeNull();
+    expect(underProblem('\n \n')).toBe('empty-text');
+    expect(() => appendTopic('', { heading: 'A', body: '* B' })).toThrow();
+  });
+
+  it('typed line breaks of any kind are read as lines', () => {
+    expect(entryLines('a\r\nb\rc\n')).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('spec: Existing duplicate IDs', () => {
+  it('spec: UUID-ID journal file', () => {
+    const before = read('before/journal/2026-11-25.org');
+    const out = appendTopic(before, { heading: 'Pond' });
+    expect(out.startsWith(before)).toBe(true);
+    expect(fileIdOf(out)).toBe('cccccccc-0000-4000-8000-000000000091');
+  });
+
+  it('a day is found by its path whatever its ID, else by the date ID', () => {
+    const nodes = [
+      { id: 'cccccccc-0000-4000-8000-000000000091', file: 'journal/2026-11-25.org', level: 0 },
+      { id: '2026-11-26', file: 'daily/2026-11-26.org', level: 0 },
+      { id: '2026-11-27', file: 'journal/2026-11-27.org', level: 1 },
+    ];
+    expect(dayNodeOf(nodes, '2026-11-25')?.file).toBe('journal/2026-11-25.org');
+    expect(dayNodeOf(nodes, '2026-11-26')?.file).toBe('daily/2026-11-26.org');
+    expect(dayNodeOf(nodes, '2026-11-27')).toBeNull();
+  });
+});
+
+describe('golden files (fixtures/journal)', () => {
+  for (const c of JOURNAL_CASES) {
+    it(`${c.day}: ${c.shows}`, () => {
+      const before = c.before ? read(`before/journal/${c.day}.org`) : null;
+      expect(existsSync(`${fixtures}before/journal/${c.day}.org`)).toBe(c.before);
+      const out = applyJournalCase(c, before);
+      expect(out).toBe(read(`notes/journal/${c.day}.org`));
+      // Every byte of the old file is kept, in place: only additions.
+      if (before !== null) {
+        const kept = before.replace(/\r?\n$/u, '');
+        expect(out.startsWith(kept) || c.steps.some((s) => s.kind === 'under')).toBe(true);
+      }
+    });
+  }
+
+  it('the CRLF golden really is CRLF (git keeps it: .gitattributes)', () => {
+    const text = read('notes/journal/2026-11-24.org');
+    expect(text.split('\r\n').length).toBe(text.split('\n').length);
+  });
+
+  it("the goldens index with the app's indexer as journal days: title, ID, tags", () => {
+    const files = JOURNAL_CASES.map((c) => ({
+      path: `journal/${c.day}.org`,
+      text: read(`notes/journal/${c.day}.org`),
+    }));
+    const index = indexCorpus(files);
+    const types = nodeTypes(index);
+    for (const c of JOURNAL_CASES) {
+      const node = index.nodes.find((n) => n.file === `journal/${c.day}.org` && n.level === 0);
+      expect(node?.id).toBe(c.id);
+      expect(node?.title).toBe(journalTitle(c.day));
+      expect(node?.tags).toEqual(c.id === c.day ? ['journal', 'daily'] : ['journal']);
+      expect(types.get(c.id)).toBe('journal');
+    }
+  });
+});

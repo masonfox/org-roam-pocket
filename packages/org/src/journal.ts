@@ -1,0 +1,362 @@
+/**
+ * Journal days (task 9.1; `journal-today` spec; design D12). Pure: no I/O, no
+ * clock. The caller passes the day (the device's local date, captured when
+ * the user acted) and the text.
+ *
+ * A day is `journal/<YYYY-MM-DD>.org`: the ID drawer with the date as ID,
+ * `#+title: <Month>, <DD> <YYYY> (<Ddd>)`, `#+filetags: :journal:daily:`, a
+ * blank line, then one `* ` heading per topic. The journal is not a row of
+ * the batch 8 template table (`templates.ts`): its file name is the date, not
+ * the slug of its title; its ID is the date, not a UUID; its title is
+ * computed, never typed; and it is no card on the New tab, which the table's
+ * order drives. So it has these small functions of its own, sharing
+ * `idDrawer` and `weekday` with the templates.
+ *
+ * Byte rules for appends (batch9-decision.md, open items 1 to 5):
+ *
+ * - Nothing already in the file changes. A topic is appended after the last
+ *   byte; a file without a final line break gets one first. Trailing blank
+ *   lines stay where they are (Emacs' org-capture would delete them; see the
+ *   decision record). No blank line is added before an appended topic.
+ * - Under a topic, the lines go right after the last non-blank line of the
+ *   topic's subtree (its body and its subheadings), before any blank lines
+ *   and the next heading of the same or a higher level.
+ * - New lines use the file's line ending: CRLF when the file's first line
+ *   break is CRLF, else LF.
+ * - A line of the new text that would change the file's structure (a heading,
+ *   `* ` at the start; a keyword or block line, `#+` after optional
+ *   indentation) is refused, not escaped.
+ */
+import { parseOrgDocument } from './render';
+import { idDrawer, weekday } from './templates';
+
+/** The journal folder under the notes root, with a trailing slash. */
+export const JOURNAL_FOLDER = 'journal/';
+/** `#+filetags` of a new day. */
+export const JOURNAL_FILETAGS = ':journal:daily:';
+
+/** A calendar day. */
+export interface Day {
+  year: number;
+  /** 1 to 12. */
+  month: number;
+  /** 1 to 31. */
+  day: number;
+}
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** Reads `YYYY-MM-DD`; null when malformed or not a real date. */
+export function parseDayId(s: string): Day | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(s);
+  if (!m) return null;
+  const [year, month, day] = m.slice(1).map(Number) as [number, number, number];
+  if (year < 1000 || month < 1 || month > 12) return null;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return { year, month, day };
+}
+
+export function isDayId(s: unknown): s is string {
+  return typeof s === 'string' && parseDayId(s) !== null;
+}
+
+/** `2026-12-05`. */
+export function formatDayId(d: Day): string {
+  return `${d.year}-${pad2(d.month)}-${pad2(d.day)}`;
+}
+
+/**
+ * The device-local day of `now`, `YYYY-MM-DD` (the zone of the device
+ * running this). The server never calls this: the client sends the day.
+ */
+export function dayIdOf(now: Date): string {
+  return formatDayId({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() });
+}
+
+/** The day `n` days after `dayId` (negative: before). Calendar arithmetic, no zone. */
+export function addDays(dayId: string, n: number): string {
+  const d = parseDayId(dayId);
+  if (!d) throw new Error('invalid day');
+  const t = new Date(Date.UTC(d.year, d.month - 1, d.day + n));
+  return formatDayId({ year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate() });
+}
+
+/**
+ * The journal title, as the Emacs template's `%B, %d %Y (%a)` in an English
+ * locale: `December, 05 2026 (Sat)`. The comma after the month is correct.
+ */
+export function journalTitle(day: Day | string): string {
+  const d = typeof day === 'string' ? parseDayId(day) : day;
+  if (!d) throw new Error('invalid day');
+  return `${MONTHS[d.month - 1] as string}, ${pad2(d.day)} ${d.year} (${weekday(d)})`;
+}
+
+/** `journal/2026-12-05.org`. */
+export function journalPath(dayId: string): string {
+  if (!isDayId(dayId)) throw new Error('invalid day');
+  return `${JOURNAL_FOLDER}${dayId}.org`;
+}
+
+// ---------------------------------------------------------------------------
+// What the user typed
+
+/** A new topic: its heading text and optional body lines. */
+export interface TopicEntry {
+  heading: string;
+  body?: string;
+}
+
+export type JournalProblem =
+  'empty-heading' | 'heading-line-break' | 'control' | 'empty-text' | 'structure';
+
+export const JOURNAL_PROBLEMS: Readonly<Record<JournalProblem, string>> = {
+  'empty-heading': 'Type a topic.',
+  'heading-line-break': 'The topic must be on one line. Put more lines in the text below it.',
+  control: 'The text cannot hold control characters.',
+  'empty-text': 'Type some text to add.',
+  structure:
+    'A line cannot start with “* ” or “#+”: it would change the outline of the day. Nothing was added.',
+};
+
+// eslint-disable-next-line no-control-regex -- control characters never belong in a heading
+const HEADING_CONTROL = /[\u0000-\u001f\u007f]/u;
+// eslint-disable-next-line no-control-regex -- tabs are fine in body text, other controls are not
+const BODY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/u;
+/** A line the parser reads as a heading (stars, then a space). */
+const HEADING_LINE = /^\*+ /u;
+/** A keyword, block or dynamic-block line. */
+const KEYWORD_LINE = /^[ \t]*#\+/u;
+
+/**
+ * The typed text as lines: line breaks normalised (any of CRLF, CR, LF),
+ * blank lines at the start and the end dropped, everything else as typed.
+ */
+export function entryLines(text: string): string[] {
+  const lines = text.split(/\r\n|\r|\n/u);
+  while (lines.length > 0 && (lines[0] as string).trim() === '') lines.shift();
+  while (lines.length > 0 && (lines[lines.length - 1] as string).trim() === '') lines.pop();
+  return lines;
+}
+
+/** The heading as written: trimmed. */
+export function cleanHeading(heading: string): string {
+  return heading.trim();
+}
+
+function bodyProblem(lines: readonly string[]): JournalProblem | null {
+  for (const l of lines) {
+    if (BODY_CONTROL.test(l)) return 'control';
+    if (HEADING_LINE.test(l) || KEYWORD_LINE.test(l)) return 'structure';
+  }
+  return null;
+}
+
+/** Why a new topic cannot be added, or null when it can. */
+export function topicProblem(entry: TopicEntry): JournalProblem | null {
+  if (/[\r\n\u2028\u2029]/u.test(entry.heading.trim())) return 'heading-line-break';
+  const h = cleanHeading(entry.heading);
+  if (h === '') return 'empty-heading';
+  if (HEADING_CONTROL.test(h)) return 'control';
+  return bodyProblem(entryLines(entry.body ?? ''));
+}
+
+/** Why text cannot be added under a topic, or null when it can. */
+export function underProblem(text: string): JournalProblem | null {
+  const lines = entryLines(text);
+  if (lines.length === 0) return 'empty-text';
+  return bodyProblem(lines);
+}
+
+// ---------------------------------------------------------------------------
+// File text
+
+/** The line ending a file uses for new lines: its first line break's. */
+export function lineEndingOf(text: string): '\r\n' | '\n' {
+  const i = text.search(/\r\n|\r|\n/u);
+  return i >= 0 && text.startsWith('\r\n', i) ? '\r\n' : '\n';
+}
+
+function topicLines(entry: TopicEntry): string[] {
+  return [`* ${cleanHeading(entry.heading)}`, ...entryLines(entry.body ?? '')];
+}
+
+/**
+ * A new day's whole text: the drawer with the date as ID, title, filetags, a
+ * blank line, then the topic. Throws when the day or the entry is invalid.
+ */
+export function newJournalText(dayId: string, entry: TopicEntry): string {
+  if (!isDayId(dayId)) throw new Error('invalid day');
+  const problem = topicProblem(entry);
+  if (problem) throw new Error(`invalid entry: ${problem}`);
+  return (
+    `${idDrawer(dayId)}#+title: ${journalTitle(dayId)}\n#+filetags: ${JOURNAL_FILETAGS}\n\n` +
+    topicLines(entry)
+      .map((l) => `${l}\n`)
+      .join('')
+  );
+}
+
+/** `lines` written with `eol`, after a line break added to `before` when it lacks one. */
+function joinAfter(before: string, lines: readonly string[], eol: string): string {
+  const head = before === '' || /[\r\n]$/u.test(before) ? before : before + eol;
+  return head + lines.map((l) => l + eol).join('');
+}
+
+/** Appends a topic at the end of an existing day. Every earlier byte is kept. */
+export function appendTopic(text: string, entry: TopicEntry): string {
+  const problem = topicProblem(entry);
+  if (problem) throw new Error(`invalid entry: ${problem}`);
+  return joinAfter(text, topicLines(entry), lineEndingOf(text));
+}
+
+/** A line of the file with its byte range (the line break excluded from `text`). */
+interface SourceLine {
+  text: string;
+  /** Offset of the first character. */
+  start: number;
+  /** Offset after the line break (or the end of the file). */
+  end: number;
+}
+
+/** The file's lines, split as the parser splits them (CRLF, CR or LF). */
+function sourceLines(text: string): SourceLine[] {
+  const out: SourceLine[] = [];
+  const re = /\r\n|\r|\n/gu;
+  let start = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    out.push({ text: text.slice(start, m.index), start, end: m.index + m[0].length });
+    start = m.index + m[0].length;
+  }
+  if (start < text.length) out.push({ text: text.slice(start), start, end: text.length });
+  return out;
+}
+
+/** A heading of the day, as the client names it for "add under". */
+export interface TopicTarget {
+  /** 0-based ordinal of the heading among all headings of the file (as search's `headingIx`). */
+  ordinal: number;
+  /** The heading line exactly as in the file, without its line break. */
+  line: string;
+}
+
+/** A heading of the file, with the line range of its subtree. */
+export interface TopicSite extends TopicTarget {
+  level: number;
+  /** Its line number (0-based). */
+  lineNo: number;
+  /** One past the last line of its subtree (the next heading of the same or a higher level). */
+  endLine: number;
+}
+
+/**
+ * Every heading of the file in order, as the read view's parser finds them
+ * (a `* ` line inside a block is no heading), with its subtree's extent.
+ */
+export function journalHeadings(text: string): TopicSite[] {
+  const doc = parseOrgDocument(text);
+  const lines = sourceLines(text);
+  const heads = doc.blocks.filter((b) => b.t === 'heading');
+  return heads.map((h, i) => {
+    let endLine = doc.lines.length;
+    for (const next of heads.slice(i + 1)) {
+      if (next.level <= h.level) {
+        endLine = next.from;
+        break;
+      }
+    }
+    return {
+      ordinal: i,
+      line: lines[h.from]?.text ?? '',
+      level: h.level,
+      lineNo: h.from,
+      endLine,
+    };
+  });
+}
+
+/** The heading `target` names: the same ordinal and the same line, else null. */
+export function findTopic(text: string, target: TopicTarget): TopicSite | null {
+  const site = journalHeadings(text)[target.ordinal];
+  return site && site.line === target.line ? site : null;
+}
+
+/**
+ * Where `target` (read in `base`) is in `current`: the heading with the same
+ * line that is the same occurrence of that line (the second `* Garden` stays
+ * the second), or null when `current` has fewer.
+ */
+export function relocateTopic(
+  base: string,
+  current: string,
+  target: TopicTarget,
+): TopicTarget | null {
+  const before = journalHeadings(base);
+  const site = before[target.ordinal];
+  if (!site || site.line !== target.line) return null;
+  const nth = before.slice(0, target.ordinal).filter((h) => h.line === target.line).length;
+  const found = journalHeadings(current).filter((h) => h.line === target.line)[nth];
+  return found ? { ordinal: found.ordinal, line: found.line } : null;
+}
+
+/**
+ * Adds `text` under the topic `target` names: right after the last non-blank
+ * line of its subtree (or its heading line when it has nothing beneath).
+ * Null when the file has no such topic. Every other byte is kept.
+ */
+export function appendUnderTopic(text: string, target: TopicTarget, add: string): string | null {
+  const problem = underProblem(add);
+  if (problem) throw new Error(`invalid entry: ${problem}`);
+  const site = findTopic(text, target);
+  if (!site) return null;
+  const lines = sourceLines(text);
+  let last = site.lineNo;
+  for (let n = site.endLine - 1; n > site.lineNo; n--) {
+    if ((lines[n]?.text ?? '').trim() !== '') {
+      last = n;
+      break;
+    }
+  }
+  const at = (lines[last] as SourceLine).end;
+  return joinAfter(text.slice(0, at), entryLines(add), lineEndingOf(text)) + text.slice(at);
+}
+
+/** The file-level `:ID:` of an org file, or null. */
+export function fileIdOf(text: string): string | null {
+  return parseOrgDocument(text).fileProps.get('ID') ?? null;
+}
+
+/** The index fields a day lookup needs. */
+export interface DayCandidate {
+  id: string;
+  file: string;
+  level: number;
+}
+
+/**
+ * The file node of a day: the file at `journal/<date>.org` (whatever its ID),
+ * else a file whose ID is the date. Null when the day has no file.
+ */
+export function dayNodeOf<N extends DayCandidate>(nodes: readonly N[], dayId: string): N | null {
+  const path = `${JOURNAL_FOLDER}${dayId}.org`;
+  return (
+    nodes.find((n) => n.level === 0 && n.file === path) ??
+    nodes.find((n) => n.level === 0 && n.id === dayId) ??
+    null
+  );
+}

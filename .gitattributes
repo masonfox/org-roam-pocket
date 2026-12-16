@@ -3,3 +3,6 @@
 *.org text eol=lf
 *.png binary
 *.db binary
+# The journal's CRLF golden (batch 9) keeps its CRLF line endings byte for byte.
+fixtures/journal/before/journal/2026-11-24.org -text
+fixtures/journal/notes/journal/2026-11-24.org -text

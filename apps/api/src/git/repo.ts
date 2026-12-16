@@ -30,6 +30,16 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
+import {
+  appendTopic,
+  appendUnderTopic,
+  fileIdOf,
+  journalPath,
+  newJournalText,
+  relocateTopic,
+  type TopicEntry,
+  type TopicTarget,
+} from '@org-roam-pocket/org';
 import { runGit, type GitResult } from './exec';
 import { commitMessage, type CommitTrailers } from './message';
 import { SerialQueue } from './queue';
@@ -286,6 +296,46 @@ export interface CreateAlso {
   baseRev: string;
   edit: (base: string) => string | null;
 }
+
+/**
+ * A journal entry (task 9.1): a new topic at the end of the day, or text
+ * under a topic the client saw in the day's text at `baseRev`.
+ */
+export type JournalEntry =
+  | { kind: 'topic'; entry: TopicEntry }
+  | { kind: 'under'; target: TopicTarget; baseRev: string; text: string };
+
+export interface JournalWrite {
+  /** The day the device captured the entry on, `YYYY-MM-DD` (D12: never the server's). */
+  dayId: string;
+  /**
+   * Another file the index knows with the date as its ID, when the day has no
+   * file at `journal/<date>.org`. Written to only when HEAD still has it with
+   * that ID.
+   */
+  byIdPath: string | null;
+  entry: JournalEntry;
+}
+
+/**
+ * What a journal write came to. `written` is pushed, like `created`;
+ * every other answer wrote nothing, except `uncertain` (see CreateResult).
+ */
+export type JournalResult =
+  | ({
+      status: 'written';
+      rev: string;
+      path: string;
+      id: string | null;
+      created: boolean;
+    } & OtherConflicts)
+  /**
+   * The topic is not in the latest text as the client saw it, or the remote
+   * changed the lines around the insertion (the save flow's rule: overlapping
+   * edits are never joined). Nothing written; the client keeps the text.
+   */
+  | ({ status: 'topic-changed' } & OtherConflicts)
+  | Exclude<CreateResult, { status: 'created' } | { status: 'source-changed' }>;
 
 export interface SaveOptions extends CommitTrailers {
   /** Commit the client edited from; a newer remote text is merged three-way (task 2.4). */
@@ -752,6 +802,106 @@ export class NotesRepo {
     return this.run(() => this.createLocked(path, text, opts));
   }
 
+  /**
+   * Adds a journal entry (task 9.1) through the create path's machinery
+   * (commitBeside): pull first, one `#pocket:` commit touching only the
+   * day's file, built beside the branch and moved forward only on a
+   * confirmed push, the same queue, retries, refusals and stop.
+   *
+   * The day's file is `journal/<date>.org` at the latest HEAD, else
+   * `byIdPath` when HEAD still has it with the date as ID; when neither
+   * exists, a new topic creates `journal/<date>.org`. A new topic goes at the
+   * end of the latest text. Text under a topic is placed in the text the
+   * client saw (`baseRev`) and merged three-way into the latest text, and
+   * the result must equal placing it under the same topic of the latest text
+   * directly; anything else (the topic gone or renamed, its last lines
+   * changed) is `topic-changed`: nothing written.
+   */
+  journal(write: JournalWrite, opts: CommitTrailers = {}): Promise<JournalResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    const path = journalPath(write.dayId);
+    if (write.byIdPath !== null) assertNotePath(write.byIdPath);
+    return this.run(() => this.journalLocked(path, write, opts));
+  }
+
+  private async journalLocked(
+    path: string,
+    write: JournalWrite,
+    opts: CommitTrailers,
+  ): Promise<JournalResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+    const { entry, dayId } = write;
+    if (entry.kind === 'under') await notSent(() => this.assertKnownCommit(entry.baseRev));
+    let written: { path: string; text: string; created: boolean } | null = null;
+    const res = await this.commitBeside<JournalResult>(async (pulled, others) => {
+      written = null;
+      const changed = (): { result: JournalResult } => ({
+        result: { status: 'topic-changed', ...others() },
+      });
+      // The day's file at the latest HEAD.
+      let file = path;
+      let current = await this.readAt('HEAD', path);
+      if (current === null && write.byIdPath !== null && write.byIdPath !== path) {
+        const other = await this.readAt('HEAD', write.byIdPath);
+        if (other !== null && fileIdOf(other) === dayId) {
+          file = write.byIdPath;
+          current = other;
+        }
+      }
+      if (current === null) {
+        // Only a new topic creates the day, and never over a case variant.
+        if (entry.kind === 'under') return changed();
+        const existing = await this.existingAtHead(path);
+        if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
+        if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
+        written = { path, text: newJournalText(dayId, entry.entry), created: true };
+        return { files: [{ path, text: written.text }] };
+      }
+      // An unpushed save of this day that conflicted upstream: never written over.
+      if (pulled.some((c) => c.path === file)) return changed();
+      let text: string;
+      if (entry.kind === 'topic') {
+        text = appendTopic(current, entry.entry);
+      } else {
+        const base = await this.readAt(entry.baseRev, file);
+        if (base === null) return changed();
+        const mine = appendUnderTopic(base, entry.target, entry.text);
+        if (mine === null) return changed();
+        if (current === base) {
+          text = mine;
+        } else {
+          const at = relocateTopic(base, current, entry.target);
+          const direct = at ? appendUnderTopic(current, at, entry.text) : null;
+          const merged = await this.mergeText(base, mine, current);
+          if (direct === null || merged === null || merged !== direct) return changed();
+          text = merged;
+        }
+      }
+      written = { path: file, text, created: false };
+      return { files: [{ path: file, text }] };
+    }, opts);
+    if (res.status === 'created') {
+      const w = written as { path: string; text: string; created: boolean } | null;
+      if (!w) throw new Error('journal write without a file');
+      const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+      return {
+        status: 'written',
+        rev: res.rev,
+        path: w.path,
+        id: fileIdOf(w.text),
+        created: w.created,
+        ...others,
+      };
+    }
+    if (res.status === 'source-changed')
+      return {
+        status: 'topic-changed',
+        ...(res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {}),
+      };
+    return res;
+  }
+
   /** The path at HEAD that equals `path` ignoring case, or null. */
   private async existingAtHead(path: string): Promise<string | null> {
     const slash = path.lastIndexOf('/');
@@ -777,71 +927,100 @@ export class NotesRepo {
     // was sent, answered as such (open item 25). Only that is wrapped.
     const alsoBase = await notSent(async () => {
       if (!also) return null;
-      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(also.baseRev)) {
-        throw new SaveError('baseRev must be a full commit id');
-      }
-      const known = await this.git(['cat-file', '-e', `${also.baseRev}^{commit}`]);
-      if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
+      await this.assertKnownCommit(also.baseRev);
       return await this.readAt(also.baseRev, also.path);
     });
     if (also && alsoBase === null) return { status: 'source-changed' };
+    return this.commitBeside<CreateResult>(async (pulled, others) => {
+      const existing = await this.existingAtHead(path);
+      if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
+
+      const files: { path: string; text: string }[] = [{ path, text }];
+      if (also && alsoBase !== null) {
+        // An unpushed edit to the source that conflicted upstream: refuse.
+        if (pulled.some((c) => c.path === also.path)) {
+          return { result: { status: 'source-changed', ...others() } };
+        }
+        const mine = also.edit(alsoBase);
+        const current = await this.readAt('HEAD', also.path);
+        if (mine === null || current === null)
+          return { result: { status: 'source-changed', ...others() } };
+        const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
+        if (merged === null) return { result: { status: 'source-changed', ...others() } };
+        if (merged !== current) files.push({ path: also.path, text: merged });
+      }
+      // A path the clone's ignore rules exclude is never written: `git add`
+      // refused it, and the temporary index below would not (review R).
+      if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
+      return { files };
+    }, opts);
+  }
+
+  /** Throws SaveError unless `rev` is a full commit ID the clone has. */
+  private async assertKnownCommit(rev: string): Promise<void> {
+    if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(rev)) {
+      throw new SaveError('baseRev must be a full commit id');
+    }
+    const known = await this.git(['cat-file', '-e', `${rev}^{commit}`]);
+    if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
+  }
+
+  /**
+   * The write path of a create (task 8.3) and of a journal entry (task 9.1):
+   * on the queue, fetch and bring the branch onto the remote, let `prepare`
+   * decide the files from the latest HEAD (or refuse with its own answer),
+   * build one commit beside the branch, push it by its ID, and move the
+   * branch only once the remote is known to have it (review rounds 3 to 7).
+   *
+   * Such a commit is never replayed file by file: it never sits on the local
+   * branch unpushed (see createCommit), and when its push is rejected the
+   * whole write runs again on the new remote (pull, `prepare`), so a file or
+   * an overlapping edit arriving in the race refuses it exactly as before the
+   * push. An unreachable remote writes nothing: `prepare` must see the
+   * latest remote. Every answer carries the conflicts the pulls recorded for
+   * earlier unpushed saves.
+   */
+  private async commitBeside<R extends { status: string }>(
+    prepare: (
+      pulled: readonly PulledConflict[],
+      others: () => OtherConflicts,
+    ) => Promise<{ result: R } | { files: { path: string; text: string }[] }>,
+    trailers: CommitTrailers,
+  ): Promise<R | CreateResult> {
     const otherIds: string[] = [];
     const others = (): OtherConflicts =>
       otherIds.length > 0 ? { otherConflictIds: otherIds } : {};
-    // A create commit is never replayed file by file: it never sits on the
-    // local branch unpushed (see createCommit), and when its push is rejected
-    // the whole create runs again on the new remote (pull, duplicate check,
-    // source merge), so a file or an overlapping source edit arriving in the
-    // race refuses it exactly as before the push.
     for (let attempt = 0; ; attempt++) {
-      const ready = await notSent(async (): Promise<{ result: CreateResult } | { sha: string }> => {
-        // Unlike a save, an unreachable remote creates nothing: the duplicate
-        // check must see the latest remote, and a new file is no draft to keep.
-        const fetchError = await this.fetch();
-        if (fetchError) {
-          return {
-            result: {
-              status: 'unreachable',
-              cause: fetchError.cause,
-              message: fetchError.message,
-              ...others(),
-            },
-          };
-        }
-        // Only earlier unpushed saves are rebased here (a create commit is never
-        // on the branch before the remote has it); their conflicts are reported.
-        const pulled = (await this.rebaseOntoRemote()).conflicts;
-        this.pulledNow();
-        otherIds.push(...pulled.map((c) => c.id));
-
-        const existing = await this.existingAtHead(path);
-        if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
-
-        const files: { path: string; text: string }[] = [{ path, text }];
-        if (also && alsoBase !== null) {
-          // An unpushed edit to the source that conflicted upstream: refuse.
-          if (pulled.some((c) => c.path === also.path)) {
-            return { result: { status: 'source-changed', ...others() } };
+      const ready = await notSent(
+        async (): Promise<{ result: R | CreateResult } | { sha: string }> => {
+          // Unlike a save, an unreachable remote writes nothing: `prepare`
+          // must see the latest remote, and a new file is no draft to keep.
+          const fetchError = await this.fetch();
+          if (fetchError) {
+            return {
+              result: {
+                status: 'unreachable',
+                cause: fetchError.cause,
+                message: fetchError.message,
+                ...others(),
+              },
+            };
           }
-          const mine = also.edit(alsoBase);
-          const current = await this.readAt('HEAD', also.path);
-          if (mine === null || current === null)
-            return { result: { status: 'source-changed', ...others() } };
-          const merged =
-            current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
-          if (merged === null) return { result: { status: 'source-changed', ...others() } };
-          if (merged !== current) files.push({ path: also.path, text: merged });
-        }
-        // A path the clone's ignore rules exclude is never written: `git add`
-        // refused it, and the temporary index below would not (review R).
-        if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
-        // The create commit is built beside the branch (a temporary index, no
-        // work tree change) and pushed by its ID: the local branch and the work
-        // tree only take it once the remote is known to have it.
-        const sha = await this.createCommit(files, opts);
-        await this.beforePushChecks(attempt);
-        return { sha };
-      });
+          // Only earlier unpushed saves are rebased here (such a commit is never
+          // on the branch before the remote has it); their conflicts are reported.
+          const pulled = (await this.rebaseOntoRemote()).conflicts;
+          this.pulledNow();
+          otherIds.push(...pulled.map((c) => c.id));
+          const planned = await prepare(pulled, others);
+          if ('result' in planned) return planned;
+          // Built beside the branch (a temporary index, no work tree change) and
+          // pushed by its ID: the local branch and the work tree only take it
+          // once the remote is known to have it.
+          const sha = await this.createCommit(planned.files, trailers);
+          await this.beforePushChecks(attempt);
+          return { sha };
+        },
+      );
       if ('result' in ready) return ready.result;
       // Sent: never a no-write answer unless git reported the branch refused.
       const settled = await this.sendCreate(ready, attempt, otherIds);
