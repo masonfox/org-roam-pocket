@@ -45,13 +45,6 @@ export function readNotes(root: string): SourceFile[] {
   return out;
 }
 
-/** A confirmed create: its commit, that commit's parent, and its files. */
-export interface PendingCreate {
-  rev: string;
-  parent: string;
-  files: SourceFile[];
-}
-
 export interface IndexNode extends RoamNode {
   type: NoteType;
 }
@@ -76,24 +69,10 @@ export class ServedIndex {
   ftsResult: SyncResult | null = null;
 
   /**
-   * A create the remote has confirmed but the clone may not have yet
-   * (review W): served from its own files at its commit until a refresh
-   * finds HEAD containing it. `overlaid`: the paths the current build
-   * took from it (read at `pending.rev`, not at `rev`).
+   * The last refresh failed: the clone's HEAD may be ahead of `rev`. Only a
+   * successful rebuild clears it; reads check against HEAD meanwhile.
    */
-  pending: PendingCreate | null = null;
-  overlaid: ReadonlySet<string> = new Set();
-
-  /** True when a confirmed create's new note is not in the current build. */
-  get pendingMissing(): boolean {
-    const note = this.pending?.files[0];
-    return note !== undefined && !this.overlaid.has(note.path);
-  }
-
-  /** The commit a node's file text is read at: the pending create's for overlaid files. */
-  revOf(file: string): string | null {
-    return this.pending && this.overlaid.has(file) ? this.pending.rev : this.rev;
-  }
+  stale = false;
 
   /** `fts`: the full-text store kept in step with this index (`/api/search` is 503 without one). */
   constructor(
@@ -102,19 +81,13 @@ export class ServedIndex {
   ) {}
 
   /**
-   * Rebuilds from the work tree, labeled `rev`. `overlay` files replace or
-   * add to the work tree's: a create the remote has but the clone could not
-   * fast-forward to yet is served at its own commit (review Q).
+   * Rebuilds from the work tree, labeled `rev`: always the clone's real
+   * HEAD, never a mix of commits (review round 6).
    */
-  rebuild(rev: string | null, now = new Date(), overlay: readonly SourceFile[] = []): void {
+  rebuild(rev: string | null, now = new Date()): void {
     const t0 = performance.now();
-    this.overlaid = new Set(overlay.map((f) => f.path));
+    this.stale = true;
     const files = readNotes(this.root);
-    for (const f of overlay) {
-      const at = files.findIndex((g) => g.path === f.path);
-      if (at >= 0) files[at] = f;
-      else files.push(f);
-    }
     const index = indexCorpus(files);
     this.index = index;
     this.types = nodeTypes(index);
@@ -126,6 +99,7 @@ export class ServedIndex {
     this.buildMs = performance.now() - t0;
     // Same texts, same commit: the full-text index never describes another tree.
     this.ftsResult = this.fts ? this.fts.sync(rev, files, index.nodes) : null;
+    this.stale = false;
   }
 
   snapshot(): IndexSnapshot {

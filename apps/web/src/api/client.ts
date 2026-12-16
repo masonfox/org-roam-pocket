@@ -86,6 +86,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The body's `error` code, when it has one (e.g. `catching-up`). */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -305,7 +307,10 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
       headers: { accept: 'application/json' },
       ...(signal ? { signal } : {}),
     });
-    if (!res.ok) throw new ApiError(res.status, `GET ${path} failed with ${res.status}`);
+    if (!res.ok) {
+      const code = str((await jsonOrNull(res))?.error);
+      throw new ApiError(res.status, `GET ${path} failed with ${res.status}`, code);
+    }
     return (await res.json()) as T;
   }
   return {

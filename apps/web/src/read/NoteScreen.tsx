@@ -44,6 +44,14 @@ import { Backlinks, MocEntries, Outline } from './Sections';
 const EditorScreen = lazy(() => import('../editor/EditorScreen'));
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
+/**
+ * The server is still catching up with a confirmed create (review round 6,
+ * open item 28): the note just created, or another one it changed.
+ */
+export const NOTE_CREATED_CATCHING_UP =
+  'The note was created. It opens here once the server has caught up.';
+export const NOTE_CATCHING_UP =
+  'This note changed just now. It opens here once the server has caught up.';
 
 interface NoteScreenProps {
   id: string;
@@ -306,14 +314,25 @@ export function NoteScreen({
   }
   if (!note || !doc) {
     const err = noteLoad.error;
+    const catchingUp = err instanceof ApiError && err.status === 503 && err.code === 'catching-up';
     return (
       <EmptyState
         message={
-          err instanceof ApiError && err.status === 404
-            ? NOTE_NOT_FOUND
-            : 'Could not load this note.'
+          catchingUp
+            ? justCreated
+              ? NOTE_CREATED_CATCHING_UP
+              : NOTE_CATCHING_UP
+            : err instanceof ApiError && err.status === 404
+              ? NOTE_NOT_FOUND
+              : 'Could not load this note.'
         }
-        detail={online ? 'Check the connection and try again.' : 'You are offline.'}
+        detail={
+          catchingUp
+            ? 'Try again in a moment.'
+            : online
+              ? 'Check the connection and try again.'
+              : 'You are offline.'
+        }
         action={
           <Button
             onClick={() => {

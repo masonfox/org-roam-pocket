@@ -3,7 +3,9 @@
  *
  *   GET  /healthz              200 when the clone is readable and indexed (last pull, unpushed count), else 503
  *   GET  /api/index            index snapshot (nodes with type, links) and the commit it was built from
- *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks
+ *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks; 503
+ *                              { error: 'catching-up' } while the server cannot serve it from a
+ *                              HEAD that has every confirmed create (review round 6, see below)
  *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
  *   POST /api/notes            { kind, title, now, device?, roam? } -> create a note (task 8.3), see below
  *   POST /api/sync             pull (and push anything unpushed), then rebuild the index
@@ -41,6 +43,11 @@
  *   pushed fast-forward only, under the same git queue as saves.
  *   201 { status: 'created', id, title, path, rev }: written and pushed. A create is
  *       never left unpushed: every 4xx, 502, 503 and the 500 `not-created` wrote nothing.
+ *       The clone is brought to `rev` before the answer (a local fast-forward). When it
+ *       cannot be, the repo is marked catching up: saves, creates and syncs answer busy /
+ *       not-synced, and reads of the new note or the rewritten source answer 503
+ *       catching-up, each retrying the catch-up first, until the clone has it. The index
+ *       is only ever built from the clone's HEAD.
  *   409 { error: 'exists', path, existing: { id, title, path } | null }: nothing written
  *       (checked after pulling the latest remote, file names compared ignoring case).
  *   409 { error: 'ignored', path, message }: the repository's ignore rules exclude the file name;
@@ -54,8 +61,8 @@
  *       connection, an unexpected exit, a thrown subprocess) and the remote was not shown to
  *       have the create: it may be there, and the next sync brings it if so. Never on the local
  *       branch before then. Any other 5xx (an unexpected error) is just as unsure to the client.
- *   503 { error: 'busy', message }: every push was rejected (the remote kept changing), nothing
- *       written.
+ *   503 { error: 'busy', message }: every push was rejected (the remote kept changing), or the
+ *       clone is still catching up with an earlier create; nothing written.
  *   400 invalid kind, title (message says why) or time; 403 writes disabled; 404 unknown source.
  */
 import { randomUUID } from 'node:crypto';
@@ -71,6 +78,7 @@ import {
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { WriteAccess } from './config';
 import {
+  CatchingUpError,
   CreateNotSentError,
   GitError,
   NotesRepo,
@@ -79,7 +87,6 @@ import {
   type CreateAlso,
   type CreateResult,
 } from './git/repo';
-import type { SourceFile } from '@org-roam-pocket/org';
 import { ServedIndex } from './notes';
 import { registerSearch } from './search/route';
 
@@ -159,41 +166,45 @@ async function cloneReadable(repo: NotesRepo): Promise<boolean> {
 
 /**
  * Rebuilds the index from the clone's current commit, only when HEAD moved
- * since the last build (or always with `force`, as at startup). Runs on the
- * repo's git queue, so the work tree read matches the commit it is labeled with.
+ * since the last build, the last one failed, or with `force` (as at
+ * startup). Runs on the repo's git queue, so the work tree read matches the
+ * commit it is labeled with. A confirmed create the clone lacks is caught up
+ * first; the index is only ever built from the real HEAD (review round 6).
  */
 export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false): Promise<void> {
   return repo.exclusive(async () => {
-    const head = await repo.head(); // unqueued read: we already hold the queue
-    const p = index.pending;
-    if (p) {
-      if ((await repo.ancestry(p.rev, head)) === 'present') {
-        // HEAD has it: served from the work tree from now on, once that
-        // build succeeded (a failed one leaves it pending, to be retried).
-        index.rebuild(head);
-        index.pending = null;
-        return;
-      } else {
-        // Absent or unknown: keep serving the confirmed create (review W).
-        // At its parent the overlay is exactly its commit; on a HEAD that
-        // moved locally (a save that could not push), only the files that
-        // HEAD did not change are taken from it.
-        if (head === p.parent) {
-          index.rebuild(p.rev, undefined, p.files);
-        } else {
-          const keep: SourceFile[] = [];
-          for (const f of p.files) {
-            if ((await repo.readAt(p.parent, f.path)) === (await repo.readAt(head, f.path))) {
-              keep.push(f);
-            }
-          }
-          index.rebuild(head, undefined, keep);
-        }
-        return;
-      }
+    try {
+      await repo.catchUpHeld();
+      const head = await repo.head(); // unqueued read: we already hold the queue
+      if (force || index.stale || head !== index.rev) index.rebuild(head);
+    } catch (err) {
+      index.stale = true;
+      throw err;
     }
-    if (force || head !== index.rev) index.rebuild(head);
   });
+}
+
+/**
+ * True when note `id` cannot be served as it is in the clone's HEAD with
+ * every confirmed create: the clone is catching up and the note is missing
+ * or one the create wrote, or the last refresh failed and the note is
+ * missing or changed since the index's commit.
+ */
+async function notServable(repo: NotesRepo, index: ServedIndex, id: string): Promise<boolean> {
+  const node = index.node(id);
+  const lag = repo.catchingUp;
+  if (lag && (!node || lag.paths.includes(node.file))) return true;
+  if (!index.stale) return false;
+  const rev = index.rev;
+  if (!node || rev === null) return true;
+  try {
+    const head = await repo.head();
+    return (
+      head !== rev && (await repo.readAt(head, node.file)) !== (await repo.readAt(rev, node.file))
+    );
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -227,6 +238,14 @@ export const CREATE_BUSY =
 /** The push failed without a refusal git reported, and the remote was not shown to have it (open item 25). */
 export const CREATE_UNCERTAIN =
   'Could not confirm whether the note was created. If it was, it appears after the next sync.';
+
+/** A read while the server catches up with a confirmed create, or after a failed refresh. */
+export const NOTE_CATCHING_UP =
+  'The server is still catching up with a recent change. Try again in a moment.';
+
+/** A save or create refused while the clone lacks a confirmed create: nothing written. */
+export const WRITE_CATCHING_UP =
+  'The server is still catching up with a note just created. Nothing was saved or created. Try again.';
 
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
@@ -267,8 +286,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   app.get('/api/index', async (req) => {
-    // A confirmed create missing from the index (its refresh failed): retry.
-    if (index.pendingMissing) await refreshQuietly(repo, index, req.log);
+    // A confirmed create the clone lacks, or a failed refresh: retried first.
+    if (index.stale || repo.catchingUp) await refreshQuietly(repo, index, req.log);
     return index.snapshot();
   });
 
@@ -278,13 +297,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     '/api/notes/:id',
     { schema: { params: ID_PARAM } },
     async (req, reply) => {
-      // A confirmed create missing from the index (its refresh failed): retry.
-      if (!index.node(req.params.id) && index.pendingMissing) {
+      // Never stale text or a 404 for a confirmed create: retry the catch-up
+      // and the refresh, else a temporary error (review round 6).
+      if (await notServable(repo, index, req.params.id)) {
         await refreshQuietly(repo, index, req.log);
+        if (await notServable(repo, index, req.params.id)) {
+          return reply.code(503).send({ error: 'catching-up', message: NOTE_CATCHING_UP });
+        }
       }
       // Take rev and backlinks before awaiting, so a concurrent rebuild cannot mix commits.
       const node = index.node(req.params.id);
-      const rev = node ? index.revOf(node.file) : null;
+      const rev = index.rev;
       if (!node || rev === null) return reply.code(404).send({ error: 'not found' });
       const backlinks = index.backlinksOf(node.id);
       const text = await repo.readAt(rev, node.file);
@@ -313,6 +336,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {
           return reply.code(400).send({ error: err.message });
+        }
+        if (err instanceof CatchingUpError) {
+          return reply.code(503).send({ error: 'busy', message: WRITE_CATCHING_UP });
         }
         throw err;
       }
@@ -353,10 +379,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         try {
           res = await repo.create(note.path, note.text, { device, ...(also ? { also } : {}) });
         } finally {
-          // A confirmed create is served until the index contains it (review W).
-          if (res?.status === 'created') {
-            index.pending = { rev: res.rev, parent: res.parent, files: res.files };
-          }
           await refreshQuietly(repo, index, req.log);
         }
         const created = { id, title: note.title, path: note.path };
@@ -405,6 +427,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {
           return reply.code(400).send({ error: err.message });
+        }
+        if (err instanceof CatchingUpError) {
+          return reply.code(503).send({ error: 'busy', message: WRITE_CATCHING_UP });
         }
         if (err instanceof CreateNotSentError) {
           req.log.error({ err: logSafe(err.cause) }, 'create failed before sending');

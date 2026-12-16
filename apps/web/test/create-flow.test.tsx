@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { NotesApi } from '../src/api/client';
 import { App } from '../src/App';
 import { PREVIEW_ID } from '../src/create/CreateFlow';
+import { NOTE_CREATED_CATCHING_UP } from '../src/read/NoteScreen';
 import { markOpenedEntry } from '../src/shell/history';
 import {
   appReady,
@@ -347,39 +348,7 @@ describe('spec: Create from a missing link (task 8.4)', () => {
   });
 });
 
-describe('a confirmed create the clone could not take yet (review Q)', () => {
-  it('still opens in Edit with its text, straight away', async () => {
-    // Every merge in the API's clone fails once the push has run (a held index.lock).
-    type GitFn = (args: readonly string[], ...rest: unknown[]) => Promise<unknown>;
-    const target = fx.repo as unknown as { git: GitFn };
-    const real = target.git.bind(fx.repo);
-    let pushed = false;
-    const spy = vi.spyOn(target, 'git').mockImplementation((args, ...rest) => {
-      if (args[0] === 'push') pushed = true;
-      if (args[0] === 'merge' && pushed) {
-        return Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: index.lock (test)' });
-      }
-      return real(args, ...rest);
-    });
-    try {
-      const t = tracked();
-      await openApp('#/new/note?title=Sample+Bean+Poles', t.api);
-      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
-      await t.created();
-      const view = await editorView();
-      expect(view.state.doc.toString()).toMatch(/#\+title: Sample Bean Poles\n/u);
-      expect(fileOnRemote('permanent/sample_bean_poles.org')).toBe(view.state.doc.toString());
-    } finally {
-      spy.mockRestore();
-      cleanup();
-      await fx.settled();
-      // Catch the clone up for the tests after this one.
-      await fx.repo.sync();
-    }
-  });
-});
-
-describe('the index rebuild after a create fails once (review W)', () => {
+describe('the index rebuild after a create fails once (review W, round 6)', () => {
   it('the new note still opens in Edit with its text', async () => {
     const { ServedIndex } = await import('../../api/src/notes');
     const real = ServedIndex.prototype.rebuild;
@@ -411,6 +380,41 @@ describe('the index rebuild after a create fails once (review W)', () => {
     } finally {
       spy.mockRestore();
       delete hooks.beforePush;
+    }
+  });
+});
+
+describe('the clone cannot take a confirmed create yet (review round 6)', () => {
+  it('the new note says it was created, never an editor on missing text; Retry opens it in Edit once caught up', async () => {
+    const target = fx.repo as unknown as { git: (...a: unknown[]) => Promise<unknown> };
+    const real = target.git.bind(fx.repo);
+    let pushed = false;
+    // Every local merge fails from the push on, until restored.
+    const spy = vi.spyOn(target, 'git').mockImplementation((...a: unknown[]) => {
+      const args = a[0] as readonly string[];
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) {
+        return Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: index.lock (test)' });
+      }
+      return real(...a);
+    });
+    try {
+      const t = tracked();
+      await openApp('#/new/note?title=Sample+Bean+Poles', t.api);
+      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await t.created();
+      expect(await screen.findByText(NOTE_CREATED_CATCHING_UP)).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
+      spy.mockRestore();
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      const view = await editorView();
+      expect(view.state.doc.toString()).toBe(fileOnRemote('permanent/sample_bean_poles.org'));
+    } finally {
+      spy.mockRestore();
+      cleanup();
+      await fx.settled();
+      // Caught up for the tests after this one.
+      await fx.repo.catchUp();
     }
   });
 });

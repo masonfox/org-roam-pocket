@@ -21,6 +21,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  readFile,
   readdir,
   realpath,
   rename,
@@ -36,6 +37,10 @@ import { SerialQueue } from './queue';
 
 export type FailureCause =
   'rejected' | 'authentication' | 'network' | 'repository unavailable' | 'read-only' | 'unknown';
+
+/** A sync refused while the clone lacks a confirmed create (review round 6). */
+export const CATCHING_UP =
+  'The server is still catching up with a note just created. Nothing was changed. Try again.';
 
 /** One plain sentence per cause, safe to show and log (never raw git output). */
 export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
@@ -204,13 +209,12 @@ export type SyncResult =
  */
 export type CreateResult =
   /**
-   * The remote has the create: commit `rev` on `parent`, with `files` (the
-   * new note, and the rewritten source). The clone fast-forwards to it when
-   * it can; until it has (a held index.lock, a failed save's local commit),
-   * the index serves `files` at `rev` (review W).
+   * The remote has the create, commit `rev`. The clone has fast-forwarded to
+   * it, or is marked catching up to it (NotesRepo.catchingUp) and writes and
+   * serves nothing that lacks it until it has (review round 6).
    */
   (
-    | { status: 'created'; rev: string; parent: string; files: { path: string; text: string }[] }
+    | { status: 'created'; rev: string }
     /** Every push was rejected (the remote kept moving): the create was dropped. */
     | { status: 'busy' }
     /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
@@ -297,6 +301,30 @@ export class CreateNotSentError extends Error {
 }
 
 /**
+ * The clone still lacks a create the remote confirmed (it could not
+ * fast-forward to it): nothing is written on top of it until it has.
+ */
+export class CatchingUpError extends Error {
+  constructor() {
+    super('the clone is catching up with a confirmed create');
+    this.name = 'CatchingUpError';
+  }
+}
+
+/**
+ * A confirmed create the clone has not taken yet (review round 6): its
+ * commit and the paths it wrote. Kept in memory and in `.git/${CATCH_UP_FILE}`.
+ */
+export interface CatchUp {
+  rev: string;
+  paths: string[];
+}
+
+const CATCH_UP_FILE = 'pocket-catch-up.json';
+/** Local fast-forward attempts right after a confirmed create. */
+const CATCH_UP_ATTEMPTS = 3;
+
+/**
  * Runs a create's preparation: any error but a PathError or SaveError (a bad
  * request) becomes a CreateNotSentError, since nothing was sent yet.
  */
@@ -375,6 +403,8 @@ export class NotesRepo {
   lastPullAt: Date | null = null;
   lastPushAt: Date | null = null;
   lastError: SyncError | null = null;
+  /** A confirmed create the clone has not taken yet (null when it has). */
+  private lag: CatchUp | null = null;
 
   constructor(o: NotesRepoOptions) {
     this.dir = o.dir;
@@ -388,6 +418,15 @@ export class NotesRepo {
     this.networkTimeoutMs = o.networkTimeoutMs ?? 120_000;
     this.now = o.now ?? (() => new Date());
     this.hooks = o.hooks ?? {};
+  }
+
+  /** A confirmed create the clone still lacks, or null. */
+  get catchingUp(): Readonly<CatchUp> | null {
+    return this.lag;
+  }
+
+  private get catchUpFile(): string {
+    return join(this.dir, '.git', CATCH_UP_FILE);
   }
 
   private get remoteRef(): string {
@@ -460,6 +499,10 @@ export class NotesRepo {
         ) {
           await this.git(['rebase', '--abort']);
         }
+        // A confirmed create the clone had not taken when the server stopped:
+        // catch up before anything else runs on the clone.
+        await this.loadCatchUp();
+        await this.catchUpHeld();
         return;
       }
       // Something other than an empty directory is in the way: fail before
@@ -587,6 +630,8 @@ export class NotesRepo {
     opts: CommitTrailers & { also?: CreateAlso },
   ): Promise<CreateResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
+    // Never built on a clone that lacks a confirmed create: nothing sent.
+    if (!(await this.catchUpHeld())) throw new CatchingUpError();
     const also = opts.also;
     // Everything up to the push is preparation: an error there means nothing
     // was sent, answered as such (open item 25). Only that is wrapped.
@@ -610,10 +655,7 @@ export class NotesRepo {
     // race refuses it exactly as before the push.
     for (let attempt = 0; ; attempt++) {
       const ready = await notSent(
-        async (): Promise<
-          | { result: CreateResult }
-          | { sha: string; files: { path: string; text: string }[]; parent: string }
-        > => {
+        async (): Promise<{ result: CreateResult } | { sha: string; paths: string[] }> => {
           // Unlike a save, an unreachable remote creates nothing: the duplicate
           // check must see the latest remote, and a new file is no draft to keep.
           const fetchError = await this.fetch();
@@ -655,13 +697,12 @@ export class NotesRepo {
           // A path the clone's ignore rules exclude is never written: `git add`
           // refused it, and the temporary index below would not (review R).
           if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
-          const parent = await this.head();
           // The create commit is built beside the branch (a temporary index, no
           // work tree change) and pushed by its ID: the local branch and the work
           // tree only take it once the remote is known to have it.
           const sha = await this.createCommit(files, opts);
           await this.beforePushChecks(attempt);
-          return { sha, files, parent };
+          return { sha, paths: files.map((f) => f.path) };
         },
       );
       if ('result' in ready) return ready.result;
@@ -679,18 +720,12 @@ export class NotesRepo {
    * survives them all (review V).
    */
   private async sendCreate(
-    commit: { sha: string; files: { path: string; text: string }[]; parent: string },
+    commit: { sha: string; paths: string[] },
     attempt: number,
     otherIds: string[],
   ): Promise<CreateResult | 'retry'> {
-    const { sha, files, parent } = commit;
-    const confirmed = (): CreateResult => ({
-      status: 'created',
-      rev: sha,
-      parent,
-      files,
-      ...others(),
-    });
+    const { sha, paths } = commit;
+    const confirmed = (): CreateResult => ({ status: 'created', rev: sha, ...others() });
     const others = (): OtherConflicts =>
       otherIds.length > 0 ? { otherConflictIds: [...otherIds] } : {};
     let sent: Awaited<ReturnType<NotesRepo['pushCommit']>> = {
@@ -704,7 +739,7 @@ export class NotesRepo {
         if (sent.retryable && attempt < this.pushRetries) return 'retry'; // start over on the new remote
         this.fail('rejected');
         // Leave the clone on the latest remote, as a refused create would.
-        await this.catchUp(otherIds);
+        await this.pullAfterRefusal(otherIds);
         return refusedAnswer(sent.retryable, others());
       }
       // Anything but exit 0 (a time limit, a lost connection, a missing
@@ -712,7 +747,7 @@ export class NotesRepo {
       // still be taking it. Only a positive check proves anything.
       present = sent.kind === 'accepted' || (await this.remoteHasAfterFetch(sha)) === 'present';
       if (present) {
-        await this.takeCreated(sha);
+        await this.takeCreated(sha, paths);
         return confirmed();
       }
       const error = this.fail(sent.kind === 'ambiguous' ? sent.cause : 'unknown');
@@ -721,7 +756,10 @@ export class NotesRepo {
       // Something threw after the push was sent.
       if (sent.kind === 'refused') return refusedAnswer(sent.retryable, others());
       if (!present) present = (await this.remoteHasAfterFetch(sha)) === 'present';
-      if (present) return confirmed();
+      if (present) {
+        await this.takeCreated(sha, paths);
+        return confirmed();
+      }
       return {
         status: 'uncertain',
         cause: 'unknown',
@@ -847,19 +885,82 @@ export class NotesRepo {
   }
 
   /**
-   * Bookkeeping for a create the remote is known to have, and the local
-   * fast-forward to it when the clone can take it; failures leave the clone
-   * behind (the next save or sync catches up) and never change the answer.
+   * Bookkeeping for a create the remote is known to have, and the clone
+   * brought to it before the answer: a local fast-forward to the known
+   * commit (no network), tried a few times. When it still fails the repo is
+   * marked catching up (in memory and on disk) and nothing is written or
+   * served without the create until it has (review round 6). Never throws:
+   * the create stands either way.
    */
-  private async takeCreated(sha: string): Promise<void> {
-    this.lastPushAt = this.stamp() ?? this.lastPushAt;
-    this.lastError = null;
+  private async takeCreated(sha: string, paths: string[]): Promise<void> {
+    this.lag = { rev: sha, paths: [...paths] };
     try {
-      // A merge that throws, even synchronously, only leaves the clone behind.
-      await this.git(['merge', '--ff-only', '--quiet', sha]);
+      this.lastPushAt = this.stamp() ?? this.lastPushAt;
+      this.lastError = null;
+      if (await this.catchUpHeld(CATCH_UP_ATTEMPTS)) return;
+      await writeFile(this.catchUpFile, JSON.stringify(this.lag), 'utf8');
     } catch {
-      // The create stands.
+      // Kept in memory at least; the create stands.
     }
+  }
+
+  /**
+   * Retries the catch-up to a confirmed create the clone lacks; true when it
+   * has it (or there is none). Runs on the queue (sync, save, create and
+   * the index refresh call it first; use catchUp() from outside it).
+   * Only a fast-forward to the known commit: no network, nothing rewritten.
+   */
+  async catchUpHeld(attempts = 1): Promise<boolean> {
+    const lag = this.lag;
+    if (!lag) return true;
+    for (let i = 0; i < attempts; i++) {
+      if (i > 0) await new Promise((done) => setTimeout(done, 25 * i));
+      try {
+        const has = await this.ancestry(lag.rev, 'HEAD');
+        if (
+          has === 'present' ||
+          (await this.git(['merge', '--ff-only', '--quiet', lag.rev])).code === 0
+        ) {
+          this.lag = null;
+          await rm(this.catchUpFile, { force: true }).catch(() => undefined);
+          return true;
+        }
+      } catch {
+        // Tried again, or left marked.
+      }
+    }
+    return false;
+  }
+
+  /** Retries the catch-up on the git queue (for reads); true when the clone has the create. */
+  catchUp(): Promise<boolean> {
+    return this.lag ? this.queue.run(() => this.catchUpHeld()) : Promise.resolve(true);
+  }
+
+  /** Reads the catch-up marker a previous run left; an unreadable one is dropped. */
+  private async loadCatchUp(): Promise<void> {
+    let text: string;
+    try {
+      text = await readFile(this.catchUpFile, 'utf8');
+    } catch {
+      return; // none
+    }
+    try {
+      const v = JSON.parse(text) as { rev?: unknown; paths?: unknown };
+      if (
+        typeof v.rev === 'string' &&
+        /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(v.rev) &&
+        Array.isArray(v.paths) &&
+        v.paths.every((x) => typeof x === 'string')
+      ) {
+        this.lag = { rev: v.rev, paths: v.paths as string[] };
+        return;
+      }
+    } catch {
+      // Unreadable: dropped below.
+    }
+    // Not a marker this app wrote: the next sync brings the remote, create included.
+    await rm(this.catchUpFile, { force: true }).catch(() => undefined);
   }
 
   /** The clock for bookkeeping after a push was sent: a throwing clock gives null. */
@@ -872,7 +973,7 @@ export class NotesRepo {
   }
 
   /** Best effort after a definite refusal: the clone on the latest remote. */
-  private async catchUp(otherIds: string[]): Promise<void> {
+  private async pullAfterRefusal(otherIds: string[]): Promise<void> {
     try {
       if (await this.fetch()) return;
       otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
@@ -1162,6 +1263,14 @@ export class NotesRepo {
       const cause = 'repository unavailable';
       return { status: 'not-synced', rev: null, cause, message: CAUSE_MESSAGES[cause] };
     }
+    if (!(await this.catchUpHeld())) {
+      return {
+        status: 'not-synced',
+        rev: await this.head(),
+        cause: 'unknown',
+        message: CATCHING_UP,
+      };
+    }
     const before = await this.head();
     const fetchError = await this.fetch();
     if (fetchError) {
@@ -1266,6 +1375,7 @@ export class NotesRepo {
 
   private async saveLocked(path: string, text: string, opts: SaveOptions): Promise<SaveResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (!(await this.catchUpHeld())) throw new CatchingUpError();
     // Reject a bad baseRev before fetching, so a 400 leaves the clone untouched.
     if (opts.baseRev !== undefined) {
       if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(opts.baseRev)) {
