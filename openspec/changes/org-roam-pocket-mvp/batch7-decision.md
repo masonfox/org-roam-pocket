@@ -179,6 +179,8 @@ section 4b of `docs/review-batches-4-6.md`, questions 49 to 64.
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 49 to 64)
 
+_Decided 2026-12-15: see `review-decisions-4-7.md` (review questions 49 to 64)._
+
 1. What "recently opened" counts (now: any note opened in the app, the Recent store; edited note
    left out).
 2. Parent MOC = the note's `#+parent` id link only (a MOC listing the note is not its parent).

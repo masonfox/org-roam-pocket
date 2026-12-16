@@ -27,6 +27,10 @@ The system SHALL show sideways-scrolling chips All, People, MOCs, Notes, Books a
 - **WHEN** the user selects MOCs with an empty query
 - **THEN** all MOCs are listed A to Z with a header such as `15 maps · A–Z` and `Sort: name`
 
+#### Scenario: Journal days by date text
+- **WHEN** the Titles query is an ISO date `YYYY-MM-DD`, a prefix of one with the full year (such as `2026-12`), `today` or `yesterday`
+- **THEN** the journal days whose date matches (device-local for `today` and `yesterday`) are listed, under All and under the Journal chip (the same title search as the link picker)
+
 ### Requirement: Titles and Full text modes
 The system SHALL offer a Titles/Full text switch under the field, defaulting to Titles.
 

@@ -230,6 +230,8 @@ git.
 
 ## Open items / assumptions (product questions, not decided here)
 
+_Decided 2026-12-15 (question 16, macOS FTS5, still open): see `review-decisions-4-7.md` (review questions 8 to 16)._
+
 1. **Recent** keeps batch 4's meaning (opened on this device, then index order). Spec says "opened
    or edited"; last-edited-in-git is not in the snapshot. Index-order rows have no date.
 2. **Chip counts** are counts of matches for the current query (totals when empty). The spec says

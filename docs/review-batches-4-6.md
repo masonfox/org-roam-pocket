@@ -70,7 +70,10 @@ for this checklist.)
       Checklist under "Shared projects", mailto link under "Contact", "soil test kit" is a missing
       link (dashed underline). "Linked from" journal rows show a snippet.
 - [ ] **MOC "Sample Garden (MOC)"**: "Notes · 5" rows with type labels; "Add a note to this map"
-      is disabled with its reason.
+      is disabled with its reason. A note listed twice in a map shows once (decision 3; not in
+      these fixtures: add a second `- [[id:…][…]]` line for a listed note in Edit, then Read).
+- [ ] **Comment lines** (decision 5): a `# …` line shows in Edit but not in Read (after the
+      "Emacs" clone command below, the line `# edited in the Emacs clone` is in Edit only).
 - [ ] **"Compost basics"**: table, `TODO` heading with `:weekly:` chip and `SCHEDULED:` date,
       checklist, `DONE` heading, quote, external link (new tab). Missing links "leaf mould" and
       "Worm Bin" open the missing-link sheet (create actions disabled; Cancel / Escape closes).
@@ -104,7 +107,14 @@ Simulator, tap into the text so the on-screen keyboard opens.
 - [ ] **ID lock**: the `:ID:` line near the top is muted with an "ID locked" label. Try to type in
       it, select all and delete (everything except the `:PROPERTIES:`, `:ID:` and `:END:` lines goes),
       and paste over a selection that includes it: the ID line never changes. Undo and redo
-      afterwards: they never change it either.
+      afterwards: they never change it either. Select all then paste: the pasted text goes
+      below the drawer (decision 35).
+- [ ] **Heading IDs** (decision 22): a heading's own `:ID:` is locked the same way (none in the
+      review fixtures: in Edit, paste `* Locked heading`, `:PROPERTIES:`, `:ID: sample-heading-id`,
+      `:END:` as four lines at the end of a note). Its ID line shows "ID locked"; typing in it,
+      removing the heading's stars or pressing Enter at the end of the heading line does
+      nothing. Selecting the heading line together with its whole drawer and deleting removes
+      them (links to that ID would be left as they are, as in Emacs).
       Also try pressing Enter inside the drawer (refused: a blank line would end the drawer and
       the file would lose its ID; see question 34).
 - [ ] **Accessory bar with the keyboard open** (iPhone / Simulator): a bar sits directly on top of
@@ -153,7 +163,7 @@ Simulator, tap into the text so the on-screen keyboard opens.
       the temp remote):
   - [ ] **Disjoint change**: edit a line near the top and wait for the idle save (or tap Done):
         it merges silently, and the line `# edited in the Emacs clone` appears at the end of your
-        editor (or of the Read view).
+        editor (Read hides comment lines, decision 5).
   - [ ] **Overlapping change**: run the Emacs command again, then in the editor change the very
         end of the note (for example add a word to the last line) and tap **Done**: the status
         shows **Conflict**, the editor stays open with the placeholder "This note changed elsewhere
@@ -219,20 +229,31 @@ each, so there is something recent.
       tall) it is still a popover at the cursor, just small, and its content scrolls; arrow keys
       keep the highlighted row in view. See question 64.
 - [ ] **Recent and related** (empty search): headed "Recent and related", at most 12 rows, each with
-      a type label and title: the two notes you opened, the parent MOC **Sample Garden (MOC)**
-      (from `#+parent`), the notes Compost basics already links to, and yesterday's journal day
-      if there is one (the fixtures only have 10 and 12 December, so on other days that row is
-      absent; see question 52).
+      a type label and title, in this order (decision 51): the parent MOC **Sample Garden (MOC)**
+      (from `#+parent`) first, the two notes you opened, the notes Compost basics already links
+      to, and yesterday's journal day last if there is one (the fixtures only have 10 and 12
+      December, so on other days that row is absent; see question 52). The parent MOC and
+      yesterday always keep their places, however many notes you opened.
 - [ ] **Fuzzy search**: type `seed`, then `sd ind`: Seed starting indoors is found both ways;
       exact and prefix matches come first (the same ranking as Find).
-- [ ] **Alias**: type `Pat S.`: the row shows **Pat Sample** with `alias: Pat S.` beneath. Pick
-      it: the note gets `[[id:bbbbbbbb-…-000000000002][Pat S.]]` (the alias is the description).
+- [ ] **Alias**: type `Pat S.`: the row shows **Pat Sample** with `aka Pat S.` beneath (decision
+      59). Pick it: the note gets `[[id:bbbbbbbb-…-000000000002][Pat S.]]` (the alias is the
+      description).
+- [ ] **Selection** (decision 54): select the word `Ratios` and press ⌘K / Ctrl+K (or the link
+      button): the search starts with `Ratios`. Pick **Seed starting indoors** (clear the field
+      and search for it): `Ratios` is replaced by `[[id:…][Ratios]]` (your words are the
+      description, as in Emacs).
+- [ ] **The note itself** (decision 57): search `compost` in Compost basics: Compost basics
+      itself is not offered (a heading with its own ID would be).
 - [ ] **Title pick**: pick a row found by its title: `[[id:…][<title>]]`, cursor right after
       `]]`, keyboard still up (phone).
 - [ ] **Chips**: tap **MOCs**: only maps (A–Z with an empty search: the whole type, not the
       recent rows; see question 61). Try People, Notes, Books and Journal too.
 - [ ] **Journal day**: Journal chip, pick **December, 10 2026 (Thu)**: the link is
       `[[id:2026-12-10][December, 10 2026 (Thu)]]` (linked by its date ID).
+- [ ] **Date text** (decision 53): in the Journal chip (or All) type `2026-12`: both December
+      days; `2026-12-12`: that day; `yesterday` / `today`: that day when its file exists (on 13
+      December 2026, `yesterday` finds the 12th). Find's Journal chip does the same.
 - [ ] **`[[` replaces, not duplicates**: type `see [[`, then `compost` in the picker and pick:
       the line reads `see [[id:…][Compost basics]]` with no extra `[[`.
 - [ ] **Cancel keeps `[[`**: type `[[` and close the picker (×, Escape, or tap outside): `[[`
@@ -241,11 +262,14 @@ each, so there is something recent.
 - [ ] **No match**: type `Mulch depth`: "No titles or aliases match “Mulch depth”" and a
       **Create note “Mulch depth”** row. Tapping it says "Creating notes from the link picker
       arrives in batch 8." and inserts nothing (creation is batch 8).
+- [ ] **Create below the results** (decision 56): type `Compost`: the results, then **Create note
+      “Compost”** below them. Type `compost basics` (a title exactly, any case): no create row.
 - [ ] **Offline**: turn the connection off (DevTools offline, or airplane mode with the page already
       open), search `Mulch depth`: the create row is disabled with "Creating notes needs a
       connection". Picking existing notes still works.
 - [ ] **ID line**: put the cursor inside the `:ID:` value and insert a link: nothing is inserted
-      (the ID lock), the picker closes. See question 55.
+      (the ID lock), the picker closes and a toast says "Links can't go in the ID line"
+      (decision 55).
 - [ ] **Alias with a line break** (not in the fixtures, so not by hand): an alias whose quoted
       `ROAM_ALIASES` entry decodes to several lines is written on one line, each line break
       replaced by one space. See question 63.
@@ -282,57 +306,76 @@ These need your eyes and hands:
 
 ## 7. Open product questions (batches 4 to 7)
 
-Each is a question for you, with what the app does now and where to look. Answers go back into
-the decision records; nothing here is decided yet.
+Each is a question for you, with what the app did when it was asked and where to look. Mason
+decided them on 2026-12-15: each question has its decision below it (_Now:_ is the behaviour
+before that decision), and `openspec/changes/org-roam-pocket-mvp/review-decisions-4-7.md` has
+the table, what was built and the tests. Only question 16 is still open.
 
 ### From batch 4 (read view)
 
 1. **Header date format.** Is `created Nov 5, 2026` the format you want?
    _Now:_ `Mon D, YYYY`. _Look:_ any note header, e.g. Pat Sample.
+   _Decided 2026-12-15:_ Keep: `created Nov 5, 2026` (`Mon D, YYYY`) stays.
 2. **"linked from N" in the header.** Keep the wording, and keep the count in the header at all
    when the Linked from section shows it too?
    _Now:_ `· linked from 5` in the header and `Linked from · 5` as the section title.
    _Look:_ Pat Sample header and bottom of the note.
+   _Decided 2026-12-15:_ Keep: the wording, and the count stays in the header as well as on the section.
 3. **Duplicate MOC rows.** A map that lists the same note twice: show both rows or one?
    _Now:_ both rows are shown. _Look:_ Sample Garden (MOC), "Notes" rows.
+   _Decided 2026-12-15:_ Change now: a note listed twice is shown once, at its first place (deduplicated by its ID); the file is not changed. Done in this PR.
 4. **Hidden property drawers.** Should file properties such as `ROAM_REFS` be visible in Read?
    _Now:_ every property drawer is hidden in Read (visible in Edit). _Look:_ any note in Read vs
    Edit.
+   _Decided 2026-12-15:_ Keep: every property drawer stays hidden in Read (visible in Edit).
 5. **Comment lines.** Should `# …` comment lines show in Read?
    _Now:_ shown as muted text (org export would hide them). _Look:_ a note with a `# ` line in
    Edit, then Read.
+   _Decided 2026-12-15:_ Change now: `# …` comment lines are hidden in Read, as org export hides them; Edit still shows them. Done in this PR (comment blocks, `#+begin_comment`, are unchanged).
 6. **Meaning of Recent.** "Recently opened on this device" or "recently edited (git)"?
    _Now:_ opened on this device, then other notes in index order (no date). _Look:_ sidebar /
    Today Recent and Find's empty state.
+   _Decided 2026-12-15:_ Keep: Recent means recently opened on this device.
 7. **Empty MOC wording.** Is "This map has no notes yet." right?
    _Now:_ that sentence with a disabled add action. _Look:_ a MOC without a `* Notes` heading
    (story page `apps/web/stories.html` or by deleting the heading in Edit and switching to Read).
+   _Decided 2026-12-15:_ Keep: "This map has no notes yet."
 
 ### From batch 5 (Find)
 
 8. **Chip counts.** Should a chip's count follow the current query or always be the total?
    _Now:_ follows the query (totals when empty). _Look:_ Find, type `sample`.
+   _Decided 2026-12-15:_ Keep: chip counts follow the query.
 9. **Heading nodes in results.** Should headings with their own ID be listed as results?
    _Now:_ yes, beside file notes (as org-roam does); full text groups by file. _Look:_ Find titles.
+   _Decided 2026-12-15:_ Keep: heading nodes with their own ID are listed beside file notes.
 10. **Full-text chip counts.** Counts cover only loaded result groups; should the server count
     every match per type? _Now:_ loaded groups only. _Look:_ Full text with many results.
+    _Decided 2026-12-15:_ Keep: full-text chip counts cover the loaded groups only.
 11. **Prefix matching.** Only the last word of a full-text query matches as a prefix; others must
     match whole. Right? _Now:_ as described. _Look:_ Full text `compo` vs `compo heap`.
+    _Decided 2026-12-15:_ Keep: only the last word matches as a prefix.
 12. **Offline full text.** Until the cached full text (batch 11), Full text offline just says it
     needs a connection. Acceptable interim? _Look:_ Find → Full text, offline.
+    _Decided 2026-12-15:_ Keep: acceptable until the cached full text (batch 11).
 13. **Create from search** is a disabled stub until batch 8. _Look:_ Find `worm bin`.
+    _Decided 2026-12-15:_ Later: wired to real note creation in batch 8.
 14. **"Sort: name"** is a static label with no other sort. Want other sorts? _Look:_ Find → MOCs
     chip with an empty field.
+    _Decided 2026-12-15:_ Keep: name sort only.
 15. **Wording choices** in Find: type nouns in the A–Z header (people, maps, notes, books, journal
     entries), the offline and error sentences, relative dates (`Today`, `Yesterday`, weekday,
     date). _Look:_ Find, each chip with an empty field; offline.
+    _Decided 2026-12-15:_ Keep: the Find wordings stay.
 16. **macOS FTS5.** Full text on the Mac mini is inferred to work from Node's build; please confirm
     `roadmap` returns 2 notes there.
+    _Still open:_ Mason runs Full text `roadmap` on the Mac mini and expects 2 notes.
 
 ### From batch 6 (editor and save flow)
 
 17. **H+ / H− on a non-heading line.** Turn it into a heading one level below its section, or do
     nothing? _Now:_ turns it into a heading. _Look:_ Edit, cursor on body text, tap H+.
+    _Decided 2026-12-15:_ Keep: H+ / H− turn a body line into a heading.
 18. **New sibling heading position.** After the current heading's whole subtree (children stay
     with their parent), or directly below the heading's own body as the spec words it?
     _Now:_ after the subtree. _Look:_ Compost basics has no child headings, so add one first: in
@@ -340,16 +383,22 @@ the decision records; nothing here is decided yet.
     `** Child` and a body line below it. Put the cursor back on `* Ratios` and tap `*` (or
     `⌘/Ctrl-Enter`): the new level-one heading comes after the child's body line, just before
     `* TODO Turn the pile`.
+    _Decided 2026-12-15:_ Keep: the new sibling goes after the whole subtree.
 19. **List item button rules.** Empty line → `- `; list line → next item with the same indent and
     bullet; other text → prefixed with `- `. Right? _Look:_ Edit, `-` on each kind of line.
+    _Decided 2026-12-15:_ Keep: the list item rules stay.
 20. **TODO keywords.** Only `TODO`/`DONE` cycle; custom `#+TODO:` sequences are ignored. Enough?
     _Look:_ Edit, TODO button.
+    _Decided 2026-12-15:_ Keep: only `TODO`/`DONE` cycle. Mason checked: his config.el defines no custom TODO keywords, so this matches his Emacs.
 21. **Tags.** Appended with one space, no Emacs column alignment; in the preamble they go into
     `#+filetags:`. Right? _Look:_ Edit, `:#:` on a heading and in the preamble.
+    _Decided 2026-12-15:_ Keep: one space, no column alignment; `#+filetags:` in the preamble.
 22. **Heading-level IDs.** Only the file-level `:ID:` is locked; IDs inside heading drawers are
     editable. Lock those too? _Look:_ Edit a note with a heading `:ID:`.
+    _Decided 2026-12-15:_ Change now (option B, Mason): heading-level `:ID:` values are locked with the same rules as the file-level ID (value, drawer validity, server text bypasses). One change that removes the heading line together with its whole drawer is allowed: the heading and its node go, and links to that ID are left dangling, as in Emacs (no warning). Select all and delete or paste removes heading sections and keeps only the file drawer. Done in this PR.
 23. **Shortcuts.** `⌘/Ctrl-K`, `Alt-←/→`, `⌘/Ctrl-Enter`, `⌘/Ctrl-Alt-T`, `⌘/Ctrl-S`: keep or
     change? _Look:_ wide layout, toolbar tooltips.
+    _Decided 2026-12-15:_ Keep: the shortcuts stay.
 24. **Restored draft.** A draft restored after reload is sent only by an explicit save (**Save**,
     **Done**, the Read toggle or `⌘/Ctrl-S`) or by an edit (any change to the text, typed or
     made with the toolbar, starts autosave); leaving the note and going offline/online do not send
@@ -358,13 +407,17 @@ the decision records; nothing here is decided yet.
     had not reached the remote, review fix C07) is also sent by leaving the note, as decided on
     2026-12-14, but still not by going offline/online. Should it save on its own?
     _Look:_ step 4 "Reload restore".
+    _Decided 2026-12-15:_ Keep: a restored draft is sent only by an explicit save or an edit (Not synced drafts also by leaving).
 25. **Upstream text merged silently.** When a change from elsewhere merges into the open editor it
     appears with no notice. Add a notice? _Look:_ step 4 "Change made elsewhere".
+    _Decided 2026-12-15:_ Later: a notice "Updated with changes from elsewhere" when upstream text merges into the open editor, in batch 10.
 26. **After a conflict** the editor is read-only for that note until the conflict view (batch 10).
     Acceptable? _Look:_ step 4 stale base, same line.
+    _Decided 2026-12-15:_ Keep: read-only after a conflict until the conflict view (batch 10).
 27. **Drafts in localStorage** (survives a reload; written synchronously before iOS suspends the
     page) rather than IndexedDB as design D7 names for the offline queue. OK?
     _Look:_ dev tools → Application → Local Storage → `orp-draft:<id>`.
+    _Decided 2026-12-15:_ Keep: drafts stay in localStorage.
 28. **Large notes on leave.** Leaving a note writes the draft, then starts a save. When the save
     request (the note text as JSON with its base revision and device name, counted in UTF-8 bytes,
     so accented letters and emoji count more than once) is over 60 KiB, it cannot use `keepalive`
@@ -375,38 +428,51 @@ the decision records; nothing here is decided yet.
     autosave; question 41), not by leaving or going offline/online, unless this device cannot
     store the draft (storage full or refused), when the app saves at once instead. OK? _Look:_ not reachable with the fixtures; code in
     `apps/web/src/editor/useSaveFlow.ts` (`leave`, `KEEPALIVE_MAX_BYTES`).
+    _Decided 2026-12-15:_ Keep: as described.
 29. **Wording.** The conflict placeholder, "Unsaved changes from …", "This draft was started from a
     version the server no longer has.", the storage-full message, "ID locked", "Link picker
     arrives in batch 7". _Look:_ Edit and the steps above.
+    _Decided 2026-12-15:_ Change now (with 59): one word for alias hints everywhere, `aka <alias>` (Find's wording). The wordings listed here stay ("Link picker arrives in batch 7" is gone since batch 7; the conflict placeholder is reworded in batch 10, see 46).
 30. **Linked from while editing on a phone.** Hidden below 1024 px while editing. Show it?
     _Look:_ Edit at phone width vs wide.
+    _Decided 2026-12-15:_ Keep: Linked from stays hidden below 1024 px while editing.
 31. **Review mode limits.** Review mode blocks `POST /api/sync` (no pull UI until batch 10), and a
     hard-killed review leaves its temp folder behind. Acceptable for review? _Look:_ step 1.
+    _Decided 2026-12-15:_ Keep: acceptable for review.
 32. **No service worker over `--lan`.** Plain http on a LAN address cannot register the service
     worker, so offline behaviour on the iPhone is not representative. Acceptable for review?
     _Look:_ iPhone with `--lan`.
+    _Decided 2026-12-15:_ Keep: acceptable for review.
 33. **Bundle size.** CodeMirror is loaded only when Edit is first opened (separate chunk); the PR
     reports its size. Acceptable? _Look:_ the PR description.
+    _Decided 2026-12-15:_ Keep: the lazy CodeMirror chunk is acceptable.
 34. **Editing inside the file's property drawer.** Enter on a line inside the top `:PROPERTIES:`
     drawer is refused, as is a partial edit that would make a drawer line invalid (a blank or
     malformed line ends the drawer, so the file would lose its ID); a new property has to be typed
     or pasted in one go. Acceptable? _Look:_ Edit, cursor on `:ID:`'s neighbour lines, Enter.
+    _Decided 2026-12-15:_ Keep: Enter inside the file drawer stays refused; a new property is typed or pasted in one go.
 35. **Select all, then paste.** With the drawer at the top of the file, select all then paste
     keeps only the three locked lines and drops the pasted text (the editor drops a replacement
     that starts inside the protected lines). Should the paste go below the drawer instead?
     _Look:_ Edit, ⌘/Ctrl-A, paste.
+    _Decided 2026-12-15:_ Change now: select all then paste puts the pasted text below the file's ID drawer (the locked lines stay) instead of dropping it. Done in this PR.
 36. **An empty `:ID:`** locks nothing until a value is typed into it, then that line locks. OK?
     _Look:_ a note whose drawer has `:ID:` with no value (none in the review fixtures).
+    _Decided 2026-12-15:_ Keep: an empty `:ID:` locks nothing until it has a value (heading IDs too, decision 22).
 37. **`-` on a heading line** inserts `- ` on a new line below the heading (instead of turning
     the heading into a list item); a numbered item counts up (`1.` → `2.`) and a checkbox item
     gets a new `[ ] `. Right? _Look:_ Edit, `-` on a heading, a numbered line, a checkbox line.
+    _Decided 2026-12-15:_ Keep: as described.
 38. **H+ / H− on an indented line** replaces the indentation with the stars. OK?
     _Look:_ Edit, an indented body line, H+.
+    _Decided 2026-12-15:_ Keep: the indentation is replaced by the stars.
 39. **`#+filetags:` placement** when the note has no `#+title:`: after the file drawer, else at
     the top. OK? _Look:_ `:#:` in the preamble of a note without a title (none in the review
     fixtures).
+    _Decided 2026-12-15:_ Keep: after the file drawer, else at the top.
 40. **TODO on a bare `*`** gives `* TODO`; DONE is removed with one following space; a tag that
     is already on the heading is not added again. OK? _Look:_ Edit, TODO and `:#:`.
+    _Decided 2026-12-15:_ Keep: as described.
 41. **A restored draft nobody touched** is not saved by leaving or going offline/online either,
     only by an explicit save (**Save**, **Done**, the Read toggle or `⌘/Ctrl-S`) or by an edit
     (any change to the text, typed or made with the toolbar, starts autosave); until then it stays
@@ -414,28 +480,36 @@ the decision records; nothing here is decided yet.
     app saves at once instead (see question 42). A draft restored as **Not synced** (step 4 "Not
     synced survives a reload") is the other exception: leaving sends it. OK? _Look:_ step 4
     "Reload restore", then Back.
+    _Decided 2026-12-15:_ Keep: as described.
 42. **New wording**: "No connection. Your text is kept on this device." (offline save) and "This
     device could not keep a draft copy. Saving now." (storage full), and "Loading editor…".
     _Look:_ Edit offline.
+    _Decided 2026-12-15:_ Keep: the wordings stay.
 43. **LAN address list** includes link-local (`169.254.x.y`) and virtual-adapter addresses. Filter
     them out? _Look:_ the `--lan` banner.
+    _Decided 2026-12-15:_ Change now: the `--lan` banner leaves out link-local (169.254.x.y) and virtual-adapter addresses (Hyper-V / WSL / Docker / VirtualBox / VMware and similar); if nothing is left it lists them all (never none). Done in this PR.
 44. **Inline toolbar on narrow desktop windows.** Without an on-screen keyboard the inline toolbar
     shows at every width (the decision record placed it at 1024 px and wider), so a narrow desktop
     window has the actions too. OK? _Look:_ a desktop browser narrower than 1024 px, Edit.
+    _Decided 2026-12-15:_ Keep: the inline toolbar shows at every width without an on-screen keyboard.
 45. **What counts as an overlap** (review fix C03). Two changes overlap when they touch a common
     line, the unit git merges by: two edits of one line are a conflict even when they change
     different words, and edits on neighbouring lines merge. (The server's own merge of a save on
     an old base is stricter: git also stops at changes on neighbouring lines.) Right?
     _Look:_ step 4 "Overlap while a save is under way".
+    _Decided 2026-12-15:_ Keep: a common line is an overlap.
 46. **The placeholder after an overlap found in the app** says "Your text is kept on this device
     and on the server". After C03 the server holds the save that was under way, but what was typed
     after it is kept on this device only. Reword it for that case? _Look:_ step 4 "Overlap while
     a save is under way".
+    _Decided 2026-12-15:_ Later: reworded to "Your saved text is on the server. What you typed after it is kept on this device." in batch 10.
 47. **Retrying after a failed save.** Leaving the note does not send again a save that has just
     failed (Done ending in Not synced, then Read) while nothing was typed since (review fix C18);
     going back online, **Done**, **Save** or typing still retry. OK? _Look:_ step 4 "Offline".
+    _Decided 2026-12-15:_ Keep: as described.
 48. **New wording**: "This change has not synced yet. Save sends it again." (a draft restored as
     Not synced). _Look:_ step 4 "Not synced survives a reload".
+    _Decided 2026-12-15:_ Keep: the wording stays.
 
 ### From batch 7 (link picker)
 
@@ -443,61 +517,77 @@ the decision records; nothing here is decided yet.
     opened in the app (Read; Edit opens through Read too), newest first, up to 8 kept. The note
     being edited is left out. Should only notes you edited count, or only notes opened in Read?
     _Look:_ step 4b "Recent and related".
+    _Decided 2026-12-15:_ Keep: every note opened in the app counts (the edited note is left out).
 50. **Parent MOC.** Taken from the note's own `#+parent` link (the line Emacs' link-to-MOC
     command writes, and batch 12 will write), resolved by ID. A MOC that lists the note but is not
     its `#+parent` is not counted as its parent. Right? _Look:_ Compost basics, step 4b.
+    _Decided 2026-12-15:_ Keep: the parent MOC is the note's own `#+parent`.
 51. **Order inside "Recent and related".** Now: recently opened (newest first), then the parent
     MOC, then notes the text already links to (in text order, read from the editor text as it is
     now, so links just typed count), then yesterday's journal day; each note once, at its first
     place; capped at 12, so many recent notes can push the others out. Different order or a
     reserved place for the parent MOC and yesterday? _Look:_ step 4b.
+    _Decided 2026-12-15:_ Change now: the parent MOC and yesterday's journal day always have their places when they exist; recent then linked notes fill the rest, up to 12. Order: parent MOC, recently opened (newest first), linked (text order), yesterday. Done in this PR.
 52. **Yesterday's journal day** is shown only when that day's file exists (it is not created).
     Should the row offer to create it, or show the most recent journal day instead? _Look:_ step
     4b on any day other than 11 or 13 December 2026.
+    _Decided 2026-12-15:_ Keep: yesterday's day is shown only when its file exists.
 53. **Journal chip and date text.** The Journal chip searches journal titles
     (`December, 10 2026 (Thu)`), so `2026-12-10` or `10 dec` does not find a day (`December, 10`
     does). Should date text like `2026-12-10`, `dec 10` or `yesterday` match journal days?
     _Look:_ Journal chip, type `2026-12`.
+    _Decided 2026-12-15:_ Change now: journal days also match date text: an ISO date `YYYY-MM-DD` or a prefix of one with the full year (`2026-12`), `today` and `yesterday` (device-local days), under All and the Journal chip, in the picker and in Find (one shared title search). `dec 10` is not matched. Done in this PR.
 54. **A selection when inserting.** With text selected, the link goes after the selection and the
     selected text is kept (nothing you wrote is removed). Emacs' `org-roam-node-insert` instead
     replaces the selection and uses it as the description. Copy Emacs? _Look:_ select a word, ⌘K,
     pick.
+    _Decided 2026-12-15:_ Change now: as Emacs' `org-roam-node-insert`: with text selected, the picker's search starts from the selected text (Emacs passes the region as the initial input), the selection is replaced by the link and the selected text is its description (read as `org-link-display-format` reads it: a link inside it becomes its description; line breaks become spaces). The ID lock still applies. Done in this PR.
 55. **Cursor in the locked ID line.** Inserting there does nothing and the picker closes silently.
     Say why ("Links can't go in the ID line"), or insert on the next free line? _Look:_ step 4b
     "ID line".
+    _Decided 2026-12-15:_ Change now: the toast "Links can't go in the ID line" (the existing toast) instead of closing silently. Done in this PR.
 56. **Create row placement.** "Create note “…”" shows only when nothing matches under the current
     chip (with a hint when other types match). Offer it below the results too (a new note whose
     title is close to an existing one)? _Look:_ step 4b "No match", then type `Compost`.
+    _Decided 2026-12-15:_ Change now: "Create note “…”" is also offered below the results, unless a result's title equals the query (case ignored). Still the batch 8 stub; offline rule unchanged. Done in this PR.
 57. **The note itself and heading nodes.** Typed searches include the note being edited and
     headings that have their own ID (shown with "in <note>"); "Recent and related" leaves the note
     itself out. OK? _Look:_ search `compost` in Compost basics.
+    _Decided 2026-12-15:_ Change now: typed results (and a chip's A–Z list) leave out the note being edited; heading nodes stay, its own headings included. Done in this PR.
 58. **Popover vs sheet breakpoint.** The dialog/popover is used from 768 px wide (iPad portrait
     included), the bottom sheet below. The note-editor spec names 1024 px for the desktop layout.
     Right breakpoint? _Look:_ resize a desktop window across 768 px with the picker open.
+    _Decided 2026-12-15:_ Keep: the popover from 768 px, the bottom sheet below.
 59. **Wording**: "Insert link" (title), "Recent and related", "Search titles and aliases", "No
     titles or aliases match “…”", "Nothing recent or related yet. Type to search titles and
     aliases.", "Creating notes from the link picker arrives in batch 8.", "Could not create the
     note. Nothing was inserted.", `alias: <alias>` (Find says `aka <alias>`). _Look:_ step 4b.
+    _Decided 2026-12-15:_ Change now: the alias hint reads `aka <alias>`, as in Find; the other wordings stay. Done in this PR.
 60. **Brackets in titles.** A title ending in `]` or containing `]]` is written the way Emacs'
     `org-link-make-string` writes it (an invisible zero-width space after the `]`), so the link
     stays valid. OK to match Emacs here? _Look:_ unit tests in `apps/web/src/editor/link-insert.test.ts`.
+    _Decided 2026-12-15:_ Keep: match Emacs.
 61. **A chip with an empty search.** Tapping People, MOCs, Notes, Books or Journal before typing
     lists **every** note of that type A–Z (in pages of 50, as Find does), not the "Recent and
     related" rows narrowed to that type (which would be at most 12). Which do you want? _Look:_
     step 4b "Chips", MOCs with an empty search.
+    _Decided 2026-12-15:_ Keep: a chip with an empty search lists every note of that type A–Z.
 62. **Note list failed to load, in the picker.** It now says Find's sentences, "Could not load the
     note list." and "Check the connection and try again.", with a **Retry** button (focus stays in
     the search field). Same wording for the picker, or something about linking? _Look:_ hard to
     reach by hand (the note itself loads from the same server); see the test "a failed index shows
     the failure and Retry in the picker" in `apps/web/src/editor/EditorScreen.test.tsx`.
+    _Decided 2026-12-15:_ Keep: Find's sentences with Retry.
 63. **Line breaks in an alias or title.** A quoted alias such as `"Garden\n* New heading"`
     decodes to several lines. A link must stay on one line (a line starting `*` would become a
     heading), so each run of line breaks becomes one space: the description is
     `Garden * New heading`, not the alias exactly as written. OK, or something else (drop the
     rest after the first line, or refuse the pick)? _Look:_ the test "a quoted alias with escaped
     newlines is written on one line" in `apps/web/src/editor/link-insert.test.ts`.
+    _Decided 2026-12-15:_ Keep: each run of line breaks becomes one space.
 64. **Very short windows.** In a very short window the popover is small and scrolls: it stays at
     the cursor (as the spec says) on the side with more room, e.g. about 170 px tall at 1280 x 400
     with the cursor mid-window, with the field, chips and rows scrolling inside it. The alternative
     is the centred dialog whenever the room at the cursor is short. Which? _Look:_ step 4b "Open on
     a wide screen", with the browser window made short.
+    _Decided 2026-12-15:_ Keep: the popover stays at the cursor and scrolls.

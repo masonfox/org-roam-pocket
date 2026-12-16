@@ -18,7 +18,7 @@ The system SHALL edit the note as raw org text in a monospace surface with highl
 - **THEN** edit mode shows the raw `:tag1:tag2:` text, not chips
 
 ### Requirement: ID is locked
-The system SHALL show the file-level `:ID:` property as read-only and SHALL reject any edit that would change or delete it.
+The system SHALL show the file-level `:ID:` property, and every heading-level `:ID:` property, as read-only and SHALL reject any edit that would change or delete it, with the same rules for both: an `:ID:` with a value is locked, an edit that would leave its property drawer invalid (or, for a heading, no longer directly under its heading line or planning line) is rejected, and server text folded into the editor bypasses the lock. A single change that removes a heading line together with its whole property drawer SHALL be allowed: the heading and its node are removed, as when the section is deleted in Emacs, and links to that ID are left as they are (dangling, as in Emacs, with no warning).
 
 #### Scenario: Attempt to edit the ID
 - **WHEN** the user tries to type inside the ID value
@@ -27,6 +27,18 @@ The system SHALL show the file-level `:ID:` property as read-only and SHALL reje
 #### Scenario: Select all and delete
 - **WHEN** the user selects the whole document and deletes
 - **THEN** the drawer and ID line remain
+
+#### Scenario: Attempt to edit a heading ID
+- **WHEN** the user tries to type inside the `:ID:` value in a heading's property drawer, or to remove that heading's stars while the drawer stays
+- **THEN** the text does not change and the ID line is labeled "ID locked"
+
+#### Scenario: Delete a heading with its ID
+- **WHEN** the user selects a heading line together with its whole property drawer and deletes
+- **THEN** the heading and its drawer are removed, and links elsewhere to its ID are left unchanged
+
+#### Scenario: Select all and paste
+- **WHEN** the user selects the whole document and pastes text
+- **THEN** the file-level drawer and ID line remain and the pasted text is placed below the drawer
 
 ### Requirement: Keyboard accessory bar
 The system SHALL show, above the on-screen keyboard, a bar with 44px targets for: insert link, heading level down (H−), heading level up (H+), new sibling heading (`*`), list item (`-`), TODO toggle, and tag (`:#:`).
