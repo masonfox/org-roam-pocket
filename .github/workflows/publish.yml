@@ -1,0 +1,84 @@
+name: publish
+
+# Task 14.2 (deployment spec "Image build and publication"): on every push to main,
+# build the production image, smoke-test it, and publish that same image to GHCR
+# tagged with the commit SHA and `latest`. Pull requests never run this workflow:
+# they only build the image, in ci.yml's required `docker-build` job.
+on:
+  push:
+    branches: [main]
+
+# Nothing by default; the publish job asks for what it needs.
+permissions: {}
+
+# Keyed per commit, so no push to main is ever dropped from a queue: every push
+# publishes its SHA tag (a shared group keeps only the newest pending run). Only a
+# re-run of the same commit waits. Runs for different commits may overlap; the
+# `latest` guard in the last push step keeps an older run from moving it back.
+concurrency:
+  group: publish-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/masonfox/org-roam-pocket
+
+# Actions are pinned to full commit SHAs; the comment names the release.
+jobs:
+  publish:
+    name: publish
+    # Forks cannot push to this package.
+    if: github.repository == 'masonfox/org-roam-pocket'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Same Dockerfile and build context as docker-build; reads its layer cache
+      # (no cache-to here, so the two workflows never write one scope at once).
+      - name: Build the production image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
+          cache-from: type=gha,scope=docker-build
+      # The image to be published passes the same smoke test as docker-build, including
+      # the scan for notes, .db files, keys and env files (spec "Image scan").
+      - name: Smoke-test the image
+        run: bash scripts/docker-smoke.sh "$IMAGE:$GITHUB_SHA"
+      - name: Log in to GHCR with the workflow token
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push the SHA tag
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker image inspect "$IMAGE:$GITHUB_SHA" --format 'published {{index .RepoDigests 0}}'
+      # `latest` moves only if this commit is still the head of main, checked just
+      # before the push: an older run (slow, or re-run) finishing after a newer
+      # commit landed leaves `latest` where the newer run puts it.
+      - name: Push latest if this commit is still the head of main
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -z "$head" ]; then
+            echo "::error::could not read the head of main; latest not moved"
+            exit 1
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main is now at $head, not $GITHUB_SHA: latest not moved (the newer run publishes it)"
+            exit 0
+          fi
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          echo "latest -> $GITHUB_SHA"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

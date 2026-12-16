@@ -2,10 +2,12 @@
 # Smoke test for the production image (task 2.6), used by the `docker-build` CI job.
 #   scripts/docker-smoke.sh <image>
 # Checks: the image runs as a non-root user; it holds no `.org` files outside
-# fixtures and no `*.db` files; the container serves GET /healthz with HTTP 200
+# fixtures and no `*.db` files; no key files, private key armor, env files or
+# data (task 14.2); the container serves GET /healthz with HTTP 200
 # when started against a bare remote built from fixtures/edge-notes inside a
 # throwaway volume (no deploy key: read-only mode), and GET /api/search (SQLite
-# FTS5 from node:sqlite) answers 200 with result groups. Prints the image size.
+# FTS5 from node:sqlite) answers 200 with result groups, and GET / returns the PWA page
+# (no-cache) whose main script is served as immutable. Prints the image size.
 # With SMOKE_SSH=1 it also connects to github.com with the image's ssh and
 # pinned known_hosts (no key): the host key must be accepted, so the only
 # failure allowed is "Permission denied (publickey)".
@@ -51,6 +53,34 @@ if [ -n "$found" ]; then
   exit 1
 fi
 echo "image listing: no .org files outside fixtures, no .db files"
+
+# No keys or env files (task 14.2, spec "Image contains no notes"): no file named like
+# key material or an env file anywhere, no private key armor in the app, home, ssh or
+# secret directories (system libraries like libcrypto carry the armor as strings, so
+# they are not searched), /data empty and nothing under /run/secrets.
+key_status=0
+keys="$(docker run --rm --user 0 --entrypoint sh "$image" -c '
+  find / \( -path /proc -o -path /sys -o -path /dev -o -path /etc/ssl \
+    -o -path /usr/share/ca-certificates \) -prune -o -type f \( \
+    -name "*deploy_key*" -o -name "id_rsa*" -o -name "id_ed25519*" -o -name "id_ecdsa*" \
+    -o -name "id_dsa*" -o -name "*.pem" -o -name "*.key" -o -name "*.p12" -o -name ".env" \
+    -o -name ".env.*" -o -name ".orgids" \) -print 2>/dev/null
+  for d in /app /data /home /root /etc/ssh /run; do
+    [ -d "$d" ] && grep -rlE "PRIVATE KEY( BLOCK)?-----" "$d" 2>/dev/null
+  done
+  [ -z "$(ls -A /data)" ] || echo "/data is not empty"
+  [ ! -d /run/secrets ] || [ -z "$(ls -A /run/secrets)" ] || echo "/run/secrets is not empty"
+  true')" || key_status=$?
+if [ "$key_status" -ne 0 ]; then
+  echo "smoke: FAIL the image key scan exited with status $key_status" >&2
+  exit 1
+fi
+if [ -n "$keys" ]; then
+  echo "smoke: FAIL the image contains key material, an env file or data:" >&2
+  echo "$keys" | sed 's/^/  /' >&2
+  exit 1
+fi
+echo "image listing: no key files, no private key armor, no env files, /data empty"
 
 if [ "${SMOKE_SSH:-0}" = "1" ]; then
   out="$(docker run --rm --entrypoint ssh "$image" -T -o BatchMode=yes -o IdentitiesOnly=yes \
@@ -99,6 +129,22 @@ for _ in $(seq 1 60); do
           *'"groups":[{'*) echo "api/search: $(printf '%s' "$search" | grep -o '"total":[0-9]*' | tr -d '"total:') notes match q=idea" ;;
           *) echo "smoke: FAIL /api/search returned no groups: $search" >&2; exit 1 ;;
         esac
+        # The PWA on the same port (batch 14 follow-up): / is the app page, not cached;
+        # the script it loads is a hashed asset cached as immutable.
+        # -i: headers and body in one capture (no temp file).
+        page="$(curl -fsS -i "http://127.0.0.1:$port/")" \
+          || { echo "smoke: FAIL GET / did not return 200" >&2; docker logs "$name" >&2; exit 1; }
+        case "$page" in
+          *'<div id="root"></div>'*) ;;
+          *) echo "smoke: FAIL GET / is not the PWA page" >&2; exit 1 ;;
+        esac
+        printf '%s' "$page" | grep -qi '^cache-control: no-cache' \
+          || { echo "smoke: FAIL GET / is not no-cache" >&2; exit 1; }
+        asset="$(printf '%s' "$page" | grep -o '/assets/main-[A-Za-z0-9_-]*\.js' | head -n 1)"
+        [ -n "$asset" ] || { echo "smoke: FAIL the page names no main script" >&2; exit 1; }
+        curl -fsS -I "http://127.0.0.1:$port$asset" | grep -qi '^cache-control:.*immutable' \
+          || { echo "smoke: FAIL $asset is not served as immutable" >&2; exit 1; }
+        echo "pwa: / serves the app page; $asset is immutable"
         docker logs "$name" 2>&1 | grep -q 'ready on port 8080' \
           || { echo "smoke: FAIL no ready line in the logs" >&2; docker logs "$name" >&2; exit 1; }
         echo "smoke: /healthz ok"

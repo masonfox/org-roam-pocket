@@ -149,6 +149,13 @@ jobs:
         env:
           SMOKE_SSH: '1'
         run: bash scripts/docker-smoke.sh org-roam-pocket:ci
+      # Task 14.1, deployment spec scenario "Compose file": `docker compose config`
+      # resolves deploy/compose.yaml with .env.example as .env and a dummy secret
+      # (nothing real), and the model publishes no host port, attaches the service
+      # to the external tunnel network, restarts unless-stopped, mounts /data and
+      # the deploy key secret. Plain Node (the runner's), no npm install.
+      - name: 'Compose file: no published port, tunnel network (docker compose config)'
+        run: node scripts/compose-check.mjs deploy/compose.yaml
 
   # Not a required check. Builds the PWA and runs the screenshot harness against
   # the built app: it fails when the first paint lacks the saved theme (no-flash

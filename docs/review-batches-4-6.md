@@ -387,6 +387,26 @@ with 0 mismatches. The slug table checked against `org-roam-node-slug` is
       back to what it was (question 90). Hard to time by hand; test: "overlapping creates from two
       mounts (review M)" in `apps/web/src/create/useCreateNote.test.tsx`.
 
+## 4z. Batch 14: deployment (reference compose file, image publication)
+
+Nothing in the app's screens changed. The image now also serves the PWA at `/` (follow-up for
+question D1). What to check (no real values in the repo; use your own copies):
+
+- [ ] Read the README section **Deployment**: run steps, volume layout, read-only mode, restart
+      policy, `/healthz`, tunnel and Access, the manual `rebase --abort` (until batch 10) and
+      the 14.3 hand-off checklist.
+- [ ] Read `deploy/compose.yaml` and `.env.example`: placeholders only (`example-tunnel`,
+      `git@github.com:example/notes.git`), no `ports:`, `restart: unless-stopped`.
+- [ ] After the merge: the **publish** workflow run on `main` is green and
+      `ghcr.io/masonfox/org-roam-pocket` has the merge commit's SHA tag and `latest`. Make the
+      package public once (question D3, decided: public).
+- [ ] Optional, on any Docker host: `docker build -t orp-local .` then
+      `bash scripts/docker-smoke.sh orp-local` prints `pwa: / serves the app page`. `npm run dev` is
+      unchanged (Vite). Remove the image afterwards.
+- [ ] Optional, on any Docker host: copy `deploy/compose.yaml` and `.env.example` (as `.env`)
+      into an empty directory, `docker network create example-tunnel`, then
+      `docker compose config` prints the resolved file. Remove the network afterwards.
+
 ## 5. Still placeholders (expected, not bugs)
 
 - The journal shortcut on the New tab (batch 9).
@@ -394,6 +414,7 @@ with 0 mismatches. The slug table checked against `org-roam-node-slug` is
 - Adding to today's journal, including "Add to today's journal instead" when offline (batches 9 and 11).
 - The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
 - Sync / pull UI and Sync now (batch 10); review mode blocks `POST /api/sync`.
+- The More tab's reason when writes are disabled (`Writes disabled: no deploy key`, task 10.4); until then `/healthz` and the server's ready line show it.
 - "Add a note to this map" on a MOC (batch 12).
 - Emacs-style tag column alignment (tags are appended with one space).
 - The offline queue and cached full text (batch 11).
@@ -811,3 +832,23 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     `docker restart <container>`; the restarted server sends those saves again. Is a manual step
     acceptable here? _Look:_ open item 29 and "Review round 9 fixes" in
     `openspec/changes/org-roam-pocket-mvp/batch8-decision.md`.
+
+### From batch 14 (deployment)
+
+Numbered D1 to D3 so they do not collide with batch 9's numbers; the coordinator may renumber.
+
+D1. ~~**The image does not serve the app yet.**~~ **Resolved** (coordinator: fix in this
+batch). The image builds the PWA in a `web` stage and copies it to `/app/public`; the server
+serves `/` (no-cache) and `/assets/*` (immutable) from a new module wired from `main.ts`,
+with `server.ts` untouched. Nothing to decide. _Look:_ `apps/api/src/static.ts`, "Follow-up:
+PWA serving" in `openspec/changes/org-roam-pocket-mvp/batch14-decision.md`.
+D2. ~~**Which CPU the NAS has.**~~ **Decided** (Mason): amd64 only is fine; the single platform
+stays. Was: The image is published for x86-64 (amd64) only, the GitHub runner's
+own architecture. An ARM NAS (arm64) cannot run it. Is the NAS x86-64? _Look:_
+`.github/workflows/publish.yml`.
+D3. ~~**Public package.**~~ **Decided** (Mason): the image is public. After the first publish on
+`main`, the coordinator and Mason change the package visibility to public once in the GitHub
+package settings (14.3 checklist in the README). Was: The spec says a public registry. GHCR creates the package private on the
+first push; someone with admin rights must set it to public once (Package settings). Until
+then the NAS needs a GHCR login to pull. Make it public? _Look:_ the 14.3 checklist in the
+README.

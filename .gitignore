@@ -12,6 +12,9 @@ org-roam.db*
 .env
 .env.*
 !.env.example
+# The compose secret (deploy/compose.yaml); keep the stack directory outside any checkout
+notes_deploy_key
+notes_deploy_key.*
 node_modules/
 
 # Build output
