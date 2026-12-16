@@ -246,8 +246,8 @@ Multi-review round 3 (`.multi-review/r3/`), four clusters and a test gap, one co
   tree fast-forward to it only after the push is confirmed. Nothing touches the work tree, the
   index or the branch before that, so there is nothing to roll back and no reset: whatever throws,
   the commit is on no ref that a save or sync pushes. If the local fast-forward fails after a
-  confirmed push, the answer is still created (since round 6 the clone is brought to it before
-  the answer, or marked catching up: see "Review round 6 fixes"). Tests: a
+  confirmed push, the answer is still created (since round 7 the clone is brought to it before
+  the answer, or the server restarts: see "Review round 7 fixes"). Tests: a
   thrown push (plain and roam), a throwing push hook, a push-only URL failure with fetch working
   (tests-4), the same with `reset` failing, a failing `commit-tree`, a failing local
   fast-forward after a confirmed push; each checks HEAD, the source bytes, a clean tree, and that
@@ -304,7 +304,7 @@ answers **created**.
   nothing of it; a temporary index that cannot be removed is never the real index, and startup
   now removes leftovers.
 
-Every exit of a create and its answer (as corrected in rounds 5 and 6, below):
+Every exit of a create and its answer (as corrected in rounds 5 to 7, below):
 
 | Exit | Answer |
 | --- | --- |
@@ -323,13 +323,13 @@ Every exit of a create and its answer (as corrected in rounds 5 and 6, below):
 | Anything else: a time limit, a lost connection, another exit, a throw, `[remote failure]`, an unknown or cut-off summary, a `!` only for another ref, or any exception after the push was sent; the remote has the commit | 201 `created` |
 | The same; the remote lacks it, or the check fails or throws | 504 `uncertain` |
 | Created | 201 `created`; before the answer the clone fast-forwards to the commit (local, up to 3 tries) |
-| Created, but that fast-forward keeps failing | 201 `created`; the repo is marked catching up (in memory and `.git/pocket-catch-up.json`) |
-| While marked: a save or a create | 503 `busy` ("still catching up … Nothing was saved or created"), nothing written; a save's draft is kept (Not synced) |
-| While marked: a sync | `not-synced` (502 from `/api/sync`), nothing changed |
-| While marked: GET of the new note, the rewritten source or an unknown id | the catch-up is retried; then 200 from HEAD, else 503 `catching-up` (client: open item 28) |
-| While marked: the index refresh and `/api/index` | the catch-up is retried; the index is built from the real HEAD only |
-| Restart with the marker | the catch-up runs before the startup sync; still failing, the marker stays |
-| Index refresh fails after any answer | the answer stands (logged by name); the index is marked stale; GET of a missing note, or of one changed since the index's commit, retries the refresh, else 503 `catching-up` |
+| Created, but that fast-forward keeps failing | 201 `created`; the repo stops (no more git or index work); once the 201 is flushed, `onFatal` runs: the process exits 1 and the container's restart policy starts it again |
+| After the stop, until the restart: any request (reads, `/healthz`, saves, creates, syncs, search) | 503 `restarting`, nothing run (client: open item 28) |
+| Restart | the startup path: clone check, pull (fast-forwards to the create when nothing is unpushed), index |
+| Startup: the checkout has changes and every changed path's index entry and file are absent or the bytes of that path in HEAD or `origin/<branch>` (a fast-forward cut short) | put back to HEAD (`read-tree --reset -u`), then the pull fast-forwards; the index is built from HEAD |
+| Startup (or any refresh): the checkout has changes in no commit | nothing touched or indexed; `/healthz` 503; saves and creates 503 `blocked`; syncs `not-synced`, until fixed by hand |
+| Any startup failure | never an exit: the server serves, `/healthz` 503 |
+| Index refresh fails after any answer | the answer stands (logged by name); the index is marked stale; GET of a missing note, or of one changed since the index's commit (or whose text cannot be read at either), retries the refresh, else 503 `stale` |
 | Client: 2xx not readable as created, 504, other 5xx | uncertain sentence |
 | Client: no answer at all (fetch rejects) | offline sentence (open item 25) |
 
@@ -349,7 +349,7 @@ Multi-review round 5 (`.multi-review/r5/`), four clusters, one commit each:
   GET reads them at the create's commit, and GET of a missing id and `/api/index` retry a failed
   refresh. This also closes the window round 4 left open (a save that could not push dropping
   the new note from the index). Not kept across a server restart: the startup sync catches up.
-  (Replaced in round 6 by the catch-up below.)
+  (Replaced in round 6 by the catch-up below, itself replaced in round 7 by stop and restart.)
 - **X** Create errors are logged by name, git operation and exit code only (`logSafe`).
 
 ## Review round 6 fixes (2026-12-16)
@@ -398,6 +398,85 @@ confirmed.
   checkout interrupted inside git could leave the work tree partly updated while HEAD has not
   moved. The next rebuild reads that work tree, so it is labeled HEAD and is exact only once the
   catch-up succeeds.
+- **Superseded in round 7** (below): the catch-up state, the marker file and the catching-up
+  answers are gone. The "real HEAD only" index rule and the stale-index guard stay.
+
+## Review round 7 fixes (2026-12-16)
+
+Multi-review round 7 (`.multi-review/r7/`, 21 findings) found every lens's four problems in the
+round 6 catch-up: (1) the lag was cleared before the refreshed index was published, so a read in
+between got pre-create data; (2) a marker that failed to write or load silently lost the guard
+across a restart; (3) a fast-forward stopped at a held branch lock leaves the create's files
+checked out while HEAD stays before it, and the index and search cache were then built from that
+mixed tree (reproduced with real git); (4) a save to the confirmed new ID, or a create using it
+as a roam source, answered 404 without retrying. Plus correctness-5 (two failed blob reads in the
+stale-index check counted as unchanged) and test gaps. Decision (Mason, option B): remove the
+catch-up state and stop and restart instead.
+
+- **Stop.** On a confirmed create the clone still fast-forwards to it before the answer (local,
+  up to three tries, `NotesRepo.takeCreated`). If that fails, the repo stops (`halted`): every
+  git command and every queued task refuses with `RestartingError`, so no git or index work
+  starts. The create answers 201 (the remote has it). Every other request, reads included, gets
+  503 `{ error: 'restarting' }` (an `onRequest` hook). After the 201 is flushed, `onFatal`
+  runs once: `main.ts` logs one line without paths or note text and exits 1.
+- **Restart.** The container's restart policy (`--restart unless-stopped`, now in the README,
+  the Dockerfile comment and task 14.1) starts the server again. The startup path, now one
+  function `startup()` in `server.ts` shared by `main.ts`, review mode and the tests, runs
+  ensureClone, then sync (pull, push anything unpushed), then the index. The pull fast-forwards
+  to the create when nothing is unpushed (tested). A startup failure never exits: it serves
+  with `/healthz` 503, so a broken remote cannot crash-loop the container. Only a stop at
+  runtime exits.
+- **Mixed work tree** (finding 3). `NotesRepo.settleWorktreeHeld` runs at startup (ensureClone),
+  in every sync after the fetch, and before every index rebuild. The server never leaves changes
+  behind on purpose, so any change `git status` reports (tracked, staged or untracked, not
+  ignored) is from an interrupted git operation. It is resolved only when that is provably safe:
+  every changed path's index entry and file are absent or are byte for byte (`hash-object
+  --no-filters`) that path in HEAD or in `origin/<branch>`. Then the checkout is put back to
+  HEAD with `read-tree --reset -u HEAD`, which moves no ref (it works with the branch lock still
+  held), and the pull fast-forwards. Otherwise nothing is touched. The bytes are kept,
+  `/healthz` answers 503 ("notes checkout has changes in no commit"), saves and creates answer
+  503 `blocked`, syncs answer `not-synced`, and the work tree is never indexed as if it were
+  HEAD (`refreshIndex` throws `WorktreeBlockedError` and builds nothing). No byte that is in no
+  commit is ever discarded. One consequence: a save whose commit failed after its file was
+  written (a full disk) now also blocks writes until fixed by hand, where it used to ride along.
+- **Findings 1, 2 and 4** have no code left to fix: there is no lag flag, no marker and no
+  catching-up state. A running server either has the create in HEAD and in the index before it
+  answers, so a save to the new ID or a roam create from it works at once, or it is stopping.
+- **correctness-5.** The stale-index check (`notServable`) stays. Now a failed blob read at
+  either commit counts as changed (503 `stale`, refresh retried), never as unchanged.
+- **Client.** After a 201, a 503 `restarting` or no answer at all (or a proxy's 5xx) while
+  opening the new note shows "The note was created. The app is reconnecting to the server." with
+  "Try again in a moment." and Retry, never an editor on stale or missing text (open item 28,
+  reworded). A create answered 503 `restarting` or `blocked` reads as "nothing was created".
+- **Review kit.** The API runs in-process in `npm run dev` / `npm run review` / `--lan`.
+  Its `onFatal` does what a restart does: it closes that API and starts a new one on the same
+  port, with a new NotesRepo, index and in-memory search store from the clone on disk, through
+  `startup()`. The same temporary bare remote is the only remote.
+- Removed: `CatchingUpError`, `CatchUp`, `catchingUp`, `catchUpHeld`, `catchUp`,
+  `loadCatchUp`, `.git/pocket-catch-up.json`, `CATCHING_UP`, `NOTE_CATCHING_UP`,
+  `WRITE_CATCHING_UP`, the client's two catching-up sentences, and their tests.
+- Tests ("review round 7" in `apps/api/test/create-api.test.ts`, `apps/web/test/create-flow.test.tsx`
+  and `apps/web/test/review-mode.test.ts`):
+  - the fast-forward fails once, then succeeds: HEAD and the index are on the create before
+    any read, the retry is counted before the answer, and the source then the new note read
+    post-create;
+  - it keeps failing: 201, `onFatal` once, every later request 503 `restarting` (health,
+    index, both notes, search, sync, a save to the new ID, a roam create from it), no git
+    command and no index or search rebuild after the stop, never the old roam link;
+  - a restart against that clone through `startup()` serves the note and the rewritten source,
+    then saves the new note and uses it as a roam source;
+  - the branch-lock repro with real git (`refs/heads/main.lock` held during the fast-forward):
+    while still locked, a restart with a cold disk-backed search cache puts the safe paths back
+    to HEAD and indexes HEAD (search and cache at the parent, no new note), and a sync after
+    unlocking takes the create. An extra edit in no commit is kept byte for byte, with the
+    checked-out create; it is never indexed or searched; `/healthz` is 503; creates and saves are
+    refused; the sync is not-synced;
+  - a startup failure (not a clone; an unreachable remote) never exits;
+  - correctness-5: both blob reads failing answer 503 `stale`, never a 404;
+  - the review kit: a stopped API comes back on the same port and serves the new note;
+  - the client: 503 `restarting` and a network error after a 201 show the sentence, and Retry
+    opens the note in Edit.
+- Round 1 to 5 guarantees are unchanged. The 6.5 byte-preservation test passes as before.
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 92)
 
@@ -487,13 +566,13 @@ confirmed.
     ("Creating notes needs a connection"), as before.
 27. **A file name the repository ignores** (`.gitignore`) is refused: "The notes repository ignores
     this file name (<path>). Nothing was created." (409).
-28. **A note created while the server cannot catch up** (round 6). The create answers created.
-    Until the server's clone has the new commit, opening the new note shows "The note was created.
-    It opens here once the server has caught up." with "Try again in a moment." and Retry. Opening
-    the note whose link was rewritten shows "This note changed just now. It opens here once the
-    server has caught up." Saves and creates meanwhile are refused: "The server is still catching
-    up with a note just created. Nothing was saved or created. Try again." (a save's draft is
-    kept, Not synced). The editor never opens on old or missing text.
+28. **A note created just before the server restarts** (round 7; replaces round 6's catching-up
+    sentences). The create answers created. If the server's copy of the notes cannot take the new
+    commit (rare: a local file lock), the server restarts itself. Meanwhile, opening the new note
+    shows "The note was created. The app is reconnecting to the server." with "Try again in a
+    moment." and Retry; the editor never opens on old or missing text. Anything else sent during
+    the restart is refused ("The server is restarting. Try again in a moment."; a create says
+    "Nothing was created").
 26. **One create at a time** across the app. While a create runs (also from a dismissed sheet), any
     other create is refused before sending with "Another note is still being created. Nothing was
     sent. Try again when it is done."; the buttons themselves are not disabled.
@@ -504,6 +583,7 @@ confirmed.
 | --- | --- | --- | --- |
 | 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 2, cluster H: a create is never left unpushed; every push rejected drops the create and answers busy (consistent with open item 10). Recorded as open item 23 for Mason. |
+| 2026-12-16 | Mason | Decided (option B) | Review round 7: remove the round 6 catch-up state; a confirmed create the clone cannot fast-forward to answers 201 and the server exits after it (restart policy required); a startup failure never exits; a work tree with changes is put back to HEAD only when every changed byte is in a commit, else kept, not indexed, writes refused. Client sentence: open item 28 (reworded) for Mason. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 6: remove the index overlay; the clone takes a confirmed create before the answer or is marked catching up (memory and disk), and nothing is written or served without it meanwhile; the index is built from the real HEAD only. Client sentence recorded as open item 28 for Mason. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 5: only `[rejected]` / `[remote rejected]` with a reason on the branch's line is a refusal; the "not sent" answer covers preparation only; a confirmed create stays served until the index contains it; name-only error logs. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 4: one principle for a create's outcome: "nothing written" only when proven (pre-send failure or a porcelain `!` refusal); otherwise created if verified present, else uncertain (open item 25 widened). |
