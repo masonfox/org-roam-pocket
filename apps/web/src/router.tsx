@@ -38,6 +38,7 @@ function LegacyScreen() {
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
+  staticData: { area: 'today' },
   component: () => <AreaScreen route="today" />,
 });
 
@@ -45,12 +46,14 @@ const area = <R extends Route>(route: R) =>
   createRoute({
     getParentRoute: () => rootRoute,
     path: `/${route}`,
+    staticData: { area: route },
     component: () => <AreaScreen route={route} />,
   });
 
 const noteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/note/$id',
+  staticData: { note: true },
   validateSearch: validateNoteSearch,
   component: NoteRoute,
 });
@@ -115,5 +118,14 @@ export type AppRouter = ReturnType<typeof createAppRouter>;
 declare module '@tanstack/react-router' {
   interface Register {
     router: AppRouter;
+  }
+  /**
+   * What the shell shows for a route (`AppFrame` reads it from the active
+   * match): the area whose tab is current, or a note (Back, no tab). A new
+   * screen declares one of the two here, not in a list in the shell.
+   */
+  interface StaticDataRouteOption {
+    area?: Route;
+    note?: true;
   }
 }

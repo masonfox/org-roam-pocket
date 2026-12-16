@@ -53,28 +53,32 @@ export function useLegacyLocation(): AppLocation {
 
 /** Where the current match points, in the shell's terms (area, or a note). */
 function useAppLocation(): AppLocation {
-  // Selected as a string, so an equal location does not re-render the frame.
-  const typed = useRouterState({
-    select: (s): string => {
-      const m = s.matches[s.matches.length - 1];
-      let at: AppLocation | null = null;
-      if (m?.routeId === '/note/$id') {
-        const h = noteHeading((m.search as NoteSearch).h);
-        at = { route: null, noteId: m.params.id, ...(h !== undefined ? { heading: h } : {}) };
-      } else if (m?.routeId === '/') at = { route: 'today', noteId: null };
-      else if (
-        m?.routeId === '/today' ||
-        m?.routeId === '/find' ||
-        m?.routeId === '/new' ||
-        m?.routeId === '/more'
-      ) {
-        at = { route: m.routeId.slice(1) as Route, noteId: null };
-      }
-      return at ? JSON.stringify(at) : '';
+  // The active match's `staticData` (declared on each route in router.tsx);
+  // each value is selected on its own, so an equal location does not
+  // re-render the frame.
+  const area = useRouterState({ select: (s) => s.matches.at(-1)?.staticData.area ?? null });
+  const noteId = useRouterState({
+    select: (s) => {
+      const m = s.matches.at(-1);
+      return m?.staticData.note ? ((m.params as { id?: string }).id ?? null) : null;
     },
   });
+  const heading = useRouterState({
+    select: (s) => {
+      const m = s.matches.at(-1);
+      return m?.staticData.note ? noteHeading((m.search as NoteSearch).h) : undefined;
+    },
+  });
+  // Only an unmatched URL (a safety net: the history hands the router
+  // canonical paths) is read by the old parser.
   const legacy = useLegacyLocation();
-  return useMemo(() => (typed ? (JSON.parse(typed) as AppLocation) : legacy), [typed, legacy]);
+  return useMemo((): AppLocation => {
+    if (noteId !== null) {
+      return heading !== undefined ? { route: null, noteId, heading } : { route: null, noteId };
+    }
+    if (area !== null) return { route: area, noteId: null };
+    return legacy;
+  }, [area, noteId, heading, legacy]);
 }
 
 /**

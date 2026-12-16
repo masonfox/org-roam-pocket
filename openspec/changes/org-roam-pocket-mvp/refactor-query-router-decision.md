@@ -55,6 +55,9 @@ whole app, the screenshot harnesses, and the TanStack sources in `node_modules`
   `/note/$id` (typed `id`) with `validateSearch` giving `{ h?: number }` (1 to 6 digits, as
   before). `caseSensitive: true` (`#/Find` was Today). Search strings are parsed as plain strings,
   first value wins (`URLSearchParams.get`, as before), not the router's JSON parsing.
+- Each route declares in `staticData` what the shell shows for it (`{ area }` for the four areas and
+  `/`, `{ note: true }` for a note); the shell reads it from the active match (round 1), so the
+  area list lives only on the routes and `ROUTES`.
 - The root route (`AppFrame`) holds the shell and the shared state (index query, recent notes,
   status, Find's state, focus-on-open); screens render through `<Outlet />` and read that state
   from a context. The shell element stays the same `AppShell` in the same place, so switching

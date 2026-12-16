@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi } from './api/client';
 import { App, createApp } from './App';
 import { goBack, markOpenedEntry } from './shell/history';
-import { parseLocation, SCREEN_TITLES, type AppLocation } from './shell/nav';
+import { parseLocation, ROUTES, SCREEN_TITLES, type AppLocation } from './shell/nav';
 import { appReady, installMatchMedia, type FakeDarkQuery } from './test-utils';
 import { ThemeProvider } from './theme/ThemeProvider';
 
@@ -256,4 +256,14 @@ describe('the heading search (?h=)', () => {
       expect(getNote.mock.calls.map(([id]) => id)).toEqual(['seeds-1']);
     },
   );
+});
+
+describe('the shell reads its area from the typed routes', () => {
+  it('every area route declares its area, and the note route declares a note', () => {
+    const { router } = createApp(api().value);
+    const leaf = (path: string) => router.matchRoutes(path, {}).at(-1)!;
+    for (const route of ROUTES) expect(leaf(`/${route}`).staticData).toEqual({ area: route });
+    expect(leaf('/').staticData).toEqual({ area: 'today' });
+    expect(leaf('/note/abc').staticData).toEqual({ note: true });
+  });
 });
