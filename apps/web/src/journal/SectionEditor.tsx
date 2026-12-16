@@ -3,9 +3,10 @@
  * journal-today "Edit a heading in place"). Not a write path of its own: the
  * field holds one heading's section (its line and its own text, children
  * excluded) as raw org text in the editor's own CodeMirror setup, and the
- * note's save flow (`useSaveFlow`: drafts under the note's draft key, idle
- * save, keepalive on leaving, Not synced, Conflict) saves the whole note with
- * that section spliced in. Every byte outside the section is the text the
+ * note's save flow (`useSaveFlow`: drafts under the note's draft key, Not
+ * synced, Conflict) saves the whole note with that section spliced in, only on
+ * Save (`manual`: no idle save and nothing sent on leaving, so Cancel discards
+ * what was typed and a draft left behind waits on this device). Every byte outside the section is the text the
  * flow holds. Loaded lazily, like the editor, so Today does not carry
  * CodeMirror until a pencil is tapped.
  */
@@ -37,12 +38,18 @@ export interface SectionEditorProps {
   /** The heading's name, for the field's label. */
   name: string;
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
-  /**
-   * The field closes: `saved` with the note's whole text after Save (or a
-   * conflict left as a draft), or `discarded` after Cancel.
-   */
-  onClose: (how: { kind: 'saved'; text: string } | { kind: 'discarded' }) => void;
+  /** The field closes: see `SectionClose`. */
+  onClose: (how: SectionClose) => void;
 }
+
+/**
+ * How the field closed: `saved` with the note's whole text as the server took
+ * it, `discarded` after Cancel (nothing was sent), or `kept`: the draft stays
+ * on this device, unsent (Not synced) or in conflict, and nothing about it
+ * belongs in the server's cached text.
+ */
+export type SectionClose =
+  { kind: 'saved'; text: string } | { kind: 'discarded' } | { kind: 'kept'; conflict: boolean };
 
 const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -99,6 +106,7 @@ export default function SectionEditor({
     note,
     getText,
     applyRemote,
+    manual: true,
     ...(onStatus
       ? { onStatus: (status: SyncStatus, message: string | null) => onStatus(status, message) }
       : {}),
@@ -119,15 +127,17 @@ export default function SectionEditor({
   const save = useCallback(() => {
     const f = flowRef.current;
     if (f.current().status.kind === 'conflict') {
-      onClose({ kind: 'saved', text: getText() });
+      onClose({ kind: 'kept', conflict: true });
       return;
     }
     setBusy(true);
     void f.saveNow().then(() => {
       setBusy(false);
-      // A conflict stays open, so it is seen; anything else (Saved, or kept
-      // as a draft that could not be sent) closes, as the editor's Done does.
-      if (f.current().status.kind !== 'conflict') onClose({ kind: 'saved', text: getText() });
+      // A conflict stays open, so it is seen. Saved closes with the text;
+      // a draft that could not be sent closes kept (Today then points to it).
+      const kind = f.current().status.kind;
+      if (kind === 'saved') onClose({ kind: 'saved', text: getText() });
+      else if (kind !== 'conflict') onClose({ kind: 'kept', conflict: false });
     });
   }, [getText, onClose]);
   const cancel = () => {
@@ -135,7 +145,7 @@ export default function SectionEditor({
     const live = f.current();
     // A conflict draft stays until the conflict view (batch 10): Cancel only closes.
     if (live.readOnly || live.conflictId !== null) {
-      onClose({ kind: 'saved', text: getText() });
+      onClose({ kind: 'kept', conflict: true });
       return;
     }
     // Refused while a save is in flight (its text may be pushed): stay open.
@@ -176,11 +186,12 @@ export default function SectionEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Read-only while a save is out too: what it sends is what closes the field.
   useEffect(() => {
     view.current?.dispatch({
-      effects: editable.current.reconfigure(editableExt(!flow.readOnly)),
+      effects: editable.current.reconfigure(editableExt(!flow.readOnly && !busy)),
     });
-  }, [flow.readOnly]);
+  }, [flow.readOnly, busy]);
 
   const conflict = flow.status.kind === 'conflict';
   const messageId = useId();

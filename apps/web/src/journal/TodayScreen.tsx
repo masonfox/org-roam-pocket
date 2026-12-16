@@ -35,6 +35,7 @@ import {
   Suspense,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -53,6 +54,7 @@ import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup, NoteSummary } from '../read/lookup';
 import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
+import type { SectionClose } from './SectionEditor';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useDeviceDay, type Clock } from './clock';
@@ -69,6 +71,9 @@ export const TODAY_OFFLINE = 'Adding to or editing the journal needs a connectio
 /** A day with a stored draft the section field cannot show (changes in several sections). */
 export const DAY_DRAFT_ELSEWHERE =
   'This day has unsaved changes on this device in more than one place. Open it as a note to see them.';
+/** A section whose save did not get through: its draft stays on this device. */
+export const sectionUnsaved = (name: string) =>
+  `“${name}” has unsaved changes on this device. Open the day as a note to see them.`;
 /** A day whose stored draft is in conflict. */
 export const DAY_DRAFT_CONFLICT =
   'This day has a draft in conflict on this device. Open it as a note to see it.';
@@ -111,6 +116,8 @@ export interface TodayScreenProps {
 
 /** A heading's section open for editing. */
 interface Editing {
+  /** This opening of the field: a late close of an earlier one never closes it. */
+  session: number;
   /** The heading as named in the text the field started from. */
   target: { ordinal: number; line: string };
   name: string;
@@ -127,6 +134,10 @@ interface Under {
   rev: string;
   name: string;
 }
+
+/** A new section-field session number (unique for the page's life). */
+let sessionCount = 0;
+const newSession = () => ++sessionCount;
 
 const FIELD =
   'min-h-11 w-full resize-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] leading-[1.4] text-ink';
@@ -170,10 +181,17 @@ export function TodayScreen(props: TodayScreenProps) {
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [draftNotice, setDraftNotice] = useState<'elsewhere' | 'conflict' | null>(null);
+  // A stored draft of the shown day that the pencils and pluses wait for.
+  const [draftNotice, setDraftNotice] = useState<
+    { kind: 'elsewhere' } | { kind: 'conflict' } | { kind: 'unsaved'; name: string } | null
+  >(null);
+  const openSession = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    openSession.current = editing?.session ?? null;
+  });
 
-  // Another day: the open section closes (its flow saves on the way out, as
-  // leaving the editor does) and the next day's draft is looked at afresh.
+  // Another day: the open section closes (its draft stays on this device,
+  // unsent) and the next day's draft is looked at afresh.
   const [shownDay, setShownDay] = useState(day);
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   if (shownDay !== day) {
@@ -199,6 +217,7 @@ export function TodayScreen(props: TodayScreenProps) {
       if (es) {
         const doc = parseOrgDocument(d.baseText);
         setEditing({
+          session: newSession(),
           target: { ordinal: es.section.ordinal, line: es.section.line },
           name: topicName(doc, { ...es.section, lineNo: lineOf(d.baseText, es.section.from) }),
           note: loaded,
@@ -206,7 +225,7 @@ export function TodayScreen(props: TodayScreenProps) {
           initial: es.field,
           restored: d,
         });
-      } else setDraftNotice(d.conflictId === undefined ? 'elsewhere' : 'conflict');
+      } else setDraftNotice({ kind: d.conflictId === undefined ? 'elsewhere' : 'conflict' });
     }
   }
   const openSection = (s: Section, name: string) => {
@@ -214,6 +233,7 @@ export function TodayScreen(props: TodayScreenProps) {
     // One composer or section at a time: an empty composer closes.
     closeUnder();
     setEditing({
+      session: newSession(),
       target: { ordinal: s.ordinal, line: s.line },
       name,
       note: loaded,
@@ -222,20 +242,36 @@ export function TodayScreen(props: TodayScreenProps) {
       restored: null,
     });
   };
-  const closeSection = (how: { kind: 'saved'; text: string } | { kind: 'discarded' }) => {
-    const id = editing?.note.id;
-    setEditing(null);
-    if (!id || how.kind !== 'saved') return;
-    // The saved text at once, then the saved rev from the server (D14 rule 4).
-    queryClient.setQueryData(queryKeys.note(id), (n: typeof loaded) =>
-      n ? { ...n, text: how.text } : n,
-    );
+  /**
+   * The field of `from` closed. Only that session's field closes (a late
+   * Save of another day's field leaves the open one alone), and only a saved
+   * text reaches the Query cache: a kept draft (Not synced, Conflict) stays
+   * on this device, and every pencil and plus of the day waits for it.
+   */
+  const closeSection = (from: Editing, how: SectionClose) => {
+    const id = from.note.id;
+    const current = openSession.current === from.session;
+    if (current) setEditing(null);
+    if (how.kind === 'kept') {
+      if (current) {
+        setDraftNotice(how.conflict ? { kind: 'conflict' } : { kind: 'unsaved', name: from.name });
+      }
+      return;
+    }
+    if (how.kind === 'saved') {
+      // The saved text at once, then the saved rev from the server (D14 rule 4).
+      queryClient.setQueryData(queryKeys.note(id), (n: typeof loaded) =>
+        n ? { ...n, text: how.text } : n,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
+    }
+    // Discarded: the server's text again (a restored draft may have been shown).
     void queryClient.invalidateQueries({ queryKey: queryKeys.note(id), exact: true });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
   };
   const sectionEditor = (s: Section | null) => {
     if (!editing) return null;
     if (s && !(s.ordinal === editing.target.ordinal && s.line === editing.target.line)) return null;
+    const session = editing;
     return (
       <Suspense
         fallback={
@@ -245,7 +281,7 @@ export function TodayScreen(props: TodayScreenProps) {
         }
       >
         <SectionEditor
-          key={`${editing.note.id}:${editing.target.ordinal}`}
+          key={editing.session}
           api={api}
           note={editing.note}
           range={editing.range}
@@ -253,7 +289,7 @@ export function TodayScreen(props: TodayScreenProps) {
           restored={editing.restored}
           name={editing.name}
           onStatus={props.onStatus}
-          onClose={closeSection}
+          onClose={(how) => closeSection(session, how)}
         />
       </Suspense>
     );
@@ -303,7 +339,7 @@ export function TodayScreen(props: TodayScreenProps) {
     if (sentFrom === 'under') write.reset();
   };
   const openUnder = (site: TopicSite, rev: string, name: string) => {
-    if (underHeld) return;
+    if (underHeld || draftNotice !== null) return;
     flushSync(() => {
       if (sentFrom === 'under') write.reset();
       setUnder({ day, site, rev, name });
@@ -452,7 +488,7 @@ export function TodayScreen(props: TodayScreenProps) {
           rev={note.data.rev}
           composer={underComposer}
           onAdd={openUnder}
-          canAdd={free}
+          canAdd={free && draftNotice === null}
           onEdit={openSection}
           canEdit={free && draftNotice === null}
           editor={(x) => (placed ? sectionEditor(x) : null)}
@@ -568,7 +604,11 @@ export function TodayScreen(props: TodayScreenProps) {
         )}
         {draftNotice && node && (
           <p role="status" className="type-ui -mt-2 mb-6 text-muted">
-            {draftNotice === 'conflict' ? DAY_DRAFT_CONFLICT : DAY_DRAFT_ELSEWHERE}
+            {draftNotice.kind === 'conflict'
+              ? DAY_DRAFT_CONFLICT
+              : draftNotice.kind === 'unsaved'
+                ? sectionUnsaved(draftNotice.name)
+                : DAY_DRAFT_ELSEWHERE}
           </p>
         )}
         {content}

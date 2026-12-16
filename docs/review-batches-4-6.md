@@ -464,7 +464,9 @@ brassicas.`, Enter: `** Fleece` with that line goes after Netting. Nothing else 
       loads after the tap, so iOS may need a second tap). Type `* New topic` on a line of its own
       and save: it becomes a heading of its own (question 115).
 - [ ] **Edit in place: draft and conflict**: open "Market"'s field, go offline (DevTools), type,
-      **Save**: "Not synced" and the field closes. Reload while still offline, then go online:
+      **Save**: "Not synced", the field closes, and Today says "“Market” has unsaved changes on
+      this device…" with every pencil and plus disabled. Type in a field and wait: nothing is
+      committed until **Save** (Cancel after a pause commits nothing). Reload while still offline, then go online:
       "Market"'s field is open again with your text and "Unsaved changes from this device."
       (**Open as note** → Edit shows the same draft). Then change "Market"'s line in the Emacs
       clone and push, and save an overlapping change from the field: the conflict message shows,
@@ -984,8 +986,12 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       OK, or refuse with a message, or demote such lines?
 116.  **A draft that is not one section's.** A device draft of the day that changes two sections
       (or is in conflict) is never opened in a field: Today shows a notice pointing to the note
-      view, and the pencils wait until it is saved or discarded there. A section save that could
-      not be sent closes the field (as the editor's Done) and reopens on the next load. OK?
+      view, and the pencils and pluses wait until it is saved or discarded there. A section field
+      commits only on **Save** (no idle save; leaving keeps its draft on the device, unsent; Cancel
+      discards it). A Save that could not be sent, or a conflict once closed, keeps the draft:
+      Today says "“<heading>” has unsaved changes on this device…" (or the conflict notice), the
+      pencils and pluses of that day wait, and the field reopens with the draft on the next load
+      (a conflict goes to the note view). OK?
 117.  **The compact day stepper and pinned "Add to today…" composer.** _Decided 2026-12-16:_
       built (the day header and composer decision).
 118.  **"Add under <heading>".** _Decided 2026-12-16:_ a plus on every heading named "Add under

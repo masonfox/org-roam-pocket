@@ -181,6 +181,14 @@ Built as planned. Deviations and technical calls:
   edits). No server change. A remote change that arrives while the field is open is mapped
   around it as in the editor. Save closes the field unless there is a conflict; Cancel discards
   the field's changes and its draft (refused, and the field stays, while a save is in flight).
+  Round 1 of the review: the field commits only on Save (`useSaveFlow`'s `manual` option: no idle
+  save, nothing sent on leaving, on `online` or on a storage failure; the draft is kept on the
+  device), so Cancel never leaves an idle-saved edit behind. A Save that ends Not synced, or a
+  conflict once closed, closes the field as `kept`: the Query cache keeps the server's text and
+  rev, Today shows "“<heading>” has unsaved changes on this device…" (or the conflict notice),
+  and every pencil and plus of the day waits. Each opening of the field is a session; a late
+  close of an earlier session (a Save still out while you stepped to another day) never closes
+  the open one.
   On load, a draft of the day that changes exactly one section (`editedSection`) reopens that
   section's field with "Unsaved changes from this device."; any other draft (several sections, or
   a conflict) shows a notice pointing to the note view, and the pencils wait, so neither surface

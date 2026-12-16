@@ -175,6 +175,12 @@ export interface SaveControllerOptions extends SaveFlowDeps {
   device?: string;
   idleMs?: number;
   draftIntervalMs?: number;
+  /**
+   * Commits only on `saveNow` (the section field on Today, batch 9 round 1):
+   * typing keeps the draft on this device, and no idle save, leave, `online`
+   * or storage failure sends anything, so Cancel discards what was typed.
+   */
+  manual?: boolean;
 }
 
 const INITIAL: SaveFlowState = {
@@ -191,6 +197,7 @@ export class SaveController {
   private readonly storage: DraftStorage | null;
   private readonly device: string;
   private readonly idleMs: number;
+  private readonly manual: boolean;
   private readonly writer: DraftWriter;
 
   /** The commit and text the next save is based on. */
@@ -243,6 +250,7 @@ export class SaveController {
     this.storage = opts.storage === undefined ? defaultStorage() : opts.storage;
     this.device = opts.device ?? currentDevice();
     this.idleMs = opts.idleMs ?? IDLE_SAVE_MS;
+    this.manual = opts.manual ?? false;
     this.base = { rev: opts.note.rev, text: opts.note.text };
     this.savedText = opts.note.text;
     this.writer = createDraftWriter({
@@ -319,7 +327,7 @@ export class SaveController {
     // unless that save has just failed with nothing typed since (C18).
     // Not from `flushDraft` (unmount cleanup, StrictMode replay): the
     // deferred `leave` decides whether to send (V6).
-    if (this.quietFlush || this.inFlight || this.state.conflictId !== null) return;
+    if (this.manual || this.quietFlush || this.inFlight || this.state.conflictId !== null) return;
     if (this.failedAt === this.edits) return;
     this.set({ status: { kind: 'not-synced' }, message: STORAGE_MESSAGE });
     void this.save();
@@ -337,6 +345,7 @@ export class SaveController {
     this.restoredIdle = false;
     this.writer.schedule(this.buildDraft);
     this.clearIdle();
+    if (this.manual) return;
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       void this.save();
@@ -362,7 +371,7 @@ export class SaveController {
     this.flushDraft();
     const untouched = this.restoredIdle && !this.restoredPending;
     const justFailed = this.failedAt === this.edits;
-    if (untouched || justFailed || this.state.conflictId !== null || !this.dirty) {
+    if (this.manual || untouched || justFailed || this.state.conflictId !== null || !this.dirty) {
       return this.inFlight ?? Promise.resolve();
     }
     const body = JSON.stringify({
@@ -391,7 +400,7 @@ export class SaveController {
 
   /** Back online: retry a save that did not get through. */
   onOnline(): void {
-    if (this.restoredIdle || this.state.conflictId !== null || !this.dirty) return;
+    if (this.manual || this.restoredIdle || this.state.conflictId !== null || !this.dirty) return;
     void this.save();
   }
 
@@ -680,6 +689,8 @@ export interface UseSaveFlowOptions extends SaveFlowDeps {
   now?: () => number;
   storage?: DraftStorage | null;
   device?: string;
+  /** See `SaveControllerOptions.manual`. */
+  manual?: boolean;
 }
 
 export interface SaveFlow extends SaveFlowState {
@@ -698,7 +709,7 @@ export interface SaveFlow extends SaveFlowState {
  * `pagehide` (leave), `online` (retry), and leaves on unmount.
  */
 export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
-  const { note, now, storage, device, api, getText, applyRemote, onStatus } = opts;
+  const { note, now, storage, device, manual, api, getText, applyRemote, onStatus } = opts;
   const controller = useMemo(
     () =>
       new SaveController({
@@ -710,6 +721,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
         ...(now ? { now } : {}),
         ...(storage === undefined ? {} : { storage }),
         ...(device ? { device } : {}),
+        ...(manual ? { manual } : {}),
       }),
     // A new controller per note; the callbacks are kept current below.
     // eslint-disable-next-line react-hooks/exhaustive-deps

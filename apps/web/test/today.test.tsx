@@ -36,11 +36,14 @@ import {
   subtopicLabel,
   TODAY_OFFLINE,
   DAY_DRAFT_ELSEWHERE,
+  DAY_DRAFT_CONFLICT,
+  sectionUnsaved,
   finishAddingFirst,
   finishEditingFirst,
 } from '../src/journal/TodayScreen';
 import { useJournalWrite } from '../src/journal/useJournalWrite';
 import { writeDraft } from '../src/editor/drafts';
+import { IDLE_SAVE_MS } from '../src/editor/useSaveFlow';
 import { CONFLICT_PLACEHOLDER } from '../src/editor/EditorScreen';
 import { markOpenedEntry } from '../src/shell/history';
 import {
@@ -709,16 +712,45 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     expect(window.localStorage.getItem('orp-draft:2026-12-14')).toBeNull();
   });
 
+  it('Cancel after typing and a pause longer than the old idle save: nothing committed, Today shows the original (round 1)', async () => {
+    const original = blob('journal/2026-12-14.org') as string;
+    const s = savesOf();
+    await openApp('#/today/2026-12-14', s.api);
+    const user = userEvent.setup();
+    const tip = await head();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Kitchen”' }));
+    typeAtEnd(await sectionView('Kitchen'), '\nTyped, then cancelled.');
+    // Longer than the editor's idle save: the section field never commits on idle.
+    await act(() => new Promise((resolve) => setTimeout(resolve, IDLE_SAVE_MS + 500)));
+    await s.saved();
+    await fx.settled();
+    expect(window.localStorage.getItem('orp-draft:2026-12-14')).toContain('Typed, then cancelled.');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await s.saved();
+    await fx.settled();
+    expect(await head()).toBe(tip);
+    expect(blob('journal/2026-12-14.org')).toBe(original);
+    expect(window.localStorage.getItem('orp-draft:2026-12-14')).toBeNull();
+    expect(screen.queryByText(/Typed, then cancelled\./u)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Kitchen' })).toBeTruthy();
+  }, 30_000);
+
   it('edit, save: one commit, only the section changed, and the view shows the saved text', async () => {
     const before = blob(DAY15) as string;
     const s = savesOf();
     await openApp('#/today/2026-12-15', s.api);
     const user = userEvent.setup();
+    const tip = await head();
     await user.click(await screen.findByRole('button', { name: 'Edit “Market”' }));
     const view = await sectionView('Market');
     typeAtEnd(view, '\nAnd seed potatoes.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await s.saved();
+    // Exactly one commit on the tip captured before editing, changing only this file.
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', fx.remote.bare, ...args], { encoding: 'utf8' }).trim();
+    expect(git('rev-parse', 'main^')).toBe(tip);
+    expect(git('diff', '--name-only', tip, 'main')).toBe(DAY15);
     const after = blob(DAY15);
     expect(after).toBe(
       before.replace(
@@ -744,6 +776,12 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit “Call with Pat”' }));
     const view = await sectionView('Call with Pat');
+    // Meanwhile (the field open, nothing typed yet) Emacs rewrites the same line.
+    const current = blob(DAY15) as string;
+    await fx.remote.emacs.commit(
+      DAY15,
+      current.replace('worm bin plan.', 'worm bin plan, from Emacs.'),
+    );
     const text = view.state.doc.toString();
     act(() => {
       const at = text.indexOf('worm bin plan.');
@@ -751,12 +789,6 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
         changes: { from: at, to: at + 'worm bin plan.'.length, insert: 'worm bin plan, typed.' },
       });
     });
-    // Meanwhile Emacs rewrites the same line.
-    const current = blob(DAY15) as string;
-    await fx.remote.emacs.commit(
-      DAY15,
-      current.replace('worm bin plan.', 'worm bin plan, from Emacs.'),
-    );
     const before = await head();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await s.saved();
@@ -765,6 +797,41 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     const draft = JSON.parse(window.localStorage.getItem('orp-draft:2026-12-15') ?? 'null');
     expect(draft?.conflictId).toBeTruthy();
     expect(draft?.text).toContain('worm bin plan, typed.');
+    // Close, Today kept mounted: the draft and its conflict stay, every pencil
+    // and plus of the day waits, and Today points to the note view (round 1).
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText(DAY_DRAFT_CONFLICT)).toBeTruthy();
+    for (const name of ['Edit “Market”', 'Edit “Call with Pat”', 'Add under Market']) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
+    await fx.settled();
+    expect(screen.queryByText(/worm bin plan, typed\./u)).toBeNull();
+    const kept = JSON.parse(window.localStorage.getItem('orp-draft:2026-12-15') ?? 'null');
+    expect({ ...kept, updatedAt: 0 }).toEqual({ ...draft, updatedAt: 0 });
+    expect(await head()).toBe(before);
+  });
+
+  it('a failed Save keeps the draft: Today kept mounted, every pencil and plus waits (round 1)', async () => {
+    const before = blob('journal/2026-11-21.org') as string;
+    const failing = savesOf(fx.api, true);
+    await openApp('#/today/2026-11-21', failing.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Shed”' }));
+    typeAtEnd(await sectionView('Shed'), '\nAnd the gutter.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await failing.saved();
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit “Shed”' })).toBeNull());
+    await fx.settled();
+    for (const name of ['Edit “Seed trays”', 'Edit “Shed”', 'Add under Seed trays']) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
+    expect(screen.getByText(sectionUnsaved('Shed'))).toBeTruthy();
+    // The view shows the server's text, the draft keeps the typing.
+    expect(screen.queryByText(/And the gutter\./u)).toBeNull();
+    const draft = JSON.parse(window.localStorage.getItem('orp-draft:2026-11-21') ?? 'null');
+    expect(draft?.text).toContain('And the gutter.');
+    expect(draft?.notSynced).toBe(true);
+    expect(blob('journal/2026-11-21.org')).toBe(before);
   });
 
   it('a section draft survives a reload: the field opens again with it', async () => {
@@ -822,7 +889,7 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
       'Talked at length through',
     );
     cleanup();
-    // Leaving sends the restored draft, as the editor does; wait for that, then start clean.
+    // Leaving keeps the restored draft on this device (nothing sent); start clean.
     await fx.settled();
     window.localStorage.clear();
     const now15 = await fx.api.getNote('2026-12-15');
