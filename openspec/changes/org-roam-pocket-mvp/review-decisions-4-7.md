@@ -177,8 +177,9 @@ button with text selected opens the picker with the selected text as its query (
 spaces), and the pick replaces the selection with `[[id:<ID>][<selected text>]]` (the selection
 read as `org-link-display-format` reads it: a link inside it becomes its description; brackets
 escaped as `org-link-make-string` does). An alias match also uses the selected text, as Emacs.
-One deviation: a selection of only whitespace is kept and the link (with the title) goes after
-it, where Emacs would delete it and write a link without description. Insertion is now all or
+A selection whose description is blank (only whitespace, or a selected link with a blank
+description such as `[[id:old][ ]]`) is replaced by `[[id:<ID>]]` without a description, as
+Emacs does (`org-link-make-string` leaves out a blank description). Insertion is now all or
 nothing: if the ID lock would keep only part of it (a selection reaching into locked lines),
 nothing changes.
 
@@ -278,8 +279,7 @@ lines and no duplicate MOC entries).
 4. 51: the suggested order (parent, recent, linked, yesterday).
 5. 53: applied in the shared search, so Find's Journal chip and All match date text too; only ISO
    dates with a full year, `today` and `yesterday`.
-6. 54: Emacs starts the search from the region, so the picker does too; a whitespace-only
-   selection is kept (see above).
+6. 54: Emacs starts the search from the region, so the picker does too.
 7. 55: the toast also covers a selection reaching into locked lines and heading ID lines.
 8. 56: "a result's title" means the title of any result under the current chip (aliases do not
    count).

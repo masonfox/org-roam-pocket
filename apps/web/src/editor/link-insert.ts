@@ -104,10 +104,9 @@ function validTrigger(state: EditorState, trigger: LinkTrigger): boolean {
 }
 
 /**
- * The selected text as a link description (Emacs: `org-link-display-format`
- * of the region), or null when nothing is selected or the selection holds only
- * whitespace (then the note's title is used, as with no selection). Line
- * breaks become one space, so it is also the picker's starting query.
+ * The selected text as the picker's starting query (Emacs: the region read by
+ * `org-link-display-format` is `org-roam-node-read`'s initial input), line
+ * breaks as one space; null when nothing is selected or the text is blank.
  */
 export function selectionDescription(state: EditorState): string | null {
   const { from, to } = state.selection.main;
@@ -119,9 +118,12 @@ export function selectionDescription(state: EditorState): string | null {
 /**
  * The transaction that inserts the link. With a valid trigger it replaces the
  * typed `[[` and query (spec "Picker opened by double brackets"). Otherwise,
- * with text selected, it replaces the selection and the selected text is the
- * description (review decision 54); with no selection it inserts at the
- * cursor. The cursor ends after the link.
+ * with text selected, it replaces the selection and the selected text, read
+ * by `org-link-display-format`, is the description (review decision 54); as
+ * in Emacs (`org-link-make-string`), a description that is blank (a
+ * whitespace selection, or a selected link whose description is blank) is
+ * left out: `[[id:<ID>]]`. With no selection it inserts at the cursor. The
+ * cursor ends after the link.
  */
 export function linkInsertion(
   state: EditorState,
@@ -135,9 +137,7 @@ export function linkInsertion(
     ({ from, to } = trigger);
   } else {
     ({ from, to } = state.selection.main);
-    // An all-whitespace selection is kept; the link goes after it.
-    if (selectionDescription(state) === null) from = to;
-    else description = linkDisplayFormat(state.doc.sliceString(from, to));
+    if (from < to) description = linkDisplayFormat(state.doc.sliceString(from, to));
   }
   const insert = orgIdLink({ id: target.id, description });
   return {

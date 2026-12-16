@@ -191,12 +191,19 @@ describe('link insertion (task 7.2)', () => {
     w.dispatch({ selection: EditorSelection.range(0, two.indexOf('\r\n', 12)) });
     insertLink(w, { id: 'n-2', description: 'Title' });
     expect(w.state.doc.toString()).toBe('[[id:n-2][First part second part]]\r\n');
-    // Only whitespace selected: kept, the link (with the title) goes after it.
+    // Only whitespace selected: replaced, as in Emacs, by a link without a
+    // description (org-link-make-string leaves out a blank one).
     const ws = mount('a   b\n', 0);
     ws.dispatch({ selection: EditorSelection.range(1, 4) });
     expect(selectionDescription(ws.state)).toBeNull();
     insertLink(ws, { id: 'n-3', description: 'Title' });
-    expect(ws.state.doc.toString()).toBe('a   [[id:n-3][Title]]b\n');
+    expect(ws.state.doc.toString()).toBe('a[[id:n-3]]b\n');
+    // A selected link whose description is blank: replaced the same way.
+    const blank = 'See [[id:old][ ]] now.\n';
+    const bl = mount(blank, 0);
+    bl.dispatch({ selection: EditorSelection.range(4, blank.indexOf(' now')) });
+    insertLink(bl, { id: 'n-4', description: 'New' });
+    expect(bl.state.doc.toString()).toBe('See [[id:n-4]] now.\n');
   });
 
   it('decision 54: a selection that reaches into the locked ID lines inserts nothing (all or nothing)', () => {
