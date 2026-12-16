@@ -398,6 +398,13 @@ const RESTART_PLANTS: [
       await git(appDir, ['config', '--local', '--add', 'remote.origin.url', fixture]);
     },
   ],
+  [
+    // On POSIX a sibling path ending in LF is another repository (review round 10).
+    'the fixture url followed by a line feed (review round 10)',
+    async (appDir, fixture) => {
+      await git(appDir, ['config', '--local', 'remote.origin.url', `${fixture}\n`]);
+    },
+  ],
 ];
 for (const [name, plant] of RESTART_PLANTS)
   it(`the restart re-runs the confinement checks first: ${name} keeps the API down`, async () => {

@@ -221,8 +221,16 @@ async function originUrls(appDir: string, push: boolean): Promise<string[]> {
   const r = await runGit(['remote', 'get-url', ...(push ? ['--push'] : []), '--all', 'origin'], {
     cwd: appDir,
   });
-  if (r.code !== 0) throw new Error('confinement: the urls of origin cannot be read');
-  return r.stdout.split(/\r?\n/).filter(Boolean);
+  if (r.code !== 0 || !r.stdout.endsWith('\n')) {
+    throw new Error('confinement: the urls of origin cannot be read');
+  }
+  // Exactly one terminator per record; a url holding CR or LF, or a blank
+  // one, is never trimmed into another (review round 10).
+  const urls = r.stdout.split('\n').slice(0, -1);
+  if (urls.some((u) => u === '' || u.includes('\r'))) {
+    throw new Error('confinement: an origin url is blank or holds a line break');
+  }
+  return urls;
 }
 
 /**
