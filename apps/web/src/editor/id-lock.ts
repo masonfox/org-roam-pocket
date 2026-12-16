@@ -218,8 +218,35 @@ function drawersFromLines(lines: readonly OrgLine[]): LockedDrawer[] {
   return out;
 }
 
+/**
+ * The drawers of each document already scanned. A `Text` never changes, so
+ * its drawers are found once: the start document of an edit was scanned when
+ * it became the editor's document (its decorations), and the document an edit
+ * produces is scanned by the lock and reused by the decorations and the next
+ * edit. A plain keystroke so scans the note once.
+ */
+const scanned = new WeakMap<Text, LockedDrawer[]>();
+let scans = 0;
+
+/** How many full document scans the lock has made (tests count them per edit). */
+export function idLockScanCount(): number {
+  return scans;
+}
+
 function drawersOf(doc: Text): LockedDrawer[] {
-  return drawersFromLines([...orgLines(textLines(doc), doc.length)]);
+  let drawers = scanned.get(doc);
+  if (!drawers) {
+    scans += 1;
+    drawers = drawersFromLines([...orgLines(textLines(doc), doc.length)]);
+    scanned.set(doc, drawers);
+  }
+  return drawers;
+}
+
+/** Whether two change sets are the same changes. */
+function sameChanges(a: ChangeSet, b: ChangeSet): boolean {
+  if (a.length !== b.length || a.newLength !== b.newLength) return false;
+  return JSON.stringify(a.toJSON()) === JSON.stringify(b.toJSON());
 }
 
 function lockedLinesOf(doc: Text): Locked[] {
@@ -363,8 +390,11 @@ const lockFilter = EditorState.changeFilter.of((tr) => {
   for (;;) {
     const ranges = flatRanges(blocks);
     const kept = filterChanges(tr.changes, ranges);
-    const after = kept.apply(start);
-    if (sameLock(start, drawers, kept, after)) return ranges;
+    // Nothing protected was touched: check the transaction's own document, so
+    // the scan is cached for the state CodeMirror builds from it.
+    const untouched = sameChanges(kept, tr.changes);
+    const after = untouched ? tr.newDoc : kept.apply(start);
+    if (sameLock(start, drawers, kept, after)) return untouched ? true : ranges;
     let retry = false;
     blocks.forEach((block, i) => {
       if (extended[i] || block[0] === 0) return;

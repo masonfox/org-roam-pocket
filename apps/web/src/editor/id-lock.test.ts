@@ -14,6 +14,7 @@ import {
   fileIdLockRangesOf,
   idLock,
   idLockRanges,
+  idLockScanCount,
   pasteBelowDrawer,
 } from './id-lock';
 
@@ -208,6 +209,41 @@ describe('fileIdLockRanges', () => {
     const doc = `# comment\n\n${DRAWER}`;
     expect(fileIdLockRanges(doc).map((l) => l.kind)).toEqual(['properties', 'id', 'end']);
     expect(fileIdLockRanges(`Prose first\n${DRAWER}`)).toEqual([]);
+  });
+});
+
+describe('scans per edit', () => {
+  const stateOf = (doc: string) =>
+    EditorState.create({ doc, extensions: [EditorState.lineSeparator.of('\n'), idLock()] });
+  /** Full document scans made by one edit, its new state (and its decorations) included. */
+  function scansFor(state: EditorState, from: number, to: number, insert: string) {
+    const before = idLockScanCount();
+    const next = state.update({ changes: { from, to, insert }, userEvent: 'input.type' }).state;
+    return { scans: idLockScanCount() - before, next };
+  }
+
+  it('a keystroke scans the note at most once (the start document is cached)', () => {
+    let state = stateOf(DOC);
+    const alias = DOC.indexOf('Sample alias');
+    // From the end backwards, so each offset into DOC still holds.
+    const edits: [number, number, string][] = [
+      [DOC.length, DOC.length, 'x'], // at the end
+      [DOC.indexOf('Heading body.'), DOC.indexOf('Heading body.') + 1, ''], // a deletion
+      [DOC.indexOf('* Heading') + 2, DOC.indexOf('* Heading') + 9, 'Renamed'], // a heading title
+      [DRAWER.length, DRAWER.length, 'x'], // right below the file drawer
+      [alias, alias, 'x'], // in an editable property
+    ];
+    for (const [from, to, insert] of edits) {
+      const { scans, next } = scansFor(state, from, to, insert);
+      expect(scans).toBe(1);
+      expect(next.doc.length).toBe(state.doc.length + insert.length - (to - from));
+      state = next;
+    }
+    // A refused keystroke (in the ID value) leaves the document as it was.
+    const value = state.doc.toString().indexOf('cccccccc');
+    const { scans, next } = scansFor(state, value + 2, value + 2, 'x');
+    expect(next.doc).toBe(state.doc);
+    expect(scans).toBeLessThanOrEqual(2);
   });
 });
 
