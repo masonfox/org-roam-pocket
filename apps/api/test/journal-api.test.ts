@@ -360,7 +360,12 @@ describe('POST /api/journal: refusals', () => {
       },
       {
         date: '2026-12-13',
-        under: { ordinal: 0, line: '* Sample topic', baseRev: before, text: 'Subtopic\n#+title: x' },
+        under: {
+          ordinal: 0,
+          line: '* Sample topic',
+          baseRev: before,
+          text: 'Subtopic\n#+title: x',
+        },
       },
     ];
     for (const payload of bad) {
