@@ -1057,8 +1057,10 @@ function isMocEntryItem(it: ListItem): boolean {
  * The entries of a MOC's `* Notes` heading (read-view spec, "MOC read view"):
  * every list item directly under the first level-1 `Notes` heading, before
  * any sub-heading and across all its lists, whose text starts with an `id:`
- * link. Duplicates are kept. `lists` says, per list with at least one entry,
- * which items are entries, so the caller can keep every other item in the body.
+ * link. A note listed more than once is one entry, at its first place (review
+ * decision 3, 2026-12-15); a later duplicate item is still an entry item, so it
+ * leaves the body too. `lists` says, per list with at least one entry, which
+ * items are entries, so the caller can keep every other item in the body.
  */
 export function mocEntries(
   doc: OrgDoc,
@@ -1070,6 +1072,7 @@ export function mocEntries(
   if (idx < 0) return { heading: null, entries: [], lists: [] };
   const entries: MocEntry[] = [];
   const lists: MocList[] = [];
+  const seen = new Set<string>();
   for (let i = idx + 1; i < doc.blocks.length; i++) {
     const b = doc.blocks[i] as Block;
     if (b.t === 'heading') break;
@@ -1079,6 +1082,8 @@ export function mocEntries(
       if (!isMocEntryItem(it)) return;
       entryItems.push(n);
       const link = it.c[0] as Extract<Inline, { t: 'link' }>;
+      if (seen.has(link.target)) return;
+      seen.add(link.target);
       entries.push({
         id: link.target,
         label: link.desc ? inlineText(link.desc) : link.target,

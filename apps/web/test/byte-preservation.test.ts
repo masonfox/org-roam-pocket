@@ -12,7 +12,10 @@
  * returns the source bytes, and that saving one typed character commits the
  * source with that character spliced in. Batch 7: a link inserted from the
  * picker (at the cursor, and replacing a typed `[[` and query) changes only
- * the bytes of the link.
+ * the bytes of the link. Review decisions 4–7: a link replacing a selection
+ * (decision 54) changes only the selected bytes, and select all then paste
+ * (decision 35) leaves exactly the file drawer's locked lines, byte for byte,
+ * with the pasted text below them.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,8 +24,9 @@ import { basename, join, relative } from 'node:path';
 import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fileIdLockRanges } from '../src/editor/id-lock';
-import { insertLink } from '../src/editor/link-insert';
+import { linkDisplayFormat } from '@org-roam-pocket/org';
+import { fileIdLockRanges, idLockRanges } from '../src/editor/id-lock';
+import { insertLink, orgIdLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
 import { EditorState } from '@codemirror/state';
 import { EDGE_NOTES, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
@@ -93,7 +97,10 @@ function target(text: string): { index: number; pos: number } | null {
     const l = ls[i]!;
     const body = l.endsWith('\r') ? l.slice(0, -1) : l;
     const end = from + body.length;
-    const inLock = drawer !== null && from >= drawer.from && from < drawer.to;
+    const inLock =
+      (drawer !== null && from >= drawer.from && from < drawer.to) ||
+      // A heading drawer's locked lines (decision 22).
+      idLockRanges(text).some((r) => from >= r.from && from < r.to);
     if (body.trim() !== '' && !inLock) return { index: i, pos: end };
     from += l.length + 1;
   }
@@ -262,6 +269,50 @@ describe('byte preservation (6.5)', () => {
           const trigger = { from: t.pos, to: t.pos + 5 };
           insertLink(view, { id: '2026-12-09', description: 'December, 09 2026 (Wed)' }, trigger);
           expect(docOf(view)).toBe(want);
+        });
+      });
+
+      it(`${name} (${v.name}): a link replacing a selection (decision 54) changes only the selected bytes`, () => {
+        const text = v.make(readFileSync(file, 'utf8'));
+        const t = target(text);
+        if (!t) return;
+        // The last word of the target line, selected.
+        const lineStart = text.lastIndexOf('\n', t.pos - 1) + 1;
+        const body = text.slice(lineStart, t.pos).trimEnd();
+        const from = lineStart + body.search(/\S+$/u);
+        const to = lineStart + body.length;
+        const selected = text.slice(from, to);
+        const link = orgIdLink({ id: '2026-12-09', description: linkDisplayFormat(selected) });
+        withView(text, from, (view) => {
+          view.dispatch({ selection: { anchor: from, head: to } });
+          expect(
+            insertLink(view, { id: '2026-12-09', description: 'December, 09 2026 (Wed)' }),
+          ).toBe(true);
+          expect(docOf(view)).toBe(text.slice(0, from) + link + text.slice(to));
+        });
+      });
+
+      it(`${name} (${v.name}): select all then paste (decision 35) keeps the locked lines byte for byte, text below`, () => {
+        const text = v.make(readFileSync(file, 'utf8'));
+        const pasted = 'Pasted text.\nSecond line.';
+        const locked = fileIdLockRanges(text);
+        withView(text, 0, (view) => {
+          view.dispatch({ selection: { anchor: 0, head: text.length } });
+          const e = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(e, 'clipboardData', {
+            value: { getData: (type: string) => (type === 'text/plain' ? pasted : '') },
+          });
+          view.contentDOM.dispatchEvent(e);
+          if (locked.length === 0) {
+            // No file drawer: the ordinary paste replaces everything.
+            expect(docOf(view)).toBe(pasted);
+            return;
+          }
+          const kept = locked.map((r) => text.slice(r.from, r.to)).join('');
+          const brk =
+            /(\r\n|\r|\n)$/u.exec(text.slice(locked[0]!.from, locked[0]!.to))?.[1] ?? '\n';
+          const sep = /[\r\n]$/u.test(kept) ? '' : brk;
+          expect(docOf(view)).toBe(kept + sep + pasted);
         });
       });
 

@@ -416,6 +416,8 @@ temp root).
 
 ## Anticipated open items (product questions, not decided here)
 
+_Decided 2026-12-15: see `review-decisions-4-7.md` (review questions 17 to 48)._
+
 1. **H+ / H− on a non-heading line** turn it into a heading one level below its section; could
    instead do nothing.
 2. **New sibling heading** goes after the current heading's subtree (keeps children with their
@@ -481,6 +483,7 @@ Deviations and decisions taken while building (none changes a spec requirement):
 10. `useSaveFlow` exposes `current()` (the state now, not the rendered one) for Done.
 
 New open items (product questions, also in `docs/review-batches-4-6.md` as questions 34 to 44):
+_Decided 2026-12-15: see `review-decisions-4-7.md`._
 Enter / partial edits inside the file drawer refused; select-all-then-paste drops the paste; an
 empty `:ID:` locks once filled; `-` on a heading line, numbered and checkbox items; indentation
 replaced by stars on H+/H−; `#+filetags:` placement without `#+title:`; TODO on a bare `*` and

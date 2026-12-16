@@ -219,18 +219,17 @@ describe('read view against the API: edge-notes fixtures (person, MOC, note)', (
     expect(day.textContent).toContain('Lunch with Sample Person about Sample Topic (MOC).');
   });
 
-  it('MOC: entries as written (a duplicate entry is kept), trailing text as detail', async () => {
+  it('MOC: entries as written, a note listed twice shown once (decision 3), trailing text as detail', async () => {
     await openNote(fx, 'Sample Topic (MOC)');
     const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
-    expect(within(moc).getByRole('heading').textContent).toMatch(/· , 3$/u);
+    expect(within(moc).getByRole('heading').textContent).toMatch(/· , 2$/u);
     const rows = within(moc)
       .getAllByRole('button')
       .filter((b) => !/Add a note/u.test(b.textContent ?? ''));
-    expect(rows.map((r) => r.textContent)).toEqual([
-      'NoteSample Idea',
-      'PersonSample Person',
-      'NoteSample Idea(listed twice on purpose)',
-    ]);
+    expect(rows.map((r) => r.textContent)).toEqual(['NoteSample Idea', 'PersonSample Person']);
+    // The file still lists it twice: Read changes nothing in it.
+    const body = document.querySelector('[data-note-body]') as HTMLElement;
+    expect(body.textContent).not.toContain('listed twice on purpose');
   });
 
   it('note: "Note · in <MOC>" from #+parent; source blocks shown verbatim', async () => {

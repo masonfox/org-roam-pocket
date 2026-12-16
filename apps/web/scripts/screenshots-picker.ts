@@ -125,13 +125,14 @@ const STATES: State[] = [
     slug: 'empty',
     task: '7.1',
     shows:
-      'empty query: "Recent and related" (two notes opened before, the parent MOC, linked notes, yesterday\'s journal day), type chips',
+      'empty query: "Recent and related" (the parent MOC first, two notes opened before, linked notes, yesterday\'s journal day last; decision 51), type chips',
     run: async () => undefined,
   },
   {
     slug: 'alias',
     task: '7.1',
-    shows: 'query `Pat S.` matching only an alias: the title with `alias: Pat S.` beneath',
+    shows:
+      'query `Pat S.` matching only an alias: the title with `aka Pat S.` beneath (decision 59), and `Create note “Pat S.”` below the results (decision 56)',
     run: async (page) => {
       await field(page).fill('Pat S.');
     },

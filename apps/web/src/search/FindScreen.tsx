@@ -147,7 +147,8 @@ export function FindScreen({
   // Full text with a query neither shows title results nor counts them: skip the ranking.
   const needsTitles = mode === 'titles' || q === '';
   const titles = useMemo(
-    () => (nodes && needsTitles ? titleSearch(nodes, q, filter) : null),
+    // `now`: `today` / `yesterday` find journal days (review decision 53).
+    () => (nodes && needsTitles ? titleSearch(nodes, q, filter, { now: new Date() }) : null),
     [nodes, needsTitles, q, filter],
   );
   const textOn = mode === 'text' && online && q !== '';

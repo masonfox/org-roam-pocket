@@ -14,18 +14,26 @@ The system SHALL present the picker as a bottom sheet on phones (with a grab han
 - **THEN** the sheet opens with focus in the search field and the editor selection preserved
 
 ### Requirement: Default results
-The system SHALL show, before any query, a "Recent and related" list made of recently opened notes, the current note's parent MOC and notes it already links to, and yesterday's journal entry.
+The system SHALL show, before any query, a "Recent and related" list made of recently opened notes, the current note's parent MOC and notes it already links to, and yesterday's journal entry. The parent MOC and yesterday's journal entry SHALL always be listed when they exist (reserved places); recently opened notes, then linked notes, fill the remaining places. The order SHALL be: parent MOC, recently opened (newest first), linked (in text order), yesterday's journal entry. The note being edited is never listed.
 
 #### Scenario: Empty query
 - **WHEN** the sheet opens with no query
 - **THEN** the list is headed "Recent and related" and shows at most 12 rows, each with a type label and title
 
+#### Scenario: Reserved places
+- **WHEN** the note has a parent MOC, yesterday's journal entry exists, and more than 12 notes were opened recently
+- **THEN** the list starts with the parent MOC, ends with yesterday's journal entry, and the 10 rows between are the most recently opened notes
+
 ### Requirement: Fuzzy search
-The system SHALL filter results as the user types by fuzzy match over titles and aliases, ranking exact and prefix matches first, and SHALL show the alias that matched.
+The system SHALL filter results as the user types by fuzzy match over titles and aliases, ranking exact and prefix matches first, and SHALL show the alias that matched. Typed results SHALL leave out the note being edited; heading nodes (including headings of the note being edited) stay.
 
 #### Scenario: Match through an alias
 - **WHEN** the query matches only a note's alias
-- **THEN** the row shows the note title with `alias: <alias>` beneath it
+- **THEN** the row shows the note title with `aka <alias>` beneath it (the same wording as search)
+
+#### Scenario: The note being edited is not offered
+- **WHEN** the query matches the title of the note being edited and the title of one of its headings that has its own ID
+- **THEN** the heading is listed and the note itself is not
 
 ### Requirement: Type filters
 The system SHALL offer the chips All, People, MOCs, Notes, Books and Journal, narrowing results to that note type.
@@ -34,8 +42,12 @@ The system SHALL offer the chips All, People, MOCs, Notes, Books and Journal, na
 - **WHEN** the user selects MOCs
 - **THEN** only notes classified as moc are listed
 
+#### Scenario: Journal days by date text
+- **WHEN** the query is an ISO date `YYYY-MM-DD`, a prefix of one with the full year (such as `2026-12`), `today` or `yesterday`
+- **THEN** the journal days whose date matches (device-local for `today` and `yesterday`) are listed, under All and under the Journal chip
+
 ### Requirement: Insert a link
-The system SHALL insert `[[id:<ID>][<description>]]` at the cursor, where the description is the note's title, or the matched alias when the match was through an alias.
+The system SHALL insert `[[id:<ID>][<description>]]` at the cursor, where the description is the note's title, or the matched alias when the match was through an alias. When text is selected, the link SHALL replace the selection and the selected text SHALL be the description (as Emacs' `org-roam-node-insert` does), and the search SHALL start from the selected text. When the ID lock refuses the insertion, nothing SHALL be inserted and a toast SHALL say "Links can't go in the ID line".
 
 #### Scenario: Insert by title
 - **WHEN** the user picks a note titled `Sample Note`
@@ -44,6 +56,14 @@ The system SHALL insert `[[id:<ID>][<description>]]` at the cursor, where the de
 #### Scenario: Insert by alias
 - **WHEN** the user picks a result that matched alias `SN`
 - **THEN** the description is `SN`
+
+#### Scenario: Selection becomes the description
+- **WHEN** the words `the layout` are selected, the picker is opened and the note `Sample Note` is picked
+- **THEN** the search started from `the layout`, and `the layout` is replaced by `[[id:<ID of that note>][the layout]]`
+
+#### Scenario: Cursor in the ID line
+- **WHEN** the cursor is in a locked `:ID:` line and a note is picked
+- **THEN** the document is unchanged and the toast "Links can't go in the ID line" is shown
 
 #### Scenario: Picker opened by double brackets
 - **WHEN** the picker was opened by typing `[[` and a note is chosen
@@ -57,11 +77,19 @@ The system SHALL leave the document unchanged when the picker is dismissed.
 - **THEN** the typed `[[` remains as typed text
 
 ### Requirement: No match offers creation
-The system SHALL, when no note matches the query, offer "Create note “<query>”", which opens the template choice and inserts the link to the new note once created.
+The system SHALL, when no note matches the query, offer "Create note “<query>”", which opens the template choice and inserts the link to the new note once created. The system SHALL also offer it below the results when notes match, unless a result's title equals the query (ignoring case).
 
 #### Scenario: Create from the picker
 - **WHEN** the user taps the create action and completes note creation
 - **THEN** the editor contains an id link to the new note
+
+#### Scenario: Create below the results
+- **WHEN** the query `Soil` matches the note `Soil testing`
+- **THEN** the results are listed and "Create note “Soil”" is offered below them
+
+#### Scenario: Exact title, no create
+- **WHEN** a result's title equals the query, such as `soil testing` for `Soil testing`
+- **THEN** "Create note" is not offered
 
 #### Scenario: Offline creation
 - **WHEN** the device is offline

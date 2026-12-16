@@ -10,6 +10,7 @@
 import {
   FILTER_TYPES,
   indexFile,
+  localDayId,
   parseOrgDocument,
   titleSearch,
   type NoteType,
@@ -50,9 +51,7 @@ export interface RelatedInput {
 
 /** `YYYY-MM-DD` of the device-local day before `now` (a journal day's ID). */
 export function yesterdayId(now: Date): string {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return localDayId(now, -1);
 }
 
 /**
@@ -88,31 +87,40 @@ export function linksOfText(
 }
 
 /**
- * "Recent and related" (spec "Default results"), in the spec's order: notes
- * opened recently on this device (newest first), the note's parent MOC (its
- * `#+parent`), the notes it already links to (in text order), then yesterday's
- * journal day. Each note once, the edited note left out, unknown IDs skipped,
- * at most RECENT_RELATED_MAX rows. Only file nodes from Recent (as Find's
- * Recent); a linked heading node is listed as itself.
+ * "Recent and related" (spec "Default results", review decision 51 of
+ * 2026-12-15). The note's parent MOC (its `#+parent`) and yesterday's journal
+ * day have reserved places: they are always listed when they exist. The other
+ * places, up to RECENT_RELATED_MAX rows in all, go to notes opened recently on
+ * this device (newest first), then the notes the text already links to (in
+ * text order). Order: parent MOC first, then recent, then linked, then
+ * yesterday last. Each note once (a reserved note is not repeated as recent or
+ * linked), the edited note left out, unknown IDs skipped. Only file nodes from
+ * Recent (as Find's Recent); a linked heading node is listed as itself.
  */
 export function recentAndRelated(input: RelatedInput): PickerRow[] {
   const byId = new Map<string, IndexNode>();
   for (const n of input.nodes) if (!byId.has(n.id)) byId.set(n.id, n);
-  const rows: PickerRow[] = [];
   const seen = new Set<string>([input.noteId]);
-  const add = (id: string | null, reason: RelatedReason) => {
-    if (id === null || seen.has(id) || rows.length >= RECENT_RELATED_MAX) return;
+  const take = (id: string | null, reason: RelatedReason): PickerRow | null => {
+    if (id === null || seen.has(id)) return null;
     const node = byId.get(id);
-    if (!node) return;
+    if (!node) return null;
     seen.add(id);
-    rows.push({ node, reason });
+    return { node, reason };
   };
   const { parent, links } = linksOfText(input.text, input.file);
+  const parentRow = take(parent, 'parent');
+  const yesterdayRow = take(yesterdayId(input.now), 'yesterday');
+  const room = RECENT_RELATED_MAX - (parentRow ? 1 : 0) - (yesterdayRow ? 1 : 0);
+  const fill: PickerRow[] = [];
+  const add = (id: string, reason: RelatedReason) => {
+    if (fill.length >= room) return;
+    const row = take(id, reason);
+    if (row) fill.push(row);
+  };
   for (const v of input.viewed) add(v.id, 'recent');
-  add(parent, 'parent');
   for (const id of links) add(id, 'linked');
-  add(yesterdayId(input.now), 'yesterday');
-  return rows;
+  return [...(parentRow ? [parentRow] : []), ...fill, ...(yesterdayRow ? [yesterdayRow] : [])];
 }
 
 /** The types each chip keeps. */
@@ -120,22 +128,43 @@ export function chipType(filter: SearchFilter): NoteType | null {
   return filter === 'All' ? null : FILTER_TYPES[filter];
 }
 
+/** What the picker's search needs besides the query. */
+export interface PickerContext {
+  /** Device-local now: lets `today` and `yesterday` find journal days (review decision 53). */
+  now?: Date;
+}
+
+/** The nodes the picker searches: all but the edited note's own file node (review decision 57). */
+export function pickerNodes(nodes: readonly IndexNode[], noteId?: string): readonly IndexNode[] {
+  if (noteId === undefined) return nodes;
+  return nodes.filter((n) => !(n.id === noteId && n.level === 0));
+}
+
 /**
  * Rows for a typed query or a chip: the batch 5 title and alias search,
  * narrowed to the chip. An empty query with a chip other than All lists that
  * type A to Z (as Find does); with All it gives [] (the picker shows "Recent
- * and related").
+ * and related"). Journal days also match date text (`2026-12-10`, `2026-12`,
+ * `today`, `yesterday`). `nodes` should already leave out the edited note
+ * (`pickerNodes`). `exactTitle`: a row's title equals the query (case
+ * ignored), so "Create note" is not offered (review decision 56).
  */
 export function pickerResults(
   nodes: readonly IndexNode[],
   query: string,
   filter: SearchFilter,
-): { rows: PickerRow[]; allCount: number } {
-  const { results, counts } = titleSearch(nodes, query, filter);
+  context: PickerContext = {},
+): { rows: PickerRow[]; allCount: number; exactTitle: boolean } {
+  const { results, counts } = titleSearch(nodes, query, filter, {
+    ...(context.now ? { now: context.now } : {}),
+  });
+  const q = query.trim().toLowerCase();
+  const exactTitle = q !== '' && results.some((m) => m.node.title.trim().toLowerCase() === q);
   return {
     rows: results.map((m) =>
       m.alias !== undefined ? { node: m.node, alias: m.alias } : { node: m.node },
     ),
     allCount: counts.All,
+    exactTitle,
   };
 }

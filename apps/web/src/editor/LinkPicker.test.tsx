@@ -161,9 +161,10 @@ describe('link picker sheet (task 7.1)', () => {
   it('spec: Empty query: "Recent and related", each row with a type label and title', () => {
     open();
     expect(screen.getByRole('heading', { name: RECENT_AND_RELATED })).toBeTruthy();
+    // Decision 51: the parent MOC first, then recent, linked, yesterday last.
     expect(titlesOf()).toEqual([
-      'Robin Placeholder',
       'Kitchen Garden (MOC)',
+      'Robin Placeholder',
       'Soil testing',
       'Watering schedule',
       'December, 14 2026 (Mon)',
@@ -180,12 +181,13 @@ describe('link picker sheet (task 7.1)', () => {
     expect(titlesOf()[0]).toBe('Soil testing');
   });
 
-  it('spec: Match through an alias: title with "alias: <alias>" beneath', async () => {
+  it('spec: Match through an alias: title with "aka <alias>" beneath (decision 29/59)', async () => {
     const { field, onPick } = open();
     await userEvent.type(field, 'SN');
     const row = options()[0]!;
     expect(row.textContent).toContain('Sample Note');
-    expect(row.textContent).toContain('alias: SN');
+    expect(row.textContent).toContain('aka SN');
+    expect(row.textContent).not.toContain('alias:');
     await userEvent.click(row);
     expect(onPick).toHaveBeenCalledWith({ id: 'n-sample', description: 'SN' });
   });
@@ -214,6 +216,34 @@ describe('link picker sheet (task 7.1)', () => {
     expect(onPick).toHaveBeenCalledWith({
       id: '2026-12-09',
       description: 'December, 09 2026 (Wed)',
+    });
+  });
+
+  it('decision 57: typed results leave out the note being edited, not its headings', async () => {
+    const { field } = open({ noteId: 'n-edit' });
+    await userEvent.type(field, 'raised bed');
+    expect(titlesOf()).toEqual(['Raised bed sizes']);
+    expect(options()[0]!.textContent).toContain('in Raised bed notes');
+    // The Notes chip's A–Z list leaves it out too.
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    expect(titlesOf()).not.toContain('Raised bed notes');
+    expect(titlesOf()).toContain('Raised bed sizes');
+  });
+
+  it('decision 53: the Journal chip finds days by ISO date, a prefix of one, and yesterday', async () => {
+    const { field, onPick } = open({ now: NOW });
+    await userEvent.click(screen.getByRole('button', { name: 'Journal' }));
+    await userEvent.type(field, '2026-12');
+    expect(titlesOf()).toEqual(['December, 09 2026 (Wed)', 'December, 14 2026 (Mon)']);
+    await userEvent.clear(field);
+    await userEvent.type(field, 'yesterday');
+    expect(titlesOf()).toEqual(['December, 14 2026 (Mon)']);
+    // Picked by date text: the link is described by the day's title.
+    await userEvent.click(options()[0]!);
+    expect(onPick).toHaveBeenCalledWith({
+      id: '2026-12-14',
+      description: 'December, 14 2026 (Mon)',
     });
   });
 
@@ -526,6 +556,50 @@ describe('create from the picker (task 7.3)', () => {
     );
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(createNote).not.toHaveBeenCalled();
+  });
+
+  it('decision 56: "Create note" is offered below the results too', async () => {
+    const createNote = vi.fn<CreateNoteHandler>(() => Promise.resolve({ kind: 'cancelled' }));
+    const { field, onPick } = open({ createNote });
+    await userEvent.type(field, 'Soil');
+    expect(titlesOf()[0]).toBe('Soil testing');
+    expect(document.querySelector('[data-no-match]')).toBeNull();
+    const create = screen.getByRole('button', { name: 'Create note “Soil”' });
+    // Below the list of results.
+    const list = screen.getByRole('listbox');
+    expect(list.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Enter still picks the highlighted result, not the create row.
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onPick).toHaveBeenCalledWith({ id: 'n-soil', description: 'Soil testing' });
+    expect(createNote).not.toHaveBeenCalled();
+    await userEvent.click(create);
+    expect(createNote).toHaveBeenCalledWith('Soil');
+  });
+
+  it('decision 56: no create row when a result has exactly the query as its title (case ignored)', async () => {
+    const { field } = open();
+    await userEvent.type(field, 'soil TESTING');
+    expect(titlesOf()[0]).toBe('Soil testing');
+    expect(screen.queryByRole('button', { name: /^Create note/u })).toBeNull();
+    // An alias equal to the query does not count: SN is only an alias.
+    await userEvent.clear(field);
+    await userEvent.type(field, 'SN');
+    expect(screen.getByRole('button', { name: 'Create note “SN”' })).toBeTruthy();
+    // Empty query: Recent and related, no create row.
+    await userEvent.clear(field);
+    expect(screen.queryByRole('button', { name: /^Create note/u })).toBeNull();
+  });
+
+  it('decision 56: offline, the create row below the results is disabled with the same sentence', async () => {
+    setOnline(false);
+    const { field } = open();
+    await userEvent.type(field, 'Soil');
+    expect(options().length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Create note “Soil”' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(screen.getByText(CREATE_NEEDS_CONNECTION)).toBeTruthy();
   });
 
   it('with a chip, other types’ matches are pointed out', async () => {

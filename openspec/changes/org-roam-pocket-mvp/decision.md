@@ -127,6 +127,8 @@ Recorded with the batch 4 implementation (tasks 4.1 to 4.4, and Recent rows open
 
 ### Open items (product questions, not decided here)
 
+_Decided 2026-12-15: see `review-decisions-4-7.md` (review questions 1 to 7)._
+
 - Header date format and "linked from N" wording; whether the backlink count belongs in the header at all when the section shows it.
 - Duplicate MOC entries: show each (current) or once.
 - Whether other file properties (for example `ROAM_REFS`) should be shown; all property drawers are hidden now.

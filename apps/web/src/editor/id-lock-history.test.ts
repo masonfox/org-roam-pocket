@@ -5,7 +5,7 @@ import { isolateHistory, redo, undo } from '@codemirror/commands';
 import { Transaction } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
-import { REMOTE, fileIdLockRanges } from './id-lock';
+import { REMOTE, fileIdLockRanges, pasteBelowDrawer } from './id-lock';
 import { createEditorState } from './setup';
 
 /** Undo and redo must not change the file-level locked lines (history skips change filters). */
@@ -133,5 +133,44 @@ describe('ID lock and history', () => {
     edit(v, at, at, ' ', 'input.type');
     expect(key(v, 'z')).toBe(true);
     expect(text(v)).toBe(EMPTY);
+  });
+
+  it('decision 22: a heading ID filled in cannot be undone; a deleted ID heading comes back with undo', () => {
+    const doc = `${filled}* Heading\n:PROPERTIES:\n:ID:\n:END:\nHeading body.\n`;
+    const v = makeView(doc);
+    const at = doc.lastIndexOf(':ID:') + 4;
+    edit(v, at, at, ' heading-id-1');
+    const withId = doc.slice(0, at) + ' heading-id-1' + doc.slice(at);
+    expect(text(v)).toBe(withId);
+    // Undo would empty the heading's locked ID: refused, by key and natively.
+    expect(key(v, 'z')).toBe(true);
+    expect(nativeHistory(v, 'historyUndo')).toBe(true);
+    expect(text(v)).toBe(withId);
+    // Deleting the whole heading section (option B), then undo and redo.
+    const heading = withId.indexOf('* Heading');
+    edit(v, heading, withId.length, '', 'delete');
+    expect(text(v)).toBe(withId.slice(0, heading));
+    expect(key(v, 'z')).toBe(true);
+    expect(text(v)).toBe(withId);
+    expect(key(v, 'y')).toBe(true);
+    expect(text(v)).toBe(withId.slice(0, heading));
+  });
+
+  it('undo after select all then paste below a drawer that ended the file (LF and CRLF)', () => {
+    for (const nl of ['\n', '\r\n']) {
+      const doc = [':PROPERTIES:', ':ID: f', ':END:'].join(nl);
+      const v = makeView(doc);
+      v.dispatch({ selection: { anchor: 0, head: doc.length } });
+      const spec = pasteBelowDrawer(v.state, 'P');
+      expect(spec).not.toBeNull();
+      v.dispatch({ ...spec, annotations: isolateHistory.of('full') });
+      expect(text(v)).toBe(`${doc}${nl}P`);
+      expect(key(v, 'z')).toBe(true);
+      expect(text(v)).toBe(doc);
+      expect(key(v, 'y')).toBe(true);
+      expect(text(v)).toBe(`${doc}${nl}P`);
+      // An :END: that keeps a break it had stays as strict as before.
+      expect(fileIdLockRanges(text(v))).toHaveLength(3);
+    }
   });
 });

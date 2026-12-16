@@ -21,6 +21,7 @@ import {
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
 import type { SheetAnchor } from '../components/Sheet';
+import { Toast } from '../components/Toast';
 import type { Viewed } from '../read/recent';
 import { relativeTime } from '../search/relative-time';
 import type { SyncStatus } from '../sync/status';
@@ -31,7 +32,7 @@ import type { Draft } from './drafts';
 import { REMOTE } from './id-lock';
 import { InlineToolbar } from './InlineToolbar';
 import type { CreateNoteHandler } from './create-note';
-import { insertLink, type LinkTarget, type LinkTrigger } from './link-insert';
+import { insertLink, selectionDescription, type LinkTarget, type LinkTrigger } from './link-insert';
 import { LinkPicker } from './LinkPicker';
 import { recentAndRelated, type PickerRow } from './picker-model';
 import { createEditorState } from './setup';
@@ -56,6 +57,9 @@ interface PickerOpen {
 }
 
 const NO_VIEWED: readonly Viewed[] = [];
+
+/** The toast when the ID lock refuses a picked link (review decision 55). */
+export const LINK_IN_ID_LINE = "Links can't go in the ID line";
 
 const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -150,6 +154,7 @@ export default function EditorScreen({
     pickerInputs.current = { viewed, now };
   });
   const [tagOpen, setTagOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   /** Focus is in the editor text or in the accessory bar (C22). */
   const [focused, setFocused] = useState(false);
   const barHost = useRef<HTMLDivElement>(null);
@@ -213,6 +218,9 @@ export default function EditorScreen({
     if (!v || flowRef.current.current().readOnly) return;
     const inputs = pickerInputs.current;
     trigger.current = at;
+    // Selected text (Link button, Mod-k) is the starting query, as Emacs'
+    // org-roam-node-insert starts from the region (review decision 54).
+    const start = at === null && query === '' ? (selectionDescription(v.state) ?? '') : query;
     let anchor: SheetAnchor | null = null;
     try {
       const c = v.coordsAtPos(v.state.selection.main.head);
@@ -221,7 +229,7 @@ export default function EditorScreen({
       anchor = null;
     }
     setPicker({
-      query,
+      query: start,
       anchor,
       text: v.state.doc.toString(),
       now: inputs.now(),
@@ -252,7 +260,10 @@ export default function EditorScreen({
     (target: LinkTarget) => {
       const v = view.current;
       // The flow may have turned read-only since the picker opened.
-      if (v && !flowRef.current.current().readOnly) insertLink(v, target, trigger.current);
+      if (v && !flowRef.current.current().readOnly && !insertLink(v, target, trigger.current)) {
+        // Refused by the ID lock: say why instead of closing silently.
+        setToast(LINK_IN_ID_LINE);
+      }
       closePicker();
     },
     [closePicker],
@@ -555,6 +566,8 @@ export default function EditorScreen({
         indexError={indexError}
         {...(onRetryIndex ? { onRetryIndex } : {})}
         related={related}
+        noteId={note.id}
+        {...(picker ? { now: picker.now } : {})}
         {...(createNote ? { createNote } : {})}
         onPick={pickLink}
         onClose={closePicker}
@@ -573,6 +586,7 @@ export default function EditorScreen({
         }}
         onClose={() => setTagOpen(false)}
       />
+      {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </div>
   );
 }

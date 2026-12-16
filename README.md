@@ -6,10 +6,24 @@ It reads the same git repository of `.org` files that Emacs uses, understands or
 
 Status: in development. The org-roam indexer (`packages/org`), the API (`apps/api`) and the PWA shell (`apps/web`: navigation, theming, core components) are in place; note screens arrive in later batches. Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run conformance` (see [conformance/README.md](conformance/README.md)), `npm run hygiene` and `npm run contrast`.
 
+## Run it locally
+
+You need Node 24 or newer and git.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open <http://127.0.0.1:5173/>. This is the full app (the real API and the web app) over the invented notes in `fixtures/read-view/`. Saving works: saves are committed and pushed only to a temporary git remote, which is deleted when you press Ctrl+C. No flag or setting points it at another repository.
+
+`npm run dev -- --lan` also serves the web app to your Wi-Fi, to open it on an iPhone (or use the iOS Simulator with plain `npm run dev`); it prints the address to use. `npm run review` is the same command under its earlier name. Hands-on checklist: [docs/review-batches-4-6.md](docs/review-batches-4-6.md); more detail: [docs/run-read-view.md](docs/run-read-view.md).
+
+Running against a real notes repository comes with deployment (batch 14).
+
 ## Web app
 
-- `npm run dev -w @org-roam-pocket/web`: Vite dev server; `/` is the app, `/stories.html` the component story page.
-- `npm run dev:fixtures`: the real API over the invented notes in `fixtures/read-view/` (writes disabled) plus the Vite dev server; see [docs/run-read-view.md](docs/run-read-view.md).
+- `npm run dev -w @org-roam-pocket/web`: bare Vite dev server (no API), for component work; `/stories.html` is the component story page.
 - `npm run build -w @org-roam-pocket/web`: production build into `apps/web/dist/`.
 - `npm run screenshots`: builds the app and regenerates [`docs/screenshots/batch3/`](docs/screenshots/batch3/), [`batch4/`](docs/screenshots/batch4/) and [`batch5/`](docs/screenshots/batch5/) with Playwright (run `npx playwright install chromium` once; harness details in [docs/run-read-view.md](docs/run-read-view.md)). It also checks the no-flash first paint and 44px touch targets.
 - Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css); `npm run lint` rejects color literals anywhere else (`local/no-color-literals`).

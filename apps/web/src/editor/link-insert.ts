@@ -11,11 +11,20 @@
  * would end it early gets a zero-width space after it, and `[`, `]` and the
  * backslashes before them in the link part are escaped with a backslash.
  *
+ * With text selected (and no typed `[[`), the link replaces the selection and
+ * the selected text becomes its description, as `org-roam-node-insert` does
+ * (review decision 54, 2026-12-15): Emacs reads the region with
+ * `org-link-display-format` (a link inside it is reduced to its description),
+ * starts the node search from it, deletes the region and writes the link with
+ * the region text as description.
+ *
  * Insertion is one ordinary editor transaction, so the ID lock (task 6.2) still
  * applies and nothing outside the replaced range changes: no line break is
- * written, so CRLF and every other byte around the link stay as they were.
+ * written, so CRLF and every other byte around the link stay as they were. It
+ * is all or nothing: when the lock would keep only part of it, nothing changes.
  */
-import { EditorSelection, type EditorState, type TransactionSpec } from '@codemirror/state';
+import { linkDisplayFormat } from '@org-roam-pocket/org';
+import { EditorSelection, Text, type EditorState, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 /** What the picker chose: the note's ID and the description to write. */
@@ -95,24 +104,42 @@ function validTrigger(state: EditorState, trigger: LinkTrigger): boolean {
 }
 
 /**
+ * The selected text as the picker's starting query (Emacs: the region read by
+ * `org-link-display-format` is `org-roam-node-read`'s initial input), line
+ * breaks as one space; null when nothing is selected or the text is blank.
+ */
+export function selectionDescription(state: EditorState): string | null {
+  const { from, to } = state.selection.main;
+  if (from === to) return null;
+  const text = linkDisplayFormat(state.doc.sliceString(from, to)).replace(/\s+/gu, ' ').trim();
+  return text || null;
+}
+
+/**
  * The transaction that inserts the link. With a valid trigger it replaces the
- * typed `[[` and query (spec "Picker opened by double brackets"); otherwise it
- * inserts at the cursor: at the end of a selection, which is kept as text
- * (nothing the user wrote is removed). The cursor ends after the link.
+ * typed `[[` and query (spec "Picker opened by double brackets"). Otherwise,
+ * with text selected, it replaces the selection and the selected text, read
+ * by `org-link-display-format`, is the description (review decision 54); as
+ * in Emacs (`org-link-make-string`), a description that is blank (a
+ * whitespace selection, or a selected link whose description is blank) is
+ * left out: `[[id:<ID>]]`. With no selection it inserts at the cursor. The
+ * cursor ends after the link.
  */
 export function linkInsertion(
   state: EditorState,
   target: LinkTarget,
   trigger: LinkTrigger | null = null,
-): TransactionSpec & { insert: string; from: number } {
-  const insert = orgIdLink(target);
+): TransactionSpec & { insert: string; from: number; to: number } {
   let from: number;
   let to: number;
+  let description = target.description;
   if (trigger && validTrigger(state, trigger)) {
     ({ from, to } = trigger);
   } else {
-    from = to = state.selection.main.to;
+    ({ from, to } = state.selection.main);
+    if (from < to) description = linkDisplayFormat(state.doc.sliceString(from, to));
   }
+  const insert = orgIdLink({ id: target.id, description });
   return {
     changes: { from, to, insert },
     selection: EditorSelection.cursor(from + insert.length),
@@ -120,13 +147,16 @@ export function linkInsertion(
     scrollIntoView: true,
     insert,
     from,
+    to,
   };
 }
 
 /**
  * Inserts the link into the editor. Returns false (document unchanged) when
  * the editor is read-only or the ID lock refused the change, for example a
- * cursor inside the locked `:ID:` line.
+ * cursor inside a locked `:ID:` line or a selection that reaches into one.
+ * All or nothing: when the lock would keep only part of the change (a
+ * selection partly in the locked lines), nothing is dispatched.
  */
 export function insertLink(
   view: EditorView,
@@ -134,10 +164,11 @@ export function insertLink(
   trigger: LinkTrigger | null = null,
 ): boolean {
   if (view.state.readOnly) return false;
-  const { insert, from, ...spec } = linkInsertion(view.state, target, trigger);
-  const before = view.state.doc;
-  view.dispatch(spec);
-  const after = view.state.doc;
-  if (after === before) return false;
-  return after.sliceString(from, from + insert.length) === insert;
+  const { insert, from, to, ...spec } = linkInsertion(view.state, target, trigger);
+  const expected = view.state.doc.replace(from, to, Text.of([insert]));
+  // The transaction as the change filters (the ID lock) leave it.
+  const tr = view.state.update(spec);
+  if (!tr.newDoc.eq(expected)) return false;
+  view.dispatch(tr);
+  return true;
 }

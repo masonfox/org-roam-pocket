@@ -1,9 +1,10 @@
 # Run the read view (batch 4) and search (batch 5) by hand
 
-These steps open the batch 4 read view and the batch 5 Find screen in a browser against invented fixture notes
-(`fixtures/read-view/`), served by the real API. Nothing touches a real notes repo, nothing is
-fetched over the network, and the app cannot write: the API runs with writes disabled and the dev
-proxy forwards only GET and HEAD (anything else gets 405).
+These steps open the app (read view, Find, the editor and its save flow) in a browser against
+invented fixture notes (`fixtures/read-view/`), served by the real API, with `npm run dev`.
+Nothing touches a real notes repo and nothing is fetched over the network: saves are committed
+and pushed only to a temporary local git remote that is deleted when you stop it (section 6).
+Running against a real notes repository comes with deployment (batch 14).
 
 Commands run from the repository root. Any shell works (bash, zsh, PowerShell).
 
@@ -27,18 +28,19 @@ Commands run from the repository root. Any shell works (bash, zsh, PowerShell).
 1. Run:
 
    ```sh
-   npm run dev:fixtures
+   npm run dev
    ```
 
    This builds a temporary local bare git remote from `fixtures/read-view/`, clones it, indexes
-   it, starts the API on a free local port (writes disabled, no push) and starts the Vite dev
-   server with `/api` proxied to it (script: `apps/web/scripts/dev-fixtures.ts`).
+   it, starts the API on a free local port (writes enabled, pushing only to that temporary
+   remote) and starts the Vite dev server with `/api` proxied to it (script:
+   `apps/web/scripts/review.ts`; `npm run review` is the same command under its earlier name).
 
 2. Wait for the `Fixture notes:` list. It prints the web app URL (normally
    `http://127.0.0.1:5173/`; set `PORT` to use another, or Vite picks the next free one) and a
    direct link to every fixture note.
 3. Leave it running. Press Ctrl+C in that terminal when you are done; it stops both servers and
-   deletes the temporary remote.
+   deletes the temporary remote (section 6 says more).
 
 ## 3. Notes to open and what to expect
 
@@ -69,9 +71,7 @@ opened one.
      "This note could not be found. It may be deleted or not synced yet."
 
 The Read/Edit toggle sits in the note header and starts on Read. Edit opens the batch 6 editor;
-here (`npm run dev:fixtures`) a save never reaches the API (the dev proxy answers 405 to
-anything but GET and HEAD), so the status shows Not synced and the text stays a draft in the
-browser. To edit and save, use review mode (section 6).
+saves go to the temporary remote (section 6).
 
 ## 4. The missing-link sheet and the wide layout
 
@@ -126,19 +126,19 @@ list, so typing sends no request (dev tools, Network tab). Full text asks the AP
    show `From cache · updated <time>` (the age of the loaded note list); Full text shows
    "Full-text search needs a connection." with a **Search titles** button.
 
-## 6. Review mode: saving enabled (batch 6)
+## 6. Saving, and the phone on your network
 
-`npm run dev:fixtures` above stays read-only. To try the editor and the save flow, use review
-mode instead (script: `apps/web/scripts/review.ts`). It serves the same invented fixture notes,
-but saves are committed and pushed to a **temporary local bare remote** that is deleted when you
-stop it. Nothing selects another remote: the script reads no environment variable except `PORT`
-and accepts no option except `--lan`.
+`npm run dev` (script: `apps/web/scripts/review.ts`; `npm run review` is an alias) serves the
+invented fixture notes with saving enabled: saves are committed and pushed to a **temporary local
+bare remote** that is deleted when you stop it. Nothing selects another remote: the script reads
+no environment variable except `PORT` and accepts no option except `--lan`. (The read-only
+`npm run dev:fixtures` of batches 4 and 5 was removed on 2026-12-15.)
 
 1. Run one of:
 
    ```sh
-   npm run review            # this computer only (http://127.0.0.1:5173/)
-   npm run review -- --lan   # also your local network (phones, tablets)
+   npm run dev            # this computer only (http://127.0.0.1:5173/)
+   npm run dev -- --lan   # also your local network (phones, tablets)
    ```
 
 2. Wait for the banner. It prints:
@@ -162,44 +162,46 @@ and accepts no option except `--lan`.
      the end) and press `⌘/Ctrl-S` or tap **Done**. A clean editor sends nothing, and the **Save**
      button appears only beside a restored draft. `⌘/Ctrl-S` keeps you in the editor, where the
      merged text shows: your change and `# edited in the Emacs clone` at the end. **Done** goes
-     back to Read. Either way, reload the page: Read shows both changes.
+     back to Read, which shows your change (comment lines are hidden in Read, review decision 5;
+     Edit shows the comment line too).
 3. Only the editor's save is allowed through the dev proxy: `GET`/`HEAD` on `/api` and
    `POST /api/notes/<id>/save` with a JSON body. Everything else (including `POST /api/sync`, so
-   there is no pull or sync in review mode) gets `405` from the proxy and never reaches the API.
+   there is no pull or sync here) gets `405` from the proxy and never reaches the API.
 4. Press Ctrl+C to stop. Both servers close and the temporary root is deleted (also on SIGTERM,
    Ctrl+Break and, usually, closing the console window). A **hard kill** (kill -9, ending the process in
    Task Manager, a crash) can leave an `orp-remote-*` folder in the temp directory
    (`$TMPDIR` on macOS, `%TEMP%` on Windows); delete it by hand. On Windows, npm may then ask
-   `Terminate batch job (Y/N)?`: the review process has already stopped, answer either.
+   `Terminate batch job (Y/N)?`: the app has already stopped, answer either.
 
 ### iOS Simulator on the Mac mini
 
-The Simulator shares the Mac's network, so `--lan` is not needed: run `npm run review` on the Mac
+The Simulator shares the Mac's network, so `--lan` is not needed: run `npm run dev` on the Mac
 mini and open `http://127.0.0.1:5173/` in Safari inside the Simulator.
 
 ### iPhone on home Wi-Fi
 
 1. Connect the iPhone to the same Wi-Fi as the Mac mini (or PC).
-2. On the computer run `npm run review -- --lan`. Only the web server listens on the network
+2. On the computer run `npm run dev -- --lan`. Only the web server listens on the network
    (`0.0.0.0`); the API stays on `127.0.0.1` and is reached only through the proxy above. The
-   banner lists one `http://<address>:5173/` URL per network address and prints exactly one line:
+   banner lists one `http://<address>:5173/` URL per network address (link-local `169.254.*`
+   addresses and virtual adapters such as Hyper-V, WSL, Docker, VirtualBox and VMware are left
+   out, review decision 43; if nothing else is left, all are listed) and prints exactly one line:
    `Warning: --lan serves invented fixture data, editable, to anyone on this network until you press Ctrl+C.`
    The web server serves files only from `apps/web`, `packages/` and the installed dependencies
    (`server.fs.strict`, `server.fs.allow`; Vite's default deny list still applies): a `/@fs/`
    request for anything else in the checkout (notes, `data/`, `*.db`, docs) gets `403`.
-3. Open the `http://192.168.x.y:5173/` URL (your Wi-Fi address; ignore `169.254.*` and virtual
-   adapter addresses) in Safari on the iPhone.
+3. Open the `http://192.168.x.y:5173/` URL (your Wi-Fi address) in Safari on the iPhone.
 4. Allow the firewall prompt the first time: macOS "Accept incoming connections" for `node`;
    Windows Defender Firewall "Private networks". If the page does not load, check that the
    network is marked private (Windows) and that the firewall allows `node`.
 5. Over plain http on a LAN address the browser does not treat the page as a secure context, so
-   the service worker does not register: no offline app shell on the iPhone in review mode.
+   the service worker does not register: no offline app shell on the iPhone over `--lan`.
    Everything batches 4 to 6 need works without it.
 6. Press Ctrl+C on the computer when you are done; anyone on the network loses access at once.
 
 ## 7. Regenerate the screenshots
 
-1. `npm run dev:fixtures` does not need to be running (the harness starts its own servers).
+1. `npm run dev` does not need to be running (the harness starts its own servers).
 2. Run:
 
    ```sh

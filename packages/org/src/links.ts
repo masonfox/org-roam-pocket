@@ -59,7 +59,6 @@ export const PLAIN_SRC =
   `(?<![,.;:!?"']))`;
 
 export const BRACKET_RE = new RegExp(BRACKET_SRC, 'u');
-const BRACKET_RE_G = new RegExp(BRACKET_SRC, 'gu');
 export const ANY_LINK_RE_G = new RegExp(
   `(?:${BRACKET_SRC})|(?:${ANGLE_SRC})|(?:${PLAIN_SRC})`,
   'gu',
@@ -74,9 +73,103 @@ export const VERBATIM_RE_G = new RegExp(
   'gu',
 );
 
-/** org-link-display-format: `[[l][d]]` -> `d`, `[[l]]` -> `l`. */
+/** A bracket link found by `bracketLinkAt`: its end and its groups. */
+interface BracketMatch {
+  end: number;
+  link: string;
+  desc: string | undefined;
+}
+
+/**
+ * The bracket link that `BRACKET_SRC` matches at `start` (where `s` has
+ * `[[`), or null; the same match the regular expression finds, without its
+ * backtracking. In the path a run of k backslashes before a bracket may escape
+ * it (k odd, or k >= 4) or end the path before a `]` (k >= 2, or no run); the
+ * regex tries the ends of the path in a fixed order: an end before which the
+ * run is even (k >= 4) before going on, the first end it cannot go past (k = 0
+ * or 2), then the ends with an odd run (k >= 3), latest first. For each end it
+ * tries a description (lazily, up to the first `]]`) before none. `nextClose(i)`
+ * is the first `]]` at or after i (-1 if none). Each character of the path is
+ * looked at once.
+ */
+function bracketLinkAt(
+  s: string,
+  start: number,
+  nextClose: (i: number) => number,
+): BracketMatch | null {
+  const evens: number[] = [];
+  const odds: number[] = [];
+  let terminal = -1;
+  const n = s.length;
+  let i = start + 2;
+  while (i < n) {
+    const c = s[i];
+    if (c === '\\') {
+      let j = i;
+      while (j < n && s[j] === '\\') j++;
+      const k = j - i;
+      if (j >= n) break; // the path never closes
+      const next = s[j];
+      if (next === '[') {
+        if (k === 2) break; // cannot escape it, and a path cannot end before '['
+      } else if (next === ']') {
+        if (k === 2) {
+          terminal = j;
+          break;
+        }
+        if (k >= 3) (k % 2 === 1 ? odds : evens).push(j);
+      }
+      i = j + 1; // the run and the character after it (escaped, or ordinary)
+    } else if (c === ']') {
+      if (i > start + 2) terminal = i; // an empty path does not match
+      break;
+    } else if (c === '[') {
+      break;
+    } else {
+      i += 1;
+    }
+  }
+  const ends = [...evens, ...(terminal >= 0 ? [terminal] : []), ...odds.reverse()];
+  for (const p of ends) {
+    if (s[p + 1] === '[') {
+      // A description of at least one character (one code point), then ']]'.
+      const first = s.codePointAt(p + 2);
+      const min = p + 2 + (first !== undefined && first > 0xffff ? 2 : 1);
+      const q = min < n ? nextClose(min) : -1;
+      if (q >= 0) return { end: q + 2, link: s.slice(start + 2, p), desc: s.slice(p + 2, q) };
+    }
+    if (s[p + 1] === ']') return { end: p + 2, link: s.slice(start + 2, p), desc: undefined };
+  }
+  return null;
+}
+
+/**
+ * org-link-display-format: `[[l][d]]` -> `d`, `[[l]]` -> `l`. The links are the
+ * matches of `BRACKET_SRC` (as `String.replace` with it would find them), found
+ * by a linear scan: selected text with long backslash runs cannot make it
+ * backtrack.
+ */
 export function linkDisplayFormat(s: string): string {
-  return s.replace(BRACKET_RE_G, (_m, link: string, desc: string | undefined) => desc ?? link);
+  if (!s.includes('[[')) return s;
+  // closes[i]: the first ']]' at or after i.
+  const closes = new Int32Array(s.length + 1).fill(-1);
+  for (let i = s.length - 2; i >= 0; i--) {
+    closes[i] = s[i] === ']' && s[i + 1] === ']' ? i : (closes[i + 1] as number);
+  }
+  const nextClose = (i: number) => (i < s.length ? (closes[i] as number) : -1);
+  let out = '';
+  let pos = 0;
+  for (let at = s.indexOf('[[', pos); at !== -1; at = s.indexOf('[[', pos)) {
+    const m = bracketLinkAt(s, at, nextClose);
+    if (m) {
+      out += s.slice(pos, at) + (m.desc ?? m.link);
+      pos = m.end;
+    } else {
+      out += s.slice(pos, at + 1);
+      pos = at + 1;
+    }
+  }
+  return out + s.slice(pos);
 }
 
 /** org-link-unescape for a bracket link path; newlines and surrounding blanks collapse to one space. */

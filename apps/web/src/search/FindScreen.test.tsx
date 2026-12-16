@@ -192,6 +192,44 @@ describe('titles (AC4 to AC6)', () => {
     expect(row.textContent).toContain('aka Pat S.');
   });
 
+  it('decision 53: date text finds journal days (ISO date and its prefixes)', async () => {
+    const { user } = renderFind();
+    await user.click(chip(/^Journal/u));
+    await user.type(field(), '2026-12');
+    expect(rowTitles()).toEqual(['December, 10 2026 (Thu)', 'December, 12 2026 (Sat)']);
+    await user.clear(field());
+    await user.type(field(), '2026-12-12');
+    expect(rowTitles()).toEqual(['December, 12 2026 (Sat)']);
+  });
+
+  it('decision 53: today and yesterday follow the device clock, near midnight, under All and Journal', async () => {
+    // Local times on each side of midnight; the fixture journal days are Dec 10 and Dec 12.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const cases: [Date, string, string[]][] = [
+        [new Date(2026, 11, 12, 23, 59, 30), 'today', ['December, 12 2026 (Sat)']],
+        [new Date(2026, 11, 13, 0, 0, 30), 'yesterday', ['December, 12 2026 (Sat)']],
+        [new Date(2026, 11, 13, 0, 0, 30), 'today', []],
+        [new Date(2026, 11, 11, 0, 0, 5), 'yesterday', ['December, 10 2026 (Thu)']],
+      ];
+      for (const [now, query, want] of cases) {
+        vi.setSystemTime(now);
+        for (const filter of [/^All/u, /^Journal/u]) {
+          const { user } = renderFind();
+          await user.click(chip(filter));
+          await user.type(field(), query);
+          expect(rowTitles(), `${query} at ${now.toString()} under ${String(filter)}`).toEqual(
+            want,
+          );
+          cleanup();
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(Date.now()).toBeGreaterThan(new Date(2026, 11, 14).getTime());
+  });
+
   it('spec: MOC filter lists all MOCs A–Z with header and Sort: name', async () => {
     const node = (id: string, title: string, type: IndexNode['type']): IndexNode => ({
       id,
@@ -772,7 +810,12 @@ describe('full text (AC18)', () => {
     ).toEqual([]);
     // Back in Titles the query is ranked on the device again.
     await user.click(screen.getByRole('radio', { name: 'Titles' }));
-    expect(vi.mocked(titleSearch)).toHaveBeenLastCalledWith(expect.anything(), 'roadmap', 'All');
+    expect(vi.mocked(titleSearch)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'roadmap',
+      'All',
+      expect.anything(),
+    );
   });
 
   it('stale results stay at full opacity while the next query is pending', async () => {

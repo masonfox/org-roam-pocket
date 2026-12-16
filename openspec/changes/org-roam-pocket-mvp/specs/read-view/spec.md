@@ -28,6 +28,10 @@ The system SHALL render headings, paragraphs, lists, checkboxes, TODO and DONE k
 - **WHEN** the body contains a construct the renderer does not support
 - **THEN** it is shown as literal text, never dropped
 
+#### Scenario: Comment lines
+- **WHEN** the note contains `# …` comment lines
+- **THEN** they are not shown in the read view (as org export hides them) and are still shown in edit mode
+
 ### Requirement: Links in the body
 The system SHALL show resolved id links as links, `roam:` links to missing notes as a distinct "missing" style, and external links as links that open in a new tab.
 
@@ -58,11 +62,15 @@ The system SHALL show a "Linked from · N" section listing each source note as a
 - **THEN** the section is hidden rather than shown empty
 
 ### Requirement: MOC read view
-The system SHALL render a MOC's `* Notes` entries as a counted list of rows with type labels and an "Add a note to this map" action.
+The system SHALL render a MOC's `* Notes` entries as a counted list of rows with type labels and an "Add a note to this map" action. A note listed more than once SHALL be shown once, at its first place; the file is not changed.
 
 #### Scenario: MOC with five notes
 - **WHEN** a MOC has five entries under `* Notes`
 - **THEN** the list header shows `Notes` with the count 5 and five tappable rows
+
+#### Scenario: A note listed twice
+- **WHEN** a MOC's `* Notes` list links the same note twice
+- **THEN** one row is shown for it, at its first place, and the count includes it once
 
 #### Scenario: Add a note to a map
 - **WHEN** the user taps "Add a note to this map"

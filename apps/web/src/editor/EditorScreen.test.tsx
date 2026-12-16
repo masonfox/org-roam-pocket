@@ -234,6 +234,47 @@ describe('editor screen', () => {
     expect(dialog.style.getPropertyValue('--pop-max')).toBe('166px');
   });
 
+  it('decision 54: with text selected, the picker starts from it and the link replaces it', async () => {
+    const view = await openEditor('Compost basics');
+    const doc = view.state.doc.toString();
+    const word = 'Ratios';
+    const from = doc.indexOf(word);
+    act(() => {
+      view.dispatch({ selection: { anchor: from, head: from + word.length } });
+    });
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    const field = within(dialog).getByRole('combobox', { name: 'Search titles and aliases' });
+    expect(field).toHaveProperty('value', word);
+    // Pick another note: the selected word is the description.
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Seed starting');
+    await userEvent.click(within(dialog).getAllByRole('option')[0]!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const link = `[[id:${fx.idOf('Seed starting indoors')}][${word}]]`;
+    expect(view.state.doc.toString()).toBe(
+      doc.slice(0, from) + link + doc.slice(from + word.length),
+    );
+  });
+
+  it('decision 55: a link picked with the cursor in the ID line shows why nothing was inserted', async () => {
+    const view = await openEditor('Compost basics');
+    const doc = view.state.doc.toString();
+    act(() => {
+      view.dispatch({ selection: { anchor: doc.indexOf(':ID:') + 8 } });
+    });
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    const field = within(dialog).getByRole('combobox', { name: 'Search titles and aliases' });
+    await userEvent.type(field, 'Seed starting');
+    await userEvent.click(within(dialog).getAllByRole('option')[0]!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(doc);
+    // The existing toast component says why (it is a polite live region).
+    const toast = await screen.findByText("Links can't go in the ID line");
+    expect(toast.closest('[role=status]')?.getAttribute('aria-live')).toBe('polite');
+  });
+
   it('spec: Open from the accessory bar: link button opens the picker, focus in its field, selection kept', async () => {
     const view = await openEditor('Compost basics');
     const pos = view.state.doc.toString().indexOf('\n* ') + 4;
@@ -252,7 +293,7 @@ describe('editor screen', () => {
     // Pick through an alias: the link goes in at the kept cursor, cursor after it.
     await userEvent.type(field, 'Pat S.');
     const row = within(dialog).getAllByRole('option')[0]!;
-    expect(row.textContent).toContain('alias: Pat S.');
+    expect(row.textContent).toContain('aka Pat S.');
     await userEvent.click(row);
     const link = `[[id:${fx.idOf('Pat Sample')}][Pat S.]]`;
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

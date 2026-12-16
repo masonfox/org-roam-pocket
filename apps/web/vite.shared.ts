@@ -1,8 +1,8 @@
 /**
  * What every Vite server of the web app shares: the root and the plugin list.
  * `vite.config.ts` (npm run dev, vite preview, the screenshot harnesses) and
- * scripts/fixture-server.ts (npm run dev:fixtures and npm run review, which
- * create Vite with `configFile: false` and their own /api proxy) both use it.
+ * scripts/fixture-server.ts (root `npm run dev` and its alias `npm run review`,
+ * which create Vite with `configFile: false` and their own /api proxy) both use it.
  */
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
