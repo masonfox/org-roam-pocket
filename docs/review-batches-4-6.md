@@ -1,7 +1,7 @@
-# Hands-on review checklist: batches 4 to 6 (read, search, edit)
+# Hands-on review checklist: batches 4 to 7 (read, search, edit, link picker)
 
 A plain checklist for trying the read view (batch 4), Find (batch 5) and the editor with its save
-flow (batch 6) by hand, on the Mac mini or the PC, in a desktop browser, the iOS Simulator or an
+flow (batch 6), and the link picker (batch 7) by hand, on the Mac mini or the PC, in a desktop browser, the iOS Simulator or an
 iPhone. Everything runs against **invented fixture notes** (`fixtures/read-view/`) in a temporary
 git remote that is deleted when you stop it. Your real notes are never touched.
 
@@ -109,7 +109,7 @@ Simulator, tap into the text so the on-screen keyboard opens.
       the file would lose its ID; see question 34).
 - [ ] **Accessory bar with the keyboard open** (iPhone / Simulator): a bar sits directly on top of
       the keyboard and moves with it. Try **every** button, each on a suitable line:
-  - [ ] **Link**: opens "Link picker arrives in batch 7" (placeholder).
+  - [ ] **Link**: opens the link picker (batch 7; try it in section 4b).
   - [ ] **H−**: on `** …` (or any heading) adds a star (deeper level).
   - [ ] **H+**: removes a star (`** Topic` → `* Topic`); at level 1 nothing happens.
   - [ ] **`*`**: inserts a new sibling heading after the current heading's subtree, cursor after
@@ -119,8 +119,8 @@ Simulator, tap into the text so the on-screen keyboard opens.
   - [ ] **`:#:`**: opens a tag prompt suggesting existing tags; the pick is appended to the
         heading as `:tag:` (in the preamble it goes into `#+filetags:`).
   - [ ] Every button is easy to hit (44 px) and tapping it does not close the keyboard.
-- [ ] **Typing `[[`** opens the same "Link picker arrives in batch 7" placeholder, showing what
-      you typed after `[[` as the would-be search.
+- [ ] **Typing `[[`** opens the link picker with what you typed after `[[` as its search
+      (section 4b).
 - [ ] **Cursor above the bar**: go to the last line of a long note (Pat Sample) and type; the line
       stays visible above the bar.
 - [ ] **Idle save**: type a few words and stop. The status goes **Saving** then **Saved** (a dot
@@ -203,9 +203,59 @@ Simulator, tap into the text so the on-screen keyboard opens.
 - [ ] **Stop**: Ctrl+C (answer `Y` on Windows), and the printed temporary folder no longer
       exists.
 
+## 4b. Batch 7: link picker
+
+Same start as section 1 (`npm run review` to insert and save links, or `npm run dev:fixtures` to
+try the picker read-only; it searches on the device, so neither needed a new server route). Open
+**Compost basics** in Edit. Before that, open **Pat Sample** and **Seed starting indoors** once
+each, so there is something recent.
+
+- [ ] **Open from the bar** (iPhone / Simulator): put the cursor mid-sentence, tap the link button.
+      A bottom sheet with a grab handle slides up **on top of the keyboard**, the search field has
+      focus (keyboard stays up), and after closing it the cursor is where you left it.
+- [ ] **Open on a wide screen**: on the Mac/PC (or iPad with a hardware keyboard) press **⌘K /
+      Ctrl+K**: a popover opens at the cursor (below it, or above it near the bottom of the window);
+      the link button in the toolbar opens the same. In a very short window (make it about 400 px
+      tall) it is still a popover at the cursor, just small, and its content scrolls; arrow keys
+      keep the highlighted row in view. See question 64.
+- [ ] **Recent and related** (empty search): headed "Recent and related", at most 12 rows, each with
+      a type label and title: the two notes you opened, the parent MOC **Sample Garden (MOC)**
+      (from `#+parent`), the notes Compost basics already links to, and yesterday's journal day
+      if there is one (the fixtures only have 10 and 12 December, so on other days that row is
+      absent; see question 52).
+- [ ] **Fuzzy search**: type `seed`, then `sd ind`: Seed starting indoors is found both ways;
+      exact and prefix matches come first (the same ranking as Find).
+- [ ] **Alias**: type `Pat S.`: the row shows **Pat Sample** with `alias: Pat S.` beneath. Pick
+      it: the note gets `[[id:bbbbbbbb-…-000000000002][Pat S.]]` (the alias is the description).
+- [ ] **Title pick**: pick a row found by its title: `[[id:…][<title>]]`, cursor right after
+      `]]`, keyboard still up (phone).
+- [ ] **Chips**: tap **MOCs**: only maps (A–Z with an empty search: the whole type, not the
+      recent rows; see question 61). Try People, Notes, Books and Journal too.
+- [ ] **Journal day**: Journal chip, pick **December, 10 2026 (Thu)**: the link is
+      `[[id:2026-12-10][December, 10 2026 (Thu)]]` (linked by its date ID).
+- [ ] **`[[` replaces, not duplicates**: type `see [[`, then `compost` in the picker and pick:
+      the line reads `see [[id:…][Compost basics]]` with no extra `[[`.
+- [ ] **Cancel keeps `[[`**: type `[[` and close the picker (×, Escape, or tap outside): `[[`
+      stays in the text exactly as typed and nothing else changes.
+- [ ] **Keyboard (desktop)**: ⌘K, type, ↓ / ↑ move the highlight, Enter inserts.
+- [ ] **No match**: type `Mulch depth`: "No titles or aliases match “Mulch depth”" and a
+      **Create note “Mulch depth”** row. Tapping it says "Creating notes from the link picker
+      arrives in batch 8." and inserts nothing (creation is batch 8).
+- [ ] **Offline**: turn the connection off (DevTools offline, or airplane mode with the page already
+      open), search `Mulch depth`: the create row is disabled with "Creating notes needs a
+      connection". Picking existing notes still works.
+- [ ] **ID line**: put the cursor inside the `:ID:` value and insert a link: nothing is inserted
+      (the ID lock), the picker closes. See question 55.
+- [ ] **Alias with a line break** (not in the fixtures, so not by hand): an alias whose quoted
+      `ROAM_ALIASES` entry decodes to several lines is written on one line, each line break
+      replaced by one space. See question 63.
+- [ ] **Saved like typing**: after inserting, the link is saved by the usual idle save / Done
+      (one `#pocket: UPDATE` commit), and a CRLF note keeps its line endings (check with
+      `git -C <temp root>/notes.git show main`).
+
 ## 5. Still placeholders (expected, not bugs)
 
-- Link picker (batch 7): the Link button, `⌘K` and `[[` show a placeholder.
+- Creating a note from the link picker: the create row is a stub until batch 8.
 - Creating notes: from a missing link, from search, New note templates (batch 8).
 - Adding to today's journal, including "Add to today's journal instead" when offline (batches 9 and 11).
 - The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
@@ -226,8 +276,11 @@ These need your eyes and hands:
 - Reaching `--lan` from a real phone on your Wi-Fi (firewall prompts, the printed address).
 - The iOS Simulator route on the Mac mini.
 - macOS in general (agents ran on Windows and Linux CI), including SQLite FTS5 on a Mac.
+- The link picker on a real iPhone: that the sheet stays on the keyboard as it opens and when the
+  QuickType row appears, that tapping a row inserts without the keyboard closing and reopening, and
+  the popover position with an iPad's hardware keyboard.
 
-## 7. Open product questions (batches 4 to 6)
+## 7. Open product questions (batches 4 to 7)
 
 Each is a question for you, with what the app does now and where to look. Answers go back into
 the decision records; nothing here is decided yet.
@@ -383,3 +436,68 @@ the decision records; nothing here is decided yet.
     going back online, **Done**, **Save** or typing still retry. OK? _Look:_ step 4 "Offline".
 48. **New wording**: "This change has not synced yet. Save sends it again." (a draft restored as
     Not synced). _Look:_ step 4 "Not synced survives a reload".
+
+### From batch 7 (link picker)
+
+49. **What "recently opened" counts.** It is the same device list as Find's Recent: every note
+    opened in the app (Read; Edit opens through Read too), newest first, up to 8 kept. The note
+    being edited is left out. Should only notes you edited count, or only notes opened in Read?
+    _Look:_ step 4b "Recent and related".
+50. **Parent MOC.** Taken from the note's own `#+parent` link (the line Emacs' link-to-MOC
+    command writes, and batch 12 will write), resolved by ID. A MOC that lists the note but is not
+    its `#+parent` is not counted as its parent. Right? _Look:_ Compost basics, step 4b.
+51. **Order inside "Recent and related".** Now: recently opened (newest first), then the parent
+    MOC, then notes the text already links to (in text order, read from the editor text as it is
+    now, so links just typed count), then yesterday's journal day; each note once, at its first
+    place; capped at 12, so many recent notes can push the others out. Different order or a
+    reserved place for the parent MOC and yesterday? _Look:_ step 4b.
+52. **Yesterday's journal day** is shown only when that day's file exists (it is not created).
+    Should the row offer to create it, or show the most recent journal day instead? _Look:_ step
+    4b on any day other than 11 or 13 December 2026.
+53. **Journal chip and date text.** The Journal chip searches journal titles
+    (`December, 10 2026 (Thu)`), so `2026-12-10` or `10 dec` does not find a day (`December, 10`
+    does). Should date text like `2026-12-10`, `dec 10` or `yesterday` match journal days?
+    _Look:_ Journal chip, type `2026-12`.
+54. **A selection when inserting.** With text selected, the link goes after the selection and the
+    selected text is kept (nothing you wrote is removed). Emacs' `org-roam-node-insert` instead
+    replaces the selection and uses it as the description. Copy Emacs? _Look:_ select a word, ⌘K,
+    pick.
+55. **Cursor in the locked ID line.** Inserting there does nothing and the picker closes silently.
+    Say why ("Links can't go in the ID line"), or insert on the next free line? _Look:_ step 4b
+    "ID line".
+56. **Create row placement.** "Create note “…”" shows only when nothing matches under the current
+    chip (with a hint when other types match). Offer it below the results too (a new note whose
+    title is close to an existing one)? _Look:_ step 4b "No match", then type `Compost`.
+57. **The note itself and heading nodes.** Typed searches include the note being edited and
+    headings that have their own ID (shown with "in <note>"); "Recent and related" leaves the note
+    itself out. OK? _Look:_ search `compost` in Compost basics.
+58. **Popover vs sheet breakpoint.** The dialog/popover is used from 768 px wide (iPad portrait
+    included), the bottom sheet below. The note-editor spec names 1024 px for the desktop layout.
+    Right breakpoint? _Look:_ resize a desktop window across 768 px with the picker open.
+59. **Wording**: "Insert link" (title), "Recent and related", "Search titles and aliases", "No
+    titles or aliases match “…”", "Nothing recent or related yet. Type to search titles and
+    aliases.", "Creating notes from the link picker arrives in batch 8.", "Could not create the
+    note. Nothing was inserted.", `alias: <alias>` (Find says `aka <alias>`). _Look:_ step 4b.
+60. **Brackets in titles.** A title ending in `]` or containing `]]` is written the way Emacs'
+    `org-link-make-string` writes it (an invisible zero-width space after the `]`), so the link
+    stays valid. OK to match Emacs here? _Look:_ unit tests in `apps/web/src/editor/link-insert.test.ts`.
+61. **A chip with an empty search.** Tapping People, MOCs, Notes, Books or Journal before typing
+    lists **every** note of that type A–Z (in pages of 50, as Find does), not the "Recent and
+    related" rows narrowed to that type (which would be at most 12). Which do you want? _Look:_
+    step 4b "Chips", MOCs with an empty search.
+62. **Note list failed to load, in the picker.** It now says Find's sentences, "Could not load the
+    note list." and "Check the connection and try again.", with a **Retry** button (focus stays in
+    the search field). Same wording for the picker, or something about linking? _Look:_ hard to
+    reach by hand (the note itself loads from the same server); see the test "a failed index shows
+    the failure and Retry in the picker" in `apps/web/src/editor/EditorScreen.test.tsx`.
+63. **Line breaks in an alias or title.** A quoted alias such as `"Garden\n* New heading"`
+    decodes to several lines. A link must stay on one line (a line starting `*` would become a
+    heading), so each run of line breaks becomes one space: the description is
+    `Garden * New heading`, not the alias exactly as written. OK, or something else (drop the
+    rest after the first line, or refuse the pick)? _Look:_ the test "a quoted alias with escaped
+    newlines is written on one line" in `apps/web/src/editor/link-insert.test.ts`.
+64. **Very short windows.** In a very short window the popover is small and scrolls: it stays at
+    the cursor (as the spec says) on the side with more room, e.g. about 170 px tall at 1280 x 400
+    with the cursor mid-window, with the field, chips and rows scrolling inside it. The alternative
+    is the centred dialog whenever the room at the cursor is short. Which? _Look:_ step 4b "Open on
+    a wide screen", with the browser window made short.

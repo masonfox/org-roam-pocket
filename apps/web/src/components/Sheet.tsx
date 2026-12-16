@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons';
 
@@ -6,6 +6,14 @@ interface SheetPanelProps {
   title: string;
   titleId?: string;
   onClose?: () => void;
+  /** From the `md` breakpoint up, drawn as a dialog: no grab handle, all corners rounded. */
+  adaptive?: boolean;
+  /**
+   * The content is a flex column, so a child with `min-h-0` and its own
+   * `overflow-y-auto` shrinks and scrolls by itself while the rest stays put
+   * (the link picker keeps its field in view this way).
+   */
+  ownScroll?: boolean;
   children: ReactNode;
 }
 
@@ -14,10 +22,25 @@ interface SheetPanelProps {
  * Inside a height-capped parent the handle, title and close button stay put and
  * only the content scrolls; inline (story page) it takes its natural height.
  */
-export function SheetPanel({ title, titleId, onClose, children }: SheetPanelProps) {
+export function SheetPanel({
+  title,
+  titleId,
+  onClose,
+  adaptive = false,
+  ownScroll = false,
+  children,
+}: SheetPanelProps) {
   return (
-    <div className="flex max-h-full min-h-0 flex-col rounded-t-lg bg-raised text-ink shadow-sheet">
-      <div className="flex shrink-0 justify-center pt-2" aria-hidden="true">
+    <div
+      className={`flex max-h-full min-h-0 flex-col rounded-t-lg bg-raised text-ink shadow-sheet ${
+        adaptive ? 'md:rounded-lg md:pt-2' : ''
+      }`}
+    >
+      <div
+        data-grab-handle
+        className={`flex shrink-0 justify-center pt-2 ${adaptive ? 'md:hidden' : ''}`}
+        aria-hidden="true"
+      >
         <span className="h-1 w-9 rounded-full bg-border" />
       </div>
       <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-1">
@@ -37,7 +60,9 @@ export function SheetPanel({ title, titleId, onClose, children }: SheetPanelProp
       </div>
       <div
         data-sheet-content
-        className="min-h-0 overflow-y-auto px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]"
+        className={`min-h-0 overflow-y-auto px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))] ${
+          ownScroll ? 'flex flex-col' : ''
+        }`}
       >
         {children}
       </div>
@@ -45,12 +70,80 @@ export function SheetPanel({ title, titleId, onClose, children }: SheetPanelProp
   );
 }
 
+/** Where a wide-screen popover sits: the cursor's line box, in viewport pixels. */
+export interface SheetAnchor {
+  left: number;
+  top: number;
+  bottom: number;
+}
+
 interface SheetProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  /**
+   * From the `md` breakpoint (768px) up, a dialog instead of a bottom sheet:
+   * a popover at `anchor` when one is given, else centred near the top. Below
+   * it, the bottom sheet with its grab handle, as always.
+   */
+  adaptive?: boolean;
+  anchor?: SheetAnchor | null;
+  /**
+   * Height of an on-screen keyboard covering the bottom of the layout
+   * viewport (from `visualViewport`): the bottom sheet sits on top of it.
+   */
+  keyboardInset?: number;
+  /** See `SheetPanel`: a child scrolls by itself. */
+  ownScroll?: boolean;
   children: ReactNode;
 }
+
+/** Popover width and the margin kept from the viewport edges, in px (md and up). */
+const POPOVER_WIDTH = 448;
+const EDGE = 16;
+/** The popover's tallest height, and the room below the cursor that keeps it there. */
+const POPOVER_MAX = 560;
+const POPOVER_MIN_ROOM = 360;
+
+/**
+ * CSS variables placing the popover under the anchor (`--pop-top`), or above it
+ * (`--pop-bottom`) when there is more room there, inside the viewport. It
+ * takes at most that side's room: in a short window it is short and its
+ * content scrolls (spec: a popover anchored to the cursor, whatever the height).
+ */
+export function popoverPlacement(
+  anchor: SheetAnchor,
+  vw: number = window.innerWidth,
+  vh: number = window.innerHeight,
+): Record<string, string> {
+  const left = Math.max(EDGE, Math.min(anchor.left, vw - POPOVER_WIDTH - EDGE));
+  const below = vh - anchor.bottom - 8 - EDGE;
+  const above = anchor.top - 8 - EDGE;
+  if (below >= POPOVER_MIN_ROOM || below >= above) {
+    const top = anchor.bottom + 8;
+    return {
+      '--pop-left': `${left}px`,
+      '--pop-top': `${top}px`,
+      '--pop-max': `${Math.max(0, Math.min(POPOVER_MAX, below))}px`,
+    };
+  }
+  const height = Math.max(0, Math.min(POPOVER_MAX, above));
+  return {
+    '--pop-left': `${left}px`,
+    // Its bottom edge just above the cursor's line, however tall the content is.
+    '--pop-bottom': `${vh - (anchor.top - 8)}px`,
+    '--pop-max': `${height}px`,
+  };
+}
+
+const SHEET_CLASSES =
+  'inset-x-0 top-auto bottom-[var(--kb,0px)] mx-auto my-0 max-h-[calc(100dvh-env(safe-area-inset-top)-24px-var(--kb,0px))] w-auto max-w-xl flex-col overflow-visible border-0 bg-transparent py-0 pr-safe pl-safe text-ink open:flex backdrop:bg-ink/40 motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] motion-safe:backdrop:animate-[fade-in_200ms_ease-out]';
+/** md and up, no anchor: a dialog near the top, centred. */
+const DIALOG_CLASSES =
+  'md:top-[12vh] md:bottom-auto md:max-h-[76vh] md:w-[28rem] md:px-0 md:motion-safe:animate-[fade-in_120ms_ease-out]';
+/** md and up, anchored: a popover at the cursor, page left visible. */
+const POPOVER_CLASSES =
+  'md:top-(--pop-top,auto) md:right-auto md:bottom-(--pop-bottom,auto) md:left-(--pop-left) md:mx-0 md:max-h-(--pop-max) md:w-[28rem] md:px-0 md:backdrop:bg-ink/10 md:motion-safe:animate-[fade-in_120ms_ease-out]';
 
 /**
  * A modal bottom sheet (link picker, missing link, MOC chooser) on the native
@@ -59,9 +152,18 @@ interface SheetProps {
  * asks for reduced motion (`motion-safe:` only); closes on Escape (the
  * dialog's `cancel` event, mapped to `onClose` so React state stays the source
  * of truth), a click on the backdrop or the close button; focuses the first
- * control and returns focus to where it was.
+ * control (or the one marked `data-autofocus`) and returns focus to where it was.
  */
-export function Sheet({ open, onClose, title, children }: SheetProps) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  adaptive = false,
+  anchor = null,
+  keyboardInset = 0,
+  ownScroll = false,
+  children,
+}: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   /** Whether the current press went down and came up on the backdrop (the dialog itself). */
@@ -77,9 +179,12 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
     if (!open || !node) return;
     const previous = document.activeElement as HTMLElement | null;
     if (!node.open) node.showModal();
-    // showModal focuses the first focusable control; this covers engines that
-    // do not (and keeps focus inside when there is none).
-    if (!node.contains(document.activeElement)) {
+    // showModal focuses the first focusable control; a control marked
+    // `data-autofocus` (the link picker's field) takes it instead. The rest
+    // covers engines that do not focus (and keeps focus inside when there is none).
+    const preferred = node.querySelector<HTMLElement>('[data-autofocus]');
+    if (preferred) preferred.focus();
+    else if (!node.contains(document.activeElement)) {
       (node.querySelector<HTMLElement>('button, [href], input, select, textarea') ?? node).focus();
     }
     const onCancel = (e: Event) => {
@@ -95,6 +200,7 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
   }, [open]);
 
   if (!open) return null;
+  const placement = adaptive && anchor ? popoverPlacement(anchor) : null;
   return createPortal(
     // A click whose target is the dialog itself landed on the backdrop: the
     // panel fills the dialog box, so everything inside targets the panel. A
@@ -124,9 +230,22 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
         releasedBackdrop.current = false;
         if (onBackdrop && e.target === e.currentTarget) onClose();
       }}
-      className="inset-x-0 top-auto bottom-0 mx-auto my-0 max-h-[calc(100dvh-env(safe-area-inset-top)-24px)] w-auto max-w-xl flex-col overflow-visible border-0 bg-transparent py-0 pr-safe pl-safe text-ink open:flex backdrop:bg-ink/40 motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] motion-safe:backdrop:animate-[fade-in_200ms_ease-out]"
+      data-presentation={adaptive ? (placement ? 'popover' : 'dialog') : 'sheet'}
+      style={
+        {
+          ...placement,
+          ...(keyboardInset > 0 ? { '--kb': `${keyboardInset}px` } : {}),
+        } as CSSProperties
+      }
+      className={`${SHEET_CLASSES} ${adaptive ? (placement ? POPOVER_CLASSES : DIALOG_CLASSES) : ''}`}
     >
-      <SheetPanel title={title} titleId={titleId} onClose={onClose}>
+      <SheetPanel
+        title={title}
+        titleId={titleId}
+        onClose={onClose}
+        adaptive={adaptive}
+        ownScroll={ownScroll}
+      >
         {children}
       </SheetPanel>
     </dialog>,

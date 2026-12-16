@@ -130,6 +130,10 @@ export function App({ api = DEFAULT_API }: { api?: NotesApi }) {
           focusOnOpen={focusNote === noteId}
           tags={tags}
           onStatus={onStatus}
+          index={index}
+          indexError={indexLoad.state === 'error'}
+          onRetryIndex={retryIndex}
+          viewed={viewed}
           onFocused={focused}
         />
       </AppShell>

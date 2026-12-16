@@ -510,7 +510,7 @@ export function runTransform(view: EditorView, fn: Transform): boolean {
 }
 
 export interface ActionHandlers {
-  /** Link button, `Mod-k`: open the link placeholder. */
+  /** Link button, `Mod-k`: open the link picker. */
   onLink: () => void;
   /** `:#:` button: open the tag prompt (then call `runTransform(view, addTag(tag))`). */
   onTag?: () => void;

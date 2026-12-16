@@ -10,7 +10,9 @@
  * case seeds each fixture set as stored, as CRLF and with mixed endings (one
  * remote each), checks that the exact set of file nodes is served, that GET
  * returns the source bytes, and that saving one typed character commits the
- * source with that character spliced in.
+ * source with that character spliced in. Batch 7: a link inserted from the
+ * picker (at the cursor, and replacing a typed `[[` and query) changes only
+ * the bytes of the link.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,6 +22,7 @@ import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@cod
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fileIdLockRanges } from '../src/editor/id-lock';
+import { insertLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
 import { EditorState } from '@codemirror/state';
 import { EDGE_NOTES, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
@@ -240,6 +243,28 @@ describe('byte preservation (6.5)', () => {
         expect(edited.slice(t.pos + TYPED.length)).toBe(text.slice(t.pos));
       });
 
+      it(`${name} (${v.name}): a picked link (task 7.2), by cursor and by \`[[\`, changes only that line`, () => {
+        const text = v.make(readFileSync(file, 'utf8'));
+        const t = target(text);
+        if (!t) return;
+        const link = '[[id:2026-12-09][December, 09 2026 (Wed)]]';
+        const want = text.slice(0, t.pos) + link + text.slice(t.pos);
+        // At the cursor.
+        withView(text, t.pos, (view) => {
+          expect(
+            insertLink(view, { id: '2026-12-09', description: 'December, 09 2026 (Wed)' }),
+          ).toBe(true);
+          expect(docOf(view)).toBe(want);
+        });
+        // Replacing a typed \`[[\` and query.
+        const typed = text.slice(0, t.pos) + '[[dec' + text.slice(t.pos);
+        withView(typed, t.pos + 5, (view) => {
+          const trigger = { from: t.pos, to: t.pos + 5 };
+          insertLink(view, { id: '2026-12-09', description: 'December, 09 2026 (Wed)' }, trigger);
+          expect(docOf(view)).toBe(want);
+        });
+      });
+
       it(`${name} (${v.name}): End, typing, Backspace, Delete, paste and undo keep every other byte`, () => {
         const text = v.make(readFileSync(file, 'utf8'));
         const t = target(text);
@@ -314,40 +339,55 @@ describe('byte preservation end to end through the API (6.5)', () => {
     for (const c of cleanups) c();
   });
 
-  it('every file node: GET returns the source bytes, and the committed blob is the source with one character spliced in', async () => {
-    expect(runs).toHaveLength(2 * API_VARIANTS.length);
-    for (const { set, variant, source, fx } of runs) {
-      const index = await fx.api.getIndex();
-      const nodes = index.nodes.filter((n) => n.level === 0);
-      const where = `${set} (${variant})`;
-      expect(nodes.map((n) => n.file).sort(), where).toEqual(SAVEABLE[set]);
-      for (const node of nodes) {
-        const at = `${where} ${node.file}`;
-        const src = readFileSync(join(source, ...node.file.split('/')));
-        const note = await fx.api.getNote(node.id);
-        // GET serves the file's exact bytes (no newline, CR or whitespace changes).
-        expect(Buffer.from(note.text, 'utf8').equals(src), at).toBe(true);
-        const text = src.toString('utf8');
-        const t = target(text);
-        expect(t, at).not.toBeNull();
-        if (!t) continue;
-        // The expected file, spliced independently of the editor.
-        const want = Buffer.concat([
-          src.subarray(0, Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
-          Buffer.from(TYPED, 'utf8'),
-          src.subarray(Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
-        ]);
-        const edited = typeAt(note.text, t.pos);
-        expect(Buffer.from(edited, 'utf8').equals(want), at).toBe(true);
-        const res = await fx.app.inject({
-          method: 'POST',
-          url: `/api/notes/${encodeURIComponent(node.id)}/save`,
-          payload: { text: edited, baseRev: note.rev, device: 'Browser' },
-        });
-        expect(res.statusCode, at).toBe(200);
-        const blob = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
-        expect(blob.equals(want), at).toBe(true);
+  // One test per remote (fixture set × variant): each saves every file node of
+  // its own remote with a real git commit and push, so the time limit covers
+  // one remote's saves, not all six (one test for all ran past its limit in
+  // full parallel runs on Windows).
+  const CASES = [EDGE_NOTES, READ_VIEW].flatMap((dir) =>
+    API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
+  );
+  it.for(CASES)(
+    'every file node of $set ($variant): GET returns the source bytes, and the committed blob is the source with one character spliced in',
+    { timeout: 120_000 },
+    async (c) => {
+      expect(runs).toHaveLength(CASES.length);
+      const run = runs.find((r) => r.set === c.set && r.variant === c.variant);
+      expect(run, `${c.set} (${c.variant})`).toBeDefined();
+      if (!run) return;
+      {
+        const { set, variant, source, fx } = run;
+        const index = await fx.api.getIndex();
+        const nodes = index.nodes.filter((n) => n.level === 0);
+        const where = `${set} (${variant})`;
+        expect(nodes.map((n) => n.file).sort(), where).toEqual(SAVEABLE[set]);
+        for (const node of nodes) {
+          const at = `${where} ${node.file}`;
+          const src = readFileSync(join(source, ...node.file.split('/')));
+          const note = await fx.api.getNote(node.id);
+          // GET serves the file's exact bytes (no newline, CR or whitespace changes).
+          expect(Buffer.from(note.text, 'utf8').equals(src), at).toBe(true);
+          const text = src.toString('utf8');
+          const t = target(text);
+          expect(t, at).not.toBeNull();
+          if (!t) continue;
+          // The expected file, spliced independently of the editor.
+          const want = Buffer.concat([
+            src.subarray(0, Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
+            Buffer.from(TYPED, 'utf8'),
+            src.subarray(Buffer.byteLength(text.slice(0, t.pos), 'utf8')),
+          ]);
+          const edited = typeAt(note.text, t.pos);
+          expect(Buffer.from(edited, 'utf8').equals(want), at).toBe(true);
+          const res = await fx.app.inject({
+            method: 'POST',
+            url: `/api/notes/${encodeURIComponent(node.id)}/save`,
+            payload: { text: edited, baseRev: note.rev, device: 'Browser' },
+          });
+          expect(res.statusCode, at).toBe(200);
+          const blob = execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${node.file}`]);
+          expect(blob.equals(want), at).toBe(true);
+        }
       }
-    }
-  }, 120_000);
+    },
+  );
 });

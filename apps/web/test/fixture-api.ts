@@ -47,6 +47,12 @@ export interface FixtureApi {
   remoteHead(): Promise<string>;
   /** While true, every request fails like a dropped connection (fetch rejects). */
   setOffline(offline: boolean): void;
+  /**
+   * Resolves once no request is being handled, including requests that start
+   * while waiting (an unmounted editor's save starts a microtask after
+   * unmount, then refreshes the note). Returns how many requests it waited for.
+   */
+  settled(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -79,6 +85,7 @@ export async function startFixtureApi(
   });
   await app.ready();
   const calls: RecordedRequest[] = [];
+  const pending = new Set<Promise<unknown>>();
   let offline = false;
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -88,12 +95,18 @@ export async function startFixtureApi(
     );
     calls.push({ method, url, body: init?.body ?? null, headers, keepalive: !!init?.keepalive });
     if (offline) throw new TypeError('Failed to fetch');
-    const res = await app.inject({
+    const handled = app.inject({
       method: method as 'GET',
       url,
       headers,
       ...(init?.body ? { payload: init.body as string } : {}),
     });
+    pending.add(handled);
+    void handled.then(
+      () => pending.delete(handled),
+      () => pending.delete(handled),
+    );
+    const res = await handled;
     return new Response(res.statusCode === 204 ? null : res.body, {
       status: res.statusCode,
       headers: { 'content-type': String(res.headers['content-type'] ?? 'application/json') },
@@ -113,6 +126,21 @@ export async function startFixtureApi(
     remoteHead: () => remoteHead(remote),
     setOffline(next) {
       offline = next;
+    },
+    async settled() {
+      let waited = 0;
+      // Two quiet macrotask turns in a row: nothing in flight and nothing new started.
+      for (let quiet = 0; quiet < 2;) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (pending.size === 0) {
+          quiet++;
+          continue;
+        }
+        quiet = 0;
+        waited += pending.size;
+        await Promise.allSettled([...pending]);
+      }
+      return waited;
     },
     async close() {
       await app.close();

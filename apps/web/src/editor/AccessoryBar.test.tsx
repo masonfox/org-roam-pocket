@@ -13,7 +13,7 @@ import {
 } from './AccessoryBar';
 import { ACTIONS } from './commands';
 import { InlineToolbar } from './InlineToolbar';
-import { LinkPlaceholder } from './LinkPlaceholder';
+import { LinkPicker } from './LinkPicker';
 import { TagPrompt } from './TagPrompt';
 
 /** A controllable `window.visualViewport` (jsdom has none). */
@@ -165,10 +165,21 @@ describe('InlineToolbar', () => {
 });
 
 describe('sheets', () => {
-  it('link placeholder shows the sentence and the query', () => {
-    render(<LinkPlaceholder open query="comp" onClose={() => undefined} />);
-    expect(screen.getByText('Link picker arrives in batch 7')).toBeTruthy();
-    expect(screen.getByTestId('link-query').textContent).toBe('comp');
+  it('link picker opens with the query in its field', () => {
+    render(
+      <LinkPicker
+        open
+        initialQuery="comp"
+        nodes={[]}
+        related={[]}
+        onPick={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: 'Search titles and aliases' })).toHaveProperty(
+      'value',
+      'comp',
+    );
   });
 
   it('tag prompt filters existing tags and allows free entry', async () => {

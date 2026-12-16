@@ -5,12 +5,16 @@ import { cursorAboveBar } from './AccessoryBar';
 import { editorKeymap } from './commands';
 import { crlfKeymap, crlfLineBreaks } from './crlf';
 import { idLock, lockedHistoryKeymap } from './id-lock';
+import type { LinkTrigger } from './link-insert';
 import { linkTrigger } from './link-trigger';
 import { orgLanguage } from './org-language';
 
 export interface EditorSetupOptions {
-  /** Link button, `Mod-k` and `[[`: open the link placeholder (with the typed query). */
-  onLink?: (query: string) => void;
+  /**
+   * `Mod-k` and `[[`: open the link picker, with the query typed after `[[`
+   * and the range a pick replaces (null for `Mod-k`).
+   */
+  onLink?: (query: string, trigger: LinkTrigger | null) => void;
   /** `Mod-s`. */
   onSave?: () => void;
   /** Every document change (draft, idle timer). */
@@ -63,7 +67,7 @@ export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
     EditorState.lineSeparator.of('\n'),
     highlightSpecialChars({ render: renderSpecial, addSpecialChars: /\r/ }),
     history(),
-    editorKeymap({ onLink: () => onLink(''), onSave: opts.onSave ?? noop }),
+    editorKeymap({ onLink: () => onLink('', null), onSave: opts.onSave ?? noop }),
     keymap.of([...crlfKeymap(defaultKeymap), ...lockedHistoryKeymap(historyKeymap)]),
     orgLanguage(),
     idLock(),
