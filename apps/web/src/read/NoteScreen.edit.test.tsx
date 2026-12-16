@@ -5,11 +5,11 @@
  * In-memory API; the editor is the real lazy-loaded EditorScreen.
  */
 import { EditorView } from '@codemirror/view';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
-import { installDialogPolyfill } from '../test-utils';
+import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import { CONFLICT_PLACEHOLDER } from '../editor/EditorScreen';
 import { readDraft, writeDraft } from '../editor/drafts';
 import { NoteScreen } from './NoteScreen';

@@ -3,11 +3,11 @@
  * Task 4.4: the outline column on wide screens and the Read/Edit toggle
  * scaffold, as component tests of the note screen (in-memory API).
  */
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
-import { installDialogPolyfill } from '../test-utils';
+import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE, api as noteApi, lookup, renderNote } from './note-fixture';

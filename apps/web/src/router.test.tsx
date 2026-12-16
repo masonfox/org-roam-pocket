@@ -1,0 +1,395 @@
+/** @vitest-environment jsdom */
+/**
+ * TanStack Router on the hash history (design.md D14): every URL the
+ * hand-written hash routing understood opens the same screen, the URL is left
+ * as it was, navigation never scrolls the window, and Back keeps its in-app
+ * rule for the router's own pushes too. The table matches
+ * `refactor-query-router-decision.md`.
+ */
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IndexSnapshot, NoteResponse, NotesApi } from './api/client';
+import { App, createApp } from './App';
+import { goBack, markOpenedEntry } from './shell/history';
+import {
+  NAV_ITEMS,
+  parseLocation,
+  ROUTES,
+  routerPath,
+  SCREEN_TITLES,
+  type AppLocation,
+} from './shell/nav';
+import { appReady, flushQueued, installMatchMedia, type FakeDarkQuery } from './test-utils';
+import { ThemeProvider } from './theme/ThemeProvider';
+
+const INDEX: IndexSnapshot = {
+  rev: 'r1',
+  builtAt: '2026-12-14T00:00:00.000Z',
+  nodes: [],
+  links: [],
+};
+
+const noteFor = (id: string): NoteResponse => ({
+  id,
+  title: 'Sample Shed',
+  aliases: [],
+  file: 'permanent/sample_shed.org',
+  level: 0,
+  olp: null,
+  tags: [],
+  type: 'note',
+  rev: 'r1',
+  text: '#+title: Sample Shed\n\n* Tools\n* Seeds\n* Pots\n',
+  backlinks: [],
+});
+
+let mq: FakeDarkQuery;
+let scrolledTo: string[];
+const scrollIntoView = Element.prototype.scrollIntoView;
+beforeEach(() => {
+  window.localStorage.clear();
+  mq = installMatchMedia(false);
+  scrolledTo = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolledTo.push(this.textContent ?? '');
+  };
+});
+afterEach(() => {
+  cleanup();
+  mq.restore();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  window.history.replaceState(null, '', '#');
+});
+
+function api() {
+  const getNote = vi.fn<NotesApi['getNote']>((id) => Promise.resolve(noteFor(id)));
+  const value: NotesApi = {
+    getIndex: () => Promise.resolve(INDEX),
+    getNote,
+    search: () => Promise.reject(new Error('unused')),
+    saveNote: () => Promise.reject(new Error('unused')),
+  };
+  return { value, getNote };
+}
+
+async function openAt(hash: string) {
+  window.history.replaceState(null, '', hash === '' ? window.location.pathname : hash);
+  markOpenedEntry();
+  const a = api();
+  render(
+    <ThemeProvider>
+      <App api={a.value} />
+    </ThemeProvider>,
+  );
+  await appReady();
+  return a;
+}
+
+const tabBar = () =>
+  screen.getAllByRole('navigation', { name: 'Primary' }).find((n) => n.closest('aside') === null)!;
+
+/** What is on screen, in the shell's terms. */
+/** The label of the tab marked current. */
+const currentTab = () => within(tabBar()).getByRole('link', { current: 'page' }).textContent;
+
+async function shown(getNote: ReturnType<typeof api>['getNote']): Promise<AppLocation> {
+  if (screen.queryByRole('button', { name: 'Back' })) {
+    await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
+    const id = getNote.mock.calls[0]![0];
+    const heading = ['Tools', 'Seeds', 'Pots'].findIndex((h) => scrolledTo.includes(h));
+    return heading >= 0 ? { route: null, noteId: id, heading } : { route: null, noteId: id };
+  }
+  const current = within(tabBar()).getByRole('link', { current: 'page' });
+  const route = current.getAttribute('href')!.slice(2) as keyof typeof SCREEN_TITLES;
+  expect(screen.getByRole('heading', { level: 1, name: SCREEN_TITLES[route] })).toBeTruthy();
+  return { route, noteId: null };
+}
+
+/**
+ * Every URL form the hand-written routing read, with what it opened. The
+ * second half are forms where the router's own matching would read another
+ * note ID (a trailing or doubled slash, a second `#`) or open a note where the
+ * old parser opened Today: they must open what the old parser read.
+ */
+const LEGACY_URLS: [hash: string, opened: AppLocation][] = [
+  ['', { route: 'today', noteId: null }],
+  ['#', { route: 'today', noteId: null }],
+  ['#/', { route: 'today', noteId: null }],
+  ['#/today', { route: 'today', noteId: null }],
+  ['#/find', { route: 'find', noteId: null }],
+  ['#/new', { route: 'new', noteId: null }],
+  ['#/more', { route: 'more', noteId: null }],
+  ['#/more?x=1', { route: 'more', noteId: null }],
+  ['#/?q=abc', { route: 'today', noteId: null }],
+  ['#/find/extra', { route: 'find', noteId: null }],
+  ['#find', { route: 'find', noteId: null }],
+  ['#/nowhere', { route: 'today', noteId: null }],
+  ['#/Find', { route: 'today', noteId: null }],
+  ['#/note/abc', { route: null, noteId: 'abc' }],
+  ['#/note/2026-12-10', { route: null, noteId: '2026-12-10' }],
+  ['#/note/abc%20def', { route: null, noteId: 'abc def' }],
+  ['#/note/a%2Fb', { route: null, noteId: 'a/b' }],
+  ['#/note/a/b', { route: null, noteId: 'a/b' }],
+  ['#/note/%C3%A9t%C3%A9', { route: null, noteId: 'été' }],
+  ['#note/abc', { route: null, noteId: 'abc' }],
+  ['#/note/abc?h=2', { route: null, noteId: 'abc', heading: 2 }],
+  ['#/note/abc?h=002', { route: null, noteId: 'abc', heading: 2 }],
+  ['#/note/abc?h=1&h=2', { route: null, noteId: 'abc', heading: 1 }],
+  ['#/note/abc?h=x', { route: null, noteId: 'abc' }],
+  ['#/note/abc?h=1234567', { route: null, noteId: 'abc' }],
+  ['#/note/', { route: 'today', noteId: null }],
+  ['#/note/%E0%A4%A', { route: 'today', noteId: null }],
+  ['#/note/abc/', { route: null, noteId: 'abc/' }],
+  ['#/note/abc#xyz', { route: null, noteId: 'abc#xyz' }],
+  ['#/note/abc/?h=1', { route: null, noteId: 'abc/', heading: 1 }],
+  ['#/note//abc', { route: null, noteId: '/abc' }],
+  ['#/note/a//b', { route: null, noteId: 'a//b' }],
+  ['#/note/abc%2F', { route: null, noteId: 'abc/' }],
+  ['#/note/a%23b', { route: null, noteId: 'a#b' }],
+  ['#/note/a%3Fb?h=1', { route: null, noteId: 'a?b', heading: 1 }],
+  ['#/note/a+b', { route: null, noteId: 'a+b' }],
+  ['#/note/%20', { route: null, noteId: ' ' }],
+  ['#/note/50%25', { route: null, noteId: '50%' }],
+  ['#//note/abc', { route: 'today', noteId: null }],
+  ['#/find?h=1', { route: 'find', noteId: null }],
+  ['#/note/abc?h=1#x', { route: null, noteId: 'abc' }],
+];
+
+describe('every legacy URL opens the same screen', () => {
+  it.each(LEGACY_URLS)('%s', async (hash, opened) => {
+    // The table is what the hand-written parser read.
+    expect(parseLocation(hash)).toEqual(opened);
+    const { getNote } = await openAt(hash);
+    expect(await shown(getNote)).toEqual(opened);
+    // Every request for the note asked for the old parser's ID.
+    for (const [id] of getNote.mock.calls) expect(id).toBe(opened.noteId);
+    // The router leaves the address as it was.
+    expect(window.location.hash).toBe(hash === '#' ? '' : hash);
+  });
+});
+
+describe('navigation', () => {
+  it('tabs and notes keep the URLs the app made before', async () => {
+    const user = userEvent.setup();
+    await openAt('#/today');
+    await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+    expect(window.location.hash).toBe('#/find');
+    await user.click(within(tabBar()).getByRole('link', { name: 'More' }));
+    expect(window.location.hash).toBe('#/more');
+  });
+
+  it.each([
+    ['#/find/extra', 'find'],
+    ['#find', 'find'],
+    ['#/find?q=abc', 'find'],
+    ['#/more?x=1', 'more'],
+    ['#/nowhere', 'today'],
+  ] as const)(
+    'tapping the current tab at %s adds the canonical address as an entry; Back returns to the form typed',
+    async (typed, route) => {
+      const user = userEvent.setup();
+      const title = SCREEN_TITLES[route];
+      const tab = NAV_ITEMS.find((n) => n.route === route)!.label;
+      await openAt(typed);
+      expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe(tab);
+      await user.click(within(tabBar()).getByRole('link', { name: tab }));
+      await waitFor(() => expect(window.location.hash).toBe(`#/${route}`));
+      // A new entry, not a replacement: Back returns to the address as typed.
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.hash).toBe(typed));
+      await waitFor(() => expect(currentTab()).toBe(tab));
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy();
+    },
+  );
+
+  it('tapping the current tab at the canonical address adds no entry', async () => {
+    const user = userEvent.setup();
+    await openAt('#/more');
+    await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+    await waitFor(() => expect(currentTab()).toBe('Find'));
+    await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+    expect(window.location.hash).toBe('#/find');
+    // The second tap added no entry: Back returns to More (an entry of its
+    // own would leave the address at #/find).
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/more'));
+    await waitFor(() => expect(currentTab()).toBe('More'));
+  });
+
+  it('never scrolls the window', async () => {
+    const user = userEvent.setup();
+    const scrollTo = vi.fn();
+    const original = window.scrollTo;
+    window.scrollTo = scrollTo as typeof window.scrollTo;
+    try {
+      await openAt('#/today');
+      await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+      act(() => {
+        window.location.hash = '#/note/abc';
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
+      await flushQueued();
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      window.scrollTo = original;
+    }
+  });
+});
+
+describe('Back with the router', () => {
+  it('after tab pushes, Back steps back within the app, then goes to Today', async () => {
+    const user = userEvent.setup();
+    await openAt('#/note/abc');
+    // A tab push (the router's pushState, no hashchange), then Back.
+    await user.click(within(tabBar()).getByRole('link', { name: 'More' }));
+    expect(window.location.hash).toBe('#/more');
+    const popped = new Promise((r) => window.addEventListener('popstate', r, { once: true }));
+    goBack();
+    await popped;
+    await waitFor(() => expect(window.location.hash).toBe('#/note/abc'));
+    expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy();
+    // The note is the deep-linked entry: Back goes to Today as a new entry.
+    const back = vi.spyOn(window.history, 'back');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+    expect(window.location.hash).toBe('#/today');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
+  });
+});
+
+describe('the heading search (?h=)', () => {
+  it('an invalid h is cleared in the router match, not passed on raw', () => {
+    const { router } = createApp(api().value);
+    for (const h of ['x', '1234567', '-1', '']) {
+      const leaf = router.matchRoutes('/note/abc', { h }).at(-1)!;
+      expect(leaf.routeId).toBe('/note/$id');
+      expect((leaf.search as Record<string, unknown>).h).toBeUndefined();
+    }
+    const valid = router.matchRoutes('/note/abc', { h: '2' }).at(-1)!;
+    expect((valid.search as Record<string, unknown>).h).toBe(2);
+  });
+
+  it.each(['#/note/seeds-1?h=x', '#/note/seeds-1?h=1234567', '#/note/seeds-1'])(
+    '%s: a heading node opens scrolled to its own heading, as before',
+    async (hash) => {
+      window.history.replaceState(null, '', hash);
+      markOpenedEntry();
+      const getNote = vi.fn<NotesApi['getNote']>((id) =>
+        Promise.resolve({
+          ...noteFor(id),
+          title: 'Seeds',
+          level: 1,
+          olp: ['Sample Shed'],
+          text: '#+title: Sample Shed\n\n* Tools\n* Seeds\n:PROPERTIES:\n:ID:       seeds-1\n:END:\n* Pots\n',
+        }),
+      );
+      render(
+        <ThemeProvider>
+          <App api={{ ...api().value, getNote }} />
+        </ThemeProvider>,
+      );
+      await appReady();
+      await waitFor(() => expect(scrolledTo).toContain('Seeds'));
+      expect(scrolledTo).not.toContain('Tools');
+      expect(getNote.mock.calls.map(([id]) => id)).toEqual(['seeds-1']);
+    },
+  );
+});
+
+describe('the shell reads its area from the typed routes', () => {
+  it('every area route declares its area, and the note route declares a note', () => {
+    const { router } = createApp(api().value);
+    const leaf = (path: string) => router.matchRoutes(path, {}).at(-1)!;
+    for (const route of ROUTES) expect(leaf(`/${route}`).staticData).toEqual({ area: route });
+    expect(leaf('/').staticData).toEqual({ area: 'today' });
+    expect(leaf('/note/abc').staticData).toEqual({ note: true });
+  });
+});
+
+describe('the history adapter (routerPath)', () => {
+  it.each([
+    // In the router's own form: passed through, search included.
+    ['#/find?q=abc', '/find?q=abc'],
+    ['#/more?x=1', '/more?x=1'],
+    ['#/find?h=1', '/find?h=1'],
+    ['#/note/abc?h=2', '/note/abc?h=2'],
+    ['#/note/abc?h=2&x=1', '/note/abc?h=2&x=1'],
+    ['#/note/a%2Fb', '/note/a%2Fb'],
+    ['#/today', '/today'],
+    ['#/?q=abc', '/?q=abc'],
+    // Any other form: the router's form of what the old parser reads.
+    ['#find', '/find'],
+    ['#/find/extra', '/find'],
+    ['#/today/2026-12-15', '/today'],
+    ['#/more?x=1&x=2', '/more'],
+    ['#/find?q=a b', '/find'],
+    ['#/find?', '/find'],
+    ['#/note/abc?h=002', '/note/abc?h=2'],
+    ['#/note/abc?h=x', '/note/abc'],
+    ['#/note/abc?h=1#x', '/note/abc'],
+    ['#/note/a/b', '/note/a%2Fb'],
+    ['#note/abc', '/note/abc'],
+    ['#//note/abc', '/today'],
+    ['#/?q=a b', '/'],
+    ['#?q=abc', '/today'],
+    ['', '/'],
+  ])('%s → %s', (hash, path) => {
+    expect(routerPath(hash)).toBe(path);
+  });
+
+  it('a search the router reads as typed reaches it; the screen and address stay as before', async () => {
+    window.history.replaceState(null, '', '#/find?q=abc');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.search).toEqual({ q: 'abc' });
+    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('Find');
+    expect(screen.queryByDisplayValue('abc')).toBeNull();
+    expect(window.location.hash).toBe('#/find?q=abc');
+    // A hash change and Back through the browser's history keep it so.
+    act(() => {
+      window.location.hash = '#/more?x=1';
+    });
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ x: '1' }));
+    await waitFor(() => expect(currentTab()).toBe('More'));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/find?q=abc'));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
+    await waitFor(() => expect(currentTab()).toBe('Find'));
+  });
+
+  it('the index route takes its search as typed too: #/?q=abc opens Today, on reload and Back', async () => {
+    // Reload: the app opens on the address.
+    window.history.replaceState(null, '', '#/?q=abc');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.pathname).toBe('/');
+    expect(app.router.state.location.search).toEqual({ q: 'abc' });
+    expect(currentTab()).toBe('Today');
+    expect(screen.getByRole('heading', { level: 1, name: SCREEN_TITLES.today })).toBeTruthy();
+    expect(window.location.hash).toBe('#/?q=abc');
+    // Away and Back through the browser's history.
+    act(() => {
+      window.location.hash = '#/find';
+    });
+    await waitFor(() => expect(currentTab()).toBe('Find'));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/?q=abc'));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
+    await waitFor(() => expect(currentTab()).toBe('Today'));
+    expect(app.router.state.location.pathname).toBe('/');
+  });
+});

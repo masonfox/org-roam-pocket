@@ -1,8 +1,18 @@
 /**
- * Test helpers for jsdom: a controllable `prefers-color-scheme` media query, and
+ * Test helpers for jsdom: a Query-wrapped render, a controllable `prefers-color-scheme` media query, and
  * a minimal `<dialog>` showModal()/close() where jsdom lacks them.
  */
+import { QueryClientProvider } from '@tanstack/react-query';
+import {
+  act,
+  render,
+  waitFor,
+  type RenderOptions,
+  type RenderResult,
+} from '@testing-library/react';
+import { createElement, type ReactElement, type ReactNode } from 'react';
 import { vi } from 'vitest';
+import { createQueryClient } from './api/queries';
 
 export interface FakeDarkQuery {
   /** Change the OS appearance and fire `change` listeners. */
@@ -65,4 +75,32 @@ export function installDialogPolyfill(): () => void {
     delete proto.showModal;
     delete proto.close;
   };
+}
+
+/**
+ * `render` with a fresh TanStack Query client around the tree (no retries, as
+ * the app's), for screens rendered without the app (NoteScreen loads its note
+ * through Query).
+ */
+export function renderWithQuery(ui: ReactElement, options?: RenderOptions): RenderResult {
+  const client = createQueryClient();
+  const Wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client }, children);
+  return render(ui, { ...options, wrapper: Wrapper });
+}
+
+/** Waits for the app's first screen: the router matches the URL just after mounting. */
+export async function appReady(): Promise<void> {
+  await waitFor(() => {
+    if (!document.querySelector('[data-ready]')) throw new Error('the app has not rendered yet');
+  });
+}
+
+/**
+ * Runs every task and microtask already queued (one zero-delay task, queued
+ * after them), inside `act`. For asserting that something did not happen
+ * once everything it could have started has run; not a wait for time to pass.
+ */
+export async function flushQueued(): Promise<void> {
+  await act(async () => new Promise<void>((r) => setTimeout(r, 0)));
 }

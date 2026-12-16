@@ -16,8 +16,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { ApiError } from '../api/client';
+import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
@@ -37,11 +39,6 @@ import { Backlinks, MocEntries, Outline } from './Sections';
 const EditorScreen = lazy(() => import('../editor/EditorScreen'));
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
-
-type Load =
-  | { state: 'loading' }
-  | { state: 'error'; notFound: boolean }
-  | { state: 'ready'; note: NoteResponse };
 
 interface NoteScreenProps {
   id: string;
@@ -104,8 +101,8 @@ export function NoteScreen({
   viewed,
   createNote,
 }: NoteScreenProps) {
-  const [load, setLoad] = useState<Load>({ state: 'loading' });
-  const [attempt, setAttempt] = useState(0);
+  const queryClient = useQueryClient();
+  const noteLoad = useQuery(noteQuery(api, id));
   const [mode, setMode] = useState<NoteMode>('read');
   const [missingTitle, setMissingTitle] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -153,56 +150,65 @@ export function NoteScreen({
   );
   useLayoutEffect(restoreToggleFocus);
 
-  useEffect(() => {
-    // The screen is keyed by note id, so it starts in the loading state; Retry resets it.
-    const ctl = new AbortController();
-    api.getNote(id, ctl.signal).then(
-      (note) => {
-        if (ctl.signal.aborted) return;
-        setServerNote(note);
-        setLoad({ state: 'ready', note });
-        // A draft of this note on this device opens in Edit, offered for saving.
-        const storage = defaultStorage();
-        const draft = storage ? classifyDraft(storage, note) : { kind: 'none' as const };
-        if (draft.kind === 'restore') {
-          setRestored(draft.draft);
-          setMode('edit');
-        }
-        onLoaded?.(note);
-      },
-      (err: unknown) => {
-        if (ctl.signal.aborted) return;
-        setLoad({ state: 'error', notFound: err instanceof ApiError && err.status === 404 });
-      },
-    );
-    return () => ctl.abort();
-    // onLoaded is a notification only; reloading when it changes is not wanted.
+  // Each load of the note (the first, or after Retry): a draft of this note
+  // on this device opens in Edit, offered for saving. Handled while rendering,
+  // so the screen never shows Read first; the shell hears of it before paint.
+  const [arrived, setArrived] = useState<NoteResponse | null>(null);
+  const fetched = noteLoad.data;
+  if (fetched && !arrived) {
+    setArrived(fetched);
+    setServerNote(fetched);
+    const storage = defaultStorage();
+    const draft = storage ? classifyDraft(storage, fetched) : { kind: 'none' as const };
+    if (draft.kind === 'restore') {
+      setRestored(draft.draft);
+      setMode('edit');
+    }
+  } else if (!fetched && arrived) setArrived(null);
+  const reported = useRef<NoteResponse | null>(null);
+  useLayoutEffect(() => {
+    if (!arrived || reported.current === arrived) return;
+    reported.current = arrived;
+    onLoaded?.(arrived);
+    // onLoaded is a notification only, once per load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, id, attempt]);
+  }, [arrived]);
 
-  const note = load.state === 'ready' ? load.note : null;
+  // The cached note, or the editor's text after Done until the reload lands
+  // (a failed reload leaves it, as a failed refetch never replaces the note).
+  const note = arrived ? (fetched ?? null) : null;
 
   // Back to Read with the editor's text; once the save on the way out settles,
   // reload the note quietly so Read and a later Edit start from the server's rev.
+  // Counts exits from the editor; a reload applies only for the latest one.
+  const exits = useRef(0);
   const exitEditor = useCallback(
     (text: string, saved: Promise<void>) => {
+      // The editor's save can settle after this screen closed (and the note
+      // was opened again): nothing of this screen may reach that one.
+      if (!alive.current) return;
+      const exit = ++exits.current;
       focusToggle.current = true;
       setRestored(null);
       setMode('read');
       setServerNote(null);
-      setLoad((l) => (l.state === 'ready' ? { state: 'ready', note: { ...l.note, text } } : l));
+      queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
+      // Once the save settles, a GET of its own (never joined with an earlier
+      // request, which could predate the save) replaces the cached note and the
+      // verified one together, while this screen is open and no later exit
+      // has started its own reload.
       void saved
         .then(() => api.getNote(id))
         .then(
           (fresh) => {
-            if (!alive.current) return;
+            if (!alive.current || exit !== exits.current) return;
             setServerNote(fresh);
-            setLoad({ state: 'ready', note: fresh });
+            queryClient.setQueryData(queryKeys.note(id), fresh);
           },
           () => undefined,
         );
     },
-    [api, id],
+    [api, id, queryClient],
   );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
 
@@ -249,25 +255,27 @@ export function NoteScreen({
     onFocused?.();
   }, [note, doc, heading, onFocused]);
 
-  if (load.state === 'loading') {
+  if (!note && noteLoad.status !== 'error') {
     return (
       <p role="status" className="type-ui text-muted">
         Loading note…
       </p>
     );
   }
-  if (load.state === 'error' || !note || !doc) {
+  if (!note || !doc) {
+    const err = noteLoad.error;
     return (
       <EmptyState
         message={
-          load.state === 'error' && load.notFound ? NOTE_NOT_FOUND : 'Could not load this note.'
+          err instanceof ApiError && err.status === 404
+            ? NOTE_NOT_FOUND
+            : 'Could not load this note.'
         }
         detail={online ? 'Check the connection and try again.' : 'You are offline.'}
         action={
           <Button
             onClick={() => {
-              setLoad({ state: 'loading' });
-              setAttempt((n) => n + 1);
+              void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
             }}
           >
             Retry

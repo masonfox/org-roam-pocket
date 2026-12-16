@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import type { IndexNode, IndexSnapshot, NotesApi } from '../api/client';
 import { parseLocation } from '../shell/nav';
-import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
+import { appReady, installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { noteHref } from './lookup';
 import { noteCounts, readViewed, recentNotes, rememberViewed } from './recent';
@@ -186,16 +186,18 @@ describe('Recent rows open notes', () => {
       }),
   };
 
-  function renderApp() {
-    return render(
+  async function renderApp() {
+    const result = render(
       <ThemeProvider>
         <App api={api} />
       </ThemeProvider>,
     );
+    await appReady();
+    return result;
   }
 
   it('sidebar Recent rows are links to the read view', async () => {
-    renderApp();
+    await renderApp();
     const aside = document.querySelector('aside')!;
     const link = await within(aside).findByRole('link', { name: /Alpha note/u });
     expect(link.getAttribute('href')).toBe('#/note/a');
@@ -204,7 +206,7 @@ describe('Recent rows open notes', () => {
 
   it('Today and Find rows open the note; the opened note comes first in Recent', async () => {
     const user = userEvent.setup();
-    renderApp();
+    await renderApp();
     const main = document.getElementById('main')!;
     await user.click(await within(main).findByRole('button', { name: /Gamma Person/u }));
     expect(window.location.hash).toBe('#/note/c');
