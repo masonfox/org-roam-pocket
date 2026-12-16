@@ -14,10 +14,12 @@
  *
  * Confinement: the clones' local config holds
  * `protocol.allow=never` and `protocol.file.allow=always` (only local paths),
- * and before serving the app clone is checked to have exactly one remote,
- * `origin`, whose url is the bare path, with no pushurl, the bare path inside
- * the root and the root inside the OS temp directory. Otherwise start-up stops
- * and the root is deleted. The "Emacs" clone's `desktop-edit` alias runs
+ * and before serving (and before every restart) the app clone is checked to
+ * have exactly one remote, `origin`, with no pushurl and no url rewrite in
+ * its local config, and exactly one effective fetch url and one effective
+ * push url (`git remote get-url --all`, and with `--push`), both the bare
+ * path; the bare path inside the root and the root inside the OS temp
+ * directory. Otherwise start-up stops and the root is deleted. The "Emacs" clone's `desktop-edit` alias runs
  * scripts/desktop-edit.ts, which refuses anything but one tracked fixture file
  * and runs its git without inherited configuration, against the bare path.
  *
@@ -210,8 +212,25 @@ const inside = (parent: string, child: string) => {
 };
 
 /**
- * The checks review mode runs before serving (decision R1). Throws with a
- * reason when the clone could push anywhere but the temporary bare remote.
+ * origin's effective fetch or push URLs as git resolves them (`remote
+ * get-url --all`, with `--push`): every configured value, after any
+ * insteadOf or pushInsteadOf rewrite from any config scope. Throws when git
+ * cannot tell.
+ */
+async function originUrls(appDir: string, push: boolean): Promise<string[]> {
+  const r = await runGit(['remote', 'get-url', ...(push ? ['--push'] : []), '--all', 'origin'], {
+    cwd: appDir,
+  });
+  if (r.code !== 0) throw new Error('confinement: the urls of origin cannot be read');
+  return r.stdout.split(/\r?\n/).filter(Boolean);
+}
+
+/**
+ * The checks review mode runs before serving (decision R1), at the first
+ * start and before every restart. Throws with a reason when the clone could
+ * fetch from or push to anywhere but the temporary bare remote: exactly one
+ * effective fetch URL and one effective push URL, both that bare remote
+ * (review round 9: a second url would be pushed to as well).
  */
 export async function assertConfined(remote: Remote, appDir: string): Promise<void> {
   const tmp = realpathSync.native(tmpdir());
@@ -226,15 +245,29 @@ export async function assertConfined(remote: Remote, appDir: string): Promise<vo
   if (remotes.length !== 1 || remotes[0] !== 'origin') {
     throw new Error(`confinement: expected only the origin remote, found ${remotes.join(', ')}`);
   }
-  const url = await gitConfig(appDir, ['--local', '--get', 'remote.origin.url']);
-  if (url === null || realpathSync.native(resolve(url)) !== bare) {
-    throw new Error('confinement: origin does not point at the temporary bare remote');
-  }
   if ((await gitConfig(appDir, ['--local', '--get-all', 'remote.origin.pushurl'])) !== null) {
     throw new Error('confinement: origin has a pushurl');
   }
   if ((await gitConfig(appDir, ['--local', '--get-regexp', '^url\\.'])) !== null) {
     throw new Error('confinement: the clone rewrites urls (url.*)');
+  }
+  const isBare = (url: string) => {
+    try {
+      return realpathSync.native(resolve(appDir, url)) === bare;
+    } catch {
+      return false;
+    }
+  };
+  for (const push of [false, true]) {
+    const urls = await originUrls(appDir, push);
+    if (urls.length !== 1) {
+      throw new Error(
+        `confinement: origin has ${urls.length} ${push ? 'push' : 'fetch'} urls, not one`,
+      );
+    }
+    if (!isBare(urls[0] ?? '')) {
+      throw new Error('confinement: origin does not point at the temporary bare remote');
+    }
   }
   if ((await gitConfig(appDir, ['--local', '--get', 'protocol.allow'])) !== 'never') {
     throw new Error('confinement: protocol.allow is not never');

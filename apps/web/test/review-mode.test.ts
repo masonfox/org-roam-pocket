@@ -380,53 +380,73 @@ it('the API stops after a create it cannot fast-forward to, and comes back on th
   }
 });
 
-it('the restart re-runs the confinement checks first: a pushurl to another bare repository keeps the API down (review round 8)', async () => {
-  const repos: NotesRepo[] = [];
-  const s = await startFixtureServer({
-    lan: false,
-    webPort: 0,
-    logLevel: 'silent',
-    onRepo: (repo) => repos.push(repo),
+/** Ways the clone can change after launch so its pushes would go elsewhere. */
+const RESTART_PLANTS: [
+  string,
+  (appDir: string, fixture: string, wrong: string) => Promise<void>,
+][] = [
+  [
+    'a pushurl to another bare repository (review round 8)',
+    async (appDir, _fixture, wrong) => {
+      await git(appDir, ['config', '--local', 'remote.origin.pushurl', wrong]);
+    },
+  ],
+  [
+    'another url first, the fixture url last (review round 9)',
+    async (appDir, fixture, wrong) => {
+      await git(appDir, ['config', '--local', 'remote.origin.url', wrong]);
+      await git(appDir, ['config', '--local', '--add', 'remote.origin.url', fixture]);
+    },
+  ],
+];
+for (const [name, plant] of RESTART_PLANTS)
+  it(`the restart re-runs the confinement checks first: ${name} keeps the API down`, async () => {
+    const repos: NotesRepo[] = [];
+    const s = await startFixtureServer({
+      lan: false,
+      webPort: 0,
+      logLevel: 'silent',
+      onRepo: (repo) => repos.push(repo),
+    });
+    const other = mkdtempSync(join(tmpdir(), 'orp-wrong-dest-'));
+    const wrongBare = join(other, 'wrong.git');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await git(other, ['init', '--quiet', '--bare', wrongBare]);
+      const target = repos[0] as unknown as {
+        git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+      };
+      const real = target.git.bind(repos[0]);
+      let pushed = false;
+      vi.spyOn(target, 'git').mockImplementation(async (args, ...rest) => {
+        if (args[0] === 'push') pushed = true;
+        if (args[0] === 'merge' && pushed) {
+          // The clone changes after launch: its pushes would go elsewhere.
+          await plant(s.paths.appDir, s.paths.bare, wrongBare);
+          return { code: 128, stdout: '', stderr: 'fatal: index.lock (test)' };
+        }
+        return real(args, ...rest);
+      });
+      const res = await fetch(`${s.webUrl}/api/notes`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'note', title: 'Sample Cold Frame', now: '2026-12-16T09:00' }),
+      });
+      expect(res.status).toBe(201);
+      const { rev } = (await res.json()) as { rev: string };
+      await s.restarted();
+      // Refused before any new repo, sync or push: the API stays down.
+      expect(repos).toHaveLength(1);
+      expect(errors.mock.calls.flat().join(' ')).toContain('the API could not restart');
+      await expect(fetch(`${s.apiUrl}/healthz`)).rejects.toThrow();
+      expect(await git(wrongBare, ['for-each-ref'])).toBe('');
+      expect(await git(s.paths.bare, ['rev-parse', 'refs/heads/main'])).toBe(rev);
+    } finally {
+      errors.mockRestore();
+      await s.stop();
+      rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   });
-  const other = mkdtempSync(join(tmpdir(), 'orp-wrong-dest-'));
-  const wrongBare = join(other, 'wrong.git');
-  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  try {
-    await git(other, ['init', '--quiet', '--bare', wrongBare]);
-    const target = repos[0] as unknown as {
-      git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
-    };
-    const real = target.git.bind(repos[0]);
-    let pushed = false;
-    vi.spyOn(target, 'git').mockImplementation(async (args, ...rest) => {
-      if (args[0] === 'push') pushed = true;
-      if (args[0] === 'merge' && pushed) {
-        // The clone changes after launch: its pushes would go elsewhere.
-        await git(s.paths.appDir, ['config', '--local', 'remote.origin.pushurl', wrongBare]);
-        return { code: 128, stdout: '', stderr: 'fatal: index.lock (test)' };
-      }
-      return real(args, ...rest);
-    });
-    const res = await fetch(`${s.webUrl}/api/notes`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'note', title: 'Sample Cold Frame', now: '2026-12-16T09:00' }),
-    });
-    expect(res.status).toBe(201);
-    const { rev } = (await res.json()) as { rev: string };
-    await s.restarted();
-    // Refused before any new repo, sync or push: the API stays down.
-    expect(repos).toHaveLength(1);
-    expect(errors.mock.calls.flat().join(' ')).toContain('the API could not restart');
-    await expect(fetch(`${s.apiUrl}/healthz`)).rejects.toThrow();
-    expect(await git(wrongBare, ['for-each-ref'])).toBe('');
-    expect(await git(s.paths.bare, ['rev-parse', 'refs/heads/main'])).toBe(rev);
-  } finally {
-    errors.mockRestore();
-    await s.stop();
-    rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  }
-});
 
 it('the restart fails closed when the fixture clone is gone (review round 8)', async () => {
   const repos: NotesRepo[] = [];
@@ -530,6 +550,8 @@ describe('a redirected push destination in the app clone is refused before servi
       (_, bare) => [`url.${sentinelBare}.pushInsteadOf`, bare],
       /rewrites urls/,
     ],
+    // A second url: git pushes to every one (review round 9).
+    ['second url', () => ['--add', 'remote.origin.url', sentinelBare], /origin has 2 fetch urls/],
   ];
   for (const [name, plant, reason] of plants) {
     it(`refuses a local ${name}, deletes the root, leaves the sentinel repo alone`, async () => {
