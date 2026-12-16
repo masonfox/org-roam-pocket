@@ -30,7 +30,7 @@
  *   `* ` at the start; a keyword or block line, `#+` after optional
  *   indentation) is refused, not escaped.
  */
-import { parseOrgDocument } from './render';
+import { parseOrgDocument, type OrgDoc } from './render';
 import { idDrawer, weekday } from './templates';
 
 /** The journal folder under the notes root, with a trailing slash. */
@@ -281,25 +281,56 @@ export interface TopicSite extends TopicTarget {
  * (a `* ` line inside a block is no heading), with its subtree's extent.
  */
 export function journalHeadings(text: string): TopicSite[] {
+  return dayOutline(text).heads;
+}
+
+/** A day's text read once: its parse, its headings (with names) and their sections. */
+export interface DayOutline {
+  doc: OrgDoc;
+  heads: TopicSite[];
+  sections: Section[];
+  /** Each heading's text as the read view shows it (no stars, keyword or tags), by ordinal. */
+  names: string[];
+}
+
+/**
+ * One parse of `text` and one pass over its headings: each subtree ends at
+ * the next heading of the same or a higher level (a stack of the open ones),
+ * each section at the next heading of any level. Linear in the headings.
+ */
+export function dayOutline(text: string): DayOutline {
   const doc = parseOrgDocument(text);
   const lines = sourceLines(text);
-  const heads = doc.blocks.filter((b) => b.t === 'heading');
-  return heads.map((h, i) => {
-    let endLine = doc.lines.length;
-    for (const next of heads.slice(i + 1)) {
-      if (next.level <= h.level) {
-        endLine = next.from;
-        break;
-      }
+  const blocks = doc.blocks.filter((b) => b.t === 'heading');
+  const heads: TopicSite[] = blocks.map((h, i) => ({
+    ordinal: i,
+    line: lines[h.from]?.text ?? '',
+    level: h.level,
+    lineNo: h.from,
+    endLine: doc.lines.length,
+  }));
+  const open: TopicSite[] = [];
+  for (const h of heads) {
+    while (open.length > 0 && (open.at(-1) as TopicSite).level >= h.level) {
+      (open.pop() as TopicSite).endLine = h.lineNo;
     }
+    open.push(h);
+  }
+  const sections = heads.map((h, i): Section => {
+    const next = heads[i + 1];
+    const from = (lines[h.lineNo] as SourceLine).start;
+    const to = next ? (lines[next.lineNo] as SourceLine).start : text.length;
+    const brk = /\r\n$|\r$|\n$/u.exec(text.slice(from, to));
     return {
-      ordinal: i,
-      line: lines[h.from]?.text ?? '',
+      ordinal: h.ordinal,
+      line: h.line,
       level: h.level,
-      lineNo: h.from,
-      endLine,
+      from,
+      end: to - (brk?.[0].length ?? 0),
+      to,
     };
   });
+  return { doc, heads, sections, names: blocks.map((b) => b.text) };
 }
 
 /** The heading `target` names: the same ordinal and the same line, else null. */
@@ -396,22 +427,7 @@ export interface Section extends TopicTarget {
 
 /** Every heading's section, in file order (headings as the read view's parser finds them). */
 export function headingSections(text: string): Section[] {
-  const lines = sourceLines(text);
-  const heads = journalHeadings(text);
-  return heads.map((h, i) => {
-    const next = heads[i + 1];
-    const from = (lines[h.lineNo] as SourceLine).start;
-    const to = next ? (lines[next.lineNo] as SourceLine).start : text.length;
-    const brk = /\r\n$|\r$|\n$/u.exec(text.slice(from, to));
-    return {
-      ordinal: h.ordinal,
-      line: h.line,
-      level: h.level,
-      from,
-      end: to - (brk?.[0].length ?? 0),
-      to,
-    };
-  });
+  return dayOutline(text).sections;
 }
 
 /** The section of the heading `target` names (same ordinal, same line), else null. */

@@ -12,6 +12,7 @@ import {
   fileIdOf,
   findTopic,
   indexCorpus,
+  dayOutline,
   journalHeadings,
   journalPath,
   journalTitle,
@@ -449,5 +450,65 @@ describe('spec: Edit a heading in place (sections: Mason, 2026-12-16)', () => {
     // Changes in two sections: no single section.
     expect(editedSection(DAY, edited.replace('five', 'FIVE'))).toBeNull();
     expect(editedSection(DAY, DAY)).toBeNull();
+  });
+});
+
+describe('dayOutline (review round 1: one parse, one pass)', () => {
+  it('heads, subtree ends, sections and names from one parse, as the separate functions give them', () => {
+    const text = [
+      ':PROPERTIES:',
+      ':ID:       2026-12-14',
+      ':END:',
+      '#+title: Sample',
+      '* TODO Frost :garden:',
+      'Cold.',
+      '** Beds',
+      '*** North bed',
+      'Covered.',
+      '** Paths',
+      '* Kitchen',
+      'Notes:',
+      '** Pantry',
+      'Flour.',
+      '*** Deep under Kitchen',
+      '* Last',
+      '',
+    ].join('\n');
+    const o = dayOutline(text);
+    expect(o.heads).toEqual(journalHeadings(text));
+    expect(o.sections).toEqual(headingSections(text));
+    expect(o.heads.map((h) => [h.line, h.lineNo, h.endLine])).toEqual([
+      ['* TODO Frost :garden:', 4, 10],
+      ['** Beds', 6, 9],
+      ['*** North bed', 7, 9],
+      ['** Paths', 9, 10],
+      ['* Kitchen', 10, 15],
+      ['** Pantry', 12, 15],
+      ['*** Deep under Kitchen', 14, 15],
+      ['* Last', 15, 16],
+    ]);
+    expect(o.names).toEqual([
+      'Frost',
+      'Beds',
+      'North bed',
+      'Paths',
+      'Kitchen',
+      'Pantry',
+      'Deep under Kitchen',
+      'Last',
+    ]);
+    expect(o.doc.blocks.filter((b) => b.t === 'heading')).toHaveLength(8);
+  });
+
+  it('a long day: subtree ends found in one pass (siblings do not rescan the rest)', () => {
+    const text = Array.from({ length: 3000 }, (_, i) => `${'*'.repeat((i % 3) + 1)} H${i}\n`).join(
+      '',
+    );
+    const o = dayOutline(text);
+    expect(o.heads).toHaveLength(3000);
+    // Each level-1 heading's subtree ends at the next level-1 heading.
+    expect(o.heads[0]?.endLine).toBe(3);
+    expect(o.heads[2997]?.endLine).toBe(3000);
+    expect(o.heads[1]?.endLine).toBe(3);
   });
 });

@@ -542,17 +542,54 @@ describe('POST /api/journal: the create path machinery (batch 8)', () => {
     expect(next.json()).toMatchObject({ error: 'restarting' });
   });
 
-  it('one write at a time: a save and a journal write queue behind each other', async () => {
-    await start();
-    const [a, b] = await Promise.all([
-      post({ date: '2026-12-13', topic: { heading: 'First' } }),
-      post({ date: '2026-12-13', topic: { heading: 'Second' } }),
-    ]);
-    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
-    const text = (await blobAt(await remoteHead(r), DAY)) as string;
-    expect(text.endsWith('* First\n* Second\n') || text.endsWith('* Second\n* First\n')).toBe(true);
-    const log = await git(r.bare, ['log', '--format=%s', '-2', BRANCH]);
-    expect(log.split('\n')).toHaveLength(2);
+  it('one write at a time: a note save gated at its push, a journal write waits behind it (tests-4)', async () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let reached = (): void => undefined;
+    const atPush = new Promise<void>((resolve) => (reached = resolve));
+    let pushes = 0;
+    await start({
+      hooks: {
+        beforePush: async () => {
+          if (pushes++ > 0) return;
+          reached();
+          await gate;
+        },
+      },
+    });
+    const base = await remoteHead(r);
+    const NOTE = 'permanent/sample_idea.org';
+    const id = `aaaaaaaa-0000-4000-8000-${'000000000023'}`;
+    const got = await app.inject({ method: 'GET', url: `/api/notes/${id}` });
+    const { text, rev } = got.json() as { text: string; rev: string };
+    const save = app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/save`,
+      payload: { text: `${text}Saved line.\n`, baseRev: rev },
+    });
+    await atPush;
+    let journalDone = false;
+    const journal = post({ date: '2026-12-13', topic: { heading: 'Queued' } }).then((res) => {
+      journalDone = true;
+      return res;
+    });
+    // The save holds the queue at its push: the journal write has not run.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(journalDone).toBe(false);
+    expect(await remoteHead(r)).toBe(base);
+    release();
+    const [s, j] = [await save, await journal];
+    expect([s.statusCode, j.statusCode]).toEqual([200, 200]);
+    // Two commits since the captured base, the save's first, each touching only its file.
+    const commits = (await git(r.bare, ['rev-list', '--reverse', `${base}..${BRANCH}`]))
+      .split('\n')
+      .filter(Boolean);
+    expect(commits).toHaveLength(2);
+    expect(await filesOf(commits[0] as string)).toEqual([NOTE]);
+    expect(await filesOf(commits[1] as string)).toEqual([DAY]);
+    expect((await commitInfo(r, commits[1] as string)).parents).toEqual([commits[0]]);
+    expect(await blobAt(commits[1] as string, NOTE)).toBe(`${text}Saved line.\n`);
+    expect(await blobAt(commits[1] as string, DAY)).toBe(`${await blobAt(base, DAY)}* Queued\n`);
   });
 });
 

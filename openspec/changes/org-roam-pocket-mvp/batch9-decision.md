@@ -335,6 +335,16 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
   default Today route and dated routes keeps the text and its day. A subtopic composer holding
   text shows again on its own day; an empty one closes when the day changes.
 
+## Review round 1: smaller items (FE)
+
+- maintainability-5: `dayOutline(text)` (packages/org) reads a day once: its parse, its
+  headings with names, subtree ends (one pass with a stack of open headings, no suffix copies)
+  and sections. `journalHeadings` and `headingSections` are views of it. Today memoizes it by
+  the shown text, so typing in a composer no longer re-parses the day.
+- tests-4: the serialization test runs a real note save and a journal write together: the save
+  is held at the push hook, the journal write is shown waiting, then both commits (save first,
+  each touching only its file) and both blobs are checked against the captured base.
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded

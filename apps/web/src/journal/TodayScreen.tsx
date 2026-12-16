@@ -17,15 +17,14 @@ import {
   addDays,
   dayNodeOf,
   editedSection,
-  headingSections,
-  journalHeadings,
+  dayOutline,
   journalPath,
   journalTitle,
-  parseOrgDocument,
   subtopicOf,
   underProblem,
   sectionText,
   JOURNAL_PROBLEMS,
+  type DayOutline,
   type Section,
   type TopicSite,
 } from '@org-roam-pocket/org';
@@ -36,6 +35,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -247,6 +247,12 @@ export function TodayScreen(props: TodayScreenProps) {
   // A draft that changes one section opens in that section's field; any other
   // is left to the note view, and the pencils wait.
   const loaded = note.data;
+  // The shown text read once per text (every keystroke in a composer re-renders the day).
+  const loadedText = loaded?.text;
+  const outline = useMemo(
+    () => (loadedText === undefined ? null : dayOutline(loadedText)),
+    [loadedText],
+  );
   if (loaded && checkedFor !== loaded.id) {
     setCheckedFor(loaded.id);
     const storage = defaultStorage();
@@ -255,11 +261,10 @@ export function TodayScreen(props: TodayScreenProps) {
       const d = found.draft;
       const es = d.conflictId === undefined ? editedSection(d.baseText, d.text) : null;
       if (es) {
-        const doc = parseOrgDocument(d.baseText);
         setEditing({
           session: newSession(),
           target: { ordinal: es.section.ordinal, line: es.section.line },
-          name: topicName(doc, { ...es.section, lineNo: lineOf(d.baseText, es.section.from) }),
+          name: dayOutline(d.baseText).names[es.section.ordinal] ?? es.section.line,
           note: loaded,
           range: { from: es.section.from, end: es.section.end },
           initial: es.field,
@@ -524,11 +529,11 @@ export function TodayScreen(props: TodayScreenProps) {
       />
     );
   } else {
-    const shown = note.data.text;
     // The open section in this text (a restored draft names it in its own base).
     const placed =
       editing !== null &&
-      headingSections(shown).some(
+      outline !== null &&
+      outline.sections.some(
         (x) => x.ordinal === editing.target.ordinal && x.line === editing.target.line,
       );
     const free = online && !pending && editing === null && !underHeld;
@@ -536,7 +541,7 @@ export function TodayScreen(props: TodayScreenProps) {
       <>
         {editing && !placed && sectionEditor(null)}
         <DayBody
-          text={shown}
+          outline={outline ?? dayOutline(note.data.text)}
           rev={note.data.rev}
           composer={underComposer}
           onAdd={openUnder}
@@ -694,7 +699,7 @@ const QUIET_ICON =
  * quiet plus (a subtopic, its composer at the end of the heading's subtree).
  */
 function DayBody({
-  text,
+  outline,
   rev,
   composer,
   onAdd,
@@ -703,7 +708,8 @@ function DayBody({
   canEdit,
   editor,
 }: {
-  text: string;
+  /** The day's text read once (`dayOutline`, memoized by the screen). */
+  outline: DayOutline;
   rev: string;
   /** The subtopic composer at the end of this heading's subtree, or null. */
   composer: (site: TopicSite) => ReactNode;
@@ -714,9 +720,7 @@ function DayBody({
   /** The open section field in place of this section, or null. */
   editor: (section: Section) => ReactNode;
 }) {
-  const doc = parseOrgDocument(text);
-  const heads = journalHeadings(text);
-  const sections = headingSections(text);
+  const { doc, heads, sections, names } = outline;
   // Heading blocks and journal headings are the same lines, in the same order.
   const byLine = new Map(heads.map((h) => [h.lineNo, h]));
   const siteOf = (from: number) => byLine.get(from);
@@ -735,7 +739,7 @@ function DayBody({
           headingEnd: (b) => {
             const h = siteOf(b.from);
             if (!h) return null;
-            const name = topicName(doc, h);
+            const name = names[h.ordinal] ?? h.line;
             return (
               <>
                 <button
@@ -771,18 +775,4 @@ function DayBody({
       />
     </div>
   );
-}
-
-/** The 0-based line number at offset `at`. */
-function lineOf(text: string, at: number): number {
-  return (text.slice(0, at).match(/\r\n|\r|\n/gu) ?? []).length;
-}
-
-/** A topic's heading text as the read view shows it (no stars, keyword or tags). */
-function topicName(
-  doc: ReturnType<typeof parseOrgDocument>,
-  site: { lineNo: number; line: string },
-): string {
-  const b = doc.blocks.find((x) => x.t === 'heading' && x.from === site.lineNo);
-  return b?.t === 'heading' ? b.text : site.line.replace(/^\*+\s+/u, '');
 }
