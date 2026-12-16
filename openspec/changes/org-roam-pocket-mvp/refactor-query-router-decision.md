@@ -152,8 +152,9 @@ location; opening a note at another form of its own address does the same.
 - `src/router.test.tsx`: `every legacy URL opens the same screen` (26 URLs, each also checked
   against the old parser); `tabs and notes keep the URLs the app made before`; `tapping the
   current tab at the canonical address adds no entry`; `tapping the current tab at %s adds the
-  canonical address as an entry; Back returns to the form typed` (five hand-typed forms); `never scrolls the window`; `after tab pushes, Back steps
-  back within the app, then goes to Today`.
+  canonical address as an entry; Back returns to the form typed` (five hand-typed forms);
+  `never scrolls the window`; `after tab pushes, Back steps back within the app, then goes to
+  Today`.
 - `src/shell/history.test.tsx` (ported `useHashRoute.test.tsx`): `goes back within the app, then
   to Today from the deep-linked entry`.
 - `src/api/queries.test.tsx`: `a failed index shows the failure and Retry on Find; Retry loads
@@ -162,7 +163,13 @@ location; opening a note at another form of its own address does the same.
   when the device reconnects` (both on a failed index, which the default policy would refetch;
   each fails with `networkMode: 'online'`, `refetchOnWindowFocus: true`, `refetchOnReconnect: true`); `a note
   opened again is loaded again (no cached copy shown first)`; `after Done, the save flow reload
-  puts the server note in the cache`.
+  puts the server note in the cache`; `each Done reloads with its own request: a later save is not
+  answered by an earlier reload`; `a save that settles after the note was closed and reopened
+  leaves the reopened note alone`; `a reload started before the note was closed leaves the note
+  opened again alone` (the last two reopen only after the closed note's cache entry is gone, so
+  the reopen is a fresh GET of a newer revision; each of the three fails when its guard in
+  `exitEditor` is removed: the later-exit check, the closed-screen check before the exit, and the
+  closed-screen check on the reload).
 - Existing, unchanged in intent and passing on Query: `src/read/index-refresh.test.tsx` (index
   refetch on a newer note rev exactly once; refetch after a failed index; nothing labelled
   missing while a stale index refreshes, the previous snapshot still resolving links),

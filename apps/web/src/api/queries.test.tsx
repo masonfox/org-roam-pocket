@@ -207,29 +207,39 @@ describe('the note query', () => {
   /**
    * One note on a server whose GETs answer with the note as it was when the
    * request was made, optionally held until released, and whose saves can be
-   * held too.
+   * held too. `gets` counts GETs; `saves` has one promise per save, settled
+   * once the save has answered.
    */
   function gatedServer() {
     let note: NoteResponse = NOTE;
     let n = 1;
     const held: (() => void)[] = [];
-    const state = { holdGets: false, saveGate: null as Promise<void> | null };
+    const saves: Promise<unknown>[] = [];
+    const state = { holdGets: false, saveGate: null as Promise<void> | null, gets: 0 };
     const api: NotesApi = {
       getIndex: unused,
       search: unused,
       getNote: () => {
+        state.gets += 1;
         const snapshot = note;
         if (!state.holdGets) return Promise.resolve(snapshot);
         return new Promise((resolve) => held.push(() => resolve(snapshot)));
       },
-      saveNote: async (_id, body): Promise<SaveResult> => {
-        if (state.saveGate) await state.saveGate;
-        note = { ...note, rev: `r${++n}`, text: body.text };
-        return { kind: 'saved', rev: note.rev, changed: true };
+      saveNote: (_id, body): Promise<SaveResult> => {
+        const save = (async (): Promise<SaveResult> => {
+          if (state.saveGate) await state.saveGate;
+          note = { ...note, rev: `r${++n}`, text: body.text };
+          return { kind: 'saved', rev: note.rev, changed: true };
+        })();
+        saves.push(save.then(settle, settle));
+        return save;
       },
     };
-    return { api, state, held };
+    /** The server's note changes (another device saved it). */
+    const setNote = (next: NoteResponse) => (note = next);
+    return { api, state, held, saves, setNote };
   }
+  const settle = () => undefined;
 
   async function typeInEditor(line: string) {
     const content = await screen.findByRole('textbox', { name: 'Note text' });
@@ -278,39 +288,90 @@ describe('the note query', () => {
     expect(screen.getByText(/Second visit\./u)).toBeTruthy();
   });
 
+  /** The note screen for note-1, or nothing; `key` makes each a new screen. */
+  const noteScreen = (
+    client: ReturnType<typeof createQueryClient>,
+    api: NotesApi,
+    key: string | null,
+  ) => (
+    <QueryClientProvider client={client}>
+      {key !== null && (
+        <NoteScreen key={key} id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />
+      )}
+    </QueryClientProvider>
+  );
+
+  /** Closes the note and waits until its cache entry is gone, so opening it again loads it. */
+  async function closeNote(
+    rerender: (ui: React.ReactElement) => void,
+    client: ReturnType<typeof createQueryClient>,
+    api: NotesApi,
+  ) {
+    rerender(noteScreen(client, api, null));
+    await waitFor(() => expect(cached(client)).toBeUndefined());
+  }
+
+  const NEWER: NoteResponse = {
+    ...NOTE,
+    rev: 'r9',
+    text: `${NOTE.text}\nSaved on another device.\n`,
+  };
+
   it('a save that settles after the note was closed and reopened leaves the reopened note alone', async () => {
     const server = gatedServer();
     const client = createQueryClient();
-    const screenFor = (key: string) => (
-      <QueryClientProvider client={client}>
-        <NoteScreen
-          key={key}
-          id="note-1"
-          api={server.api}
-          lookup={lookup}
-          onOpen={() => undefined}
-        />
-      </QueryClientProvider>
-    );
-    const { rerender } = render(screenFor('first'));
+    const { rerender } = render(noteScreen(client, server.api, 'first'));
     await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
     let releaseSave!: () => void;
     server.state.saveGate = new Promise((r) => (releaseSave = r));
     await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
     await typeInEditor('Typed before leaving.');
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
-    // Leave while the save is pending, then open the note again (it loads r1).
-    rerender(<QueryClientProvider client={client}>{null}</QueryClientProvider>);
-    rerender(screenFor('second'));
-    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    const reopened = cached(client);
-    expect(reopened?.rev).toBe('r1');
+    await waitFor(() => expect(server.saves).toHaveLength(1));
+    // Leave while the save is pending; once the note is evicted, open it
+    // again: a fresh GET loads the server's newer revision (the unsent text
+    // comes back as a draft in Edit, as before).
+    await closeNote(rerender, client, server.api);
+    server.setNote(NEWER);
+    const gets = server.state.gets;
+    rerender(noteScreen(client, server.api, 'second'));
+    await screen.findByText(/Unsaved changes/u);
+    expect(server.state.gets).toBe(gets + 1);
+    expect(cached(client)).toEqual(NEWER);
     // The first screen's save settles now: nothing it does reaches the reopened note.
+    releaseSave();
     await act(async () => {
-      releaseSave();
+      await server.saves[0];
       await new Promise((r) => setTimeout(r, 30));
     });
-    expect(cached(client)).toBe(reopened);
-    expect(screen.queryByText(/Typed before leaving\./u, { ignore: '.cm-content *' })).toBeNull();
+    // Neither its text nor its reload replaced the reopened note's.
+    expect(cached(client)).toEqual(NEWER);
+  });
+
+  it('a reload started before the note was closed leaves the note opened again alone', async () => {
+    const server = gatedServer();
+    const client = createQueryClient();
+    const { rerender } = render(noteScreen(client, server.api, 'first'));
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    // Done: its reload (of r1) starts while the screen is open, and is held.
+    server.state.holdGets = true;
+    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+    await screen.findByRole('textbox', { name: 'Note text' });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(server.held).toHaveLength(1));
+    // Close the note, then open it again at a newer revision.
+    await closeNote(rerender, client, server.api);
+    server.state.holdGets = false;
+    server.setNote(NEWER);
+    rerender(noteScreen(client, server.api, 'second'));
+    await screen.findByText(/Saved on another device\./u);
+    expect(cached(client)).toEqual(NEWER);
+    // The old reload answers now (with r1): the reopened note keeps r9.
+    await act(async () => {
+      server.held[0]!();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(cached(client)).toEqual(NEWER);
+    expect(screen.getByText(/Saved on another device\./u)).toBeTruthy();
   });
 });
