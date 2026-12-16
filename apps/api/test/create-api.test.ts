@@ -23,7 +23,7 @@ import type { GitResult } from '../src/git/exec';
 import { MemoryConflictSink, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { FtsStore } from '../src/search/store';
-import { buildApp, refreshIndex, startup } from '../src/server';
+import { buildApp, refreshIndex, startup, WRITE_BLOCKED } from '../src/server';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -1478,6 +1478,10 @@ describe('the index is rebuilt only from a real HEAD (review round 6)', () => {
       expect(got.json()).toMatchObject({ error: 'stale' });
       expect(got.body).not.toContain('[[roam:Worm Bin]]');
     }
+    // Not ready while the index is behind HEAD (review round 8).
+    const behind = await app.inject({ method: 'GET', url: '/healthz' });
+    expect(behind.statusCode).toBe(503);
+    expect(behind.json()).toMatchObject({ error: 'index out of date' });
     // Once the disk recovers, the next read serves both from HEAD.
     spy.mockRestore();
     const source = await app.inject({ method: 'GET', url: '/api/notes/roam-source-1' });
@@ -1486,6 +1490,7 @@ describe('the index is rebuilt only from a real HEAD (review round 6)', () => {
     const note = await app.inject({ method: 'GET', url: `/api/notes/${id}` });
     expect(note.statusCode).toBe(200);
     expect(note.json().rev).toBe(rev);
+    expect((await app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
   });
 });
 
@@ -1527,6 +1532,8 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     stderr: "fatal: Unable to create '.git/index.lock': File exists.",
   };
   const quiet = () => undefined;
+  /** The onFatal spy of the app the last restart() built. */
+  let restartedFatal = vi.fn();
 
   /**
    * The app rebuilt over a fresh index (search store `fts`) with an onFatal
@@ -1620,7 +1627,8 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     index = new ServedIndex(fts);
     const log: string[] = [];
     await startup(repo, index, (m) => log.push(m));
-    app = buildApp({ repo, index, writes: WRITES_ON });
+    restartedFatal = vi.fn();
+    app = buildApp({ repo, index, writes: WRITES_ON, onFatal: restartedFatal });
     await app.ready();
     return log;
   }
@@ -1864,6 +1872,10 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(log.some((l) => l.startsWith('clone or pull failed'))).toBe(true);
       expect(repo.worktreeBlocked).toBe(false);
       expect(await status()).toBe('');
+      // Not ready while the pull cannot take the create (review round 8).
+      const locked = await app.inject({ method: 'GET', url: '/healthz' });
+      expect(locked.statusCode).toBe(503);
+      expect(locked.json()).toMatchObject({ error: 'not pulled since the server started' });
       expect(await repo.head()).toBe(baseRev);
       // Indexed from HEAD: neither the new note nor the rewritten link.
       expect(index.rev).toBe(baseRev);
@@ -1881,6 +1893,9 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       rmSync(lock());
       expect((await app.inject({ method: 'POST', url: '/api/sync' })).statusCode).toBe(200);
       await servedFromHead(id, rev);
+      const ready = await app.inject({ method: 'GET', url: '/healthz' });
+      expect(ready.statusCode).toBe(200);
+      expect(ready.json()).toMatchObject({ ok: true, rev });
     });
 
     it('an extra edit in no commit: kept byte for byte, never indexed, writes refused, /healthz 503', async () => {
@@ -1915,11 +1930,15 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
         url: '/api/notes/roam-source-1/save',
         payload: { text: SOURCE_TEXT, baseRev: rev },
       });
-      // Unknown to the empty index: no write either way.
-      expect(save.statusCode).toBe(404);
+      // Blocked before any ID lookup (review round 8): never a misleading 404.
+      expect(save.statusCode).toBe(503);
+      expect(save.json()).toEqual({ error: 'blocked', message: WRITE_BLOCKED });
       const second = await create({ kind: 'note', title: 'Seed Tray' });
       expect(second.statusCode).toBe(503);
       expect(second.json()).toMatchObject({ error: 'blocked' });
+      const roam = await roamCreate(rev);
+      expect(roam.statusCode).toBe(503);
+      expect(roam.json()).toEqual({ error: 'blocked', message: WRITE_BLOCKED });
       await expect(repo.save(SOURCE, SOURCE_TEXT, { baseRev: rev })).rejects.toThrow(
         'changes in no commit',
       );
@@ -2079,6 +2098,11 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       await restart();
       expect(index.rev).toBe(await repo.head());
       expect(repo.halted).toBe(false);
+      // Not ready on the restarted app until a pull succeeds (review round 8).
+      const health = await app.inject({ method: 'GET', url: '/healthz' });
+      expect(health.statusCode).toBe(503);
+      expect(health.json()).toMatchObject({ error: 'not pulled since the server started' });
+      expect(restartedFatal).not.toHaveBeenCalled();
       expect(onFatal).not.toHaveBeenCalled();
       expect(exit).not.toHaveBeenCalled();
     } finally {

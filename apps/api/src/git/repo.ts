@@ -418,6 +418,8 @@ export class NotesRepo {
   private stopped = false;
   /** The last work-tree check found changes no commit has (review round 7). */
   private blocked = false;
+  /** A pull (or the first clone) succeeded since this repo was made (review round 8). */
+  private pulledOnce = false;
 
   constructor(o: NotesRepoOptions) {
     this.dir = o.dir;
@@ -439,6 +441,21 @@ export class NotesRepo {
    */
   get halted(): boolean {
     return this.stopped;
+  }
+
+  /**
+   * True once a pull, or the first clone, succeeded since this repo was made:
+   * until then the clone may lack a create the remote confirmed before a
+   * restart, and /healthz answers 503 (review round 8).
+   */
+  get pulled(): boolean {
+    return this.pulledOnce;
+  }
+
+  /** Bookkeeping for a successful pull. */
+  private pulledNow(): void {
+    this.lastPullAt = this.now();
+    this.pulledOnce = true;
   }
 
   /** True when the last work-tree check kept changes no commit has (writes refused). */
@@ -573,7 +590,7 @@ export class NotesRepo {
         await rm(tmp, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
         throw err;
       }
-      this.lastPullAt = this.now();
+      this.pulledNow();
     });
   }
 
@@ -728,7 +745,7 @@ export class NotesRepo {
         // Only earlier unpushed saves are rebased here (a create commit is never
         // on the branch before the remote has it); their conflicts are reported.
         const pulled = (await this.rebaseOntoRemote()).conflicts;
-        this.lastPullAt = this.now();
+        this.pulledNow();
         otherIds.push(...pulled.map((c) => c.id));
 
         const existing = await this.existingAtHead(path);
@@ -1138,7 +1155,7 @@ export class NotesRepo {
     try {
       if (await this.fetch()) return;
       otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
-      this.lastPullAt = this.now();
+      this.pulledNow();
     } catch {
       // The refusal stands; the next sync catches up.
     }
@@ -1413,7 +1430,7 @@ export class NotesRepo {
       const fetchError = await this.fetch();
       if (fetchError) return { error: fetchError, conflicts };
       conflicts.push(...(await this.rebaseOntoRemote()).conflicts);
-      this.lastPullAt = this.now();
+      this.pulledNow();
       // Everything left was captured as a conflict: nothing more to push.
       if ((await this.unpushedCount()) === 0) return { error: null, conflicts };
     }
@@ -1440,12 +1457,14 @@ export class NotesRepo {
       };
     }
     if (!this.canPush && (await this.unpushedCount()) > 0) {
-      // Read-only: neither rebase nor push local commits; keep them as they are.
+      // Read-only: neither rebase nor push local commits; keep them as they
+      // are. Fetched: as pulled as read-only mode gets.
+      this.pulledOnce = true;
       const error = this.fail('read-only');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }
     const conflicts = (await this.rebaseOntoRemote()).conflicts;
-    this.lastPullAt = this.now();
+    this.pulledNow();
     if ((await this.unpushedCount()) > 0) {
       const pushed = await this.pushWithRetries();
       conflicts.push(...pushed.conflicts);
@@ -1547,7 +1566,7 @@ export class NotesRepo {
     let pulled: PulledConflict[] = [];
     if (!fetchError) {
       pulled = (await this.rebaseOntoRemote()).conflicts;
-      this.lastPullAt = this.now();
+      this.pulledNow();
     }
     // An unpushed edit to this very note conflicted upstream: commit nothing, and
     // capture this save's text against the current one (the earlier capture

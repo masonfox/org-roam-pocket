@@ -1,8 +1,8 @@
 /**
  * HTTP API (task 2.5).
  *
- *   GET  /healthz              200 when the clone is readable, matches its HEAD and is indexed
- *                              (last pull, unpushed count), else 503
+ *   GET  /healthz              200 when the clone is readable, pulled since the server started,
+ *                              settled and indexed at HEAD (last pull, unpushed count), else 503
  *   GET  /api/index            index snapshot (nodes with type, links) and the commit it was built from
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks; 503
  *                              { error: 'stale' } when the last index refresh failed and the
@@ -358,6 +358,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // The startup index build failed: the app would serve an empty index.
       return reply.code(503).send({ ok: false, error: 'index not built', writes: writesInfo });
     }
+    if (!repo.pulled || index.stale) {
+      // The startup pull failed (the clone may lack a create the remote
+      // confirmed before a restart), or the last refresh did: not ready
+      // until a later pull and refresh succeed (review round 8).
+      return reply.code(503).send({
+        ok: false,
+        error: repo.pulled ? 'index out of date' : 'not pulled since the server started',
+        writes: writesInfo,
+      });
+    }
     return {
       ok: true,
       lastPullAt: repo.lastPullAt?.toISOString() ?? null,
@@ -408,6 +418,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (!writes.enabled) {
         return reply.code(403).send({ error: 'writes disabled', message: writes.message });
       }
+      // Before any lookup: a blocked checkout is never indexed, so every ID would read as unknown.
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
+      }
       const node = index.node(req.params.id);
       if (!node) return reply.code(404).send({ error: 'not found' });
       const { text, baseRev, device, queueId } = req.body;
@@ -436,6 +450,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     async (req, reply) => {
       if (!writes.enabled) {
         return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
       }
       const { kind, title: typed, now: nowText, device, roam } = req.body;
       if (!isTemplateKind(kind)) return reply.code(400).send({ error: 'unknown template' });
