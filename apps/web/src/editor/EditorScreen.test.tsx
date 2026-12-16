@@ -24,7 +24,7 @@ import { installDialogPolyfill } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import type { NotesApi, SaveRequest } from '../api/client';
 import { readDraft, writeDraft } from './drafts';
-import { CONFLICT_PLACEHOLDER, LINK_IN_ID_LINE } from './EditorScreen';
+import { CONFLICT_PLACEHOLDER } from './EditorScreen';
 
 /** A controllable `window.visualViewport` (jsdom has none). */
 class FakeVisualViewport extends EventTarget {
@@ -271,7 +271,7 @@ describe('editor screen', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(view.state.doc.toString()).toBe(doc);
     // The existing toast component says why (it is a polite live region).
-    const toast = await screen.findByText(LINK_IN_ID_LINE);
+    const toast = await screen.findByText("Links can't go in the ID line");
     expect(toast.closest('[role=status]')?.getAttribute('aria-live')).toBe('polite');
   });
 
