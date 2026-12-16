@@ -142,12 +142,22 @@ export interface ExistingNote {
 /**
  * What a creation came back with, by HTTP status: 201 created (and pushed), 409
  * exists or source changed, 502 the repository could not be reached, 503 busy
- * (every push rejected); other refusals with the server's message; no response
- * is `offline`. Only `created` wrote anything: a create is never left unpushed.
+ * (every push rejected), 504 uncertain (the push may have landed; the server
+ * could not check); other refusals with the server's message; no response is
+ * `offline`. Apart from `uncertain`, only `created` wrote anything: a create
+ * is never left unpushed.
  */
 /** Every push of a create was rejected; the server's sentence, also used when it sends none. */
 export const CREATE_BUSY =
   'The notes repository kept changing while creating. Nothing was created. Try again.';
+
+/**
+ * The create's push failed without a clear refusal and the server could not
+ * check the remote (504, open item 25). A 504 from a proxy in front of the
+ * server is just as unsure, so every 504 reads this way.
+ */
+export const CREATE_UNCERTAIN =
+  'Could not confirm whether the note was created. If it was, it appears after the next sync.';
 
 export type CreateResult = (
   | {
@@ -161,6 +171,8 @@ export type CreateResult = (
   | { kind: 'source-changed' }
   | { kind: 'unreachable'; message: string }
   | { kind: 'busy'; message: string }
+  /** It may or may not have been created: never "Nothing was created". */
+  | { kind: 'uncertain'; message: string }
   | { kind: 'refused'; status: number; message: string }
   | { kind: 'offline' }
 ) & {
@@ -264,6 +276,7 @@ function createResultOf(res: Response, body: Record<string, unknown> | null): Cr
   if (res.status === 503 && body?.error === 'busy') {
     return { kind: 'busy', message: str(body.message) ?? CREATE_BUSY };
   }
+  if (res.status === 504) return { kind: 'uncertain', message: CREATE_UNCERTAIN };
   return {
     kind: 'refused',
     status: res.status,

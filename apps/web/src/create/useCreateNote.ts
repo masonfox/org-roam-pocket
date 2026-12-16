@@ -113,6 +113,7 @@ export function useCreateNote(
           setState({ kind: 'error', message: CREATE_SOURCE_CHANGED });
           return;
         case 'busy':
+        case 'uncertain':
           setState({ kind: 'error', message: res.message });
           return;
         case 'refused':

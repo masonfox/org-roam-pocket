@@ -796,3 +796,58 @@ describe('a create is never on the local branch before the remote has it (review
     expect(await remoteHead(r)).toBe(head);
   });
 });
+
+describe('a push whose answer was lost (review L)', () => {
+  const TIMED_OUT: GitResult = { code: -1, stdout: '', stderr: 'git timed out' };
+
+  it('the remote took the create, the answer timed out: 201, the clone on the create', async () => {
+    await start();
+    const baseRev = await repo.head();
+    const spy = gitSpy((args, real) =>
+      args[0] === 'push' ? real().then(() => TIMED_OUT) : undefined,
+    );
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).parents).toEqual([baseRev]);
+    expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
+    expect(res.json()).toMatchObject({ status: 'created', rev: head });
+    expect(await repo.head()).toBe(head);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    const got = await app.inject({ method: 'GET', url: `/api/notes/${res.json().id}` });
+    expect(got.statusCode).toBe(200);
+  });
+
+  it('the same, and the check fails too: 504 uncertain, never "nothing was created"', async () => {
+    await start();
+    const baseRev = await repo.head();
+    const spy = gitSpy((args, real) =>
+      args[0] === 'push'
+        ? real().then(async () => {
+            // The connection is gone for the check as well.
+            await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+            return TIMED_OUT;
+          })
+        : undefined,
+    );
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(504);
+    expect(res.json()).toMatchObject({
+      error: 'uncertain',
+      message:
+        'Could not confirm whether the note was created. If it was, it appears after the next sync.',
+    });
+    expect(res.json().message).not.toMatch(/Nothing was created/);
+    // The local branch never took it; the next sync brings it from the remote.
+    expect(await repo.head()).toBe(baseRev);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+    expect((await repo.sync()).status).toBe('synced');
+    const head = await remoteHead(r);
+    expect(await repo.head()).toBe(head);
+    expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
+  });
+});

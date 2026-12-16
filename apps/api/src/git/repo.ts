@@ -136,8 +136,9 @@ export interface OtherConflicts {
   otherConflictIds?: string[];
 }
 
-/** One push's result. */
-type PushOutcome = { ok: true } | { ok: false; retryable: boolean; cause: FailureCause };
+/** One push's result; `thrown` when git could not be run at all (a create's push only). */
+type PushOutcome =
+  { ok: true } | { ok: false; retryable: boolean; cause: FailureCause; thrown?: unknown };
 
 /** A conflict captured while bringing the local branch on top of the remote. */
 interface PulledConflict {
@@ -156,7 +157,8 @@ export type SyncResult =
 /**
  * What a note creation came to (task 8.3). A create is all or nothing when it
  * is answered: only `created` wrote anything, and it is pushed; a create is
- * never left unpushed.
+ * never left unpushed. `uncertain` alone cannot say which: the push failed
+ * without a clear refusal and the remote could not be checked afterwards.
  * Every answer carries the conflicts its pulls recorded for earlier unpushed
  * saves, whether or not the create wrote anything.
  */
@@ -170,6 +172,12 @@ export type CreateResult = (
   | { status: 'source-changed' }
   /** The fetch failed: the duplicate check cannot see the latest remote, so nothing is created. */
   | { status: 'unreachable'; cause: FailureCause; message: string }
+  /**
+   * The push failed without a clear refusal (a time limit, a lost answer) and
+   * the fetch to check whether the remote took it failed too. If it did, the
+   * next sync brings it; the local branch never has it before then.
+   */
+  | { status: 'uncertain'; cause: FailureCause; message: string }
 ) &
   OtherConflicts;
 
@@ -547,7 +555,12 @@ export class NotesRepo {
       // tree only take it once the remote has it. Whatever fails or throws
       // before that, a later save or sync cannot publish or replay it.
       const sha = await this.createCommit(files, opts);
-      const pushed = await this.pushOnce(attempt, sha);
+      let pushed: PushOutcome;
+      try {
+        pushed = await this.pushOnce(attempt, sha);
+      } catch (err) {
+        pushed = { ok: false, retryable: false, cause: 'unknown', thrown: err };
+      }
       if (pushed.ok) return { status: 'created', rev: await this.takeCreated(sha), ...others() };
       if (pushed.retryable) {
         // The remote said no (a non-fast-forward or a lock): certainly not written.
@@ -560,12 +573,26 @@ export class NotesRepo {
         }
         return { status: 'busy', ...others() };
       }
-      const error = this.fail(pushed.cause);
-      // Leave the clone on the latest remote, as a refused create would.
-      if (!(await this.fetch())) {
-        otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
-        this.lastPullAt = this.now();
+      // Any other failure, a time limit or a thrown push: the remote may have
+      // taken the commit and only the answer was lost. Look before answering.
+      const verifyError = await this.fetch();
+      if (verifyError) {
+        return {
+          status: 'uncertain',
+          cause: verifyError.cause,
+          message: verifyError.message,
+          ...others(),
+        };
       }
+      otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
+      this.lastPullAt = this.now();
+      if (await this.remoteHas(sha)) {
+        this.lastPushAt = this.now();
+        this.lastError = null;
+        return { status: 'created', rev: await this.head(), ...others() };
+      }
+      if ('thrown' in pushed) throw pushed.thrown;
+      const error = this.fail(pushed.cause);
       return { status: 'unreachable', cause: error.cause, message: error.message, ...others() };
     }
   }
@@ -619,6 +646,12 @@ export class NotesRepo {
     } finally {
       await rm(indexFile, { force: true }).catch(() => undefined);
     }
+  }
+
+  /** True when the fetched remote branch contains `sha`. */
+  private async remoteHas(sha: string): Promise<boolean> {
+    const r = await this.git(['merge-base', '--is-ancestor', sha, this.remoteRef]);
+    return r.code === 0;
   }
 
   /**

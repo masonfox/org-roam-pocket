@@ -9,7 +9,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
-import { readCreateResponse, type CreateResult, type NotesApi } from '../api/client';
+import {
+  CREATE_UNCERTAIN,
+  readCreateResponse,
+  type CreateResult,
+  type NotesApi,
+} from '../api/client';
 import type { SyncStatus } from '../sync/status';
 import { statusOwner } from '../sync/status-owner';
 import { useCreateNote } from './useCreateNote';
@@ -186,6 +191,43 @@ describe('a create whose pushes were all rejected (review H)', () => {
       { status: 202, headers: { 'content-type': 'application/json' } },
     );
     expect((await readCreateResponse(accepted)).kind).toBe('refused');
+  });
+});
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+describe('a create whose outcome the server could not confirm (review L)', () => {
+  it('504, with or without a body (a proxy time limit), reads as uncertain: never "Nothing was created"', async () => {
+    const fromServer = await readCreateResponse(
+      json(504, { error: 'uncertain', cause: 'network', message: 'Something else.' }),
+    );
+    const fromProxy = await readCreateResponse(new Response('Gateway Timeout', { status: 504 }));
+    for (const read of [fromServer, fromProxy]) {
+      expect(read).toEqual({ kind: 'uncertain', message: CREATE_UNCERTAIN });
+    }
+    expect(CREATE_UNCERTAIN).not.toMatch(/Nothing was created/u);
+  });
+
+  it('the hook shows the uncertain sentence and puts the prior status back', async () => {
+    const s = shell({ kind: 'not-synced' });
+    const { api, answer } = pendingApi();
+    const { result: hook } = renderHook(() => useCreateNote(api, s.owner.claim, () => undefined), {
+      wrapper,
+    });
+    let done: Promise<void> = Promise.resolve();
+    act(() => {
+      done = hook.current.create(INPUT);
+    });
+    await act(async () => {
+      answer({ kind: 'uncertain', message: CREATE_UNCERTAIN });
+      await done;
+    });
+    expect(hook.current.state).toEqual({ kind: 'error', message: CREATE_UNCERTAIN });
+    expect(s.box.status).toEqual({ kind: 'not-synced' });
   });
 });
 

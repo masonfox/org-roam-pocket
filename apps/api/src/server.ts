@@ -40,12 +40,16 @@
  *   The server generates the ID (UUID v4). One commit `#pocket: UPDATE <file>[, <source>]`,
  *   pushed fast-forward only, under the same git queue as saves.
  *   201 { status: 'created', id, title, path, rev }: written and pushed. A create is
- *       never left unpushed: anything else wrote nothing.
+ *       never left unpushed: anything else but 504 wrote nothing.
  *   409 { error: 'exists', path, existing: { id, title, path } | null }: nothing written
  *       (checked after pulling the latest remote, file names compared ignoring case).
  *   409 { error: 'source-changed' }: the roam link could not be rewritten in the latest
  *       source text (moved, or overlapping changes): nothing written.
- *   502 { error: 'unreachable', cause, message }: the fetch or push failed, nothing written.
+ *   502 { error: 'unreachable', cause, message }: the fetch or push failed, nothing written
+ *       (after a push failure the remote was checked and does not have the create).
+ *   504 { error: 'uncertain', cause, message }: the push failed without a clear refusal (a time
+ *       limit, a lost answer) and the remote could not be checked: the create may be on the
+ *       remote, and the next sync brings it if so. Never on the local branch before then.
  *   503 { error: 'busy', message }: every push was rejected (the remote kept changing), nothing
  *       written.
  *   400 invalid kind, title (message says why) or time; 403 writes disabled; 404 unknown source.
@@ -155,6 +159,10 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
 /** Every push of a create was rejected (the remote kept changing). */
 export const CREATE_BUSY =
   'The notes repository kept changing while creating. Nothing was created. Try again.';
+
+/** The push failed without a clear refusal and the remote could not be checked (open item 25). */
+export const CREATE_UNCERTAIN =
+  'Could not confirm whether the note was created. If it was, it appears after the next sync.';
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { repo, index, writes } = deps;
@@ -295,6 +303,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
             return reply
               .code(502)
               .send({ error: 'unreachable', cause: res.cause, message: res.message, ...others });
+          case 'uncertain':
+            return reply
+              .code(504)
+              .send({ error: 'uncertain', cause: res.cause, message: CREATE_UNCERTAIN, ...others });
         }
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {
