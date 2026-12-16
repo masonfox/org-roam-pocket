@@ -121,6 +121,7 @@ const LEGACY_URLS: [hash: string, opened: AppLocation][] = [
   ['#/new', { route: 'new', noteId: null }],
   ['#/more', { route: 'more', noteId: null }],
   ['#/more?x=1', { route: 'more', noteId: null }],
+  ['#/?q=abc', { route: 'today', noteId: null }],
   ['#/find/extra', { route: 'find', noteId: null }],
   ['#find', { route: 'find', noteId: null }],
   ['#/nowhere', { route: 'today', noteId: null }],
@@ -317,6 +318,7 @@ describe('the history adapter (routerPath)', () => {
     ['#/note/abc?h=2&x=1', '/note/abc?h=2&x=1'],
     ['#/note/a%2Fb', '/note/a%2Fb'],
     ['#/today', '/today'],
+    ['#/?q=abc', '/?q=abc'],
     // Any other form: the router's form of what the old parser reads.
     ['#find', '/find'],
     ['#/find/extra', '/find'],
@@ -330,6 +332,8 @@ describe('the history adapter (routerPath)', () => {
     ['#/note/a/b', '/note/a%2Fb'],
     ['#note/abc', '/note/abc'],
     ['#//note/abc', '/today'],
+    ['#/?q=a b', '/'],
+    ['#?q=abc', '/today'],
     ['', '/'],
   ])('%s → %s', (hash, path) => {
     expect(routerPath(hash)).toBe(path);
@@ -359,5 +363,33 @@ describe('the history adapter (routerPath)', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/find?q=abc'));
     await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
     await waitFor(() => expect(currentTab()).toBe('Find'));
+  });
+
+  it('the index route takes its search as typed too: #/?q=abc opens Today, on reload and Back', async () => {
+    // Reload: the app opens on the address.
+    window.history.replaceState(null, '', '#/?q=abc');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.pathname).toBe('/');
+    expect(app.router.state.location.search).toEqual({ q: 'abc' });
+    expect(currentTab()).toBe('Today');
+    expect(screen.getByRole('heading', { level: 1, name: SCREEN_TITLES.today })).toBeTruthy();
+    expect(window.location.hash).toBe('#/?q=abc');
+    // Away and Back through the browser's history.
+    act(() => {
+      window.location.hash = '#/find';
+    });
+    await waitFor(() => expect(currentTab()).toBe('Find'));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/?q=abc'));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
+    await waitFor(() => expect(currentTab()).toBe('Today'));
+    expect(app.router.state.location.pathname).toBe('/');
   });
 });

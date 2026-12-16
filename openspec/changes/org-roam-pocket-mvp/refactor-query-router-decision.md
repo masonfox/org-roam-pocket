@@ -97,6 +97,7 @@ note opened from Find, or adds entries. Not strictly better without a visible ch
 | (none), `#`, `#/`                                | Today                        | unchanged                             |
 | `#/today`, `#/find`, `#/new`, `#/more`           | that area                    | unchanged                             |
 | `#/more?x=1`                                     | More                         | unchanged                             |
+| `#/?q=abc`                                       | Today                        | unchanged                             |
 | `#/find/extra`                                   | Find                         | unchanged                             |
 | `#/nowhere`, `#/Find`                            | Today                        | unchanged                             |
 | `#/note/abc`, `#/note/2026-12-10`                | that note                    | unchanged                             |
@@ -122,7 +123,7 @@ parser (`routerPath` in `nav.ts`). A hash already in the router's own form passe
 unchanged, search included: its path is the one the old parser reads, it has no second `#`, and
 the router's `parseSearch`/`stringifySearch` (and, for a note, `validateNoteSearch` with the same
 heading) give back the search as typed, so the router does not rewrite the address on mount
-(`#/find?q=abc` reaches it as `/find?q=abc`). Any other form is handed over in canonical form
+(`#/find?q=abc` reaches it as `/find?q=abc`, `#/?q=abc` as `/?q=abc` on the index route). Any other form is handed over in canonical form
 (`/note/<encodeURIComponent(id)>?h=<n>` with `h` only when valid, `/<area>`, or `/` for an
 empty hash). So the router, the shell and the note screen all use the
 old parser's note ID, including forms the router's own matching reads differently (a trailing or
@@ -153,14 +154,15 @@ location; opening a note at another form of its own address does the same.
 
 ## Test plan (all exist and pass)
 
-- `src/router.test.tsx`: `every legacy URL opens the same screen` (26 URLs, each also checked
+- `src/router.test.tsx`: `every legacy URL opens the same screen` (42 URLs, each also checked
   against the old parser); `tabs and notes keep the URLs the app made before`; `tapping the
   current tab at the canonical address adds no entry`; `tapping the current tab at %s adds the
   canonical address as an entry; Back returns to the form typed` (five hand-typed forms);
   `never scrolls the window`; `after tab pushes, Back steps back within the app, then goes to
-  Today`; `the history adapter (routerPath)` (20 hashes: passed through or rewritten); `a search
+  Today`; `the history adapter (routerPath)` (23 hashes: passed through or rewritten); `a search
   the router reads as typed reaches it; the screen and address stay as before` (opened, a hash
-  change, and Back).
+  change, and Back); `the index route takes its search as typed too: #/?q=abc opens Today, on
+  reload and Back`.
 - `src/shell/history.test.tsx` (ported `useHashRoute.test.tsx`): `goes back within the app, then
   to Today from the deep-linked entry`.
 - `src/api/queries.test.tsx`: `a failed index shows the failure and Retry on Find; Retry loads

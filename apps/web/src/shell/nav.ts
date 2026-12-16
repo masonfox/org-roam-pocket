@@ -139,6 +139,7 @@ export function stringifySearch(search: Record<string, unknown>): string {
  */
 export function routerPath(hash: string): string {
   const at = parseLocation(hash);
+  const typed = /^#(\/[^?#]*)(\?[^#]*)?$/u.exec(hash);
   let path: string;
   let validate: (raw: Record<string, string>) => Record<string, unknown> = (raw) => raw;
   if (at.noteId !== null) {
@@ -147,9 +148,9 @@ export function routerPath(hash: string): string {
   } else if (/^#?\/?$/u.test(hash)) {
     return '/';
   } else {
-    path = `/${at.route ?? 'today'}`;
+    // `#/?…` is the index route (Today), as `#/` is.
+    path = typed?.[1] === '/' ? '/' : `/${at.route ?? 'today'}`;
   }
-  const typed = /^#(\/[^?#]*)(\?[^#]*)?$/u.exec(hash);
   if (typed?.[1] === path && typed[2] !== undefined) {
     const raw = parseSearch(typed[2]);
     const same = at.noteId === null || noteHeading(raw.h) === at.heading;
