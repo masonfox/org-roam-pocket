@@ -304,7 +304,7 @@ answers **created**.
   nothing of it; a temporary index that cannot be removed is never the real index, and startup
   now removes leftovers.
 
-Every exit of a create and its answer (as corrected in rounds 5 to 9, below):
+Every exit of a create and its answer (as corrected in rounds 5 to 10, below):
 
 | Exit | Answer |
 | --- | --- |
@@ -328,14 +328,14 @@ Every exit of a create and its answer (as corrected in rounds 5 to 9, below):
 | The same, and the client disconnected before the answer | `onFatal` runs at once (the closed response emits nothing more), exactly once |
 | After the stop, until the restart: any request (reads, `/healthz`, saves, creates, syncs, search) | 503 `restarting`, nothing run (client: open item 28) |
 | Restart | the startup path: clone check, pull (fast-forwards to the create when nothing is unpushed), index |
-| Restart in the review kit | the same confinement checks as the first start, before any sync or push (exactly one effective fetch url and one effective push url, both the temporary bare remote); a missing or changed clone or remote keeps the API down |
+| Restart in the review kit | the same confinement checks as the first start, before any sync or push (exactly one effective fetch url and one effective push url, both the temporary bare remote, each compared exactly: one git terminator stripped, any CR, LF, blank or extra record refused); a missing or changed clone or remote keeps the API down |
 | Startup: the checkout has changes or a git operation in progress | first a checked inventory (each operation marker, `ls-files --stage`, `status`); any git error blocks |
-| Startup: any operation marker (`rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer`), each checked on its own, or any unmerged index entry | blocked as an interrupted git operation: never finished or aborted by the server; every byte, marker and index stage kept; logged without paths ("a git operation was interrupted ... someone must finish or abort it by hand in the server's clone"); `/healthz` 503; saves and creates 503 `blocked` with that message; syncs `not-synced` with it |
+| Startup: any operation marker (`rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer`) in the git directory `rev-parse --absolute-git-dir` names (also when `.git` is a file; an error blocks), each checked on its own, or any unmerged index entry | blocked as an interrupted git operation: never finished or aborted by the server; every byte, marker and index stage kept; logged without paths ("a git operation was interrupted ... someone must finish or abort it by hand in the server's clone"); `/healthz` 503; saves and creates 503 `blocked` with that message; syncs `not-synced` with it |
 | Startup: no operation, and every inventoried path's staged blob and file are absent or the bytes of that path in HEAD or `origin/<branch>` (a fast-forward cut short) | each path is checked again and put back to HEAD (`restore`) or, untracked, removed; the final inventory must be clean; then the pull fast-forwards |
 | Startup (or any refresh): a path in no commit, a path that appears or changes during recovery, or a failed git command | nothing more touched or indexed; every byte kept; logged without paths or text; `/healthz` 503; saves and creates 503 `blocked`; syncs `not-synced`, until fixed by hand |
 | After a block, in the same process: startup's pull and refresh, refreshes after reads and writes, any automatic retry | blocked without looking or acting; only an explicit `POST /api/sync` (or a restart) runs recovery again |
 | Startup: the pull fails (a held lock, an unreachable remote), or read-only mode leaves remote commits outside HEAD | never an exit: the server serves HEAD, `/healthz` 503 until a pull succeeds and a refresh after it indexes the current HEAD |
-| `/healthz` | 200 only when a pull succeeded since the start, a refresh completed after it, the last refresh did not fail and the index's commit is the current HEAD |
+| `/healthz` | 200 only when a pull succeeded since the start, a refresh completed after it, the last refresh did not fail and the index's commit is the current HEAD; in read-only mode, a later successful fetch proving the clone diverged drops it until an integration and a refresh (a failed fetch alone leaves it) |
 | Any other startup failure | never an exit: the server serves, `/healthz` 503 |
 | Index refresh fails after any answer | the answer stands (logged by name); the index is marked stale (`/healthz` 503 until a refresh succeeds); GET of a missing note, or of one changed since the index's commit (or whose text cannot be read at either), retries the refresh, else 503 `stale` |
 | Client: 2xx not readable as created, 504, other 5xx | uncertain sentence |
@@ -644,6 +644,46 @@ Recovery is not a place for cleverness: when in doubt, it blocks.
 - Unchanged in this round, awaiting Mason: whether a blocked server should serve HEAD read-only
   (it still serves no index while blocked).
 - Round 1 to 8 guarantees are unchanged. The 6.5 byte-preservation test passes as before.
+
+## Review round 10 fixes (2026-12-16)
+
+Multi-review round 10 (`.multi-review/r10/`, 11 findings in 5 clusters, all medium or low,
+Codex) on 2c40820..af262f6.
+
+- **CA. Read-only divergence after a ready start** (correctness-1, maintainability-1,
+  security-2, spec-1). A read-only clone ready at startup stayed at 200 after a later
+  successful fetch showed remote commits HEAD lacks. Now that fetch sets the pull flag false
+  (`ancestry` absent; unknown leaves it), and every refresh sets `pulledAndIndexed` from it, so
+  `/healthz` is 503 until an integration and a refresh. A failed fetch alone leaves readiness as
+  it was.
+- **CB. Exact url match in review-kit confinement** (correctness-3, security-1, spec-2). Empty
+  lines were dropped from `git remote get-url` output, so a url ending in LF (another directory
+  on POSIX) read as the fixture's. Now exactly one git terminator per record is stripped and any
+  remaining CR or LF, a blank record or an extra record is refused before comparing.
+- **CC. A separate git directory** (correctness-2). Markers were looked for under `.git` only;
+  with `.git` a file they were missed. Recovery now asks `git rev-parse --absolute-git-dir`
+  (checked; an error blocks). `sequencer` was already in the list.
+- **CD. HEAD read once** (maintainability-2). Settling read HEAD's tree twice; it now reads it
+  once and passes it to the commit check.
+- **CE. Tests** (tests-1, tests-2), below.
+- Tests ("review round 10" in `apps/api/test/create-api.test.ts` and
+  `apps/web/test/review-mode.test.ts`):
+  - read-only control: ready, still ready after an offline sync, then a desktop commit and a
+    sync: 503;
+  - restart with origin's url set to the fixture path plus LF: the API stays down;
+  - a clone with a separate git directory and a rebase stopped with a clean tree: blocked as
+    interrupted, nothing changed; `rev-parse --absolute-git-dir` failing: blocked;
+  - settling a recoverable tree: one `ls-tree` per ref;
+  - restart with exactly one of each marker (`rebase-merge`, `rebase-apply`, `MERGE_HEAD`,
+    `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer`), a clean tree and no unmerged entry, and with
+    only unmerged entries: each blocks, unchanged after startup and an explicit sync;
+  - health between `repo.sync()` and `refreshIndex()`: after an offline startup and an unchanged
+    remote, and after a healthy startup and an advancing remote: 503 before the refresh, 200
+    after, the index never stale.
+- Fail-before against af262f6 (`.multi-review/r10/failbefore/`, git-ignored): the CA to CD
+  tests fail there; CE's tests pass there and fail under mutations (markers removed from the
+  list; each readiness guard removed on its own).
+- Round 1 to 9 guarantees are unchanged. The 6.5 byte-preservation test passes as before.
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 93)
 
