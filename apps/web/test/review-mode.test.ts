@@ -7,16 +7,18 @@
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GitResult } from '../../api/src/git/exec';
@@ -405,6 +407,27 @@ const RESTART_PLANTS: [
       await git(appDir, ['config', '--local', 'remote.origin.url', `${fixture}\n`]);
     },
   ],
+  [
+    // On POSIX a sibling path ending in CR is another repository (review round 11).
+    'the fixture url followed by a carriage return (review round 11)',
+    async (appDir, fixture) => {
+      await git(appDir, ['config', '--local', 'remote.origin.url', `${fixture}\r`]);
+    },
+  ],
+  [
+    // A directory link then "..": lexically the fixture, but POSIX follows the
+    // link first and reaches the other bare copy (review round 11). A junction
+    // on Windows needs no privilege.
+    'a directory link followed by .. in the url (review round 11)',
+    async (appDir, fixture, wrong) => {
+      const target = join(dirname(wrong), 'child');
+      mkdirSync(target);
+      const link = join(dirname(fixture), 'link');
+      symlinkSync(target, link, 'junction');
+      const url = [link, '..', basename(fixture)].join(sep);
+      await git(appDir, ['config', '--local', 'remote.origin.url', url]);
+    },
+  ],
 ];
 for (const [name, plant] of RESTART_PLANTS)
   it(`the restart re-runs the confinement checks first: ${name} keeps the API down`, async () => {
@@ -416,7 +439,8 @@ for (const [name, plant] of RESTART_PLANTS)
       onRepo: (repo) => repos.push(repo),
     });
     const other = mkdtempSync(join(tmpdir(), 'orp-wrong-dest-'));
-    const wrongBare = join(other, 'wrong.git');
+    // Named as the fixture, so a url reaching it by a link spells the fixture path.
+    const wrongBare = join(other, basename(s.paths.bare));
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       await git(other, ['init', '--quiet', '--bare', wrongBare]);

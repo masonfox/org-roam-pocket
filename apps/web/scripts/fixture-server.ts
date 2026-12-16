@@ -18,7 +18,8 @@
  * have exactly one remote, `origin`, with no pushurl and no url rewrite in
  * its local config, and exactly one effective fetch url and one effective
  * push url (`git remote get-url --all`, and with `--push`), both the bare
- * path; the bare path inside the root and the root inside the OS temp
+ * path as generated (absolute, no `..`; on Windows `/` separators too) and
+ * that real path; the bare path inside the root and the root inside the OS temp
  * directory. Otherwise start-up stops and the root is deleted. The "Emacs" clone's `desktop-edit` alias runs
  * scripts/desktop-edit.ts, which refuses anything but one tracked fixture file
  * and runs its git without inherited configuration, against the bare path.
@@ -33,7 +34,7 @@
 import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { createServer, type ViteDevServer } from 'vite';
 import { runGit } from '../../api/src/git/exec.ts';
@@ -259,7 +260,15 @@ export async function assertConfined(remote: Remote, appDir: string): Promise<vo
   if ((await gitConfig(appDir, ['--local', '--get-regexp', '^url\\.'])) !== null) {
     throw new Error('confinement: the clone rewrites urls (url.*)');
   }
+  // The generated absolute spelling, or Git's Windows one with `/`, before
+  // any real path (review round 11): never relative and never `..`, which
+  // POSIX would apply after following a link the lexical resolve skips.
+  const spellings = new Set([remote.bare]);
+  if (process.platform === 'win32') spellings.add(remote.bare.replace(/\\/g, '/'));
   const isBare = (url: string) => {
+    if (!spellings.has(url) || !isAbsolute(url) || url.split(/[\\/]/).includes('..')) {
+      return false;
+    }
     try {
       return realpathSync.native(resolve(appDir, url)) === bare;
     } catch {
