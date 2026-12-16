@@ -1552,7 +1552,16 @@ export class NotesRepo {
         message: fetchError.message,
       };
     }
-    if (!this.canPush && (await this.unpushedCount()) > 0) {
+    // Read-only decides on a checked count: an error stops here, before any
+    // rebase (review round 11), as unpushedCount() would read it as zero.
+    const ahead = this.canPush
+      ? null
+      : await this.git(['rev-list', '--count', `${this.remoteRef}..HEAD`]);
+    if (ahead !== null && ahead.code !== 0) {
+      const error = this.fail('unknown');
+      return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
+    }
+    if (ahead !== null && Number(ahead.stdout.trim()) > 0) {
       // Read-only: neither rebase nor push local commits; keep them as they
       // are. Pulled only when HEAD already has every remote commit: a
       // divergent clone lacks what the remote has (review round 9), and a

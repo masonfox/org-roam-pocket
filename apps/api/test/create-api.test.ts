@@ -2610,5 +2610,38 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(diverged.statusCode).toBe(503);
       expect(diverged.json()).toMatchObject({ ok: false });
     });
+
+    it('read-only, a local commit and a failed ahead count: the sync stops, no rebase and no push (review round 11)', async () => {
+      await start();
+      const idea = join(r.appDir, 'permanent', 'sample_idea.org');
+      writeFileSync(idea, `${readFileSync(idea, 'utf8')}A local line.\n`);
+      await git(r.appDir, ['commit', '--quiet', '-am', 'local'], APP_AUTHOR);
+      await restart(undefined, undefined, WRITES_OFF);
+      const local = await repo.head();
+      const remote = await r.emacs.commit(
+        'permanent/other_note.org',
+        '#+title: Other Note\n\nA plain line.\n',
+      );
+      let failed = false;
+      const seen: string[] = [];
+      const spy = gitSpy((args) => {
+        seen.push(args[0] ?? '');
+        if (failed || args[0] !== 'rev-list' || args[1] !== '--count') return undefined;
+        failed = true;
+        return { code: 128, stdout: '', stderr: 'fatal: count failed (test)' };
+      });
+      try {
+        const res = await repo.sync();
+        expect(res).toMatchObject({ status: 'not-synced', rev: local });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(failed).toBe(true);
+      expect(seen).not.toContain('rebase');
+      expect(seen).not.toContain('merge');
+      expect(seen).not.toContain('push');
+      expect(await repo.head()).toBe(local);
+      expect(await remoteHead(r)).toBe(remote);
+    });
   });
 });
