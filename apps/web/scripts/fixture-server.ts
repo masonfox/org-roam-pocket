@@ -343,11 +343,20 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     }
     return app;
   };
-  /** What the restart policy does in a container: a new API from the clone on disk. */
+  /**
+   * What the restart policy does in a container: a new API from the clone on
+   * disk. The clone passes the same confinement checks as at the first start
+   * before anything can sync or push (review round 8); a missing or changed
+   * clone or remote fails closed: the API stays down.
+   */
   const restartApi = async (): Promise<void> => {
     const port = (api?.server.address() as AddressInfo | null)?.port;
     await api?.close();
     if (closed || port === undefined) return;
+    if (!existsSync(join(remote.appDir, '.git'))) {
+      throw new Error('confinement: the fixture clone is missing');
+    }
+    await assertConfined(remote, remote.appDir);
     const { repo, index } = openRepo();
     await startup(repo, index, (msg) => {
       if ((options.logLevel ?? 'info') === 'info') console.log(`api restart: ${msg}`);

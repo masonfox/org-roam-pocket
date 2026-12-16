@@ -380,6 +380,97 @@ it('the API stops after a create it cannot fast-forward to, and comes back on th
   }
 });
 
+it('the restart re-runs the confinement checks first: a pushurl to another bare repository keeps the API down (review round 8)', async () => {
+  const repos: NotesRepo[] = [];
+  const s = await startFixtureServer({
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+    onRepo: (repo) => repos.push(repo),
+  });
+  const other = mkdtempSync(join(tmpdir(), 'orp-wrong-dest-'));
+  const wrongBare = join(other, 'wrong.git');
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    await git(other, ['init', '--quiet', '--bare', wrongBare]);
+    const target = repos[0] as unknown as {
+      git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+    };
+    const real = target.git.bind(repos[0]);
+    let pushed = false;
+    vi.spyOn(target, 'git').mockImplementation(async (args, ...rest) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) {
+        // The clone changes after launch: its pushes would go elsewhere.
+        await git(s.paths.appDir, ['config', '--local', 'remote.origin.pushurl', wrongBare]);
+        return { code: 128, stdout: '', stderr: 'fatal: index.lock (test)' };
+      }
+      return real(args, ...rest);
+    });
+    const res = await fetch(`${s.webUrl}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'Sample Cold Frame', now: '2026-12-16T09:00' }),
+    });
+    expect(res.status).toBe(201);
+    const { rev } = (await res.json()) as { rev: string };
+    await s.restarted();
+    // Refused before any new repo, sync or push: the API stays down.
+    expect(repos).toHaveLength(1);
+    expect(errors.mock.calls.flat().join(' ')).toContain('the API could not restart');
+    await expect(fetch(`${s.apiUrl}/healthz`)).rejects.toThrow();
+    expect(await git(wrongBare, ['for-each-ref'])).toBe('');
+    expect(await git(s.paths.bare, ['rev-parse', 'refs/heads/main'])).toBe(rev);
+  } finally {
+    errors.mockRestore();
+    await s.stop();
+    rmSync(other, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+it('the restart fails closed when the fixture clone is gone (review round 8)', async () => {
+  const repos: NotesRepo[] = [];
+  const s = await startFixtureServer({
+    lan: false,
+    webPort: 0,
+    logLevel: 'silent',
+    onRepo: (repo) => repos.push(repo),
+  });
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const target = repos[0] as unknown as {
+      git: (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+    };
+    const real = target.git.bind(repos[0]);
+    let pushed = false;
+    let merges = 0;
+    vi.spyOn(target, 'git').mockImplementation(async (args, ...rest) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) {
+        // The last local attempt: the clone is gone before the restart runs.
+        if (++merges === 3) {
+          rmSync(join(s.paths.appDir, '.git'), { recursive: true, force: true, maxRetries: 5 });
+        }
+        return { code: 128, stdout: '', stderr: 'fatal: index.lock (test)' };
+      }
+      return real(args, ...rest);
+    });
+    const res = await fetch(`${s.webUrl}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'Sample Seed Bed', now: '2026-12-16T09:00' }),
+    });
+    expect(res.status).toBe(201);
+    expect(merges).toBe(3);
+    await s.restarted();
+    expect(repos).toHaveLength(1);
+    await expect(fetch(`${s.apiUrl}/healthz`)).rejects.toThrow();
+  } finally {
+    errors.mockRestore();
+    await s.stop();
+  }
+});
+
 describe('temp root registration during construction', () => {
   it('makeRemote removes its root when construction throws', async () => {
     const seen: string[] = [];
