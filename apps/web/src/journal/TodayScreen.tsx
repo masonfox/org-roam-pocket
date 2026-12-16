@@ -303,11 +303,15 @@ export function TodayScreen(props: TodayScreenProps) {
       }}
     >
       <div data-today={day}>
-        {/* The title, and "Add to today" one tap from launch: under it on phones
-            (full width), beside it from 768 px (Mason, batch 9 review). */}
+        {/* The title, and "Add to today" one tap from launch (Mason, batch 9
+            review): beside the title whenever both fit on one line, else on its
+            own line under it (full width on phones). */}
         <p className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</p>
-        <div className="mt-1 mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-6">
-          <p data-day-title className="type-display m-0 text-ink">
+        <div className="mt-1 mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+          {/* min-w-fit: the title never wraps to make room for the button (the
+              button wraps under it instead); it still wraps on a screen too narrow
+              for it alone. */}
+          <p data-day-title className="type-display m-0 min-w-fit grow text-ink">
             {journalTitle(day)}
           </p>
           <Button

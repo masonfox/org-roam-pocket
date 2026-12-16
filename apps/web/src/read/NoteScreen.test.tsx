@@ -58,7 +58,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     await renderNote();
     const grid = document.querySelector('[data-note]')!;
     expect(grid.className).toContain('lg:grid');
-    expect(grid.className).toContain('lg:grid-cols-[minmax(0,1fr)_15rem]');
+    expect(grid.className).toContain('lg:grid-cols-[minmax(0,1fr)_19rem]');
     const aside = screen.getByRole('complementary', { name: 'About this note' });
     expect(within(aside).getByRole('heading', { name: /Linked from/u })).toBeTruthy();
     expect(within(aside).getByText('Dug the Sample Pond.')).toBeTruthy();

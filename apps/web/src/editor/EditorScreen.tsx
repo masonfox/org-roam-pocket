@@ -452,7 +452,7 @@ export default function EditorScreen({
       ref={screenRef}
       data-note={note.type}
       data-editor-screen
-      className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
+      className="lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-12"
     >
       <article className="min-w-0">
         <HeaderSlot render={header} exit={exit} />

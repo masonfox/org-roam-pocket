@@ -355,6 +355,13 @@ async function checkLayout(page: Page, view: View, file: string): Promise<void> 
     .locator('nav[aria-label="Day"] > *')
     .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
   const problems: string[] = [];
+  // The title never wraps to make room for the button (one line at these widths).
+  const titleLines = await page
+    .locator('[data-day-title]')
+    .evaluate((el) =>
+      Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+    );
+  if (titleLines !== 1) problems.push(`the title wraps onto ${titleLines} lines`);
   if (view.phone) {
     if (add.y < title.y + title.height - 1) problems.push('Add to today is not under the title');
     if (add.width < view.width - 64)
@@ -368,6 +375,39 @@ async function checkLayout(page: Page, view: View, file: string): Promise<void> 
     if (rows.size !== 1) problems.push(`the day controls wrap onto ${rows.size} rows`);
   }
   if (problems.length) throw new Error(`layout ${file}: ${problems.join('; ')}`);
+}
+
+/**
+ * "Today title and Add to today share a row at 1280" (Mason, batch 9), also at
+ * 1440 (the width he checked): the layout check without a capture.
+ */
+async function checkWideToday(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  base: string,
+): Promise<void> {
+  for (const width of [1280, 1440]) {
+    const ctx = await browser.newContext({
+      viewport: { width, height: 900 },
+      reducedMotion: 'reduce',
+    });
+    try {
+      await ctx.clock.setFixedTime(CLOCK);
+      const page = await ctx.newPage();
+      await page.goto(`${base}/`);
+      await dayTitle(page, 'December, 14 2026 (Mon)');
+      await page.evaluate(() => document.fonts.ready);
+      await checkLayout(
+        page,
+        { width, height: 900, phone: false, slug: 'wide' },
+        `today at ${width}px`,
+      );
+      console.log(
+        `layout ok at ${width}px: the title and "Add to today" share a row, the controls one row`,
+      );
+    } finally {
+      await ctx.close();
+    }
+  }
 }
 
 async function capture(
@@ -430,6 +470,7 @@ async function capture(
       console.log(`captured ${shot.file}`);
     }
     await countTaps(browser, base, writes);
+    await checkWideToday(browser, base);
     if (writes.length) throw new Error(`unexpected writes: ${writes.join(', ')}`);
     if (api.head() !== before) throw new Error('the temporary remote moved: something was written');
     if (touchFailures) {

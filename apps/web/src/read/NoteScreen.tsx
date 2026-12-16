@@ -472,7 +472,7 @@ export function NoteScreen({
       ) : (
         <div
           data-note={note.type}
-          className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
+          className="lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-12"
         >
           <article ref={article} className="min-w-0">
             {header(
@@ -481,7 +481,7 @@ export function NoteScreen({
               </div>,
             )}
             {mode === 'read' ? (
-              <div data-note-body className="type-body text-ink">
+              <div data-note-body className="type-body max-w-[75ch] text-ink">
                 <OrgBlocks blocks={doc.blocks} replace={replace} />
                 {mocEmpty}
               </div>

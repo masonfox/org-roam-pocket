@@ -142,8 +142,26 @@ Built as planned. Deviations and technical calls:
   two lines beside the button. The harness now fails if the button is not centred with the title,
   not right of it, or the controls wrap at 820 or 1280, or if the button is not full width under
   the title at 390; the tap count is still 1, and every touch target is at least 44 px.
-- **Bundle size.** `vite build` main chunk: 218.17 kB (gzip 73.09 kB), from 203.71 kB (gzip
-  68.75 kB) at batch 8: +14.46 kB (+4.34 kB gzip). Today now renders the day through the read
+- **Desktop width, shell-wide (Mason, 2026-12-16; pulled forward from batch 13's wide-layout
+  work).** At about 1420 px the 672 px column (1024 px for the note view) left wide empty margins,
+  wrapped the Today title and truncated titles in the note view's rail. From 1024 px (`lg`) the
+  default column (Today, Find, New, More) is `max-w-4xl` (896 px) and the wide column (note read
+  and edit) `max-w-6xl` (1152 px); the header uses the same width, so it lines up. Below 1024 px
+  nothing changes (672 px). The note view's rail grows from 15rem to 19rem with a 3rem gap, and
+  the text measure is capped at 75ch: the read view's body (`max-w-[75ch]`) and the editor's
+  `.cm-content` (75ch of the code font). The Today title row now wraps instead of splitting: the
+  title keeps its own width (`min-w-fit grow`) and the button goes under it only when both do not
+  fit on one line (always, full width, on phones). No token or colour changes. The Today harness
+  checks the title stays on one line and shares its row with the button at 820, 1280 and 1440 px
+  (`checkWideToday`, run by CI's `web-shell` job as part of `npm run screenshots`). The batch 4
+  read-view harness's own layout check still passes at 1280. The 1280 px captures of earlier
+  batches are now out of date (batch 13 regenerates them): batch 3 `3.2-shell-*` (also 390 and
+  820, which show Today), batch 4 `4-missing-link-1280-*`, `4-moc-1280-*`, `4-person-1280-*`,
+  `4.3-missing-link-sheet-1280-*`, batch 5 `5.3-find-*-1280-*`, batch 6
+  `6.6-edit-desktop-1280-*`, and by the same width change (not re-run here) the 1280 px captures
+  of batch 7 (picker) and batch 8 (note creation).
+- **Bundle size.** `vite build` main chunk: 218.18 kB (gzip 73.11 kB), from 203.71 kB (gzip
+  68.75 kB) at batch 8: +14.47 kB (+4.36 kB gzip). Today now renders the day through the read
   view and the journal functions, which pulls the Org parser and renderer into the start screen.
 - **Review kit.** `fixtures/journal-days/` is layered on `fixtures/read-view/` in `npm run dev`
   (fixed dates; the kit has no fixed clock, so its "today" is the real date and starts empty).
@@ -214,3 +232,4 @@ Question 94 is reserved for the batch 8 blocked-server question.
 | --- | --- | --- | --- |
 | 2026-12-16 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items 1 to 19 (review doc Q95 to Q113, Q94 reserved). Simplest design per the threat model: the journal write reuses the batch 8 create loop. The 9.2 iPhone tap check is open for Mason. |
 | 2026-12-16 | Mason (via coordinator) | Layout change | "Add to today" beside the title from 768 px, full width under it on phones, controls on one row beneath; typed lines joining into one paragraph recorded as open item 20 (Q114), renderer unchanged. |
+| 2026-12-16 | Mason (via coordinator) | Desktop width | Shell columns 896 / 1152 px from 1024 px, rail 19rem, gap 3rem, 75ch measure, Today title row wraps rather than splitting; pulled forward from batch 13. |
