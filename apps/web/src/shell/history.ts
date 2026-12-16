@@ -47,6 +47,12 @@ export function appHistory(): RouterHistory {
   history = h;
   currentDepth = opened ?? 0;
   recordDepth(currentDepth);
+  // Back and Forward (also between entries with the same hash, which fire no
+  // hashchange) return to an entry's own depth.
+  window.addEventListener('popstate', () => {
+    const depth = entryDepth();
+    if (depth !== null) currentDepth = depth;
+  });
   window.addEventListener('hashchange', () => {
     const depth = entryDepth();
     if (depth === null) {
@@ -65,6 +71,16 @@ export function appHistory(): RouterHistory {
     recordDepth(currentDepth);
   });
   return h;
+}
+
+/**
+ * Treats the current entry as the one the app was opened on (depth 0), as a
+ * fresh page load does. For tests that reuse one page for several "launches".
+ */
+export function markOpenedEntry(): void {
+  appHistory();
+  currentDepth = 0;
+  recordDepth(0);
 }
 
 /** Back within the app when this entry has an in-app predecessor, else to Today. */

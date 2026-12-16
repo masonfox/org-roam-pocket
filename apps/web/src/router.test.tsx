@@ -1,0 +1,203 @@
+/** @vitest-environment jsdom */
+/**
+ * TanStack Router on the hash history (design.md D14): every URL the
+ * hand-written hash routing understood opens the same screen, the URL is left
+ * as it was, navigation never scrolls the window, and Back keeps its in-app
+ * rule for the router's own pushes too. The table matches
+ * `refactor-query-router-decision.md`.
+ */
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IndexSnapshot, NoteResponse, NotesApi } from './api/client';
+import { App } from './App';
+import { goBack, markOpenedEntry } from './shell/history';
+import { parseLocation, SCREEN_TITLES, type AppLocation } from './shell/nav';
+import { appReady, installMatchMedia, type FakeDarkQuery } from './test-utils';
+import { ThemeProvider } from './theme/ThemeProvider';
+
+const INDEX: IndexSnapshot = {
+  rev: 'r1',
+  builtAt: '2026-12-14T00:00:00.000Z',
+  nodes: [],
+  links: [],
+};
+
+const noteFor = (id: string): NoteResponse => ({
+  id,
+  title: 'Sample Shed',
+  aliases: [],
+  file: 'permanent/sample_shed.org',
+  level: 0,
+  olp: null,
+  tags: [],
+  type: 'note',
+  rev: 'r1',
+  text: '#+title: Sample Shed\n\n* Tools\n* Seeds\n* Pots\n',
+  backlinks: [],
+});
+
+let mq: FakeDarkQuery;
+let scrolledTo: string[];
+const scrollIntoView = Element.prototype.scrollIntoView;
+beforeEach(() => {
+  window.localStorage.clear();
+  mq = installMatchMedia(false);
+  scrolledTo = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolledTo.push(this.textContent ?? '');
+  };
+});
+afterEach(() => {
+  cleanup();
+  mq.restore();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  window.history.replaceState(null, '', '#');
+});
+
+function api() {
+  const getNote = vi.fn<NotesApi['getNote']>((id) => Promise.resolve(noteFor(id)));
+  const value: NotesApi = {
+    getIndex: () => Promise.resolve(INDEX),
+    getNote,
+    search: () => Promise.reject(new Error('unused')),
+    saveNote: () => Promise.reject(new Error('unused')),
+  };
+  return { value, getNote };
+}
+
+async function openAt(hash: string) {
+  window.history.replaceState(null, '', hash === '' ? window.location.pathname : hash);
+  markOpenedEntry();
+  const a = api();
+  render(
+    <ThemeProvider>
+      <App api={a.value} />
+    </ThemeProvider>,
+  );
+  await appReady();
+  return a;
+}
+
+const tabBar = () =>
+  screen.getAllByRole('navigation', { name: 'Primary' }).find((n) => n.closest('aside') === null)!;
+
+/** What is on screen, in the shell's terms. */
+async function shown(getNote: ReturnType<typeof api>['getNote']): Promise<AppLocation> {
+  if (screen.queryByRole('button', { name: 'Back' })) {
+    await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
+    const id = getNote.mock.calls[0]![0];
+    const heading = ['Tools', 'Seeds', 'Pots'].findIndex((h) => scrolledTo.includes(h));
+    return heading >= 0 ? { route: null, noteId: id, heading } : { route: null, noteId: id };
+  }
+  const current = within(tabBar()).getByRole('link', { current: 'page' });
+  const route = current.getAttribute('href')!.slice(2) as keyof typeof SCREEN_TITLES;
+  expect(screen.getByRole('heading', { level: 1, name: SCREEN_TITLES[route] })).toBeTruthy();
+  return { route, noteId: null };
+}
+
+/**
+ * Every URL form the hand-written routing read, with what it opened, and the
+ * address after opening when the router writes it in its own form (a hand-typed
+ * form the app never made; replaced in place, no new history entry).
+ */
+const LEGACY_URLS: [hash: string, opened: AppLocation, normalised?: string][] = [
+  ['', { route: 'today', noteId: null }],
+  ['#', { route: 'today', noteId: null }],
+  ['#/', { route: 'today', noteId: null }],
+  ['#/today', { route: 'today', noteId: null }],
+  ['#/find', { route: 'find', noteId: null }],
+  ['#/new', { route: 'new', noteId: null }],
+  ['#/more', { route: 'more', noteId: null }],
+  ['#/more?x=1', { route: 'more', noteId: null }],
+  ['#/find/extra', { route: 'find', noteId: null }],
+  ['#find', { route: 'find', noteId: null }, '#/find'],
+  ['#/nowhere', { route: 'today', noteId: null }],
+  ['#/Find', { route: 'today', noteId: null }],
+  ['#/note/abc', { route: null, noteId: 'abc' }],
+  ['#/note/2026-12-10', { route: null, noteId: '2026-12-10' }],
+  ['#/note/abc%20def', { route: null, noteId: 'abc def' }],
+  ['#/note/a%2Fb', { route: null, noteId: 'a/b' }],
+  ['#/note/a/b', { route: null, noteId: 'a/b' }],
+  ['#/note/%C3%A9t%C3%A9', { route: null, noteId: 'été' }],
+  ['#note/abc', { route: null, noteId: 'abc' }, '#/note/abc'],
+  ['#/note/abc?h=2', { route: null, noteId: 'abc', heading: 2 }],
+  ['#/note/abc?h=002', { route: null, noteId: 'abc', heading: 2 }, '#/note/abc?h=2'],
+  ['#/note/abc?h=1&h=2', { route: null, noteId: 'abc', heading: 1 }],
+  ['#/note/abc?h=x', { route: null, noteId: 'abc' }],
+  ['#/note/abc?h=1234567', { route: null, noteId: 'abc' }],
+  ['#/note/', { route: 'today', noteId: null }],
+  ['#/note/%E0%A4%A', { route: 'today', noteId: null }],
+];
+
+describe('every legacy URL opens the same screen', () => {
+  it.each(LEGACY_URLS)('%s', async (hash, opened, normalised) => {
+    // The table is what the hand-written parser read.
+    expect(parseLocation(hash)).toEqual(opened);
+    const { getNote } = await openAt(hash);
+    expect(await shown(getNote)).toEqual(opened);
+    // The router leaves the URL as it was (or in its own form, see above).
+    expect(window.location.hash).toBe(normalised ?? (hash === '#' ? '' : hash));
+  });
+});
+
+describe('navigation', () => {
+  it('tabs and notes keep the URLs the app made before', async () => {
+    const user = userEvent.setup();
+    await openAt('#/today');
+    await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+    expect(window.location.hash).toBe('#/find');
+    await user.click(within(tabBar()).getByRole('link', { name: 'More' }));
+    expect(window.location.hash).toBe('#/more');
+  });
+
+  it('tapping the current tab adds no history entry', async () => {
+    const user = userEvent.setup();
+    await openAt('#/find');
+    const length = window.history.length;
+    await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+    await act(async () => undefined);
+    expect(window.history.length).toBe(length);
+  });
+
+  it('never scrolls the window', async () => {
+    const user = userEvent.setup();
+    const scrollTo = vi.fn();
+    const original = window.scrollTo;
+    window.scrollTo = scrollTo as typeof window.scrollTo;
+    try {
+      await openAt('#/today');
+      await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+      act(() => {
+        window.location.hash = '#/note/abc';
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
+      await act(async () => new Promise((r) => setTimeout(r, 10)));
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      window.scrollTo = original;
+    }
+  });
+});
+
+describe('Back with the router', () => {
+  it('after tab pushes, Back steps back within the app, then goes to Today', async () => {
+    const user = userEvent.setup();
+    await openAt('#/note/abc');
+    // A tab push (the router's pushState, no hashchange), then Back.
+    await user.click(within(tabBar()).getByRole('link', { name: 'More' }));
+    expect(window.location.hash).toBe('#/more');
+    const popped = new Promise((r) => window.addEventListener('popstate', r, { once: true }));
+    goBack();
+    await popped;
+    await waitFor(() => expect(window.location.hash).toBe('#/note/abc'));
+    expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy();
+    // The note is the deep-linked entry: Back goes to Today as a new entry.
+    const back = vi.spyOn(window.history, 'back');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+    expect(window.location.hash).toBe('#/today');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
+  });
+});
