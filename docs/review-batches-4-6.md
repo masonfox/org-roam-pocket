@@ -1006,9 +1006,12 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       wait; an empty one closes when another opens. An open section always makes the pluses and
       the "Add to today…" composer wait (even with no change in it). The "Add to today…" composer
       itself is independent of a subtopic composer (both may hold text). OK?
-121.  **Which day the composer writes to.** The day is captured when you start typing in the
-      composer (the day shown, or today at that moment) and kept until it is sent or emptied; if
-      you step to another day with text in it, a note "Adds to <day>." says where it goes. OK?
+121.  **Which day the composer writes to.** The day is captured when the composer first holds
+      text (the day shown, or today at that moment) and kept, with its text, until it is sent or
+      emptied, also when you step to another day and back (Today and dated days alike); a note
+      "Adds to <day>." then says where it goes. A subtopic composer keeps its day and heading the
+      same way. At midnight the live Today stays on the day it shows while a composer or a section
+      field holds text ("Adds to <day>."), and moves on once nothing is held. OK?
 122.  **"Open as note" on phones** is an icon (named "Open as note") so the row fits on one line at
       390 px; the words show from 640 px. OK?
 

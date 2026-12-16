@@ -31,7 +31,7 @@ import {
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { systemClock, type Clock } from '../journal/clock';
-import { TodayScreen } from '../journal/TodayScreen';
+import { NO_TODAY_DRAFTS, TodayScreen, type TodayDraftsState } from '../journal/TodayScreen';
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -77,6 +77,8 @@ interface Screens {
   /** Today opens its new-topic field once (set by addToToday). */
   todayAdd: boolean;
   todayAddOpened: () => void;
+  /** Today's composers, kept here so stepping between days (another route) keeps them. */
+  todayDrafts: TodayDraftsState;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -276,6 +278,7 @@ export function AppFrame() {
     void navigate({ to: '/today', state: (prev) => prev });
   }, [navigate]);
   const todayAddOpened = useCallback(() => setTodayAdd(false), []);
+  const todayDrafts = useState(NO_TODAY_DRAFTS);
   // Find keeps its query, mode and chip while a note is open, so Back returns to the results.
   const [findState, setFindState] = useState<FindState>(FIND_START);
   // Retry starts over: no snapshot, Loading, then the answer.
@@ -329,6 +332,7 @@ export function AppFrame() {
     openDay,
     addToToday,
     todayAdd,
+    todayDrafts,
     todayAddOpened,
   };
 
@@ -408,6 +412,7 @@ export function TodayArea({ date }: { date: string | null }) {
       recent={s.recent}
       onOpen={s.openNote}
       onDay={s.openDay}
+      drafts={s.todayDrafts}
       addOnOpen={s.todayAdd}
       onAddOpened={s.todayAddOpened}
       onStatus={s.onStatus}

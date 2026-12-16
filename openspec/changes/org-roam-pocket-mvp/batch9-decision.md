@@ -323,6 +323,18 @@ whether the keyboard comes up (review doc 4e, "Edit in place").
   note read). On success it empties (or the subtopic composer closes) only if it still holds the
   text that was sent; anything else stays. Both composers.
 
+## Review round 1: days, midnight and stepping (FC)
+
+- correctness-4/5, security-3, spec-4, spec-6. A composer (top-level or subtopic) captures its
+  day when it first holds text, not on focus, and keeps that day and its heading until it is
+  sent or emptied: a second entry typed after a send without refocusing captures its own day.
+- On the live Today the shown day is pinned while either composer or a section field holds
+  text: midnight (the timer, or the app coming back) never clears what is being written, and
+  the composers say "Adds to <day>.". Once nothing is held, Today moves on to the device's day.
+- Both composers' state lives in the shell (`AppFrame`, `todayDrafts`), so stepping between the
+  default Today route and dated routes keeps the text and its day. A subtopic composer holding
+  text shows again on its own day; an empty one closes when the day changes.
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded

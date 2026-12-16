@@ -671,6 +671,72 @@ describe('spec: Date source', () => {
   });
 });
 
+describe('days, midnight and stepping (review round 1)', () => {
+  it('midnight with a subtopic holding text: never cleared, the day stays shown, it goes to that day', async () => {
+    now = new Date(2026, 11, 14, 23, 59);
+    const t = tracked();
+    await openApp('#/', t.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await user.keyboard('Late bread');
+    // The real clock rolls over; the screen reads the day again (as on returning to the app).
+    now = new Date(2026, 11, 15, 0, 1);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    const field = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
+    expect((field as HTMLTextAreaElement).value).toBe('Late bread');
+    expect(dayTitle()).toBe('December, 14 2026 (Mon)');
+    expect(screen.getByText('Adds to December, 14 2026 (Mon).')).toBeTruthy();
+    await user.click(field);
+    await user.keyboard('{Enter}');
+    await t.written();
+    expect(t.sent[0]?.date).toBe('2026-12-14');
+    // Nothing held any more: the live Today moves on to the device's day.
+    await waitFor(() => expect(dayTitle()).toBe('December, 15 2026 (Tue)'));
+  });
+
+  it('a second entry typed across midnight without refocusing goes to the day captured when typed', async () => {
+    now = new Date(2026, 11, 26, 23, 57);
+    const t = tracked();
+    await openApp('#/', t.api);
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    await user.click(field);
+    await user.keyboard('First{Enter}');
+    await t.written();
+    // The write is done once the day is read again: the field is free and empty, still focused.
+    await waitFor(() => expect((field as HTMLTextAreaElement).readOnly).toBe(false), WAIT);
+    expect((field as HTMLTextAreaElement).value).toBe('');
+    expect(document.activeElement).toBe(field);
+    await user.keyboard('Second');
+    now = new Date(2026, 11, 27, 0, 2);
+    await user.keyboard('{Enter}');
+    await t.written();
+    expect(t.sent.map((s) => s.date)).toEqual(['2026-12-26', '2026-12-26']);
+    expect(blob('journal/2026-12-27.org')).toBeNull();
+  });
+
+  it('stepping away from Today and back keeps the composer, its text and its day', async () => {
+    await openApp('#/');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
+    await user.keyboard('Carry over');
+    await user.click(screen.getByRole('button', { name: /^Previous day/u }));
+    await waitFor(() => expect(dayTitle()).toBe('December, 13 2026 (Sun)'));
+    const there = screen.getByRole('textbox', {
+      name: 'New topic for December, 13 2026 (Sun)',
+    }) as HTMLTextAreaElement;
+    expect(there.value).toBe('Carry over');
+    expect(screen.getByText('Adds to December, 14 2026 (Mon).')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(dayTitle()).toBe('December, 14 2026 (Mon)'));
+    expect(
+      (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement).value,
+    ).toBe('Carry over');
+  });
+});
+
 describe('offline, and the New tab shortcut', () => {
   it('offline: Add and the pencils are disabled with "Adding to or editing the journal needs a connection" (no queue yet)', async () => {
     await openApp('#/');

@@ -39,6 +39,8 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -110,6 +112,8 @@ export interface TodayScreenProps {
   /** Open the new-topic field at once (the New tab's journal shortcut), used once. */
   addOnOpen?: boolean;
   onAddOpened?: () => void;
+  /** The composers' state, kept by the shell across day routes (else this screen's own). */
+  drafts?: TodayDraftsState;
   /** The shell's sync status, told by the section field's save flow. */
   onStatus?: (status: StatusUpdate, message: string | null) => void;
 }
@@ -127,14 +131,28 @@ interface Editing {
   restored: Draft | null;
 }
 
+/** The "Add to today…" composer: its text, and the day captured when it first held text. */
+export interface TopicDraft {
+  text: string;
+  day: string | null;
+}
+
 /** The open subtopic composer: under which heading, on which day and rev, and its text. */
-interface Under {
+export interface Under {
   day: string;
   site: TopicSite;
   rev: string;
   name: string;
   text: string;
 }
+
+/** Today's composers, kept across days (and the routes of days) until sent or emptied. */
+export interface TodayDrafts {
+  topic: TopicDraft;
+  under: Under | null;
+}
+export type TodayDraftsState = readonly [TodayDrafts, Dispatch<SetStateAction<TodayDrafts>>];
+export const NO_TODAY_DRAFTS: TodayDrafts = { topic: { text: '', day: null }, under: null };
 
 /** A new section-field session number (unique for the page's life). */
 let sessionCount = 0;
@@ -160,8 +178,32 @@ function composerKeys(send: () => void, leave: (field: HTMLTextAreaElement) => v
 export function TodayScreen(props: TodayScreenProps) {
   const { api, date, clock, index, indexError, onRetryIndex, lookup, onOpen, onDay } = props;
   const deviceDay = useDeviceDay(clock);
-  const day = date ?? deviceDay;
+  // The composers (kept by the shell, so stepping to another day's route keeps
+  // them): "Add to today…" with its text and the day captured when it first
+  // held text (D12), and the subtopic composer, open under one heading.
+  const localDrafts = useState(NO_TODAY_DRAFTS);
+  const [drafts, setDrafts] = props.drafts ?? localDrafts;
+  const topic = drafts.topic;
+  const topicText = topic.text;
+  const topicDay = topic.day;
+  const setTopic = (next: (t: TopicDraft) => TopicDraft) =>
+    setDrafts((d) => ({ ...d, topic: next(d.topic) }));
+  const under = drafts.under;
+  const underText = under?.text ?? '';
+  const setUnder = (next: Under | null | ((u: Under | null) => Under | null)) =>
+    setDrafts((d) => ({ ...d, under: typeof next === 'function' ? next(d.under) : next }));
+  const setUnderText = (text: string) => setUnder((u) => (u ? { ...u, text } : u));
+  const [editing, setEditing] = useState<Editing | null>(null);
+  // On the live Today the shown day is pinned while a composer or a section
+  // field holds text: midnight never clears what is being written (round 1).
+  const held = topicText.trim() !== '' || underText.trim() !== '' || editing !== null;
+  const [shownDay, setShownDay] = useState(date ?? deviceDay);
+  const day = date ?? (held ? shownDay : deviceDay);
   const isToday = day === deviceDay;
+  /** The live Today held on a day that is no longer the device's. */
+  const pinned = date === null && !isToday;
+  /** The day an entry is captured on: the day shown when pinned, else D12's. */
+  const captureTarget = () => (pinned ? day : captureDay(clock, date));
   const online = useOnline();
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
@@ -169,24 +211,11 @@ export function TodayScreen(props: TodayScreenProps) {
   const whyId = useId();
   const pending = write.state.kind === 'pending';
   const queryClient = useQueryClient();
-  // The "Add to today…" composer: its text, and the day captured when typing
-  // began (the shown day, or the device's today at that moment: D12).
-  const [topic, setTopic] = useState<{ text: string; day: string | null }>({
-    text: '',
-    day: null,
-  });
-  const topicText = topic.text;
-  const topicDay = topic.day;
   const [topicFocused, setTopicFocused] = useState(false);
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
-  // The subtopic composer, open under one heading at a time.
-  const [under, setUnder] = useState<Under | null>(null);
-  const underText = under?.text ?? '';
-  const setUnderText = (text: string) => setUnder((u) => (u ? { ...u, text } : u));
   const underRef = useRef<HTMLTextAreaElement | null>(null);
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
-  const [editing, setEditing] = useState<Editing | null>(null);
   // A stored draft of the shown day that the pencils and pluses wait for.
   const [draftNotice, setDraftNotice] = useState<
     { kind: 'elsewhere' } | { kind: 'conflict' } | { kind: 'unsaved'; name: string } | null
@@ -197,16 +226,22 @@ export function TodayScreen(props: TodayScreenProps) {
   });
 
   // Another day: the open section closes (its draft stays on this device,
-  // unsent) and the next day's draft is looked at afresh.
-  const [shownDay, setShownDay] = useState(day);
+  // unsent) and the next day's draft is looked at afresh. An empty subtopic
+  // composer closes; one holding text keeps its day and heading, and shows
+  // again on its day.
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   if (shownDay !== day) {
     setShownDay(day);
     setEditing(null);
     setDraftNotice(null);
     setCheckedFor(null);
-    setUnder(null);
   }
+  // (The composers' state is the shell's: changed after rendering, not during it.)
+  const emptyUnderElsewhere = under !== null && underText.trim() === '' && under.day !== day;
+  useEffect(() => {
+    if (emptyUnderElsewhere)
+      setDrafts((d) => (d.under?.text.trim() === '' ? { ...d, under: null } : d));
+  }, [emptyUnderElsewhere, setDrafts]);
   // Each day's note, once loaded: a draft of it on this device (the editor's
   // or a section's, one key per note) opens again, as the editor reopens one.
   // A draft that changes one section opens in that section's field; any other
@@ -314,7 +349,7 @@ export function TodayScreen(props: TodayScreenProps) {
   const canSendTopic = online && !pending && editing === null && topicProblemNow === null;
   const submitTopic = async () => {
     if (!canSendTopic) return;
-    const target = topicDay ?? captureDay(clock, date);
+    const target = topicDay ?? captureTarget();
     const sent = topicText;
     setSentFrom('topic');
     // The field is read-only meanwhile; it empties only if it still holds what was sent.
@@ -379,7 +414,13 @@ export function TodayScreen(props: TodayScreenProps) {
 
   /** The subtopic composer, where the new heading will land: indented one level deeper, its stars in the margin. */
   const underComposer = (site: TopicSite) => {
-    if (!under || under.site.ordinal !== site.ordinal || under.site.line !== site.line) return null;
+    if (
+      !under ||
+      under.day !== day ||
+      under.site.ordinal !== site.ordinal ||
+      under.site.line !== site.line
+    )
+      return null;
     const label = subtopicLabel(under.name);
     const shown = problemText(underProblemNow);
     const stars = { '--org-line': '44px' } as CSSProperties;
@@ -416,7 +457,7 @@ export function TodayScreen(props: TodayScreenProps) {
           />
         </div>
         <p id={`${whyId}-under`} className="type-ui m-0 text-[13px] text-muted">
-          {COMPOSER_HINT}
+          {pinned ? `Adds to ${journalTitle(under.day)}.` : COMPOSER_HINT}
         </p>
         {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
         <div className="flex flex-wrap items-center gap-2">
@@ -509,7 +550,7 @@ export function TodayScreen(props: TodayScreenProps) {
   }
 
   const topicHint =
-    topicDay !== null && topicDay !== day ? `Adds to ${journalTitle(topicDay)}.` : null;
+    topicDay !== null && (topicDay !== day || pinned) ? `Adds to ${journalTitle(topicDay)}.` : null;
   const topicShown = problemText(topicProblemNow);
   const composer = (
     // Phones and tablets (below 1024 px, with the tab bar): pinned just above
@@ -549,17 +590,13 @@ export function TodayScreen(props: TodayScreenProps) {
             aria-busy={pending && sentFrom === 'topic'}
             value={topicText}
             onChange={(e) => {
+              // The day is captured when it first holds text, kept until sent or emptied.
               const text = e.target.value;
-              setTopic((t) => ({ ...t, text }));
+              const at = captureTarget();
+              setTopic((t) => ({ text, day: text === '' ? null : (t.day ?? at) }));
             }}
-            onFocus={() => {
-              setTopicFocused(true);
-              if (topicText === '') setTopic((t) => ({ ...t, day: captureDay(clock, date) }));
-            }}
-            onBlur={() => {
-              setTopicFocused(false);
-              if (topicText === '') setTopic((t) => ({ ...t, day: null }));
-            }}
+            onFocus={() => setTopicFocused(true)}
+            onBlur={() => setTopicFocused(false)}
             onKeyDown={composerKeys(
               () => void submitTopic(),
               (field) => field.blur(),
