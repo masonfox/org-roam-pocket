@@ -778,7 +778,7 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     the same sentence shows for an answer the app cannot read. Is that wording right, and is it OK
     that a misconfigured push shows this rather than "Nothing was created"? _Look:_ the table in
     "Review round 4 fixes" in `openspec/changes/org-roam-pocket-mvp/batch8-decision.md` and the
-    tests "(review P)" in `apps/api/test/create-api.test.ts`.
+    tests "(review P)" and "(review U)" in `apps/api/test/create-api.test.ts`.
 90. **One create at a time.** While a note is being created (also from a sheet you already
     closed), any other create is refused with "Another note is still being created. Nothing was
     sent. Try again when it is done."; the buttons stay enabled. OK, or disable them instead?

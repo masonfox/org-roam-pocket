@@ -302,7 +302,7 @@ answers **created**.
   nothing of it; a temporary index that cannot be removed is never the real index, and startup
   now removes leftovers.
 
-Every exit of a create and its answer:
+Every exit of a create and its answer (as corrected in round 5, below):
 
 | Exit | Answer |
 | --- | --- |
@@ -313,17 +313,35 @@ Every exit of a create and its answer:
 | The file name exists (ignoring case) after the pull | 409 `exists`, nothing written |
 | Source link moved, overlapping source edit, source conflict pulled | 409 `source-changed`, nothing written |
 | The repository ignores the file name | 409 `ignored`, nothing written |
-| Any other error before the push is sent (pull, building the commit, check-ignore error, guard) | 500 `not-created`, nothing written |
+| Any other error while preparing (pull, building the commit, check-ignore error, guard) | 500 `not-created`, nothing written |
 | Push exit 0 | 201 `created` |
-| Push: porcelain `!` `[rejected]` or a ref lock, retries left | the whole create runs again |
+| Branch line `!` `[rejected] (non-fast-forward \| fetch first \| stale info)` or `[remote rejected] (cannot lock ref… \| failed to update ref…)`, retries left | the whole create runs again |
 | The same after the first push and 3 retries | 503 `busy`, nothing written |
-| Push: porcelain `!`, any other refusal (a hook declined) | 502 `unreachable` (cause rejected), nothing written |
-| Push: anything else (time limit, lost connection, other exit, throw); the remote has the commit | 201 `created` |
+| Branch line `!` `[rejected] (<other reason>)` or `[remote rejected] (<other reason>)` (a hook declined) | 502 `unreachable` (cause rejected), nothing written |
+| Anything else: a time limit, a lost connection, another exit, a throw, `[remote failure]`, an unknown or cut-off summary, a `!` only for another ref, or any exception after the push was sent; the remote has the commit | 201 `created` |
 | The same; the remote lacks it, or the check fails or throws | 504 `uncertain` |
-| Created, but the clone cannot fast-forward | 201 `created`, served from the create's files |
-| Index refresh fails after any answer | the answer stands (logged) |
+| Created, but the clone cannot fast-forward (or a later save could not push) | 201 `created`; the index serves the create's files until a refresh finds HEAD containing it |
+| Index refresh fails after any answer | the answer stands (logged by name); GET of the new id and /api/index retry it |
 | Client: 2xx not readable as created, 504, other 5xx | uncertain sentence |
 | Client: no answer at all (fetch rejects) | offline sentence (open item 25) |
+
+## Review round 5 fixes (2026-12-16)
+
+Multi-review round 5 (`.multi-review/r5/`), four clusters, one commit each:
+
+- **U** Git also prints `!` for `[remote failure] (remote failed to report status)`, when the
+  branch may have been updated. Only `[rejected] (<reason>)` and `[remote rejected] (<reason>)`
+  on the branch's own line are refusals (`definiteRefusal`); everything else is checked.
+- **V** The "not sent" answer covers only a create's preparation; the push and everything after it
+  never throw and never answer "nothing written" unless git reported the branch refused. A
+  throwing clock or a synchronously throwing merge after an accepted push still answers 201.
+- **W** A confirmed create is the index's pending create until a refresh succeeds at a HEAD that
+  contains it (one tri-state ancestry helper; unknown keeps it). While pending, the index serves
+  its files (all of them at its parent; on a HEAD a failed save moved, those HEAD did not change),
+  GET reads them at the create's commit, and GET of a missing id and `/api/index` retry a failed
+  refresh. This also closes the window round 4 left open (a save that could not push dropping
+  the new note from the index). Not kept across a server restart: the startup sync catches up.
+- **X** Create errors are logged by name, git operation and exit code only (`logSafe`).
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 91)
 
@@ -423,5 +441,6 @@ Every exit of a create and its answer:
 | --- | --- | --- | --- |
 | 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 2, cluster H: a create is never left unpushed; every push rejected drops the create and answers busy (consistent with open item 10). Recorded as open item 23 for Mason. |
+| 2026-12-16 | Coordinator | Decided (technical) | Review round 5: only `[rejected]` / `[remote rejected]` with a reason on the branch's line is a refusal; the "not sent" answer covers preparation only; a confirmed create stays served until the index contains it; name-only error logs. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 4: one principle for a create's outcome: "nothing written" only when proven (pre-send failure or a porcelain `!` refusal); otherwise created if verified present, else uncertain (open item 25 widened). |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 3: the create commit stays off the branch until the push is confirmed (K); a lost push answer is checked, and an unverifiable one answers "not sure" (L, open item 25 for Mason); creates are serialized at shell scope (M, open item 26). |
