@@ -202,38 +202,39 @@ export type SyncResult =
  * Every answer carries the conflicts its pulls recorded for earlier unpushed
  * saves, whether or not the create wrote anything.
  */
-export type CreateResult = /**
- * The remote has the create: commit `rev` on `parent`, with `files` (the
- * new note, and the rewritten source). The clone fast-forwards to it when
- * it can; until it has (a held index.lock, a failed save's local commit),
- * the index serves `files` at `rev` (review W).
- */
-(
-  | { status: 'created'; rev: string; parent: string; files: { path: string; text: string }[] }
-  /** Every push was rejected (the remote kept moving): the create was dropped. */
-  | { status: 'busy' }
-  /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
-  | { status: 'exists'; path: string }
-  /** The clone's ignore rules exclude the new note's path: nothing written. */
-  | { status: 'ignored'; path: string }
-  /** The second file's edit cannot be applied to its latest text (task 8.4). */
-  | { status: 'source-changed' }
+export type CreateResult =
   /**
-   * Nothing written: the first fetch failed (the duplicate check cannot see
-   * the latest remote), or git reported the branch refused (`!`, not a
-   * non-fast-forward) for the push.
+   * The remote has the create: commit `rev` on `parent`, with `files` (the
+   * new note, and the rewritten source). The clone fast-forwards to it when
+   * it can; until it has (a held index.lock, a failed save's local commit),
+   * the index serves `files` at `rev` (review W).
    */
-  | { status: 'unreachable'; cause: FailureCause; message: string }
-  /**
-   * The push failed without a refusal git reported for the branch (a time
-   * limit, a lost connection, an unexpected exit, a thrown subprocess), and
-   * the remote was not shown to have the commit: the check failed, or said
-   * absent while the remote may still be taking it. If it lands, the next
-   * sync brings it; the local branch never has it before then.
-   */
-  | { status: 'uncertain'; cause: FailureCause; message: string }
-) &
-  OtherConflicts;
+  (
+    | { status: 'created'; rev: string; parent: string; files: { path: string; text: string }[] }
+    /** Every push was rejected (the remote kept moving): the create was dropped. */
+    | { status: 'busy' }
+    /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
+    | { status: 'exists'; path: string }
+    /** The clone's ignore rules exclude the new note's path: nothing written. */
+    | { status: 'ignored'; path: string }
+    /** The second file's edit cannot be applied to its latest text (task 8.4). */
+    | { status: 'source-changed' }
+    /**
+     * Nothing written: the first fetch failed (the duplicate check cannot see
+     * the latest remote), or git reported the branch refused (`!`, not a
+     * non-fast-forward) for the push.
+     */
+    | { status: 'unreachable'; cause: FailureCause; message: string }
+    /**
+     * The push failed without a refusal git reported for the branch (a time
+     * limit, a lost connection, an unexpected exit, a thrown subprocess), and
+     * the remote was not shown to have the commit: the check failed, or said
+     * absent while the remote may still be taking it. If it lands, the next
+     * sync brings it; the local branch never has it before then.
+     */
+    | { status: 'uncertain'; cause: FailureCause; message: string }
+  ) &
+    OtherConflicts;
 
 /**
  * A second file changed in the creation's commit (task 8.4: the source note
