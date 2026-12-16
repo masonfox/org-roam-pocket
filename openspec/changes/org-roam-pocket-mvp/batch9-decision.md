@@ -1,0 +1,186 @@
+# Batch 9 decision record: journal and Today (tasks 9.1 to 9.3)
+
+Status: implemented, 2026-12-16. Branch `masonfox/batch9-journal-today` from freshly fetched
+`origin/main` **a4e8a31428e8c8785f8f916435ec5d5a0d88bbfd** (batch 8, note creation, #12).
+Classification: **user-facing** (Today is the start screen, a new write route, the New tab's
+journal shortcut, journal days in the link picker).
+
+Sources read: `tasks.md` section 9, `specs/journal-today`, the journal parts of
+`specs/link-picker` ("Link to yesterday") and `specs/note-creation` (the New tab shortcut),
+`design.md` D5 (offline queue and idempotency ids, for the request shape only) and D14 (typed
+routes, Query, writes invalidate), `batch8-decision.md` (the create path this reuses),
+`b8-decisions.md` (Mason's batch 8 decisions: nothing of them is built here; the restart and
+blocked messages are reused from shared constants), `c03-flake.md`, the worker rules' threat model
+(2026-12-16), and the code: `apps/api/src/{server,git/repo}.ts`, `apps/web/src/{router,shell/*,
+create/*,read/*,editor/LinkPicker}.tsx`, `packages/org` (`parseOrgDocument`, `indexFile`), the
+oracle sidecar.
+
+## Plan per task
+
+### 9.1 Journal file text and appends (`packages/org/src/journal.ts`, `POST /api/journal`)
+
+- Pure functions, not a row of the batch 8 `TEMPLATES` table: the file name is the date (no slug),
+  the ID is the date, the title is computed, and the table's rows drive the New tab's cards.
+  `journalTitle` (`%B, %d %Y (%a)` in English, day not zero-padded: `December, 5 2026 (Sat)`),
+  `journalPath`, `newJournalText`, `appendTopic`, `appendUnderTopic`, `journalHeadings`,
+  `findTopic`, `relocateTopic`, `dayNodeOf`, `fileIdOf`, plus day arithmetic on date IDs
+  (`parseDayId`, `addDays`, `dayIdOf`).
+- Byte rules (open items 1 to 5): every existing byte kept; a topic goes after the last byte (a
+  missing final line break is added first); text under a topic goes after the last non-blank line
+  of the topic's subtree; new lines use the file's first line break; lines that would change the
+  outline are refused.
+- Goldens under `fixtures/journal/` (before → after) for a new single-digit day, trailing blank
+  lines, no final newline, nested subheadings, CRLF and a UUID ID; the oracle indexes the "after"
+  set (`npm run conformance`, new CI step in the existing `conformance` job).
+- One route `POST /api/journal`, body `{ date, topic: {heading, body?} | under: {ordinal, line,
+  baseRev, text}, device?, queueId? }`. It reuses the batch 8 create machinery: the shared
+  fetch / rebase / commit / pre-push checks / push loop was lifted out of `createLocked` into
+  `commitBeside`, which both now call. `queueId` is accepted and written as a `Pocket-Queue-Id`
+  trailer: room for D5's idempotency id, not yet used for de-duplication (batch 11).
+- The day's file: `journal/<date>.org` at HEAD, else the file the index has with the date as its
+  ID (a day Emacs filed elsewhere), else none. A new topic on a day with no file creates it (after
+  the case-variant and `.gitignore` checks of batch 8); text under a topic of a day with no file
+  answers topic-changed.
+
+### 9.2 Today (`apps/web/src/journal/*`, router, shell)
+
+- Today stays the start screen (`/` already was). New typed route `#/today/<date>` (an invalid
+  date falls back to today). Title, ‹ Today ›, a native `<input type="date">`, the day's text in
+  the read view with **Add under** after each top-level topic, **Open as note**, and **Add to
+  today** (header button from `lg`, a floating action below that).
+- The add field opens and takes focus inside the tap (`flushSync` then `focus()`, so iOS opens the
+  keyboard), and the form scrolls clear of the tab bar.
+- Empty state, offline sentence, one write at a time (shared with creates), and the index and the
+  day's note refreshed after a write.
+- New tab: the journal stub becomes "Or add a topic to today's journal", which opens Today with
+  the field open.
+- Link picker: a journal day is described by its title (spec "Link to yesterday").
+
+### 9.3 Device-local dates (`apps/web/src/journal/clock.ts`, `requests.ts`)
+
+- An injected `Clock` (router context, default `systemClock`); `today(clock)` is the device's
+  local date; `useDeviceDay` turns over at local midnight (a timer, plus `visibilitychange` and
+  `focus`, since timers stop while the phone sleeps).
+- A form captures its day when it opens (the shown day, or the clock's today at that tap); the
+  request carries that date, so text started at 23:50 and sent at 00:10 goes to the earlier day.
+
+## Acceptance criteria
+
+- **AC1** `journalTitle`, the new file text and both appends are byte-identical to the goldens;
+  the goldens index in the Emacs oracle with 0 mismatches (title, date ID, tags).
+- **AC2** Every `journal-today` scenario has a passing test named `spec: <scenario>`; "Link to
+  yesterday" in the picker tests.
+- **AC3** `POST /api/journal`: one `#pocket:` commit touching only the day's file; fast-forward
+  push; the same queue as saves and creates; overlapping edits never joined (409, nothing
+  committed); a UUID-ID day keeps its ID and every other byte.
+- **AC4** Byte preservation: a journal write adds exactly the new day or changes only the added
+  bytes of the day, every other blob identical, in each fixture set as stored, CRLF and mixed.
+- **AC5** Review mode can write a journal day (only to its temp remote); the default proxy
+  cannot; the allow-list matches only the exact path.
+- **AC6** Today: title, stepper, date input, topics through the read view, Add to today one tap
+  from launch (Playwright tap count), add under a topic, empty state, offline sentence.
+- **AC7** `#/today/<date>` survives reload, hash change and Back.
+- **AC8** Midnight, DST, UTC+14 / UTC−11, month and year ends and the leap day, with an injected
+  clock; the 23:50 → 00:10 case.
+- **AC9** Screenshots 390/820/1280 × Light/Dark: Today with topics, empty today, add field
+  focused, add under, a past date picked, offline.
+
+## Test plan (all named tests exist and pass)
+
+| AC | Test |
+| --- | --- |
+| AC1 | `packages/org/test/journal.test.ts` (29 tests): "spec: New journal file text", "spec: Single-digit day", "every month name in English…", "golden files (fixtures/journal)" (one test per case), "the CRLF golden really is CRLF…", "the goldens index with the app…"; `npm run conformance` step "journal goldens" (`--notes-dir fixtures/journal/notes`: files=6 nodes=6, 0 mismatches) |
+| AC2 | `journal.test.ts` › "spec: Append at the end", "spec: Append to a topic", "spec: UUID-ID journal file"; `apps/web/test/today.test.tsx` › "spec: Existing entry…", "spec: Time to first keystroke…", "spec: Pick a past date…", "spec: No entry yet…", "spec: Append at the end (through the screen)", "spec: Append to a topic (through the screen)", "spec: UUID-ID journal file…", "spec: Written offline before midnight, synced after…"; `apps/web/src/editor/LinkPicker.test.tsx` › "spec: Link to yesterday (journal-today)…" |
+| AC3 | `apps/api/test/journal-api.test.ts` (27 tests: new day; Emacs created the day meanwhile; case variant 409; append; under; merged change elsewhere; topic added before; overlap 409; renamed 409; wrong place 409; UUID day; by-ID path; CRLF; 400s; extra fields dropped; unknown base 400; 403; blocked 503; 502; push race; race removes the topic 409; busy 503; push throws 504; lost answer verified 200; fast-forward fails 200 + restart; one write at a time) |
+| AC4 | `apps/web/test/byte-preservation.test.ts` › "byte preservation through journal writes (batch 9)" (6 tests: edge-notes and read-view × as stored, CRLF, mixed; expected bytes computed in the test, not by `appendTopic`) |
+| AC5 | `apps/web/test/review-mode.test.ts` › "journal (batch 9) lands in the temp remote as one #pocket: commit" and the rejected variants (`/api/journal/`, `?x=1`, `//journal`, `%2F`, `/api/journal/2026-12-03`, `/api/journals`, other methods, non-JSON, override header); `api-proxy.test.ts` (the default proxy answers 405) |
+| AC6 | `today.test.tsx` (16 tests); `apps/web/scripts/screenshots-today.ts` tap count (1 tap from launch to a focused "New topic for today" in Chromium at 390 px, touch; fails above 2) |
+| AC7 | `apps/web/src/router.test.tsx` › `routerPath` cases `#/today/2026-12-15`, `#/today/2026-02-30`, `/x`, `?x=1`, `/yesterday`; "batch 9: #/today/<date> opens that day on reload, on a hash change and on Back" |
+| AC8 | `apps/web/src/journal/clock.test.ts` (11 tests: 23:59:59 / 00:00:00, midnight turn-over, foreground re-read, DST spring and fall in America/New_York, Pacific/Kiritimati, Pacific/Pago_Pago, month and year ends, leap day, 23:50 → 00:10); `today.test.tsx` › "spec: Written offline before midnight, synced after…", "the field opened before midnight writes to the day it showed…" |
+| AC9 | `apps/web/scripts/screenshots-today.ts` (part of `npm run screenshots`) → `docs/screenshots/batch9/` (36 images + README) |
+
+The end-to-end tests run the real API and git against local bare remotes; they wait on the
+request's promise and on the UI, never on a fixed time limit (`c03-flake.md`).
+
+## What was built, and deviations
+
+Built as planned. Deviations and technical calls:
+
+- **`commitBeside`.** Batch 8's create loop was moved, unchanged in behaviour, into
+  `NotesRepo.commitBeside(prepare, trailers)`; `createLocked` and the new `journalLocked` both
+  call it. All batch 8 create tests pass unchanged.
+- **Under a topic: identification.** The client names the topic by its ordinal among all
+  headings and its exact line, plus the commit it read (`baseRev`). The server finds that topic
+  in the base text, relocates it in the current text (same line, same occurrence), and writes only
+  when a three-way merge of the base-text append onto the current text equals the direct append
+  on the current text; otherwise 409 topic-changed, nothing committed. So an Emacs edit elsewhere
+  is merged, and an edit in the same place is never joined.
+- **A new topic** appends to the latest text of the day, whatever changed since the client read
+  it (a topic never touches existing bytes).
+- **Path by date ID.** A day file Emacs keeps at another path with the date as its `:ID:` is
+  written there; no second file is made.
+- **`queueId`** is accepted and recorded as a trailer but not used for de-duplication (batch 11).
+- **`addToJournal` is optional on `NotesApi`** so the existing test doubles compile; an API without
+  it answers "Could not add to the journal. Nothing was added."
+- **Messages.** The restart sentence reuses one constant (`RESTARTING_CREATE` /
+  `RESTARTING_JOURNAL` in `client.ts`, the create path now uses its constant with the same text);
+  the blocked message is the server's shared `WRITE_BLOCKED`. Nothing from `b8-decisions.md` is
+  implemented here.
+- **Screenshots found a layout bug**, fixed before the final capture: the floating button covered
+  the end of the day and, disabled, was see-through over the offline sentence. Today now pads its
+  bottom below `lg`, the disabled floating button is solid, the offline sentence sits under the
+  day controls, and an opened form scrolls clear of the tab bar.
+- **Bundle size.** `vite build` main chunk: 218.49 kB (gzip 73.14 kB), from 203.71 kB (gzip
+  68.75 kB) at batch 8: +14.78 kB (+4.39 kB gzip). Today now renders the day through the read
+  view and the journal functions, which pulls the Org parser and renderer into the start screen.
+- **Review kit.** `fixtures/journal-days/` is layered on `fixtures/read-view/` in `npm run dev`
+  (fixed dates; the kit has no fixed clock, so its "today" is the real date and starts empty).
+
+## Human check still open (task 9.2)
+
+The one-to-two-tap check on Mason's iPhone: from launch, tap **Add to today**; the new-topic field
+must have focus with the keyboard up. The harness counts one tap in Chromium but cannot see the
+iOS keyboard. Record the count in the PR (review doc 4e, "One tap to type").
+
+## Known debt (out of scope by the threat model, 2026-12-16)
+
+- A hand edit of the server's own clone between the server's read and its write is not guarded
+  (only the server writes there while it runs).
+- `queueId` does not de-duplicate a resent request yet (batch 11, D5).
+- No fixed clock in the review kit; the fixture days are fixed dates.
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 113)
+
+Question 94 is reserved for the batch 8 blocked-server question.
+
+1. **Trailing blank lines kept, nothing inserted** (Q95): a topic goes right after the last byte;
+   Emacs `org-capture` with `:empty-lines 0` would delete trailing blank lines. A file without a
+   final line break gets one first.
+2. **Under a topic, after its whole subtree** (Q96): after the last non-blank line of the topic's
+   subtree, subheadings included.
+3. **Line breaks** (Q97): the file's first line break (CRLF if that is CRLF, else LF).
+4. **Refuse, not escape** (Q98): a body line matching `^\*+ ` or `^[ \t]*#\+` is refused.
+5. **Typed text cleanup** (Q99): the heading trimmed, one line, no control characters; the
+   text's line breaks normalised and blank lines at both ends dropped.
+6. **Topic changed elsewhere refused, the text kept** (Q100).
+7. **A new topic lands on the latest day** even when Emacs changed it (Q101).
+8. **Midnight** (Q102): a form keeps the day it was opened for, online too.
+9. **Past and future days** can be added to (Q103).
+10. **Empty-day wording** (Q104): "Nothing written today yet" / "Nothing written on this day yet".
+11. **Stepping replaces history** (Q105).
+12. **Offline needs a connection** until batch 11; the note view's offline detail now reads
+    "Adding to today's journal needs a connection too, until offline capture arrives." (Q106).
+13. **Journal days in the picker described by their title**, even when an alias matched (Q107).
+14. **A UUID-ID day is linked by its UUID** (Q108); the link goes missing once Emacs repairs the
+    ID to the date.
+15. **New tab shortcut** focuses after a navigation; iOS may keep the keyboard closed (Q109).
+16. **Recently edited kept on Today** (Q110).
+17. **Missing links in Today's read view open the day as a note** (Q111).
+18. **Wording** of the journal messages (Q112).
+19. **Commit message** `#pocket: UPDATE <date>.org - <time>`, also for a new day (Q113).
+
+## Decision log
+
+| Date | Who | Verdict | Notes |
+| --- | --- | --- | --- |
+| 2026-12-16 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items 1 to 19 (review doc Q95 to Q113, Q94 reserved). Simplest design per the threat model: the journal write reuses the batch 8 create loop. The 9.2 iPhone tap check is open for Mason. |

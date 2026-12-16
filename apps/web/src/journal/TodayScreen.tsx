@@ -92,12 +92,18 @@ export function TodayScreen(props: TodayScreenProps) {
    * keyboard only for a focus inside the user's gesture). The day is
    * captured now: the shown day, or the device's today at this moment.
    */
+  /** Focuses the open form's field and scrolls the whole form clear of the tab bar. */
+  const reveal = () => {
+    const field = fieldRef.current;
+    field?.focus();
+    field?.closest('form')?.scrollIntoView?.({ block: 'nearest' });
+  };
   const open = (next: Adding) => {
     flushSync(() => {
       write.reset();
       setAdding(next);
     });
-    fieldRef.current?.focus();
+    reveal();
   };
   const openTopic = () => open({ kind: 'topic', day: captureDay(clock, date) });
   const openUnder = (site: TopicSite, rev: string) => open({ kind: 'under', day, site, rev });
@@ -117,7 +123,7 @@ export function TodayScreen(props: TodayScreenProps) {
   }
   // Focused once rendered (after a navigation, iOS may keep the keyboard closed).
   useEffect(() => {
-    if (autoOpened) fieldRef.current?.focus();
+    if (autoOpened) reveal();
   }, [autoOpened]);
 
   const submit = async (e: FormEvent) => {
@@ -154,7 +160,7 @@ export function TodayScreen(props: TodayScreenProps) {
     return (
       <form
         onSubmit={(e) => void submit(e)}
-        className="mt-3 flex flex-col gap-3 rounded-lg border border-solid border-border bg-raised p-4"
+        className="mt-3 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] flex-col gap-3 rounded-lg border border-solid border-border bg-raised p-4"
         data-journal-form={adding.kind}
         aria-label={label}
       >
@@ -296,7 +302,7 @@ export function TodayScreen(props: TodayScreenProps) {
         onMissingId: () => node && onOpen(node.id),
       }}
     >
-      <div data-today={day}>
+      <div data-today={day} className="pb-24 lg:pb-0">
         <p className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</p>
         <p data-day-title className="type-display mt-1 mb-4 text-ink">
           {journalTitle(day)}
@@ -342,13 +348,13 @@ export function TodayScreen(props: TodayScreenProps) {
             </Button>
           </div>
         </nav>
-        {content}
-        {form(null)}
         {!online && !adding && (
-          <p data-why className="type-ui mt-3 text-muted">
+          <p data-why className="type-ui -mt-2 mb-6 text-muted">
             {JOURNAL_NEEDS_CONNECTION}
           </p>
         )}
+        {content}
+        {form(null)}
         {isToday && props.recent && props.recent.length > 0 && (
           <div className="mt-8">
             <RowList label="Recently edited">
@@ -368,7 +374,7 @@ export function TodayScreen(props: TodayScreenProps) {
             type="button"
             onClick={openTopic}
             disabled={!online || pending}
-            className="fixed right-[max(16px,env(safe-area-inset-right))] bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] z-10 inline-flex min-h-14 cursor-pointer items-center gap-2 rounded-full border-0 bg-accent px-5 type-ui text-on-accent shadow-sheet disabled:cursor-not-allowed disabled:opacity-50 lg:hidden"
+            className="fixed right-[max(16px,env(safe-area-inset-right))] bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] z-10 inline-flex min-h-14 cursor-pointer items-center gap-2 rounded-full border-0 bg-accent px-5 type-ui text-on-accent shadow-sheet disabled:cursor-not-allowed disabled:bg-raised disabled:text-muted lg:hidden"
           >
             <Icon name="new" size={22} />
             {addLabel}

@@ -1,0 +1,422 @@
+/**
+ * Regenerates docs/screenshots/batch9/ (journal and Today, task 9.2) from the
+ * BUILT app against the REAL API: `npm run screenshots` builds apps/web, then
+ * this script starts the API over a local bare remote seeded from
+ * fixtures/read-view plus fixtures/journal-days (deleted afterwards), serves
+ * dist/ with `vite preview` proxying /api through the review proxy, and
+ * captures with Playwright Chromium. These are harness captures, not device
+ * captures.
+ *
+ * Writes are enabled so the add controls are live, but the harness never
+ * sends one: it opens the forms and stops. It checks afterwards that no write
+ * request was sent and the temporary remote's branch did not move.
+ *
+ * States: Today with topics, an empty today, the new-topic field focused, the
+ * "Add under" field of a topic, a past date picked with the date input, and
+ * offline. It also counts the taps from launch to a focused new-topic field on
+ * the phone (journal-today "Time to first keystroke": at most two) and fails
+ * when it takes more.
+ *
+ * Needs Chromium for Playwright once: `npx playwright install chromium`.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type BrowserContext, type Page } from 'playwright';
+import { format, resolveConfig } from 'prettier';
+import { preview } from 'vite';
+import { NotesRepo } from '../../api/src/git/repo.ts';
+import { ServedIndex } from '../../api/src/notes.ts';
+import { FtsStore } from '../../api/src/search/store.ts';
+import { buildApp, refreshIndex } from '../../api/src/server.ts';
+import { APP_AUTHOR, BRANCH, makeRemote } from '../../api/test/bare-remote.ts';
+import { apiProxy } from './api-proxy.ts';
+import { publishDir } from './publish-dir.ts';
+import { auditTouchTargets } from './touch-audit.ts';
+
+const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch9');
+const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures');
+const SEED = [join(FIXTURES, 'read-view'), join(FIXTURES, 'journal-days')];
+const THEMES = ['light', 'dark'] as const;
+type Theme = (typeof THEMES)[number];
+/** Inline links in running text are exempt, as in screenshots-read.ts. */
+const INLINE = '[data-inline]';
+/** Device clock: today is Monday 14 December 2026, a day with two topics. */
+const CLOCK = new Date(2026, 11, 14, 9, 30);
+/** The empty state: Wednesday 16 December 2026 has no file. */
+const EMPTY_CLOCK = new Date(2026, 11, 16, 9, 30);
+
+interface View {
+  width: number;
+  height: number;
+  phone: boolean;
+  slug: string;
+}
+
+const VIEWS: View[] = [
+  { width: 390, height: 844, phone: true, slug: 'phone' },
+  { width: 820, height: 1180, phone: false, slug: 'ipad' },
+  { width: 1280, height: 800, phone: false, slug: 'desktop' },
+];
+
+interface State {
+  slug: string;
+  shows: string;
+  /** Hash to open. */
+  hash: string;
+  /** Device clock (default CLOCK). */
+  clock?: Date;
+  /** Puts the page in this state once it has loaded. */
+  run: (page: Page, ctx: BrowserContext) => Promise<void>;
+}
+
+const dayTitle = (page: Page, title: string) =>
+  page.locator('[data-day-title]', { hasText: title }).waitFor();
+/** The visible "Add to today" (the floating action on phones, the header button wider). */
+const addButton = (page: Page, name: string) => page.locator('button:visible', { hasText: name });
+
+const STATES: State[] = [
+  {
+    slug: 'today',
+    shows:
+      'Today (Monday 14 December 2026): title, day stepper, date input, "Open as note", the two topics in the read view with "Add under" each, "Add to today", recently edited',
+    hash: '#/',
+    run: async (page) => {
+      await dayTitle(page, 'December, 14 2026 (Mon)');
+      await page.locator('[data-topic]').first().waitFor();
+    },
+  },
+  {
+    slug: 'empty-today',
+    shows:
+      'Today on a day with no file (Wednesday 16 December 2026): "Nothing written today yet", the file it will create, "Start a topic" and "Open yesterday"',
+    hash: '#/',
+    clock: EMPTY_CLOCK,
+    run: async (page) => {
+      await dayTitle(page, 'December, 16 2026 (Wed)');
+      await page.getByText('Nothing written today yet').waitFor();
+    },
+  },
+  {
+    slug: 'add-focused',
+    shows:
+      '"Add to today" tapped: the "New topic for today" field has focus, with "Text (optional)", Add and Cancel (the on-screen keyboard is not emulated)',
+    hash: '#/',
+    run: async (page) => {
+      await dayTitle(page, 'December, 14 2026 (Mon)');
+      await addButton(page, 'Add to today').click();
+      await page.getByRole('textbox', { name: 'New topic for today' }).waitFor();
+      await page.getByRole('textbox', { name: 'New topic for today' }).fill('Seed order');
+    },
+  },
+  {
+    slug: 'add-under',
+    shows:
+      '"Add under" tapped on the topic "Frost": its field opens below the topic (after the "Beds" subheading, where the text will go), with focus',
+    hash: '#/',
+    run: async (page) => {
+      await dayTitle(page, 'December, 14 2026 (Mon)');
+      await page.getByRole('button', { name: 'Add under “Frost”' }).click();
+      const field = page.getByRole('textbox', { name: 'Add under “Frost”' });
+      await field.waitFor();
+      await field.fill('Fleece back on the brassicas.');
+    },
+  },
+  {
+    slug: 'past-date',
+    shows:
+      'A past date picked with the date input (Friday 11 December 2026, a day whose file has a UUID ID): its title, its topic in the read view, "Add a topic"',
+    hash: '#/',
+    run: async (page) => {
+      await dayTitle(page, 'December, 14 2026 (Mon)');
+      await page.getByLabel('Pick a date').fill('2026-12-11');
+      await dayTitle(page, 'December, 11 2026 (Fri)');
+      await page.locator('[data-topic]').first().waitFor();
+    },
+  },
+  {
+    slug: 'offline',
+    shows:
+      'Today with the device offline: the day still reads, "Add to today" and "Add under" disabled, and "Adding to the journal needs a connection"',
+    hash: '#/',
+    run: async (page, ctx) => {
+      await dayTitle(page, 'December, 14 2026 (Mon)');
+      await page.locator('[data-topic]').first().waitFor();
+      await ctx.setOffline(true);
+      await page.getByText('Adding to the journal needs a connection').waitFor();
+    },
+  },
+];
+
+interface Shot {
+  file: string;
+  view: View;
+  theme: Theme;
+  state: State;
+}
+
+const SHOTS: Shot[] = STATES.flatMap((state) =>
+  VIEWS.flatMap((view) =>
+    THEMES.map((theme): Shot => ({
+      file: `9-${state.slug}-${view.slug}-${view.width}-${theme}.png`,
+      view,
+      theme,
+      state,
+    })),
+  ),
+);
+
+/** As in screenshots-picker.ts: finish running animations, then paint two frames. */
+async function settle(page: Page): Promise<void> {
+  // No named helper inside: tsx would add a __name call the page lacks.
+  await page.evaluate(async () => {
+    for (let round = 0; round < 10; round++) {
+      const running = document.getAnimations().filter((a) => a.playState !== 'finished');
+      if (running.length === 0) break;
+      for (const a of running) {
+        try {
+          a.finish();
+        } catch {
+          a.cancel();
+        }
+      }
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+}
+
+async function startApi() {
+  const remote = await makeRemote(SEED);
+  let fts: ReturnType<typeof FtsStore.open> | undefined;
+  let app: ReturnType<typeof buildApp> | undefined;
+  try {
+    const repo = new NotesRepo({
+      dir: remote.appDir,
+      remote: remote.bare,
+      branch: BRANCH,
+      author: APP_AUTHOR,
+      canPush: true,
+    });
+    fts = FtsStore.open(null);
+    const index = new ServedIndex(fts);
+    await repo.ensureClone();
+    await refreshIndex(repo, index, true);
+    app = buildApp({
+      repo,
+      index,
+      writes: { enabled: true, keyFile: '(none: local temporary remote)' },
+    });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    const head = () =>
+      execFileSync('git', ['--git-dir', remote.bare, 'rev-parse', BRANCH], {
+        encoding: 'utf8',
+      }).trim();
+    const started = { app, fts };
+    return {
+      url: `http://127.0.0.1:${port}`,
+      head,
+      close: async () => {
+        await started.app.close();
+        started.fts.close();
+        remote.cleanup();
+      },
+    };
+  } catch (err) {
+    await app?.close().catch(() => undefined);
+    fts?.close();
+    remote.cleanup();
+    throw err;
+  }
+}
+
+function readme(shots: Shot[]): string {
+  const rows = shots.map(
+    (s) => `| \`${s.file}\` | 9.2 | ${s.view.width}px | ${s.theme} | ${s.state.shows} |`,
+  );
+  return [
+    '# Batch 9 screenshots (journal and Today)',
+    '',
+    'These are **harness captures, not device captures**: Playwright Chromium (headless) against the',
+    'built app served by `vite preview`, with `/api` proxied (review proxy: reads and writes) to the',
+    'real API (`buildApp`, `NotesRepo`, `ServedIndex`, writes enabled) over a temporary local bare',
+    'remote seeded from `fixtures/read-view/` plus `fixtures/journal-days/` and deleted afterwards.',
+    'Regenerate with `npm run screenshots` (script: `apps/web/scripts/screenshots-today.ts`).',
+    '',
+    '- **390×844** (scale 2, touch), **820×1180** (scale 2, no touch), **1280×800** (scale 1).',
+    '- The on-screen keyboard is **not** emulated in this set.',
+    '- The device clock is fixed to Monday 14 December 2026, 09:30 (the empty state: Wednesday',
+    '  16 December 2026, a day with no file).',
+    '- Offline is Playwright `setOffline(true)` after the page loaded.',
+    '- Nothing is written: the forms are opened and filled but never sent; the harness checks no',
+    "  write request was made and the remote's branch did not move. Animations are finished before",
+    '  each capture; reduced motion is on. The harness checks every visible control is at least',
+    '  44×44 px. All content is invented sample text.',
+    `- Tap count (390 px, touch): ${TAPS.note}`,
+    '',
+    '| File | Task | Width | Theme | Shows |',
+    '| --- | --- | --- | --- | --- |',
+    ...rows,
+    '',
+  ].join('\n');
+}
+
+async function main(): Promise<void> {
+  const api = await startApi();
+  let server: Awaited<ReturnType<typeof preview>> | undefined;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await capture(
+      api,
+      (s) => (server = s),
+      (b) => (browser = b),
+    );
+  } finally {
+    await browser?.close();
+    if (server) {
+      const http = server.httpServer;
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    }
+    await api.close();
+  }
+}
+
+/** Filled in by countTaps, for the README. */
+const TAPS = { note: '' };
+
+/**
+ * journal-today "Time to first keystroke": on the phone, from launch (the app
+ * opened at its start URL), taps until the new-topic field has focus. Fails
+ * when it takes more than two.
+ */
+async function countTaps(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  base: string,
+  writes: string[],
+): Promise<void> {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: 'reduce',
+  });
+  try {
+    await ctx.clock.setFixedTime(CLOCK);
+    const page = await ctx.newPage();
+    page.on('request', (req) => {
+      if (req.url().includes('/api/') && req.method() !== 'GET') {
+        writes.push(`tap count: ${req.method()} ${new URL(req.url()).pathname}`);
+      }
+    });
+    await page.goto(`${base}/`);
+    await dayTitle(page, 'December, 14 2026 (Mon)');
+    let taps = 0;
+    const focused = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        return el instanceof HTMLInputElement && el.closest('[data-journal-form="topic"]') !== null;
+      });
+    // Tap 1: the floating "Add to today".
+    await addButton(page, 'Add to today').tap();
+    taps++;
+    if (!(await focused()))
+      throw new Error('tap count: the new-topic field has no focus after "Add to today"');
+    await page.keyboard.type('Q');
+    const typed = await page.getByRole('textbox', { name: 'New topic for today' }).inputValue();
+    if (typed !== 'Q') throw new Error(`tap count: typing went elsewhere (field holds "${typed}")`);
+    if (taps > 2) throw new Error(`tap count: ${taps} taps, the spec allows two`);
+    TAPS.note = `launch at \`/\` (Today), then ${taps} tap on the floating "Add to today": the "New topic for today" field has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.`;
+    console.log(`tap count ok: ${taps} tap from launch to a focused new-topic field`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function capture(
+  api: Awaited<ReturnType<typeof startApi>>,
+  setServer: (s: Awaited<ReturnType<typeof preview>>) => void,
+  setBrowser: (b: Awaited<ReturnType<typeof chromium.launch>>) => void,
+): Promise<void> {
+  const server = await preview({
+    root: WEB_ROOT,
+    preview: {
+      port: 4193,
+      strictPort: false,
+      proxy: { '/api': apiProxy(api.url, { allowSave: true }) },
+    },
+  });
+  const base = server.resolvedUrls?.local[0]?.replace(/\/$/, '');
+  setServer(server);
+  if (!base) throw new Error('vite preview did not report a URL');
+  const browser = await chromium.launch();
+  setBrowser(browser);
+  const staging = join(dirname(OUT_DIR), `.batch9-staging-${process.pid}`);
+  const backup = join(dirname(OUT_DIR), `.batch9-backup-${process.pid}`);
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
+  const before = api.head();
+  const writes: string[] = [];
+  try {
+    let touchFailures = 0;
+    let touchMeasured = 0;
+    for (const shot of SHOTS) {
+      const { view } = shot;
+      const ctx = await browser.newContext({
+        viewport: { width: view.width, height: view.height },
+        deviceScaleFactor: view.width < 1024 ? 2 : 1,
+        hasTouch: view.phone,
+        isMobile: view.phone,
+        reducedMotion: 'reduce',
+        colorScheme: 'light',
+      });
+      await ctx.clock.setFixedTime(shot.state.clock ?? CLOCK);
+      await ctx.addInitScript((theme) => {
+        window.localStorage.setItem('orp-theme', theme);
+      }, shot.theme);
+      const page = await ctx.newPage();
+      page.on('request', (req) => {
+        if (req.url().includes('/api/') && req.method() !== 'GET') {
+          writes.push(`${shot.state.slug}: ${req.method()} ${new URL(req.url()).pathname}`);
+        }
+      });
+      await page.goto(`${base}/${shot.state.hash}`);
+      await page.evaluate(() => document.fonts.ready);
+      await shot.state.run(page, ctx);
+      await settle(page);
+      await page.screenshot({ path: join(staging, shot.file), caret: 'hide' });
+      const [measured, failed] = await auditTouchTargets(page, shot.file, INLINE);
+      touchMeasured += measured;
+      touchFailures += failed;
+      await ctx.close();
+      console.log(`captured ${shot.file}`);
+    }
+    await countTaps(browser, base, writes);
+    if (writes.length) throw new Error(`unexpected writes: ${writes.join(', ')}`);
+    if (api.head() !== before) throw new Error('the temporary remote moved: something was written');
+    if (touchFailures) {
+      throw new Error(`touch-target audit failed: ${touchFailures} problem(s), see above`);
+    }
+    console.log(
+      `touch targets ok: ${touchMeasured} visible controls measured, all at least 44x44 px`,
+    );
+    console.log('writes: none sent; remote unchanged');
+    const readmePath = join(OUT_DIR, 'README.md');
+    const options = { ...(await resolveConfig(readmePath)), filepath: readmePath };
+    writeFileSync(join(staging, 'README.md'), await format(readme(SHOTS), options));
+    publishDir(staging, OUT_DIR, backup);
+    console.log(`wrote ${SHOTS.length} screenshots and README.md to ${OUT_DIR}`);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+main().catch((err: unknown) => {
+  console.error(err);
+  process.exit(1);
+});

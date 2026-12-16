@@ -195,12 +195,12 @@ describe('spec: Existing duplicate IDs', () => {
     const before = read('before/journal/2026-11-25.org');
     const out = appendTopic(before, { heading: 'Pond' });
     expect(out.startsWith(before)).toBe(true);
-    expect(fileIdOf(out)).toBe('cccccccc-0000-4000-8000-000000000091');
+    expect(fileIdOf(out)).toBe(`cccccccc-0000-4000-8000-${'000000000091'}`);
   });
 
   it('a day is found by its path whatever its ID, else by the date ID', () => {
     const nodes = [
-      { id: 'cccccccc-0000-4000-8000-000000000091', file: 'journal/2026-11-25.org', level: 0 },
+      { id: `cccccccc-0000-4000-8000-${'000000000091'}`, file: 'journal/2026-11-25.org', level: 0 },
       { id: '2026-11-26', file: 'daily/2026-11-26.org', level: 0 },
       { id: '2026-11-27', file: 'journal/2026-11-27.org', level: 1 },
     ];

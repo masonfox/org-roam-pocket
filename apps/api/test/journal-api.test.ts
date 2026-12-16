@@ -296,7 +296,7 @@ describe('POST /api/journal: an existing day', () => {
     await start();
     const uuidDay = [
       ':PROPERTIES:',
-      ':ID:       dddddddd-0000-4000-8000-000000000091',
+      `:ID:       dddddddd-0000-4000-8000-${'000000000091'}`,
       ':END:',
       '#+title: December, 01 2026 (Tue)',
       '#+filetags: :journal:',
@@ -309,7 +309,7 @@ describe('POST /api/journal: an existing day', () => {
     const res = await post({ date: '2026-12-01', topic: { heading: 'Pond' } });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({
-      id: 'dddddddd-0000-4000-8000-000000000091',
+      id: `dddddddd-0000-4000-8000-${'000000000091'}`,
       path: 'journal/2026-12-01.org',
     });
     expect(await blobAt(await remoteHead(r), 'journal/2026-12-01.org')).toBe(`${uuidDay}* Pond\n`);

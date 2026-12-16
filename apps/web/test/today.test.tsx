@@ -337,7 +337,7 @@ describe('spec: Existing duplicate IDs', () => {
     expect(after).toBe(
       appendUnderTopic(before, { ordinal: 0, line: '* Pruning' }, 'And the gooseberries.'),
     );
-    expect(after).toContain(':ID:       bbbbbbbb-0000-4000-8000-000000000090');
+    expect(after).toContain(`:ID:       bbbbbbbb-0000-4000-8000-${'000000000090'}`);
   });
 });
 

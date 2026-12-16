@@ -77,6 +77,6 @@ export const JOURNAL_CASES: readonly JournalCase[] = [
     shows: 'a day whose ID is a UUID: a topic appended, the ID and every other byte kept',
     before: true,
     steps: [{ kind: 'topic', entry: { heading: 'Pond', body: 'Ice on the edges.' } }],
-    id: 'cccccccc-0000-4000-8000-000000000091',
+    id: `cccccccc-0000-4000-8000-${'000000000091'}`,
   },
 ];

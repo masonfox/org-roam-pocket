@@ -38,6 +38,18 @@ Invented content only (see the repository README). IDs are synthetic
   them (backlink snippets). Not part of the conformance corpus; it uses only
   constructs `edge-notes/` covers. The API tests, read-view tests and the
   batch 4 screenshots run against a fixture remote seeded from it.
+- `journal/`: the journal goldens (batch 9, task 9.1). `before/journal/` holds
+  invented days as Emacs might have left them (trailing blank lines, no final
+  newline, nested subheadings, CRLF line breaks, a UUID ID);
+  `notes/journal/` holds each one after the app's writes, plus a new day
+  (2026-12-05, single-digit day). The cases are in
+  `packages/org/test/journal-cases.ts`; regenerate with
+  `npx tsx packages/org/test/write-journal-golden.ts` and inspect the diff.
+  `npm run conformance` indexes `notes/` with the Emacs oracle (title, date ID
+  and tags must agree). The two CRLF files are `-text` in `.gitattributes`.
+- `journal-days/`: four invented journal days (2026-11-21, 2026-12-11 with a
+  UUID ID, 2026-12-14 with two topics and a subheading, 2026-12-15) layered on
+  `read-view/` for the Today tests, the batch 9 screenshots and `npm run dev`.
 - `render-snapshots/`: the read view's rendered markup of every note in
   `edge-notes/` and `read-view/` (`apps/web/test/org-render.test.tsx`; update
   with `npx vitest run apps/web/test/org-render.test.tsx -u`). Kept under
@@ -47,5 +59,5 @@ Invented content only (see the repository README). IDs are synthetic
 
 Constructs with no fixture are untested and must get one before they are
 relied on: inline source blocks, LaTeX fragments, macros, inlinetasks, CRLF
-files, multi-line bracket links, function-valued link abbreviations,
+files outside the journal goldens, multi-line bracket links, function-valued link abbreviations,
 `.gitignore`d notes, unusual whitespace in aliases.
