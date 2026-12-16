@@ -1103,3 +1103,125 @@ describe('a file name the repository ignores is never created (review R)', () =>
     expect(await remoteHead(r)).toBe(baseRev);
   });
 });
+
+describe('an interrupted create can never be published later (review T)', () => {
+  const ROAM_TITLE = 'Worm Bin';
+  const NEW_PATH = 'permanent/worm_bin.org';
+
+  /** A roam create paused just before its push; `release(fail)` lets it go on or die there. */
+  async function pausedCreate(extra: Partial<NotesRepoOptions> = {}) {
+    let release: (fail: boolean) => void = () => undefined;
+    let paused: () => void = () => undefined;
+    const atPush = new Promise<void>((resolve) => {
+      paused = resolve;
+    });
+    await start({
+      ...extra,
+      hooks: {
+        beforePush: () =>
+          new Promise<void>((resolve, reject) => {
+            release = (fail) => (fail ? reject(new Error('process killed (test)')) : resolve());
+            paused();
+          }),
+      },
+    });
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const baseRev = await repo.head();
+    const pending = create({
+      kind: 'note',
+      title: ROAM_TITLE,
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
+    });
+    await atPush;
+    return { baseRev, pending, release: (fail: boolean) => release(fail) };
+  }
+
+  /** The clone as it is while the create waits: the branch, index and work tree untouched. */
+  async function untouchedWhilePaused(baseRev: string) {
+    expect(await git(r.appDir, ['rev-parse', `refs/heads/${BRANCH}`])).toContain(baseRev);
+    expect(await git(r.appDir, ['diff', '--cached', '--name-only'])).toBe('');
+    expect(await git(r.appDir, ['ls-files', '--', NEW_PATH])).toBe('');
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync(join(r.appDir, ...SOURCE.split('/')), 'utf8')).toBe(SOURCE_TEXT);
+    // The attempted commit is on no ref at all.
+    const refs = await git(r.appDir, ['for-each-ref', '--format=%(objectname)']);
+    for (const sha of refs.split('\n').filter(Boolean)) {
+      expect(await git(r.appDir, ['ls-tree', '-r', '--name-only', sha, '--', NEW_PATH])).toBe('');
+    }
+  }
+
+  /** A fresh repo object on the same clone (the process restarted): its sync and save publish nothing of the create. */
+  async function afterRestart(baseRev: string) {
+    const fresh = new NotesRepo({
+      dir: r.appDir,
+      remote: r.bare,
+      branch: BRANCH,
+      author: APP_AUTHOR,
+      now: () => SERVER_TIME,
+    });
+    await fresh.ensureClone();
+    expect((await fresh.sync()).status).toBe('synced');
+    expect(await remoteHead(r)).toBe(baseRev);
+    const edited = SOURCE_TEXT.replace('A line Emacs may change.', 'A line the app changed.');
+    const saved = await fresh.save(SOURCE, edited, { baseRev });
+    expect(saved.status).toBe('saved');
+    const after = await remoteHead(r);
+    expect(await filesOf(after)).toEqual([SOURCE]);
+    expect(await repo.readAt(after, NEW_PATH)).toBeNull();
+    expect(await repo.readAt(after, SOURCE)).toBe(edited);
+    return fresh;
+  }
+
+  it('paused before the push: HEAD, index, work tree and source bytes untouched', async () => {
+    const { baseRev, pending, release } = await pausedCreate();
+    await untouchedWhilePaused(baseRev);
+    release(false);
+    expect((await pending).statusCode).toBe(201);
+  });
+
+  it('the process dies at the push and restarts: its sync and save never publish the create', async () => {
+    const { baseRev, pending, release } = await pausedCreate();
+    await untouchedWhilePaused(baseRev);
+    // The old process never gets further (its create is refused as not sent).
+    release(true);
+    expect((await pending).statusCode).toBe(500);
+    await afterRestart(baseRev);
+  });
+
+  it('the temporary index cannot be removed: it is never the real index, and a restart clears it', async () => {
+    await start();
+    const spy = vi
+      .spyOn(
+        repo as unknown as { removeTempIndex: (f: string) => Promise<void> },
+        'removeTempIndex',
+      )
+      .mockRejectedValue(new Error('EBUSY (test)'));
+    // Paused and killed at the push, as above, with the index file left behind.
+    let left = 1;
+    (repo as unknown as { hooks: NonNullable<NotesRepoOptions['hooks']> }).hooks.beforePush =
+      async () => {
+        if (left-- > 0) throw new Error('process killed (test)');
+      };
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const baseRev = await repo.head();
+    const res = await create({
+      kind: 'note',
+      title: ROAM_TITLE,
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
+    });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(500);
+    const { readdirSync } = await import('node:fs');
+    const leftovers = () =>
+      readdirSync(join(r.appDir, '.git')).filter((n) => n.startsWith('pocket-create-'));
+    expect(leftovers()).toHaveLength(1);
+    await untouchedWhilePaused(baseRev);
+    await afterRestart(baseRev);
+    expect(leftovers()).toEqual([]);
+  });
+});

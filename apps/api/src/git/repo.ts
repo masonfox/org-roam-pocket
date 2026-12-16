@@ -403,6 +403,13 @@ export class NotesRepo {
   ensureClone(): Promise<void> {
     return this.queue.run(async () => {
       if (this.cloned) {
+        // A create's temporary index left by a crash or a failed removal is
+        // no ref and never pushed; it only takes space (review T).
+        for (const name of await readdir(join(this.dir, '.git')).catch(() => [] as string[])) {
+          if (/^pocket-create-[0-9a-f]+\.index$/.test(name)) {
+            await rm(join(this.dir, '.git', name), { force: true }).catch(() => undefined);
+          }
+        }
         if (
           existsSync(join(this.dir, '.git', 'rebase-merge')) ||
           existsSync(join(this.dir, '.git', 'rebase-apply'))
