@@ -39,6 +39,8 @@ import { JOURNAL_NEEDS_CONNECTION, useJournalWrite } from './useJournalWrite';
 
 export const EMPTY_TODAY = 'Nothing written today yet';
 export const EMPTY_DAY = 'Nothing written on this day yet';
+/** The "Add under" field's placeholder: what the typed lines become. */
+export const SUBTOPIC_PLACEHOLDER = 'Subtopic on the first line, its text on the next lines';
 
 /** The empty state's note: what the first line will create. */
 export function firstLineNote(day: string): string {
@@ -156,7 +158,7 @@ export function TodayScreen(props: TodayScreenProps) {
         ? adding.day === deviceDay
           ? 'New topic for today'
           : `New topic for ${journalTitle(adding.day)}`
-        : `Add under “${site && note.data ? topicName(parseOrgDocument(note.data.text), site) : ''}”`;
+        : `New subtopic under “${site && note.data ? topicName(parseOrgDocument(note.data.text), site) : ''}”`;
     return (
       <form
         onSubmit={(e) => void submit(e)}
@@ -198,6 +200,9 @@ export function TodayScreen(props: TodayScreenProps) {
                 fieldRef.current = el;
               }}
               rows={3}
+              // "Add under" writes a subtopic (Mason, 2026-12-16): the first line
+              // is its heading, one level below the topic; the rest its text.
+              placeholder={SUBTOPIC_PLACEHOLDER}
               value={body}
               onChange={(e) => setBody(e.target.value)}
               className={FIELD}

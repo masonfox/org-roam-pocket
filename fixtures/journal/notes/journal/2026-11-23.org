@@ -10,7 +10,11 @@ Walked the beds before the frost.
 Garlic is up.
 ** Bed two
 - [ ] cover the chard
-Frost cloth over everything at dusk.
+*** Chard
+Covered at four.
+** Frost cloth
+Over everything at dusk.
 
 * Kitchen
 Sharpened the knives.
+** Whetstone

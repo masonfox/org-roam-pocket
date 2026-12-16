@@ -18,9 +18,12 @@
  *   byte; a file without a final line break gets one first. Trailing blank
  *   lines stay where they are (Emacs' org-capture would delete them; see the
  *   decision record). No blank line is added before an appended topic.
- * - Under a topic, the lines go right after the last non-blank line of the
- *   topic's subtree (its body and its subheadings), before any blank lines
- *   and the next heading of the same or a higher level.
+ * - "Add under" a topic writes a subtopic (Mason's decision, 2026-12-16): a
+ *   child heading one level below the topic (`** ` under a `* ` topic) whose
+ *   text is the first typed line, with the further lines as its body. It goes
+ *   at the end of the topic's subtree, right after the last non-blank line of
+ *   the topic's body and its subheadings, before any blank lines and the next
+ *   heading of the same or a higher level; existing children keep their order.
  * - New lines use the file's line ending: CRLF when the file's first line
  *   break is CRLF, else LF.
  * - A line of the new text that would change the file's structure (a heading,
@@ -129,7 +132,7 @@ export const JOURNAL_PROBLEMS: Readonly<Record<JournalProblem, string>> = {
   'empty-heading': 'Type a topic.',
   'heading-line-break': 'The topic must be on one line. Put more lines in the text below it.',
   control: 'The text cannot hold control characters.',
-  'empty-text': 'Type some text to add.',
+  'empty-text': 'Type a subtopic.',
   structure:
     'A line cannot start with “* ” or “#+”: it would change the outline of the day. Nothing was added.',
 };
@@ -176,11 +179,19 @@ export function topicProblem(entry: TopicEntry): JournalProblem | null {
   return bodyProblem(entryLines(entry.body ?? ''));
 }
 
-/** Why text cannot be added under a topic, or null when it can. */
+/**
+ * The subtopic a text typed for "Add under" stands for: its first line is the
+ * heading, the further lines its body.
+ */
+export function subtopicOf(text: string): TopicEntry {
+  const [heading = '', ...body] = entryLines(text);
+  return { heading, body: body.join('\n') };
+}
+
+/** Why a subtopic cannot be added under a topic, or null when it can. */
 export function underProblem(text: string): JournalProblem | null {
-  const lines = entryLines(text);
-  if (lines.length === 0) return 'empty-text';
-  return bodyProblem(lines);
+  if (entryLines(text).length === 0) return 'empty-text';
+  return topicProblem(subtopicOf(text));
 }
 
 // ---------------------------------------------------------------------------
@@ -192,8 +203,9 @@ export function lineEndingOf(text: string): '\r\n' | '\n' {
   return i >= 0 && text.startsWith('\r\n', i) ? '\r\n' : '\n';
 }
 
-function topicLines(entry: TopicEntry): string[] {
-  return [`* ${cleanHeading(entry.heading)}`, ...entryLines(entry.body ?? '')];
+/** A heading of `level` stars for `entry`, then its body lines. */
+function topicLines(entry: TopicEntry, level = 1): string[] {
+  return [`${'*'.repeat(level)} ${cleanHeading(entry.heading)}`, ...entryLines(entry.body ?? '')];
 }
 
 /**
@@ -315,9 +327,11 @@ export function relocateTopic(
 }
 
 /**
- * Adds `text` under the topic `target` names: right after the last non-blank
- * line of its subtree (or its heading line when it has nothing beneath).
- * Null when the file has no such topic. Every other byte is kept.
+ * Adds `text` under the topic `target` names, as a subtopic: a heading one
+ * level below the topic (the first line of `text`) with the further lines as
+ * its body, right after the last non-blank line of the topic's subtree (or its
+ * heading line when it has nothing beneath), so it comes after the existing
+ * children. Null when the file has no such topic. Every other byte is kept.
  */
 export function appendUnderTopic(text: string, target: TopicTarget, add: string): string | null {
   const problem = underProblem(add);
@@ -333,7 +347,8 @@ export function appendUnderTopic(text: string, target: TopicTarget, add: string)
     }
   }
   const at = (lines[last] as SourceLine).end;
-  return joinAfter(text.slice(0, at), entryLines(add), lineEndingOf(text)) + text.slice(at);
+  const sub = topicLines(subtopicOf(add), site.level + 1);
+  return joinAfter(text.slice(0, at), sub, lineEndingOf(text)) + text.slice(at);
 }
 
 /** The file-level `:ID:` of an org file, or null. */

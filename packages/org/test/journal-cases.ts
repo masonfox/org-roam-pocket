@@ -51,23 +51,33 @@ export const JOURNAL_CASES: readonly JournalCase[] = [
   {
     day: '2026-11-23',
     shows:
-      'a line under a topic with subheadings: after its last subheading, before the next topic',
+      'subtopics ("Add under", Mason 2026-12-16): `*** Chard` under the level-2 `** Bed two`; `** Frost cloth` under a topic with children, after its last descendant; `** Whetstone` under a topic with body text and no children. First typed line the heading, further lines its body',
     before: true,
     steps: [
       {
         kind: 'under',
-        target: { ordinal: 0, line: '* Allotment :garden:' },
-        text: 'Frost cloth over everything at dusk.',
+        target: { ordinal: 2, line: '** Bed two' },
+        text: 'Chard\nCovered at four.',
       },
+      {
+        kind: 'under',
+        target: { ordinal: 0, line: '* Allotment :garden:' },
+        text: 'Frost cloth\nOver everything at dusk.',
+      },
+      { kind: 'under', target: { ordinal: 5, line: '* Kitchen' }, text: 'Whetstone' },
     ],
     id: '2026-11-23',
   },
   {
     day: '2026-11-24',
-    shows: 'a CRLF day: a line under the first topic and a new topic, both with CRLF',
+    shows: 'a CRLF day: a subtopic under the first topic and a new topic, both with CRLF',
     before: true,
     steps: [
-      { kind: 'under', target: { ordinal: 0, line: '* Bread' }, text: 'Better crumb.' },
+      {
+        kind: 'under',
+        target: { ordinal: 0, line: '* Bread' },
+        text: 'Second loaf\nBetter crumb.',
+      },
       { kind: 'topic', entry: { heading: 'Letters', body: 'Wrote to Pat Sample.' } },
     ],
     id: '2026-11-24',

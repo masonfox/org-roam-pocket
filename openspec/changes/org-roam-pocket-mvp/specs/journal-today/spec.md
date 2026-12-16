@@ -46,11 +46,15 @@ The system SHALL add a topic as a new top-level `* <heading>` at the end of the 
 - **THEN** `* Another topic` is the last heading in the file and earlier text is unchanged
 
 ### Requirement: Add under an existing topic
-The system SHALL let the user add text under an existing topic, appended at the end of that topic's body before the next heading.
+The system SHALL let the user add a subtopic under an existing heading: a child heading one level below it (`** ` under a `* ` topic, `*** ` under a `** ` one), whose text is the first typed line, with any further lines as its body. It SHALL be inserted at the end of the heading's subtree, after its last descendant and before the next heading of the same or a higher level, so existing children keep their order and the new one comes last; every other byte of the file SHALL stay unchanged. (Changed by Mason's decision on 2026-12-16; it replaces "appended at the end of that topic's body".)
 
 #### Scenario: Append to a topic
-- **WHEN** the user adds a line under the first of two topics
-- **THEN** the line appears after that topic's last body line and before the second heading
+- **WHEN** the user adds `Test` under the first of two `* ` topics
+- **THEN** `** Test` appears after that topic's last line (its body and any subheadings) and before the second heading
+
+#### Scenario: Subtopic with text
+- **WHEN** the user types `Frost cloth` and, on the next line, `Over everything at dusk.` under a topic that already has subheadings
+- **THEN** `** Frost cloth` follows the topic's last subheading's content, with `Over everything at dusk.` on the line below it
 
 ### Requirement: Date picker and day stepping
 The system SHALL let the user step to the previous or next day and pick any date, showing the empty state for dates without a file.

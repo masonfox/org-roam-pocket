@@ -197,7 +197,7 @@ describe('POST /api/journal: an existing day', () => {
     );
   });
 
-  it('spec: Append to a topic (after its last line, before the next topic)', async () => {
+  it('spec: Append to a topic (a subtopic after its last line, before the next topic)', async () => {
     await start();
     const base = await remoteHead(r);
     const old = (await blobAt(base, DAY)) as string;
@@ -210,8 +210,8 @@ describe('POST /api/journal: an existing day', () => {
     expect(text).toBe(
       appendUnderTopic(old, { ordinal: 0, line: '* Sample topic' }, 'Added from the phone.'),
     );
-    // The subheading belongs to the topic: the line follows it, before `* Reading`.
-    expect(text).toContain('the notes\nAdded from the phone.\n* Reading\n');
+    // A subtopic (Mason, 2026-12-16): after the topic's subheading, before `* Reading`.
+    expect(text).toContain('the notes\n** Added from the phone.\n* Reading\n');
   });
 
   it('a change elsewhere in the day since the client read it: merged, still one commit', async () => {
@@ -360,7 +360,7 @@ describe('POST /api/journal: refusals', () => {
       },
       {
         date: '2026-12-13',
-        under: { ordinal: 0, line: '* Sample topic', baseRev: before, text: '#+title: x' },
+        under: { ordinal: 0, line: '* Sample topic', baseRev: before, text: 'Subtopic\n#+title: x' },
       },
     ];
     for (const payload of bad) {

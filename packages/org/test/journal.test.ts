@@ -21,6 +21,7 @@ import {
   parseDayId,
   relocateTopic,
   topicProblem,
+  subtopicOf,
   underProblem,
 } from '../src/index';
 import { applyJournalCase } from './journal-golden';
@@ -113,32 +114,66 @@ describe('spec: Add a topic', () => {
   });
 });
 
-describe('spec: Add under an existing topic', () => {
-  it('spec: Append to a topic', () => {
-    const out = appendUnderTopic(TWO_TOPICS, { ordinal: 0, line: '* Sample topic' }, 'Added.');
-    expect(out).toBe(TWO_TOPICS.replace('First line.\n', 'First line.\nAdded.\n'));
+describe('spec: Add under an existing topic (a subtopic: Mason, 2026-12-16)', () => {
+  it('spec: Append to a topic: a child heading one level below, the first line its heading', () => {
+    const out = appendUnderTopic(
+      TWO_TOPICS,
+      { ordinal: 0, line: '* Sample topic' },
+      'Added\nWith a line of text.',
+    );
+    expect(out).toBe(
+      TWO_TOPICS.replace('First line.\n', 'First line.\n** Added\nWith a line of text.\n'),
+    );
     // After the topic's last body line, before the second heading.
     const lines = (out as string).split('\n');
-    expect(lines.indexOf('Added.')).toBe(lines.indexOf('First line.') + 1);
-    expect(lines.indexOf('Added.')).toBeLessThan(lines.indexOf('* Second topic'));
+    expect(lines.indexOf('** Added')).toBe(lines.indexOf('First line.') + 1);
+    expect(lines.indexOf('** Added')).toBeLessThan(lines.indexOf('* Second topic'));
   });
 
   it('a topic with nothing beneath: right after its heading line', () => {
-    expect(appendUnderTopic('* A\n* B\n', { ordinal: 0, line: '* A' }, 'x')).toBe('* A\nx\n* B\n');
+    expect(appendUnderTopic('* A\n* B\n', { ordinal: 0, line: '* A' }, 'x')).toBe(
+      '* A\n** x\n* B\n',
+    );
+  });
+
+  it('a topic with body text and no children: after the body', () => {
+    expect(appendUnderTopic('* A\none\ntwo\n* B\n', { ordinal: 0, line: '* A' }, 'x')).toBe(
+      '* A\none\ntwo\n** x\n* B\n',
+    );
   });
 
   it('the last topic at the end of a file without a final line break', () => {
-    expect(appendUnderTopic('* A\nx', { ordinal: 0, line: '* A' }, 'y')).toBe('* A\nx\ny\n');
+    expect(appendUnderTopic('* A\nx', { ordinal: 0, line: '* A' }, 'y')).toBe('* A\nx\n** y\n');
   });
 
-  it('subheadings belong to the topic: the text goes after them (open item 2)', () => {
+  it('a topic with children: after its last descendant, existing children keep their order (open item 2)', () => {
     const text = '* A\na\n** A1\nb\n*** A1a\nc\n** A2\n\n* B\n';
     expect(appendUnderTopic(text, { ordinal: 0, line: '* A' }, 'z')).toBe(
-      '* A\na\n** A1\nb\n*** A1a\nc\n** A2\nz\n\n* B\n',
+      '* A\na\n** A1\nb\n*** A1a\nc\n** A2\n** z\n\n* B\n',
     );
-    // Under a subheading: before its sibling.
-    expect(appendUnderTopic(text, { ordinal: 1, line: '** A1' }, 'z')).toBe(
-      '* A\na\n** A1\nb\n*** A1a\nc\nz\n** A2\n\n* B\n',
+    // Deeper levels: under a level-2 heading a level-3 one, before its sibling.
+    expect(appendUnderTopic(text, { ordinal: 1, line: '** A1' }, 'z\nbody')).toBe(
+      '* A\na\n** A1\nb\n*** A1a\nc\n*** z\nbody\n** A2\n\n* B\n',
+    );
+    // And a level-4 one under a level-3 one.
+    expect(appendUnderTopic(text, { ordinal: 2, line: '*** A1a' }, 'z')).toBe(
+      '* A\na\n** A1\nb\n*** A1a\nc\n**** z\n** A2\n\n* B\n',
+    );
+  });
+
+  it('CRLF: the subtopic and its text with CRLF, every other byte kept', () => {
+    expect(appendUnderTopic('* A\r\nx\r\n* B\r\n', { ordinal: 0, line: '* A' }, 'y\nbody')).toBe(
+      '* A\r\nx\r\n** y\r\nbody\r\n* B\r\n',
+    );
+  });
+
+  it('the typed text: first line the heading (trimmed), the rest its body', () => {
+    expect(subtopicOf('\n  Heading  \nline one\n\nline two\n')).toEqual({
+      heading: '  Heading  ',
+      body: 'line one\n\nline two',
+    });
+    expect(appendUnderTopic('* A\n', { ordinal: 0, line: '* A' }, '  Heading  \nline')).toBe(
+      '* A\n** Heading\nline\n',
     );
   });
 
@@ -178,7 +213,9 @@ describe('what may be typed (open item 4)', () => {
   it('a line that would change the outline is refused, not escaped', () => {
     expect(topicProblem({ heading: 'A', body: 'fine\n* not allowed' })).toBe('structure');
     expect(topicProblem({ heading: 'A', body: '  #+begin_src' })).toBe('structure');
-    expect(underProblem('** deeper')).toBe('structure');
+    expect(underProblem('Subtopic\n** deeper')).toBe('structure');
+    expect(underProblem('Subtopic\n#+begin_quote')).toBe('structure');
+    expect(underProblem('Subtopic\twith a tab')).toBe('control');
     expect(underProblem('*bold* is fine\n- a list\n  indented * star')).toBeNull();
     expect(underProblem('#hash is fine')).toBeNull();
     expect(underProblem('\n \n')).toBe('empty-text');

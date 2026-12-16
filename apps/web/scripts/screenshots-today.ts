@@ -120,7 +120,7 @@ const STATES: State[] = [
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
       await page.getByRole('button', { name: 'Add under “Frost”' }).click();
-      const field = page.getByRole('textbox', { name: 'Add under “Frost”' });
+      const field = page.getByRole('textbox', { name: 'New subtopic under “Frost”' });
       await field.waitFor();
       await field.fill('Fleece back on the brassicas.');
     },

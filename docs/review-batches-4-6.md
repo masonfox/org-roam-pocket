@@ -412,9 +412,11 @@ temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's 
       `org-roam-dailies` would make (question 95).
 - [ ] **Append at the end**: add a second topic: it goes after the last line of the file, no
       blank line added (question 95).
-- [ ] **Add under a topic**: open `#/today/2026-12-14`, tap **Add under** below "Frost", type a
-      line, **Add**: the line goes after "check the garlic" (the last line of the "Beds"
-      subheading), before `* Kitchen` (question 96). Nothing else in the file changes.
+- [ ] **Add under a topic** (a subtopic, your decision of 2026-12-16): open `#/today/2026-12-14`,
+      tap **Add under** below "Frost" (the field says "New subtopic under “Frost”"), type `Fleece`,
+      a new line and `Back on the brassicas.`, **Add**: `** Fleece` with that line below it goes
+      after "check the garlic" (the end of the "Beds" subheading), before `* Kitchen`, and shows as
+      a subheading. Nothing else in the file changes.
 - [ ] **Day stepping**: ‹ and › move a day; **Today** comes back. Browser **Back** then leaves
       Today rather than walking back through the days (question 105). Pick **11 December 2026**
       in the date field: its topic shows, and adding to it works (question 103); in the clone its
@@ -899,9 +901,9 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
     `:empty-lines 0` would drop them); a file with no final line break gets one first. OK?
     _Look:_ the goldens `fixtures/journal/before/` vs `fixtures/journal/notes/` (2026-11-21,
     2026-11-22).
-96. **Where "Add under" puts the text.** After the last non-blank line of the topic's whole
-    subtree, subheadings included, so with subheadings it sits under the last one (2026-11-23
-    golden, "Frost" in 4e). Or right under the topic's own text, before its first subheading?
+96. **Where "Add under" puts the text.** _Decided 2026-12-16:_ a subtopic (`** ` under a `* `
+    topic; first line the heading, the rest its body) at the end of the topic's subtree, after its
+    last descendant (2026-11-23 golden, "Frost" in 4e).
 97. **Line breaks** follow the file's first line break: CRLF if that is CRLF, else LF. OK?
 98. **Lines that would change the outline** (`* ` at the start, or `#+` after spaces) are
     refused, not escaped. OK, or escape them (for example with a leading comma)?
@@ -938,12 +940,9 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       still being created or added. Nothing was sent. Try again when it is done." OK?
 113.  **Commit message** `#pocket: UPDATE <date>.org - <time>`, also when the add creates the
       day. Or a `CREATE` verb for a new day?
-114.  **Typed lines join into one paragraph.** Two lines typed as "Let's see how this works" and
-      "Another test" are written one after the other, and Org shows them as one paragraph ("Let's
-      see how this works Another test"); text added under a topic whose last line is a paragraph
-      continues it the same way. Keep the lines as typed (A), put a blank line between lines and
-      before added text (B), or make each line a list item `- ` (C)? The bytes of each are in
-      open item 20 of `batch9-decision.md`. _Look:_ add a topic with two lines of text in 4e.
+114.  **Typed lines join into one paragraph.** _Decided 2026-12-16:_ settled by question 96 ("Add
+      under" writes a subtopic, so added text no longer continues the paragraph above). Typed lines
+      are still written as typed.
 
 ### From batch 14 (deployment)
 

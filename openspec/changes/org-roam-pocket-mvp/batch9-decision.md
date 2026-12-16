@@ -142,6 +142,15 @@ Built as planned. Deviations and technical calls:
   two lines beside the button. The harness now fails if the button is not centred with the title,
   not right of it, or the controls wrap at 820 or 1280, or if the button is not full width under
   the title at 390; the tap count is still 1, and every touch target is at least 44 px.
+- **"Add under" writes a subtopic (Mason, 2026-12-16).** `appendUnderTopic` now writes
+  `subtopicOf(text)` (first line the heading, the rest its body) as a heading one level below the
+  target, at the same place as before (the end of the subtree). `underProblem` checks it as a
+  topic. The request keeps its shape (`under: {ordinal, line, baseRev, text}`), so the server,
+  the merge rule and the batch 11 queue entry are unchanged. Goldens 2026-11-23 (a level-3
+  subtopic under `** Bed two`, a subtopic under a topic with children, one under a topic with
+  body text and no children) and 2026-11-24 (CRLF) were regenerated and re-checked by the
+  oracle. The field is labelled "New subtopic under “X”" with the placeholder "Subtopic on the
+  first line, its text on the next lines".
 - **Desktop width, shell-wide (Mason, 2026-12-16; pulled forward from batch 13's wide-layout
   work).** At about 1420 px the 672 px column (1024 px for the note view) left wide empty margins,
   wrapped the Today title and truncated titles in the note view's rail. From 1024 px (`lg`) the
@@ -186,8 +195,11 @@ Question 94 is reserved for the batch 8 blocked-server question.
 1. **Trailing blank lines kept, nothing inserted** (Q95): a topic goes right after the last byte;
    Emacs `org-capture` with `:empty-lines 0` would delete trailing blank lines. A file without a
    final line break gets one first.
-2. **Under a topic, after its whole subtree** (Q96): after the last non-blank line of the topic's
-   subtree, subheadings included.
+2. **"Add under" writes a subtopic, after the topic's whole subtree** (Q96). _Decided by Mason,
+   2026-12-16:_ a child heading one level below the topic (`** ` under `* `), its text the first
+   typed line and the further lines its body, inserted after the last non-blank line of the
+   topic's subtree (after its last descendant, before the next heading of the same or a higher
+   level). `specs/journal-today/spec.md` "Add under an existing topic" now says so.
 3. **Line breaks** (Q97): the file's first line break (CRLF if that is CRLF, else LF).
 4. **Refuse, not escape** (Q98): a body line matching `^\*+ ` or `^[ \t]*#\+` is refused.
 5. **Typed text cleanup** (Q99): the heading trimmed, one line, no control characters; the
@@ -208,23 +220,11 @@ Question 94 is reserved for the batch 8 blocked-server question.
 17. **Missing links in Today's read view open the day as a note** (Q111).
 18. **Wording** of the journal messages (Q112).
 19. **Commit message** `#pocket: UPDATE <date>.org - <time>`, also for a new day (Q113).
-20. **Typed lines join into one paragraph** (Q114, Mason, 2026-12-16). Each typed line is written
-    on its own line with nothing between, so two lines typed as "Let's see how this works" and
-    "Another test" are `Let's see how this works\nAnother test\n`, and Org (and the read view,
-    correctly) shows one paragraph: "Let's see how this works Another test". The same happens
-    with "Add under" after a topic whose last line is a paragraph line: the added text continues
-    that paragraph. The renderer is not changed. Options, with the bytes each writes for those
-    two lines (CRLF files get `\r\n` in place of each `\n`):
-    - **A (built now): lines as typed.** `Let's see how this works\nAnother test\n`. One
-      paragraph; exactly what was typed.
-    - **B: a blank line between lines.** `Let's see how this works\n\nAnother test\n`. Two
-      paragraphs. For "Add under" after a paragraph line, also one blank line before the added
-      text (`…bays.\n\nFleece back on the brassicas.\n`), so it does not join the paragraph
-      above.
-    - **C: each line a list item.** `- Let's see how this works\n- Another test\n`. A plain
-      list; under a topic it continues an existing list at its end (an Org list after a
-      paragraph line needs no blank line). A typed line already starting with `- ` would be kept
-      as is.
+20. **Typed lines join into one paragraph** (Q114). _Decided by Mason, 2026-12-16:_ settled by
+    open item 2: "Add under" now writes a subtopic, so added text no longer continues the
+    paragraph above it. Typed lines are still written as typed, one after the other (a topic's
+    or subtopic's further lines `a\nb\n` show as one paragraph in Org); no blank lines or list
+    markers are added.
 
 ## Decision log
 
@@ -233,3 +233,4 @@ Question 94 is reserved for the batch 8 blocked-server question.
 | 2026-12-16 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items 1 to 19 (review doc Q95 to Q113, Q94 reserved). Simplest design per the threat model: the journal write reuses the batch 8 create loop. The 9.2 iPhone tap check is open for Mason. |
 | 2026-12-16 | Mason (via coordinator) | Layout change | "Add to today" beside the title from 768 px, full width under it on phones, controls on one row beneath; typed lines joining into one paragraph recorded as open item 20 (Q114), renderer unchanged. |
 | 2026-12-16 | Mason (via coordinator) | Desktop width | Shell columns 896 / 1152 px from 1024 px, rail 19rem, gap 3rem, 75ch measure, Today title row wraps rather than splitting; pulled forward from batch 13. |
+| 2026-12-16 | Mason (via coordinator) | Decided | "Add under" writes a subtopic (child heading one level below, first line the heading, the rest its body, at the end of the subtree); spec requirement updated; open items 2 and 20 (Q96, Q114) decided. Same request shape (the batch 11 queue entry is unchanged). |

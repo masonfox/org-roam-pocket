@@ -743,9 +743,10 @@ describe('byte preservation through journal writes (batch 9)', () => {
         },
       );
 
-      // A line under the day's topic: inserted after the topic's last
-      // non-blank line, every other byte kept (the topic above is a later topic,
-      // so this also places the line before it).
+      // A subtopic under the day's (level-1) topic (Mason, 2026-12-16): `** `
+      // and the first typed line, then its text, inserted after the topic's
+      // last non-blank line; every other byte kept (the topic added above is a
+      // later topic, so this also places it before that one).
       const text = blobOf(file);
       const target = journalHeadings(text).find((h) => h.line.replace(/\r$/, '') === day.topic);
       expect(target, where).toBeDefined();
@@ -757,7 +758,7 @@ describe('byte preservation through journal writes (batch 9)', () => {
             ordinal: target!.ordinal,
             line: target!.line,
             baseRev: headOf(),
-            text: 'Under the topic.',
+            text: 'Under the topic\nIts text.',
           },
         },
         200,
@@ -768,7 +769,7 @@ describe('byte preservation through journal writes (batch 9)', () => {
           expect(old.indexOf(day.lastLine, end + 1), where).toBe(-1);
           const lineEnd = old.indexOf('\n', end) + 1;
           const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
-          return `${old.slice(0, lineEnd)}Under the topic.${eol}${old.slice(lineEnd)}`;
+          return `${old.slice(0, lineEnd)}** Under the topic${eol}Its text.${eol}${old.slice(lineEnd)}`;
         },
       );
     },

@@ -27,7 +27,7 @@ import { createQueryClient } from '../src/api/queries';
 import { App, createApp } from '../src/App';
 import type { Clock } from '../src/journal/clock';
 import { captureDay, topicRequest } from '../src/journal/requests';
-import { EMPTY_TODAY, firstLineNote } from '../src/journal/TodayScreen';
+import { EMPTY_TODAY, firstLineNote, SUBTOPIC_PLACEHOLDER } from '../src/journal/TodayScreen';
 import { JOURNAL_NEEDS_CONNECTION, useJournalWrite } from '../src/journal/useJournalWrite';
 import { markOpenedEntry } from '../src/shell/history';
 import {
@@ -266,22 +266,26 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     expect(await screen.findByRole('heading', { name: 'Another topic' })).toBeTruthy();
   });
 
-  it('spec: Append to a topic (through the screen)', async () => {
+  it('spec: Append to a topic (through the screen): a subtopic, first line its heading (Mason, 2026-12-16)', async () => {
     now = new Date(2026, 11, 14, 18, 0);
     const before = blob('journal/2026-12-14.org') as string;
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Add under “Kitchen”' }));
-    const field = screen.getByRole('textbox', { name: 'Add under “Kitchen”' });
+    const field = screen.getByRole('textbox', { name: 'New subtopic under “Kitchen”' });
     expect(document.activeElement).toBe(field);
-    await user.keyboard('Bread in the oven.');
+    expect((field as HTMLTextAreaElement).placeholder).toBe(SUBTOPIC_PLACEHOLDER);
+    await user.keyboard('Bread{Enter}In the oven at six.');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await t.written();
-    expect(blob('journal/2026-12-14.org')).toBe(
-      appendUnderTopic(before, { ordinal: 2, line: '* Kitchen' }, 'Bread in the oven.'),
+    const after = blob('journal/2026-12-14.org');
+    expect(after).toBe(
+      appendUnderTopic(before, { ordinal: 2, line: '* Kitchen' }, 'Bread\nIn the oven at six.'),
     );
-    expect(await screen.findByText(/Bread in the oven/u)).toBeTruthy();
+    expect(after).toBe(`${before}** Bread\nIn the oven at six.\n`);
+    expect(await screen.findByRole('heading', { name: 'Bread' })).toBeTruthy();
+    expect(screen.getByText('In the oven at six.')).toBeTruthy();
   });
 
   it('the topic changed elsewhere: refused, the text kept in the field, nothing written', async () => {
@@ -305,7 +309,8 @@ describe('spec: Add a topic / Add under an existing topic', () => {
       'This topic changed elsewhere since the day was loaded. Nothing was added; your text is kept.',
     );
     expect(
-      (screen.getByRole('textbox', { name: 'Add under “Frost”' }) as HTMLTextAreaElement).value,
+      (screen.getByRole('textbox', { name: 'New subtopic under “Frost”' }) as HTMLTextAreaElement)
+        .value,
     ).toBe('Garlic looks fine.');
     expect(await head()).toBe(before);
   });
