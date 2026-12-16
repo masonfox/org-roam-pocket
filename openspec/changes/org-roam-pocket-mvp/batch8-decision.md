@@ -156,7 +156,7 @@ record, before the refactor split the chunks: `main` 75.99 kB, `EditorScreen` 34
 
 Review kit: `npm run dev` (review mode) creates notes in its temporary remote through the exact
 `POST /api/notes` route; `npm run dev:fixtures` refuses creation as it refuses saves. The checklist
-is section 4d of `docs/review-batches-4-6.md`, questions 65 to 91.
+is section 4d of `docs/review-batches-4-6.md`, questions 65 to 92.
 
 ## Human check still open (task 8.1)
 
@@ -246,7 +246,8 @@ Multi-review round 3 (`.multi-review/r3/`), four clusters and a test gap, one co
   tree fast-forward to it only after the push is confirmed. Nothing touches the work tree, the
   index or the branch before that, so there is nothing to roll back and no reset: whatever throws,
   the commit is on no ref that a save or sync pushes. If the local fast-forward fails after a
-  confirmed push, the answer is still created and the next save or sync fast-forwards. Tests: a
+  confirmed push, the answer is still created (since round 6 the clone is brought to it before
+  the answer, or marked catching up: see "Review round 6 fixes"). Tests: a
   thrown push (plain and roam), a throwing push hook, a push-only URL failure with fetch working
   (tests-4), the same with `reset` failing, a failing `commit-tree`, a failing local
   fast-forward after a confirmed push; each checks HEAD, the source bytes, a clean tree, and that
@@ -290,7 +291,8 @@ answers **created**.
 - **Q** A confirmed create the clone could not fast-forward to (a held index.lock) is served at
   once: its files are laid over the work tree in the index, labeled with its commit, so the note
   (and a rewritten source) open in Edit straight away; `refreshIndex` never moves the index back
-  to an ancestor; an index refresh error after a create is logged, never the answer.
+  to an ancestor; an index refresh error after a create is logged, never the answer. (The overlay
+  was removed in round 6: see "Review round 6 fixes".)
 - **R** `git check-ignore` on the new path before building the commit (the temporary index
   bypasses `.gitignore`): ignored is 409 `ignored` ("The notes repository ignores this file name
   (<path>). Nothing was created."); an error fails closed (500 not-created).
@@ -302,7 +304,7 @@ answers **created**.
   nothing of it; a temporary index that cannot be removed is never the real index, and startup
   now removes leftovers.
 
-Every exit of a create and its answer (as corrected in round 5, below):
+Every exit of a create and its answer (as corrected in rounds 5 and 6, below):
 
 | Exit | Answer |
 | --- | --- |
@@ -320,8 +322,14 @@ Every exit of a create and its answer (as corrected in round 5, below):
 | Branch line `!` `[rejected] (<other reason>)` or `[remote rejected] (<other reason>)` (a hook declined) | 502 `unreachable` (cause rejected), nothing written |
 | Anything else: a time limit, a lost connection, another exit, a throw, `[remote failure]`, an unknown or cut-off summary, a `!` only for another ref, or any exception after the push was sent; the remote has the commit | 201 `created` |
 | The same; the remote lacks it, or the check fails or throws | 504 `uncertain` |
-| Created, but the clone cannot fast-forward (or a later save could not push) | 201 `created`; the index serves the create's files until a refresh finds HEAD containing it |
-| Index refresh fails after any answer | the answer stands (logged by name); GET of the new id and /api/index retry it |
+| Created | 201 `created`; before the answer the clone fast-forwards to the commit (local, up to 3 tries) |
+| Created, but that fast-forward keeps failing | 201 `created`; the repo is marked catching up (in memory and `.git/pocket-catch-up.json`) |
+| While marked: a save or a create | 503 `busy` ("still catching up … Nothing was saved or created"), nothing written; a save's draft is kept (Not synced) |
+| While marked: a sync | `not-synced` (502 from `/api/sync`), nothing changed |
+| While marked: GET of the new note, the rewritten source or an unknown id | the catch-up is retried; then 200 from HEAD, else 503 `catching-up` (client: open item 28) |
+| While marked: the index refresh and `/api/index` | the catch-up is retried; the index is built from the real HEAD only |
+| Restart with the marker | the catch-up runs before the startup sync; still failing, the marker stays |
+| Index refresh fails after any answer | the answer stands (logged by name); the index is marked stale; GET of a missing note, or of one changed since the index's commit, retries the refresh, else 503 `catching-up` |
 | Client: 2xx not readable as created, 504, other 5xx | uncertain sentence |
 | Client: no answer at all (fetch rejects) | offline sentence (open item 25) |
 
@@ -341,9 +349,57 @@ Multi-review round 5 (`.multi-review/r5/`), four clusters, one commit each:
   GET reads them at the create's commit, and GET of a missing id and `/api/index` retry a failed
   refresh. This also closes the window round 4 left open (a save that could not push dropping
   the new note from the index). Not kept across a server restart: the startup sync catches up.
+  (Replaced in round 6 by the catch-up below.)
 - **X** Create errors are logged by name, git operation and exit code only (`logSafe`).
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 91)
+## Review round 6 fixes (2026-12-16)
+
+Multi-review round 6 (`.multi-review/r6/`) found 13 problems, all in the index overlay and
+pending-create code of rounds 4 and 5: a failed overlay rebuild that stopped the retries, a read
+of the source first returning the old roam link, the overlay written into the full-text cache
+under a commit without it, an offline edit of the new note read as a remote deletion, and a
+second refresh failure still answering 404. Coordinator decision (technical): remove the overlay
+and keep one invariant instead.
+
+**Invariant:** the server's clone never serves or writes from a state that lacks a create it has
+confirmed.
+
+- On a confirmed create the clone is brought to the create's commit before the answer: a local
+  fast-forward of the branch to a commit the server built itself (no network), tried up to three
+  times (`NotesRepo.takeCreated`, `catchUpHeld`).
+- If it still fails, the repo is marked catching up: `{ rev, paths }` in memory and in
+  `.git/pocket-catch-up.json`. A save, create, sync and index refresh first retry the catch-up.
+  While it fails, saves and creates answer 503 `busy` and syncs `not-synced`, with nothing
+  written on top of the clone. Reads of the new note, of the rewritten source or of an unknown
+  id retry it and otherwise answer 503 `catching-up`, never old text or a 404. A restart reads
+  the marker and catches up before its sync. An unreadable marker is dropped, and the next sync
+  brings the remote, create included.
+- The index and the full-text cache are only ever built from the clone's real HEAD
+  (`ServedIndex.rebuild(rev)`, no overlay). A failed rebuild marks the index stale; until a
+  rebuild succeeds, a read of a missing note, or of one whose file differs between HEAD and the
+  index's commit, retries the refresh and otherwise answers 503 `catching-up`.
+- The create answer stays 201 (it is true). The client opens the note when its read succeeds; on
+  503 `catching-up` it shows one sentence with Retry instead of an editor on stale or missing
+  text (open item 28).
+- Removed: `PendingCreate`, `ServedIndex.pending`, `overlaid`, `pendingMissing`, `revOf`,
+  the overlay argument of `rebuild`, the `created` result's `parent` and `files`, and their tests
+  (review Q and W). New tests ("review round 6" in `apps/api/test/create-api.test.ts`, and in
+  `apps/web/test/create-flow.test.tsx`):
+  - the fast-forward fails once, then succeeds;
+  - it keeps failing: reads, saves, creates, syncs, `/api/index` and the search cache;
+  - the catch-up succeeds on a later read, then an offline edit of the new note;
+  - a restart with the marker, catching up even when the remote cannot be reached;
+  - a restart while the catch-up still fails;
+  - an unreadable marker;
+  - one and repeated rebuild failures, with the source read first;
+  - the client's sentence and Retry.
+- Limits: the marker is cleared only by a fast-forward to its commit or by HEAD containing it. A
+  clone that diverged from it in some other way (by hand) stays marked until fixed by hand. A
+  checkout interrupted inside git could leave the work tree partly updated while HEAD has not
+  moved. The next rebuild reads that work tree, so it is labeled HEAD and is exact only once the
+  catch-up succeeds.
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 92)
 
 1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
    by the client; the server does not convert. (A device in another zone writes its local time.)
@@ -431,6 +487,13 @@ Multi-review round 5 (`.multi-review/r5/`), four clusters, one commit each:
     ("Creating notes needs a connection"), as before.
 27. **A file name the repository ignores** (`.gitignore`) is refused: "The notes repository ignores
     this file name (<path>). Nothing was created." (409).
+28. **A note created while the server cannot catch up** (round 6). The create answers created.
+    Until the server's clone has the new commit, opening the new note shows "The note was created.
+    It opens here once the server has caught up." with "Try again in a moment." and Retry. Opening
+    the note whose link was rewritten shows "This note changed just now. It opens here once the
+    server has caught up." Saves and creates meanwhile are refused: "The server is still catching
+    up with a note just created. Nothing was saved or created. Try again." (a save's draft is
+    kept, Not synced). The editor never opens on old or missing text.
 26. **One create at a time** across the app. While a create runs (also from a dismissed sheet), any
     other create is refused before sending with "Another note is still being created. Nothing was
     sent. Try again when it is done."; the buttons themselves are not disabled.
@@ -441,6 +504,7 @@ Multi-review round 5 (`.multi-review/r5/`), four clusters, one commit each:
 | --- | --- | --- | --- |
 | 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 2, cluster H: a create is never left unpushed; every push rejected drops the create and answers busy (consistent with open item 10). Recorded as open item 23 for Mason. |
+| 2026-12-16 | Coordinator | Decided (technical) | Review round 6: remove the index overlay; the clone takes a confirmed create before the answer or is marked catching up (memory and disk), and nothing is written or served without it meanwhile; the index is built from the real HEAD only. Client sentence recorded as open item 28 for Mason. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 5: only `[rejected]` / `[remote rejected]` with a reason on the branch's line is a refusal; the "not sent" answer covers preparation only; a confirmed create stays served until the index contains it; name-only error logs. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 4: one principle for a create's outcome: "nothing written" only when proven (pre-send failure or a porcelain `!` refusal); otherwise created if verified present, else uncertain (open item 25 widened). |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 3: the create commit stays off the branch until the push is confirmed (K); a lost push answer is checked, and an unverifiable one answers "not sure" (L, open item 25 for Mason); creates are serialized at shell scope (M, open item 26). |

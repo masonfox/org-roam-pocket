@@ -784,3 +784,12 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     sent. Try again when it is done."; the buttons stay enabled. OK, or disable them instead?
 91. **A file name the repository ignores** (in `.gitignore`) is refused: "The notes repository
     ignores this file name (path). Nothing was created." OK?
+92. **A note created while the server cannot catch up.** The note is created. If the server's
+    copy of the notes cannot take the new commit straight away (rare: a local file lock), opening
+    the new note shows "The note was created. It opens here once the server has caught up." with
+    Retry. The note whose link became the new note's link shows "This note changed just now. It
+    opens here once the server has caught up." Saving or creating meanwhile is refused with "The
+    server is still catching up with a note just created. Nothing was saved or created. Try
+    again." (the draft is kept). Is that wording right? _Look:_ "Review round 6 fixes" in
+    `openspec/changes/org-roam-pocket-mvp/batch8-decision.md` and the tests "(review round 6)"
+    in `apps/api/test/create-api.test.ts` and `apps/web/test/create-flow.test.tsx`.
