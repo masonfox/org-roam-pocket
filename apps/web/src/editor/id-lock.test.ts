@@ -248,17 +248,34 @@ describe('scans per edit', () => {
     // A selection replaced across a protected line: the heading's title and
     // the start of its :PROPERTIES: line ('Old\n:PRO' becomes 'foo').
     const heading = `* Old\n:PROPERTIES:\n:ID: old\n:END:\n${body}`;
+    // The decorations of the trimmed result, as rendered: one label and one
+    // muted line, on the (shifted) ID line and nowhere else.
+    const labelsOn = (state: EditorState, idLine: string) => {
+      const parent = document.createElement('div');
+      document.body.appendChild(parent);
+      const view = new EditorView({ state, parent });
+      views.push(view);
+      const labels = [...view.contentDOM.querySelectorAll('.cm-org-id-lock-label')];
+      const muted = [...view.contentDOM.querySelectorAll('.cm-org-id-locked')];
+      expect(labels).toHaveLength(1);
+      expect(muted).toHaveLength(1);
+      expect(labels[0]?.closest('.cm-line')).toBe(muted[0]);
+      expect(muted[0]?.textContent).toBe(`${idLine}ID locked`);
+      // The label sits at the end of the ID text.
+      const at = view.posAtDOM(labels[0] as Node);
+      expect(state.doc.sliceString(at - idLine.length, at)).toBe(idLine);
+    };
     let r = scansFor(stateOf(heading), 2, 10, 'foo');
     expect(r.next.doc.toString()).toBe(`* foo\n:PROPERTIES:\n:ID: old\n:END:\n${body}`);
     expect(r.scans).toBe(1);
+    labelsOn(r.next, ':ID: old');
     // A property value deleted through its line break, before :END:.
     const file = `:PROPERTIES:\n:ID: abc\n:FOO: bar\n:END:\n${body}`;
     const bar = file.indexOf('bar');
     r = scansFor(stateOf(file), bar, bar + 4, '');
     expect(r.next.doc.toString()).toBe(file.slice(0, bar) + file.slice(bar + 3));
     expect(r.scans).toBe(1);
-    // The decorations of the trimmed result are still right (one label per ID).
-    expect(r.next.doc.toString()).toContain(':FOO: \n:END:');
+    labelsOn(r.next, ':ID: abc');
   });
 });
 
