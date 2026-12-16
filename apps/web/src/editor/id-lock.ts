@@ -1,22 +1,31 @@
 /**
- * Task 6.2: the file-level `:ID:` is locked (specs/note-editor "ID is locked").
+ * Task 6.2: the file-level `:ID:` is locked (specs/note-editor "ID is locked"),
+ * and so is every heading-level `:ID:` (review decision 22, 2026-12-15).
  *
- * The file-level property drawer is found with the indexer's own rules
- * (`findFileIdDrawer` from packages/org). Its `:PROPERTIES:` line, its `:ID:`
- * line(s) and its `:END:` line, each with its line break, are protected by an
+ * The property drawers are found with the indexer's own rules
+ * (`findFileIdDrawer` and `findHeadingIdDrawers` from packages/org): a drawer
+ * whose `:ID:` has a value. Its `:PROPERTIES:` line, its `:ID:` line(s) and
+ * its `:END:` line, each with its line break, are protected by an
  * `EditorState.changeFilter`: CodeMirror drops the parts of a change inside
- * them and keeps the rest. Other properties in the drawer stay editable;
- * heading-level IDs are not locked.
+ * them and keeps the rest. Other properties in a drawer stay editable.
  *
- * Two refinements keep the ID intact where range filtering alone cannot:
+ * Two refinements keep each ID intact where range filtering alone cannot:
  * - the line break just before the `:PROPERTIES:` line and before each other
  *   protected line is protected too, so a deletion that ends at a protected
  *   line cannot glue it to the line above;
- * - after filtering, the resulting document must still have the same locked
- *   lines, byte for byte, as its file-level drawer; otherwise the whole
- *   transaction is refused (for example text typed in front of a
- *   `:PROPERTIES:` line at the very start of the file, or a prose line
- *   inserted above the drawer, which would stop it being file-level).
+ * - after filtering, every locked drawer must still be there, byte for byte,
+ *   as the same kind of drawer (the file's, or a heading's: directly under a
+ *   heading line, or its planning line); otherwise the whole transaction is
+ *   refused (for example text typed in front of a `:PROPERTIES:` line at the
+ *   very start of the file, a prose line inserted above the file drawer, a line
+ *   inserted between a heading and its drawer, or a heading's stars removed).
+ *
+ * One exception (decision 22, option B): a heading drawer is released when one
+ * change removes its whole heading line together with its whole drawer (from
+ * the heading line's start to the end of its `:END:` line): the heading and
+ * its node go, as when the section is deleted in Emacs. Links to that ID are
+ * left as they are (dangling, as in Emacs; no warning). So select all and
+ * delete (or paste) removes heading sections and keeps only the file drawer.
  *
  * Undo and redo dispatch with `filter: false`, which skips change filters, so
  * history commands are wrapped (`lockHistory`, `lockedHistoryKeymap` and the
@@ -28,10 +37,18 @@
  * or `\n`. The editor itself splits lines on `\n` only (so bytes survive), so
  * the lock splits each editor line again and keeps the original offsets.
  */
-import { findFileIdDrawer } from '@org-roam-pocket/org';
+import { findFileIdDrawer, findHeadingIdDrawers } from '@org-roam-pocket/org';
+import type { FileIdDrawer } from '@org-roam-pocket/org';
 import { redo, redoSelection, undo, undoSelection } from '@codemirror/commands';
-import { Annotation, EditorState, Prec, StateField } from '@codemirror/state';
-import type { ChangeSet, Extension, StateCommand, Text, Transaction } from '@codemirror/state';
+import { Annotation, EditorSelection, EditorState, Prec, StateField } from '@codemirror/state';
+import type {
+  ChangeSet,
+  Extension,
+  StateCommand,
+  Text,
+  Transaction,
+  TransactionSpec,
+} from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import type { Command, DecorationSet, KeyBinding } from '@codemirror/view';
 
@@ -166,8 +183,55 @@ function* textLines(doc: Text): Generator<string> {
   for (const it = doc.iterLines(); !it.next().done;) yield it.value;
 }
 
+/** A locked drawer: the file's or a heading's, with its locked lines in order. */
+interface LockedDrawer {
+  owner: 'file' | 'heading';
+  lines: Locked[];
+  /** A heading drawer: the start of its heading line (-1 for the file's). */
+  headingFrom: number;
+}
+
+/** Every locked drawer of `lines` (the file's first, then headings' in order). */
+function drawersFromLines(lines: readonly OrgLine[]): LockedDrawer[] {
+  const texts = lines.map((l) => l.text);
+  const at = (i: number, kind: LockedLine['kind']): Locked => {
+    const { from, textTo, to } = lines[i] as OrgLine;
+    return { from, to, kind, textTo };
+  };
+  const linesOf = (d: FileIdDrawer): Locked[] => [
+    at(d.start, 'properties'),
+    ...d.idLines.map((i) => at(i, 'id')),
+    at(d.end, 'end'),
+  ];
+  const out: LockedDrawer[] = [];
+  const file = findFileIdDrawer(texts);
+  if (file) out.push({ owner: 'file', lines: linesOf(file), headingFrom: -1 });
+  for (const h of findHeadingIdDrawers(texts)) {
+    out.push({
+      owner: 'heading',
+      lines: linesOf(h),
+      headingFrom: (lines[h.heading] as OrgLine).from,
+    });
+  }
+  return out;
+}
+
+function drawersOf(doc: Text): LockedDrawer[] {
+  return drawersFromLines([...orgLines(textLines(doc), doc.length)]);
+}
+
 function lockedLinesOf(doc: Text): Locked[] {
-  return lockFromLines(orgLines(textLines(doc), doc.length));
+  return drawersOf(doc).flatMap((d) => d.lines);
+}
+
+/**
+ * Every locked line of `doc`: the file-level drawer's and each heading
+ * drawer's `:PROPERTIES:`, `:ID:` and `:END:` lines (decision 22).
+ */
+export function idLockRanges(doc: string): LockedLine[] {
+  return drawersFromLines([...orgLines(splitLf(doc), doc.length)])
+    .flatMap((d) => d.lines)
+    .map(({ from, to, kind }) => ({ from, to, kind }));
 }
 
 /**
@@ -217,22 +281,60 @@ function flatRanges(blocks: readonly [number, number][]): number[] {
   return out;
 }
 
-function sameLock(before: Text, locked: readonly Locked[], after: Text): boolean {
-  const now = lockedLinesOf(after);
-  return (
-    now.length === locked.length &&
-    now.every(
-      (l, i) =>
-        l.kind === (locked[i] as Locked).kind &&
-        lineText(after, l) === lineText(before, locked[i] as Locked),
-    )
-  );
+/**
+ * Whether every drawer of `locked` (drawers of `before`) is still in `after`
+ * (`before` changed by `changes`): at its mapped place, the same kind of
+ * drawer, with the same locked lines byte for byte. New drawers in `after`
+ * (an ID typed or pasted) are fine.
+ */
+function sameLock(
+  before: Text,
+  locked: readonly LockedDrawer[],
+  changes: ChangeSet,
+  after: Text,
+): boolean {
+  if (locked.length === 0) return true;
+  const now = new Map(drawersOf(after).map((d) => [(d.lines[0] as Locked).from, d]));
+  return locked.every((d) => {
+    const n = now.get(changes.mapPos((d.lines[0] as Locked).from, 1));
+    return (
+      n !== undefined &&
+      n.owner === d.owner &&
+      n.lines.length === d.lines.length &&
+      n.lines.every((l, i) => {
+        const old = d.lines[i] as Locked;
+        // A line that ended the document may gain a line break (\n, or \r\n in
+        // a CRLF file): its text must stay; otherwise its \r too.
+        const same =
+          old.to === old.textTo
+            ? after.sliceString(l.from, l.textTo) === before.sliceString(old.from, old.textTo)
+            : lineText(after, l) === lineText(before, old);
+        return l.kind === old.kind && same;
+      })
+    );
+  });
+}
+
+/**
+ * The drawers `changes` must keep: all but heading drawers that one change
+ * removes whole, from the start of the heading line to the end of the
+ * `:END:` line's text (decision 22, option B).
+ */
+function keptDrawers(drawers: readonly LockedDrawer[], changes: ChangeSet): LockedDrawer[] {
+  const removed: [number, number][] = [];
+  changes.iterChangedRanges((fromA, toA) => removed.push([fromA, toA]));
+  return drawers.filter((d) => {
+    if (d.owner !== 'heading') return true;
+    const end = (d.lines.at(-1) as Locked).textTo;
+    return !removed.some(([from, to]) => from <= d.headingFrom && to >= end);
+  });
 }
 
 const lockFilter = EditorState.changeFilter.of((tr) => {
   if (!tr.docChanged || tr.annotation(REMOTE)) return true;
   const start = tr.startState.doc;
-  const locked = lockedLinesOf(start);
+  const drawers = keptDrawers(drawersOf(start), tr.changes);
+  const locked = drawers.flatMap((d) => d.lines);
   if (locked.length === 0) return true;
   const blocks = lockedBlocks(locked);
   const extended = blocks.map(() => false);
@@ -242,7 +344,7 @@ const lockFilter = EditorState.changeFilter.of((tr) => {
     const ranges = flatRanges(blocks);
     const kept = filterChanges(tr.changes, ranges);
     const after = kept.apply(start);
-    if (sameLock(start, locked, after)) return ranges;
+    if (sameLock(start, drawers, kept, after)) return ranges;
     let retry = false;
     blocks.forEach((block, i) => {
       if (extended[i] || block[0] === 0) return;
@@ -261,8 +363,7 @@ const lockFilter = EditorState.changeFilter.of((tr) => {
 function keepsLock(tr: Transaction): boolean {
   if (!tr.docChanged || tr.annotation(REMOTE)) return true;
   const start = tr.startState.doc;
-  const locked = lockedLinesOf(start);
-  return locked.length === 0 || sameLock(start, locked, tr.newDoc);
+  return sameLock(start, keptDrawers(drawersOf(start), tr.changes), tr.changes, tr.newDoc);
 }
 
 /**
@@ -364,9 +465,63 @@ const lockTheme = EditorView.baseTheme({
 });
 
 /**
- * The ID lock: change filter, native undo / redo guard, muted ID line and its
- * "ID locked" label. Key bindings for history commands go through `lockedHistoryKeymap`.
+ * A paste over a selection that covers the file drawer's `:END:` line (select
+ * all, then paste) puts the pasted text just below the drawer, instead of
+ * losing it (review decision 35, 2026-12-15). The rest of the selection is
+ * deleted as usual: the lock keeps the locked lines, other properties in the
+ * drawer go. Null when a plain paste already keeps the text (the ordinary
+ * paste then runs), when there is no file drawer or the selection does not
+ * cover its `:END:` line, or when the lock would still drop the text.
+ */
+export function pasteBelowDrawer(state: EditorState, text: string): TransactionSpec | null {
+  if (!text || state.selection.ranges.length !== 1) return null;
+  const { from, to } = state.selection.main;
+  const plain = state.update({ changes: { from, to, insert: text } });
+  if (plain.newDoc.eq(state.doc.replace(from, to, state.toText(text)))) return null;
+  const file = drawersOf(state.doc).find((d) => d.owner === 'file');
+  if (!file) return null;
+  const props = file.lines[0] as Locked;
+  const end = file.lines.at(-1) as Locked;
+  if (from > end.from || to < end.textTo) return null;
+  // Right after the `:END:` line's break; when it has none in the selection
+  // (the drawer ends the file), after its text with a break like the drawer's.
+  const below = end.to > end.textTo && end.to <= to;
+  const at = below ? end.to : end.textTo;
+  const insert = below ? text : (state.doc.sliceString(props.textTo, props.to) || '\n') + text;
+  const changes = [...(from < end.from ? [{ from, to: end.from }] : []), { from: at, to, insert }];
+  const spec: TransactionSpec = {
+    changes,
+    // In the document as if nothing were locked; the lock maps it onto what it keeps.
+    selection: EditorSelection.cursor(from + (at - end.from) + insert.length),
+    userEvent: 'input.paste',
+    scrollIntoView: true,
+  };
+  const tail = state.doc.sliceString(to);
+  const tr = state.update(spec);
+  const done = tr.newDoc.sliceString(tr.newDoc.length - tail.length - insert.length);
+  return done === insert + tail ? spec : null;
+}
+
+/** Native paste (keyboard, menu, iOS callout) goes through `pasteBelowDrawer` first. */
+const pasteBelow = Prec.highest(
+  EditorView.domEventHandlers({
+    paste(e, view) {
+      if (view.state.readOnly) return false;
+      const text = e.clipboardData?.getData('text/plain');
+      const spec = text ? pasteBelowDrawer(view.state, text) : null;
+      if (!spec) return false;
+      e.preventDefault();
+      view.dispatch(spec);
+      return true;
+    },
+  }),
+);
+
+/**
+ * The ID lock: change filter, native undo / redo guard, paste below the file
+ * drawer, muted ID lines and their "ID locked" label. Key bindings for history
+ * commands go through `lockedHistoryKeymap`.
  */
 export function idLock(): Extension {
-  return [lockFilter, lockedHistoryInput, lockDecorationField, lockTheme];
+  return [lockFilter, lockedHistoryInput, pasteBelow, lockDecorationField, lockTheme];
 }

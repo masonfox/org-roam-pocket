@@ -134,4 +134,25 @@ describe('ID lock and history', () => {
     expect(key(v, 'z')).toBe(true);
     expect(text(v)).toBe(EMPTY);
   });
+
+  it('decision 22: a heading ID filled in cannot be undone; a deleted ID heading comes back with undo', () => {
+    const doc = `${filled}* Heading\n:PROPERTIES:\n:ID:\n:END:\nHeading body.\n`;
+    const v = makeView(doc);
+    const at = doc.lastIndexOf(':ID:') + 4;
+    edit(v, at, at, ' heading-id-1');
+    const withId = doc.slice(0, at) + ' heading-id-1' + doc.slice(at);
+    expect(text(v)).toBe(withId);
+    // Undo would empty the heading's locked ID: refused, by key and natively.
+    expect(key(v, 'z')).toBe(true);
+    expect(nativeHistory(v, 'historyUndo')).toBe(true);
+    expect(text(v)).toBe(withId);
+    // Deleting the whole heading section (option B), then undo and redo.
+    const heading = withId.indexOf('* Heading');
+    edit(v, heading, withId.length, '', 'delete');
+    expect(text(v)).toBe(withId.slice(0, heading));
+    expect(key(v, 'z')).toBe(true);
+    expect(text(v)).toBe(withId);
+    expect(key(v, 'y')).toBe(true);
+    expect(text(v)).toBe(withId.slice(0, heading));
+  });
 });

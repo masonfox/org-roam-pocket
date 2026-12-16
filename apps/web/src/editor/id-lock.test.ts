@@ -8,11 +8,19 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { findFileIdDrawer } from '@org-roam-pocket/org';
-import { REMOTE, fileIdLockRanges, fileIdLockRangesOf, idLock } from './id-lock';
+import {
+  REMOTE,
+  fileIdLockRanges,
+  fileIdLockRangesOf,
+  idLock,
+  idLockRanges,
+  pasteBelowDrawer,
+} from './id-lock';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
 
 const ID = ':ID:       cccccccc-0000-4000-8000-0000000001';
+const HID = ':ID:       cccccccc-0000-4000-8000-0000000002';
 const ALIASES = ':ROAM_ALIASES: "Sample alias"';
 const DRAWER = `:PROPERTIES:\n${ID}\n${ALIASES}\n:END:\n`;
 const DOC =
@@ -222,7 +230,9 @@ describe('ID lock', () => {
   it('shows ID locked label', () => {
     const v = makeView(DOC);
     const labels = v.contentDOM.querySelectorAll('.cm-org-id-lock-label');
-    expect(labels).toHaveLength(1);
+    // The file's ID and the heading's ID (decision 22).
+    expect(labels).toHaveLength(2);
+    expect((labels[1] as HTMLElement).closest('.cm-line')?.textContent).toBe(`${HID}ID locked`);
     const label = labels[0] as HTMLElement;
     expect(label.textContent).toBe('ID locked');
     expect(label.getAttribute('aria-label')).toBe('ID locked, read-only');
@@ -263,9 +273,9 @@ describe('ID lock', () => {
     );
     expect(fileIdLockRanges(text(v2)).map((l) => l.kind)).toEqual(['properties', 'id', 'end']);
 
-    // Select all then paste, with the drawer at the very top: the replacement starts
-    // inside the locked lines, so CodeMirror drops its text and only the deletion
-    // around the lock is kept (open item: the pasted text is lost).
+    // A plain replacement transaction that starts inside the locked lines still
+    // loses its text (CodeMirror drops it); a real paste goes below the drawer
+    // instead (decision 35, tests below).
     const v3 = makeView(DOC);
     paste(v3, 0, DOC.length, 'PASTED');
     expect(text(v3)).toBe(`:PROPERTIES:\n${ID}\n:END:\n`);
@@ -288,11 +298,136 @@ describe('ID lock', () => {
     expect(text(v).startsWith(`:PROPERTIES:\n${ID}\n:ROAM_REFS:`)).toBe(true);
   });
 
-  it('heading-level IDs are not locked', () => {
+  it('decision 22: heading-level IDs are locked too (value, Backspace, Enter)', () => {
     const v = makeView(DOC);
-    const headingId = DOC.indexOf('cccccccc-0000-4000-8000-0000000002');
-    type(v, headingId, 'x');
-    expect(text(v)).toBe(DOC.slice(0, headingId) + 'x' + DOC.slice(headingId));
+    const value = DOC.indexOf('cccccccc-0000-4000-8000-0000000002');
+    const lineEnd = DOC.indexOf('\n', value);
+    for (const pos of [value, value + 10, lineEnd, DOC.indexOf(HID)]) {
+      type(v, pos, 'x');
+      expect(text(v)).toBe(DOC);
+    }
+    at(v, value + 5, deleteCharBackward);
+    at(v, value + 5, insertNewlineAndIndent);
+    at(v, lineEnd, deleteCharBackward);
+    // Its :PROPERTIES: and :END: lines too.
+    const props = DOC.indexOf(':PROPERTIES:', DOC.indexOf('* Heading'));
+    type(v, props + 3, 'x');
+    type(v, DOC.lastIndexOf(':END:') + 2, 'x');
+    expect(text(v)).toBe(DOC);
+    expect(idLockRanges(DOC).map((l) => [l.kind, DOC.slice(l.from, l.to)])).toEqual([
+      ['properties', ':PROPERTIES:\n'],
+      ['id', `${ID}\n`],
+      ['end', ':END:\n'],
+      ['properties', ':PROPERTIES:\n'],
+      ['id', `${HID}\n`],
+      ['end', ':END:\n'],
+    ]);
+  });
+
+  it('decision 22: the heading stays a heading directly above its drawer', () => {
+    const heading = DOC.indexOf('* Heading');
+    const props = DOC.indexOf(':PROPERTIES:', heading);
+    // Allowed: the title, a deeper level, a tag; text after the drawer.
+    const allowed: [number, number, string][] = [
+      [heading + 2, heading + 9, 'Renamed'],
+      [heading, heading, '*'],
+      [props - 1, props - 1, ' :tag:'],
+      [DOC.indexOf('Heading body.'), DOC.indexOf('Heading body.'), 'More. '],
+    ];
+    for (const [from, to, insert] of allowed) {
+      const v = makeView(DOC);
+      v.dispatch({ changes: { from, to, insert } });
+      expect(text(v)).toBe(DOC.slice(0, from) + insert + DOC.slice(to));
+    }
+    // Refused: removing the stars, emptying the heading line, a line between the
+    // heading and its drawer (Enter at the end of the heading), joining them.
+    const refused: [number, number, string][] = [
+      [heading, heading + 2, ''],
+      [heading, props - 1, ''],
+      [props - 1, props - 1, '\n'],
+      [props - 1, props - 1, '\nBody text'],
+      [props - 1, props, ''],
+    ];
+    for (const [from, to, insert] of refused) {
+      const v = makeView(DOC);
+      v.dispatch({ changes: { from, to, insert } });
+      expect(text(v)).toBe(DOC);
+    }
+  });
+
+  it('decision 22: a planning line may sit between the heading and its drawer', () => {
+    const doc = `* TODO Task\nSCHEDULED: <2026-12-16 Wed>\n:PROPERTIES:\n${HID}\n:END:\nBody.\n`;
+    const v = makeView(doc);
+    expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(1);
+    const value = doc.indexOf('cccccccc');
+    type(v, value + 1, 'x');
+    expect(text(v)).toBe(doc);
+    // The planning date stays editable.
+    const date = doc.indexOf('2026-12-16');
+    v.dispatch({ changes: { from: date, to: date + 10, insert: '2026-12-17' } });
+    expect(text(v)).toBe(doc.replace('2026-12-16 Wed', '2026-12-17 Wed'));
+  });
+
+  it('decision 22 (option B): one change removing the heading line and its whole drawer is allowed', () => {
+    const heading = DOC.indexOf('* Heading');
+    const endLine = DOC.lastIndexOf(':END:');
+    // The heading line through the end of :END: (and on into the body).
+    for (const to of [endLine + ':END:'.length, endLine + ':END:\n'.length, DOC.length]) {
+      const v = makeView(DOC);
+      v.dispatch({ changes: { from: heading, to } });
+      expect(text(v)).toBe(DOC.slice(0, heading) + DOC.slice(to));
+    }
+    // From after the stars: the drawer is not released; `* ` with no title is
+    // still a heading (as for the indexer), so the drawer and its locked lines stay.
+    const props = DOC.indexOf(':PROPERTIES:', heading);
+    const v = makeView(DOC);
+    v.dispatch({ changes: { from: heading + 2, to: DOC.length } });
+    expect(text(v)).toBe(
+      `${DOC.slice(0, heading + 2)}\n${DOC.slice(props, endLine + ':END:\n'.length)}`,
+    );
+    // From the start of the line before the heading through the heading's
+    // title (not its drawer): the drawer would lose its heading: refused.
+    const u = makeView(DOC);
+    u.dispatch({ changes: { from: DOC.indexOf('Body line'), to: props - 1 } });
+    expect(text(u)).toBe(DOC);
+    // Only the drawer selected: the locked lines stay (with their heading).
+    const w = makeView(DOC);
+    w.dispatch({ changes: { from: props, to: endLine + ':END:\n'.length } });
+    expect(text(w)).toBe(DOC);
+    // Select all and delete: heading sections go, the file drawer stays.
+    const s = makeView(DOC);
+    selectAll(s);
+    deleteCharBackward(s);
+    expect(text(s)).toBe(`:PROPERTIES:\n${ID}\n:END:\n`);
+  });
+
+  it('decision 22: an empty heading :ID: locks nothing until it has a value; remote text bypasses', () => {
+    const empty = DOC.replace(HID, ':ID:');
+    const v = makeView(empty);
+    expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(1);
+    const idEnd = empty.lastIndexOf(':ID:') + 4;
+    type(v, idEnd, ' new-heading-id');
+    expect(text(v)).toBe(empty.slice(0, idEnd) + ' new-heading-id' + empty.slice(idEnd));
+    expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(2);
+    type(v, idEnd + 2, 'x');
+    expect(text(v)).toBe(empty.slice(0, idEnd) + ' new-heading-id' + empty.slice(idEnd));
+    // A heading with its ID drawer pasted in is fine (and then locked).
+    const w = makeView(DOC);
+    const body = DOC.indexOf('Heading body.');
+    const section = `* Pasted\n:PROPERTIES:\n:ID: pasted-id\n:END:\n`;
+    paste(w, body, body, section);
+    expect(text(w)).toBe(DOC.slice(0, body) + section + DOC.slice(body));
+    expect(idLockRanges(text(w)).filter((l) => l.kind === 'id')).toHaveLength(3);
+    // Server text folded in may change a heading ID.
+    const r = makeView(DOC);
+    const value = DOC.indexOf('cccccccc-0000-4000-8000-0000000002');
+    r.dispatch({
+      changes: { from: value, to: value + 8, insert: 'dddddddd' },
+      annotations: REMOTE.of(true),
+    });
+    expect(text(r)).toBe(
+      DOC.replace('cccccccc-0000-4000-8000-0000000002', 'dddddddd-0000-4000-8000-0000000002'),
+    );
   });
 
   it('edge insertions', () => {
@@ -346,8 +481,8 @@ describe('ID lock', () => {
     expect(text(v)).toBe(
       DOC.replace('cccccccc-0000-4000-8000-0000000001', 'dddddddd-0000-4000-8000-0000000001'),
     );
-    // The label follows the new text.
-    expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(1);
+    // The label follows the new text (file and heading ID).
+    expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(2);
   });
 
   it('file without ID locks nothing', () => {
@@ -370,12 +505,12 @@ describe('ID lock', () => {
   });
 
   it('locks the drawer of a lone-CR file and of a mixed file; other bytes stay exact', () => {
-    for (const doc of [
-      DOC.replace(/\n/gu, '\r'),
-      `:PROPERTIES:\r\n${ID}\r${ALIASES}\n:END:\r#+title: T\r\nBody.\rMore.\n`,
-    ]) {
+    for (const [doc, ids] of [
+      [DOC.replace(/\n/gu, '\r'), 2],
+      [`:PROPERTIES:\r\n${ID}\r${ALIASES}\n:END:\r#+title: T\r\nBody.\rMore.\n`, 1],
+    ] as const) {
       const v = makeView(doc);
-      expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(1);
+      expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(ids);
       const value = doc.indexOf('cccccccc');
       type(v, value + 3, 'x');
       type(v, value + ID.length - ':ID:       '.length, 'x'); // between the value and its \r
@@ -406,9 +541,71 @@ describe('ID lock', () => {
     type(v, value + 3, 'x');
     type(v, crlf.indexOf('\r\n', value), 'x'); // between the value and its \r
     expect(text(v)).toBe(crlf);
-    expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(1);
+    expect(v.contentDOM.querySelectorAll('.cm-org-id-lock-label')).toHaveLength(2);
+    // The heading's ID line keeps its \r too.
+    const hValue = crlf.indexOf('cccccccc-0000-4000-8000-0000000002');
+    type(v, crlf.indexOf('\r\n', hValue), 'x');
+    type(v, hValue + 2, 'x');
+    expect(text(v)).toBe(crlf);
     selectAll(v);
     deleteCharBackward(v);
     expect(text(v)).toBe(`:PROPERTIES:\r\n${ID}\r\n:END:\r\n`);
+  });
+});
+
+/** A paste as the browser delivers it: a `paste` event with clipboard text. */
+function nativePaste(v: EditorView, from: number, to: number, clip: string): void {
+  v.dispatch({ selection: { anchor: from, head: to } });
+  const e = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'clipboardData', {
+    value: { getData: (type: string) => (type === 'text/plain' ? clip : '') },
+  });
+  v.contentDOM.dispatchEvent(e);
+}
+
+describe('decision 35: select all then paste goes below the file drawer', () => {
+  it('select all then paste keeps the locked lines and puts the text below them', () => {
+    const v = makeView(DOC);
+    nativePaste(v, 0, DOC.length, 'Pasted line one.\nPasted line two.\n');
+    expect(text(v)).toBe(`:PROPERTIES:\n${ID}\n:END:\nPasted line one.\nPasted line two.\n`);
+    // The cursor is at the end of the pasted text.
+    expect(v.state.selection.main.head).toBe(text(v).length);
+  });
+
+  it('a drawer that ends the file gets a line break before the pasted text', () => {
+    const doc = `:PROPERTIES:\n${ID}\n:END:`;
+    const v = makeView(doc);
+    nativePaste(v, 0, doc.length, 'Text');
+    expect(text(v)).toBe(`${doc}\nText`);
+    // CRLF drawer: the break is the drawer's own.
+    const crlf = `:PROPERTIES:\r\n${ID}\r\n:END:`;
+    const w = makeView(crlf);
+    nativePaste(w, 0, crlf.length, 'Text');
+    expect(text(w)).toBe(`${crlf}\r\nText`);
+  });
+
+  it('with comment lines above the drawer and a CRLF file', () => {
+    const doc = `# A comment\r\n${DOC.replace(/\n/gu, '\r\n')}`;
+    const v = makeView(doc);
+    nativePaste(v, 0, doc.length, 'P');
+    expect(text(v)).toBe(`:PROPERTIES:\r\n${ID}\r\n:END:\r\nP`);
+  });
+
+  it('other pastes are the ordinary paste', () => {
+    // Inside the body: CodeMirror's own paste (not taken over).
+    const body = DOC.indexOf('Body line');
+    expect(pasteBelowDrawer(makeView(DOC).state, 'x')).toBeNull();
+    const v = makeView(DOC);
+    nativePaste(v, body, body + 4, 'Text');
+    expect(text(v)).toBe(DOC.slice(0, body) + 'Text' + DOC.slice(body + 4));
+    // A selection that ends inside the drawer (before :END:): unchanged rule.
+    const w = makeView(DOC);
+    w.dispatch({ selection: { anchor: 0, head: DOC.indexOf(':END:') } });
+    expect(pasteBelowDrawer(w.state, 'x')).toBeNull();
+    // No file drawer: ordinary paste.
+    const plain = '#+title: Plain\nBody.\n';
+    const p = makeView(plain);
+    p.dispatch({ selection: { anchor: 0, head: plain.length } });
+    expect(pasteBelowDrawer(p.state, 'x')).toBeNull();
   });
 });

@@ -292,7 +292,11 @@ export interface FileIdDrawer {
  * lines without line terminators.
  */
 export function findFileIdDrawer(lines: readonly string[]): FileIdDrawer | null {
-  const start = fileDrawerStart(lines);
+  return idDrawerAt(lines, fileDrawerStart(lines));
+}
+
+/** The property drawer opening at line `start`, when it gives a non-empty `:ID:`; otherwise null. */
+function idDrawerAt(lines: readonly string[], start: number): FileIdDrawer | null {
   const top = readDrawer(lines, start);
   if (top.props === null || pyStrip(top.props.get('ID') ?? '') === '') return null;
   const idLines: number[] = [];
@@ -301,6 +305,34 @@ export function findFileIdDrawer(lines: readonly string[]): FileIdDrawer | null 
     if (key === 'ID' || key === 'ID+') idLines.push(k);
   }
   return { start, end: top.end - 1, idLines };
+}
+
+/** A heading's property drawer that gives it a non-empty `:ID:`, as line indices. */
+export interface HeadingIdDrawer extends FileIdDrawer {
+  /** The heading line. */
+  heading: number;
+}
+
+/**
+ * Every heading's property drawer with a non-empty `:ID:`, exactly as
+ * `indexFile` reads heading drawers: the drawer starts on the line after the
+ * heading, or after its planning line (`SCHEDULED:` / `DEADLINE:` /
+ * `CLOSED:`), and every line up to `:END:` is a property line. (A heading
+ * line is never inside a block for the indexer: a block must close before the
+ * next heading.) `lines` are the file's lines without line terminators.
+ */
+export function findHeadingIdDrawers(lines: readonly string[]): HeadingIdDrawer[] {
+  const out: HeadingIdDrawer[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!isHeadingLine(lines[i] as string)) continue;
+    let j = i + 1;
+    if (j < lines.length && PLANNING_RE.test(lines[j] as string)) j++;
+    const drawer = idDrawerAt(lines, j);
+    if (!drawer) continue;
+    out.push({ heading: i, ...drawer });
+    i = drawer.end;
+  }
+  return out;
 }
 
 /** A block, drawer or dynamic block with a valid closer: its name and the closer's line index. */
