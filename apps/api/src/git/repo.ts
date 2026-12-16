@@ -44,6 +44,40 @@ export type FailureCause =
 export const WORKTREE_BLOCKED =
   'The notes checkout on the server has changes that are in no commit. Nothing was changed. The server needs attention.';
 
+/**
+ * The same refusal when a git operation (a rebase, merge, cherry-pick or
+ * revert, or unmerged index entries) was interrupted in the checkout: the
+ * server never finishes or aborts one itself (review round 9).
+ */
+export const WORKTREE_INTERRUPTED =
+  "A git operation in the notes checkout on the server was interrupted. Nothing was changed. Someone must finish or abort it by hand in the server's clone.";
+
+/**
+ * Why the checkout is blocked: an interrupted git operation, or changes in
+ * no commit (review rounds 7 to 9).
+ */
+export type BlockReason = 'interrupted' | 'changes';
+
+/** The sentence for a blocked sync, per reason (never a path). */
+export const BLOCK_MESSAGES: Readonly<Record<BlockReason, string>> = {
+  interrupted: WORKTREE_INTERRUPTED,
+  changes: WORKTREE_BLOCKED,
+};
+
+/**
+ * Files in .git whose presence means a git operation is in progress. Each is
+ * checked on its own and any one blocks; none is ever finished or aborted
+ * by the server (review round 9).
+ */
+const OPERATION_MARKERS = [
+  'rebase-merge',
+  'rebase-apply',
+  'MERGE_HEAD',
+  'CHERRY_PICK_HEAD',
+  'REVERT_HEAD',
+  'sequencer',
+] as const;
+
 /** One plain sentence per cause, safe to show and log (never raw git output). */
 export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
   rejected: 'The repository rejected the push.',
@@ -314,10 +348,17 @@ export class RestartingError extends Error {
   }
 }
 
-/** The checkout holds changes no commit has: writes are refused (review round 7). */
+/**
+ * The checkout holds changes no commit has, or an interrupted git operation:
+ * writes are refused (review rounds 7 and 9).
+ */
 export class WorktreeBlockedError extends Error {
-  constructor() {
-    super('the notes checkout has changes in no commit');
+  constructor(readonly reason: BlockReason = 'changes') {
+    super(
+      reason === 'interrupted'
+        ? 'a git operation was interrupted in the notes checkout'
+        : 'the notes checkout has changes in no commit',
+    );
     this.name = 'WorktreeBlockedError';
   }
 }
@@ -416,8 +457,11 @@ export class NotesRepo {
   lastError: SyncError | null = null;
   /** A confirmed create could not be fast-forwarded: no more git runs (review round 7). */
   private stopped = false;
-  /** The last work-tree check found changes no commit has (review round 7). */
-  private blocked = false;
+  /**
+   * The last work-tree check found changes no commit has, or an interrupted
+   * git operation (review rounds 7 and 9); null when the checkout matched HEAD.
+   */
+  private blockedBy: BlockReason | null = null;
   /** A pull (or the first clone) succeeded since this repo was made (review round 8). */
   private pulledOnce = false;
 
@@ -460,7 +504,12 @@ export class NotesRepo {
 
   /** True when the last work-tree check kept changes no commit has (writes refused). */
   get worktreeBlocked(): boolean {
-    return this.blocked;
+    return this.blockedBy !== null;
+  }
+
+  /** Why the checkout is blocked, or null (review round 9). */
+  get blockReason(): BlockReason | null {
+    return this.blockedBy;
   }
 
   /** The git queue, refusing every task that starts after the repo stopped. */
@@ -525,8 +574,8 @@ export class NotesRepo {
   /**
    * Clones the remote into `dir` when it is not a clone yet (first start).
    * On later starts, settles what a crash left (settleWorktreeHeld: an
-   * interrupted rebase is aborted only once nothing in no commit is at
-   * stake). Safe to call on every start.
+   * interrupted git operation is never aborted, it blocks). Safe to call on
+   * every start.
    */
   ensureClone(): Promise<void> {
     return this.run(async () => {
@@ -705,7 +754,7 @@ export class NotesRepo {
     opts: CommitTrailers & { also?: CreateAlso },
   ): Promise<CreateResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
-    if (this.blocked) throw new WorktreeBlockedError();
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
     const also = opts.also;
     // Everything up to the push is preparation: an error there means nothing
     // was sent, answered as such (open item 25). Only that is wrapped.
@@ -980,55 +1029,49 @@ export class NotesRepo {
 
   /**
    * Checks the checkout against HEAD before anything is pulled onto it or
-   * indexed (review rounds 7 and 8). The server never leaves changes behind
+   * indexed (review rounds 7 to 9). The server never leaves changes behind
    * on purpose, so any are from an interrupted git operation. Decide first,
    * then act:
    *
-   *   1. A checked inventory: the operation in progress (a rebase, or a
-   *      merge, cherry-pick or revert), every index entry (`ls-files
-   *      --stage`, unmerged ones included) and every changed or untracked
-   *      path (`status`) with the bytes of its staged blob and its file.
-   *   2. Only when every inventoried path's staged blob and file are each
+   *   1. A checked inventory: every git operation marker (a rebase, merge,
+   *      cherry-pick or revert in progress, each checked on its own), every
+   *      index entry (`ls-files --stage`, unmerged ones included) and every
+   *      changed or untracked path (`status`) with the bytes of its staged
+   *      blob and its file.
+   *   2. Any operation marker or unmerged entry blocks ('interrupted'): the
+   *      server never finishes or aborts a git operation (review round 9);
+   *      a person does, by hand, in the server's clone.
+   *   3. Only when every inventoried path's staged blob and file are each
    *      absent or byte for byte that path in HEAD or `origin/<branch>`
-   *      (no filters) may anything be touched. An interrupted rebase is
-   *      aborted only then; what the abort leaves is inventoried and checked
-   *      again, and any path new to it blocks.
-   *   3. Each inventoried path is checked again right before it is put back
+   *      (no filters) may anything be touched.
+   *   4. Each inventoried path is checked again right before it is put back
    *      to HEAD (`restore`) or, untracked, removed: changed bytes block.
-   *   4. A final inventory must be clean: any path that appeared meanwhile
+   *   5. A final inventory must be clean: any path that appeared meanwhile
    *      (an ignore rule the restore put back, a file written by another
    *      process) blocks and is kept.
    *
-   * Anything else, a merge in progress, unmerged entries and any git error
-   * included, blocks: nothing more is touched, writes are refused
-   * (`worktreeBlocked`) and /healthz answers 503. True when the checkout
-   * matches HEAD. Runs on the queue; never throws.
+   * Anything else, any git error included, blocks ('changes'): nothing more
+   * is touched, writes are refused (`worktreeBlocked`) and /healthz answers
+   * 503. True when the checkout matches HEAD. Runs on the queue; never throws.
    */
   async settleWorktreeHeld(): Promise<boolean> {
     try {
-      this.blocked = !(await this.settle());
+      const found = await this.settle();
+      this.blockedBy = found === 'clean' ? null : found;
     } catch {
-      this.blocked = true;
+      this.blockedBy = 'changes';
     }
-    return !this.blocked;
+    return this.blockedBy === null;
   }
 
-  private async settle(): Promise<boolean> {
-    let seen = await this.inventory();
-    if (seen.operation === 'other') return false;
-    if (!(await this.allCommitted(seen.entries))) return false;
-    if (seen.operation === 'rebase') {
-      await this.gitOk(['rebase', '--abort']);
-      const after = await this.inventory();
-      if (after.operation !== 'none') return false;
-      for (const path of after.entries.keys()) if (!seen.entries.has(path)) return false;
-      if (!(await this.allCommitted(after.entries))) return false;
-      seen = after;
-    }
+  private async settle(): Promise<'clean' | BlockReason> {
+    const seen = await this.inventory();
+    if (seen.interrupted) return 'interrupted';
+    if (!(await this.allCommitted(seen.entries))) return 'changes';
     const inHead = await this.pathsIn('HEAD', [...seen.entries.keys()]);
     for (const [path, then] of seen.entries) {
       const now = await this.entryOf(path, await this.stagedOf(path));
-      if (now.staged !== then.staged || now.work !== then.work) return false;
+      if (now.staged !== then.staged || now.work !== then.work) return 'changes';
       if (then.staged !== null || inHead.has(path)) {
         await this.gitOk(['restore', '--source=HEAD', '--staged', '--worktree', '--', path]);
       } else if (then.work !== null) {
@@ -1036,25 +1079,24 @@ export class NotesRepo {
       }
     }
     const last = await this.inventory();
-    return last.operation === 'none' && last.entries.size === 0;
+    if (last.interrupted) return 'interrupted';
+    return last.entries.size === 0 ? 'clean' : 'changes';
   }
 
   /**
    * What the checkout holds beyond HEAD (step 1 of settleWorktreeHeld):
-   * the operation in progress and, for each path `status` reports changed
-   * or untracked (not ignored) and each unmerged index entry, its staged
-   * blob and the hash of its file's raw bytes. Every git error throws.
+   * whether a git operation is in progress (any marker in OPERATION_MARKERS,
+   * each checked, or an unmerged index entry) and, for each path `status`
+   * reports changed or untracked (not ignored) and each unmerged index
+   * entry, its staged blob and the hash of its file's raw bytes. Every git
+   * error throws.
    */
   private async inventory(): Promise<{
-    operation: 'none' | 'rebase' | 'other';
+    interrupted: boolean;
     entries: Map<string, WorktreeEntry>;
   }> {
     const gitDir = join(this.dir, '.git');
-    const operation = ['rebase-merge', 'rebase-apply'].some((d) => existsSync(join(gitDir, d)))
-      ? 'rebase'
-      : ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some((f) => existsSync(join(gitDir, f)))
-        ? 'other'
-        : 'none';
+    const markers = OPERATION_MARKERS.filter((m) => existsSync(join(gitDir, m)));
     const staged = await this.stagedEntries([]);
     const status = await this.gitOk([
       'status',
@@ -1069,12 +1111,17 @@ export class NotesRepo {
         .filter((e) => e.length > 3)
         .map((e) => e.slice(3)),
     );
-    for (const [path, blob] of staged) if (blob === 'unmerged') paths.add(path);
+    let unmerged = false;
+    for (const [path, blob] of staged) {
+      if (blob !== 'unmerged') continue;
+      unmerged = true;
+      paths.add(path);
+    }
     const entries = new Map<string, WorktreeEntry>();
     for (const path of [...paths].sort()) {
       entries.set(path, await this.entryOf(path, staged.get(path) ?? null));
     }
-    return { operation, entries };
+    return { interrupted: markers.length > 0 || unmerged, entries };
   }
 
   /**
@@ -1446,7 +1493,8 @@ export class NotesRepo {
     // After the fetch, so a file an interrupted fast-forward left is compared
     // with the latest remote too; nothing is pulled onto a blocked checkout.
     if (!(await this.settleWorktreeHeld())) {
-      return { status: 'not-synced', rev: before, cause: 'unknown', message: WORKTREE_BLOCKED };
+      const message = BLOCK_MESSAGES[this.blockedBy ?? 'changes'];
+      return { status: 'not-synced', rev: before, cause: 'unknown', message };
     }
     if (fetchError) {
       return {
@@ -1552,7 +1600,7 @@ export class NotesRepo {
 
   private async saveLocked(path: string, text: string, opts: SaveOptions): Promise<SaveResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
-    if (this.blocked) throw new WorktreeBlockedError();
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
     // Reject a bad baseRev before fetching, so a 400 leaves the clone untouched.
     if (opts.baseRev !== undefined) {
       if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(opts.baseRev)) {

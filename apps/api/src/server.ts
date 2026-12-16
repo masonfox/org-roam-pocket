@@ -24,9 +24,12 @@
  * flushed: the container exits non-zero and its restart policy starts it
  * again, whose startup pull (startup()) takes the create.
  *
- * A checkout with changes no commit has (an interrupted git operation, kept
- * byte for byte) is never indexed: /healthz 503, saves, creates and syncs
- * refused (503 { error: 'blocked' }; a sync 502 not-synced) until a person fixes it.
+ * A checkout with changes no commit has, or with a git operation in progress
+ * (a rebase, merge, cherry-pick or revert, or unmerged entries: never
+ * aborted by the server, review round 9), is kept byte for byte and never
+ * indexed: /healthz 503, saves, creates and syncs refused (503 { error:
+ * 'blocked', message }; a sync 502 not-synced) until a person fixes it. The
+ * message says which of the two it is (blockedMessage).
  *
  * GET /api/search (task 5.2) searches note text with SQLite FTS5 (search/store.ts),
  * rebuilt with the index from the same file texts, so its `rev` equals `/api/index` rev.
@@ -98,6 +101,7 @@ import {
   RestartingError,
   SaveError,
   WorktreeBlockedError,
+  type BlockReason,
   type CreateAlso,
   type CreateResult,
 } from './git/repo';
@@ -195,7 +199,9 @@ async function cloneReadable(repo: NotesRepo): Promise<boolean> {
 export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false): Promise<void> {
   return repo.exclusive(async () => {
     try {
-      if (!(await repo.settleWorktreeHeld())) throw new WorktreeBlockedError();
+      if (!(await repo.settleWorktreeHeld())) {
+        throw new WorktreeBlockedError(repo.blockReason ?? 'changes');
+      }
       const head = await repo.head(); // unqueued read: we already hold the queue
       if (force || index.stale || head !== index.rev) {
         const t0 = performance.now();
@@ -233,9 +239,11 @@ export async function startup(
     await refreshIndex(repo, index, true);
   } catch (err) {
     log(
-      err instanceof WorktreeBlockedError
-        ? 'index not built: the notes checkout has changes in no commit (kept as they are)'
-        : 'index build failed: the notes checkout is not readable',
+      !(err instanceof WorktreeBlockedError)
+        ? 'index build failed: the notes checkout is not readable'
+        : err.reason === 'interrupted'
+          ? "index not built: a git operation was interrupted in the notes checkout; someone must finish or abort it by hand in the server's clone (kept as it is)"
+          : 'index not built: the notes checkout has changes in no commit (kept as they are)',
     );
   }
 }
@@ -304,6 +312,18 @@ export const RESTARTING = 'The server is restarting. Try again in a moment.';
 export const WRITE_BLOCKED =
   'The notes checkout on the server has changes that are in no commit. Nothing was saved or created.';
 
+/** A save or create refused while a git operation in the checkout is interrupted (review round 9). */
+export const WRITE_INTERRUPTED =
+  "A git operation in the notes checkout on the server was interrupted. Nothing was saved or created. Someone must finish or abort it by hand in the server's clone.";
+
+/** The 503 body of a refused save or create, per block reason (never a path). */
+function blockedBody(reason: BlockReason | null): { error: 'blocked'; message: string } {
+  return {
+    error: 'blocked',
+    message: reason === 'interrupted' ? WRITE_INTERRUPTED : WRITE_BLOCKED,
+  };
+}
+
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
 
@@ -350,9 +370,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         .send({ ok: false, error: 'notes clone not readable', writes: writesInfo });
     }
     if (repo.worktreeBlocked) {
-      return reply
-        .code(503)
-        .send({ ok: false, error: 'notes checkout has changes in no commit', writes: writesInfo });
+      const error =
+        repo.blockReason === 'interrupted'
+          ? 'a git operation was interrupted in the notes checkout'
+          : 'notes checkout has changes in no commit';
+      return reply.code(503).send({ ok: false, error, writes: writesInfo });
     }
     if (index.rev === null) {
       // The startup index build failed: the app would serve an empty index.
@@ -420,7 +442,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       }
       // Before any lookup: a blocked checkout is never indexed, so every ID would read as unknown.
       if (repo.worktreeBlocked) {
-        return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
+        return reply.code(503).send(blockedBody(repo.blockReason));
       }
       const node = index.node(req.params.id);
       if (!node) return reply.code(404).send({ error: 'not found' });
@@ -437,7 +459,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           return reply.code(400).send({ error: err.message });
         }
         if (err instanceof WorktreeBlockedError) {
-          return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
+          return reply.code(503).send(blockedBody(err.reason));
         }
         throw err;
       }
@@ -452,7 +474,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         return reply.code(403).send({ error: 'writes disabled', message: writes.message });
       }
       if (repo.worktreeBlocked) {
-        return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
+        return reply.code(503).send(blockedBody(repo.blockReason));
       }
       const { kind, title: typed, now: nowText, device, roam } = req.body;
       if (!isTemplateKind(kind)) return reply.code(400).send({ error: 'unknown template' });
@@ -533,7 +555,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           return reply.code(400).send({ error: err.message });
         }
         if (err instanceof WorktreeBlockedError) {
-          return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
+          return reply.code(503).send(blockedBody(err.reason));
         }
         if (err instanceof CreateNotSentError) {
           req.log.error({ err: logSafe(err.cause) }, 'create failed before sending');
@@ -573,7 +595,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return reply.code(503).send({ error: 'restarting', message: RESTARTING });
     }
     if (err instanceof WorktreeBlockedError) {
-      return reply.code(503).send({ error: 'blocked', message: WRITE_BLOCKED });
+      return reply.code(503).send(blockedBody(err.reason));
     }
     req.log.error({ err: { name: (err as Error).name } }, 'request failed');
     return reply.code(err.statusCode && err.statusCode < 500 ? err.statusCode : 500).send({

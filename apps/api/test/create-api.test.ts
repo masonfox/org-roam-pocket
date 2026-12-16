@@ -20,10 +20,15 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WriteAccess } from '../src/config';
 import type { GitResult } from '../src/git/exec';
-import { MemoryConflictSink, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
+import {
+  MemoryConflictSink,
+  NotesRepo,
+  WORKTREE_INTERRUPTED,
+  type NotesRepoOptions,
+} from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { FtsStore } from '../src/search/store';
-import { buildApp, refreshIndex, startup, WRITE_BLOCKED } from '../src/server';
+import { buildApp, refreshIndex, startup, WRITE_BLOCKED, WRITE_INTERRUPTED } from '../src/server';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -2024,11 +2029,17 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     const status = () => git(r.appDir, ['status', '--porcelain', '--untracked-files=all']);
     const health = async () => (await app.inject({ method: 'GET', url: '/healthz' })).json();
 
+    const INTERRUPTED_LOG =
+      "index not built: a git operation was interrupted in the notes checkout; someone must finish or abort it by hand in the server's clone (kept as it is)";
+
     /** Blocked: nothing indexed, /healthz 503, saves and creates refused. */
-    async function expectBlocked(log: string[]) {
+    async function expectBlocked(log: string[], reason: 'changes' | 'interrupted' = 'changes') {
       expect(repo.worktreeBlocked).toBe(true);
+      expect(repo.blockReason).toBe(reason);
       expect(log).toContain(
-        'index not built: the notes checkout has changes in no commit (kept as they are)',
+        reason === 'interrupted'
+          ? INTERRUPTED_LOG
+          : 'index not built: the notes checkout has changes in no commit (kept as they are)',
       );
       // No path or note text in what is logged.
       expect(log.join('\n')).not.toMatch(/permanent|\.org|Sample|draft/iu);
@@ -2037,8 +2048,103 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(h.statusCode).toBe(503);
       const created = await create({ kind: 'note', title: 'Seed Tray' });
       expect(created.statusCode).toBe(503);
-      expect(created.json()).toMatchObject({ error: 'blocked' });
+      expect(created.json()).toEqual({
+        error: 'blocked',
+        message: reason === 'interrupted' ? WRITE_INTERRUPTED : WRITE_BLOCKED,
+      });
     }
+
+    const MARKERS = [
+      'rebase-merge',
+      'rebase-apply',
+      'MERGE_HEAD',
+      'CHERRY_PICK_HEAD',
+      'REVERT_HEAD',
+    ];
+    /** Everything an interrupted git operation keeps: markers, index stages, files, HEAD. */
+    async function operationState() {
+      const gitDir = join(r.appDir, '.git');
+      return {
+        markers: MARKERS.filter((m) => existsSync(join(gitDir, m))).map((m) =>
+          m.startsWith('rebase') ? m : `${m} ${readFileSync(join(gitDir, m), 'utf8')}`,
+        ),
+        stage: await git(r.appDir, ['ls-files', '--stage']),
+        status: await status(),
+        head: await git(r.appDir, ['rev-parse', 'HEAD']),
+        idea: readFileSync(join(r.appDir, 'permanent', 'sample_idea.org')),
+      };
+    }
+
+    /** Restart on an interrupted operation: blocked, then an explicit sync too; nothing touched. */
+    async function expectOperationKept() {
+      const before = await operationState();
+      expect(before.markers.length + (before.stage.match(/ [123]\t/u) ? 1 : 0)).toBeGreaterThan(0);
+      const log = await restart();
+      await expectBlocked(log, 'interrupted');
+      expect(log.join('\n')).not.toMatch(/permanent|\.org|Sample|abort --|rebase --/iu);
+      const h = await app.inject({ method: 'GET', url: '/healthz' });
+      expect(h.json()).toMatchObject({
+        error: 'a git operation was interrupted in the notes checkout',
+      });
+      const sync = await app.inject({ method: 'POST', url: '/api/sync' });
+      expect(sync.statusCode).toBe(502);
+      expect(sync.json()).toMatchObject({ status: 'not-synced', message: WORKTREE_INTERRUPTED });
+      expect(await operationState()).toEqual(before);
+    }
+
+    /** A remote commit to sample_idea.org and a local one the remote lacks (fetched, not pulled). */
+    async function divergedIdea() {
+      await start();
+      const idea = 'permanent/sample_idea.org';
+      const ideaFile = join(r.appDir, ...idea.split('/'));
+      const text = readFileSync(ideaFile, 'utf8');
+      writeFileSync(ideaFile, `${text}A local line.\n`);
+      await git(r.appDir, ['commit', '--quiet', '-am', 'local'], APP_AUTHOR);
+      const local = await git(r.appDir, ['rev-parse', 'HEAD']);
+      await r.emacs.commit(idea, `${text}A remote line.\n`);
+      await git(r.appDir, ['fetch', '--quiet', 'origin']);
+      return { idea, ideaFile, text, local };
+    }
+
+    it('a merge in progress with a clean tree (MERGE_HEAD alone): blocked, markers and stages kept (review round 9)', async () => {
+      const { local } = await divergedIdea();
+      await git(r.appDir, ['checkout', '--quiet', '-B', BRANCH, `origin/${BRANCH}`]);
+      // A merge that changes only ancestry: the tree stays HEAD's.
+      await git(r.appDir, ['merge', '--no-commit', '--no-ff', '-s', 'ours', local]);
+      expect(existsSync(join(r.appDir, '.git', 'MERGE_HEAD'))).toBe(true);
+      expect(await status()).toBe('');
+      await expectOperationKept();
+    });
+
+    it('unmerged stages whose file bytes equal HEAD, no marker: blocked, the stages kept (review round 9)', async () => {
+      const { idea, ideaFile } = await divergedIdea();
+      const headBytes = readFileSync(ideaFile);
+      await expect(git(r.appDir, ['merge', `origin/${BRANCH}`])).rejects.toThrow();
+      // Only the conflict stages are left: no marker, and the file is HEAD's bytes.
+      for (const f of ['MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE']) {
+        rmSync(join(r.appDir, '.git', f), { force: true });
+      }
+      writeFileSync(ideaFile, headBytes);
+      expect(await git(r.appDir, ['ls-files', '--stage', '--', idea])).toMatch(
+        / 1\t.* 2\t.* 3\t/su,
+      );
+      await expectOperationKept();
+    });
+
+    it('a rebase directory alongside MERGE_HEAD, tree clean: blocked, never aborted (review round 9)', async () => {
+      const { local } = await divergedIdea();
+      await git(r.appDir, ['checkout', '--quiet', '-B', BRANCH, 'HEAD~1']);
+      await git(r.appDir, ['commit', '--quiet', '--allow-empty', '-m', 'local'], APP_AUTHOR);
+      // A rebase stopped by a failing --exec step: the tree is clean.
+      await expect(
+        git(r.appDir, ['rebase', '--exec', 'exit 1', `origin/${BRANCH}`]),
+      ).rejects.toThrow();
+      expect(existsSync(join(r.appDir, '.git', 'rebase-merge'))).toBe(true);
+      await git(r.appDir, ['merge', '--no-commit', '--no-ff', '-s', 'ours', local]);
+      expect(existsSync(join(r.appDir, '.git', 'MERGE_HEAD'))).toBe(true);
+      expect(await status()).toBe('');
+      await expectOperationKept();
+    });
 
     /** A clone whose work tree holds a commit's files with HEAD one behind (all in a commit). */
     async function recoverableMixedTree() {
@@ -2103,7 +2209,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       const resolution = `${text}A resolution in no commit.\n`;
       writeFileSync(ideaFile, resolution);
       const log = await restart();
-      await expectBlocked(log);
+      await expectBlocked(log, 'interrupted');
       expect(existsSync(join(r.appDir, '.git', 'rebase-merge'))).toBe(true);
       expect(readFileSync(ideaFile, 'utf8')).toBe(resolution);
     });
