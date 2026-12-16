@@ -156,7 +156,7 @@ record, before the refactor split the chunks: `main` 75.99 kB, `EditorScreen` 34
 
 Review kit: `npm run dev` (review mode) creates notes in its temporary remote through the exact
 `POST /api/notes` route; `npm run dev:fixtures` refuses creation as it refuses saves. The checklist
-is section 4d of `docs/review-batches-4-6.md`, questions 65 to 90.
+is section 4d of `docs/review-batches-4-6.md`, questions 65 to 91.
 
 ## Human check still open (task 8.1)
 
@@ -268,7 +268,64 @@ Multi-review round 3 (`.multi-review/r3/`), four clusters and a test gap, one co
 - **O** Every refusal's `otherConflictIds` (409 exists and source-changed, 502, 503, 504) is
   tested from the response body through `readCreateResponse` to the Conflict status.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 90)
+## Review round 4 fixes (2026-12-16)
+
+Multi-review round 4 (`.multi-review/r4/`): all five lenses on how an ambiguous create push is
+classified. Fixed with one principle rather than case by case, one commit per cluster:
+
+**A create answers "nothing written" only when it is proven the attempted commit never reached
+the remote**: a failure before anything was sent, or a refusal of the branch that git reports in
+its `--porcelain` ref status (`!`), never by reading diagnostic text. Every other push failure
+answers **uncertain** unless the attempted commit is verified present on the remote, which
+answers **created**.
+
+- **P** The principle. The push is classified by the porcelain ref line for `refs/heads/<branch>`
+  on stdout only (remote hook output is stderr): exit 0 accepted; `!` refused, retried when the
+  remote moved (`[rejected]`) or the ref was locked, else 502; anything else ambiguous. After an
+  ambiguous push: fetch, then `merge-base --is-ancestor` on the fetched ref before any local
+  integration (0 present, 1 absent, anything else or a throw unknown); present is 201, absent and
+  unknown 504 (the remote may still be taking it). A local merge failure can no longer change a
+  confirmed answer. Every error before the push is sent becomes `CreateNotSentError`, answered
+  500 `not-created`; nothing after the push throws.
+- **Q** A confirmed create the clone could not fast-forward to (a held index.lock) is served at
+  once: its files are laid over the work tree in the index, labeled with its commit, so the note
+  (and a rewritten source) open in Edit straight away; `refreshIndex` never moves the index back
+  to an ancestor; an index refresh error after a create is logged, never the answer.
+- **R** `git check-ignore` on the new path before building the commit (the temporary index
+  bypasses `.gitignore`): ignored is 409 `ignored` ("The notes repository ignores this file name
+  (<path>). Nothing was created."); an error fails closed (500 not-created).
+- **S** The client says "nothing was created" only for a 4xx or the API's no-write envelopes (502
+  `unreachable`, 503 `busy`, 500 `not-created`); a 2xx it cannot read as created (a body cut
+  off), a 504 and any other 5xx are uncertain.
+- **T** Interruption tests: a roam create paused at the push leaves the branch, index, work tree
+  and source untouched; killed there and restarted (a fresh repo object), sync and save publish
+  nothing of it; a temporary index that cannot be removed is never the real index, and startup
+  now removes leftovers.
+
+Every exit of a create and its answer:
+
+| Exit | Answer |
+| --- | --- |
+| Invalid kind, title or time; bad or unknown base commit | 400, nothing written |
+| Writes disabled | 403, nothing written |
+| Unknown source note | 404, nothing written |
+| First fetch fails (any attempt) | 502 `unreachable`, nothing written |
+| The file name exists (ignoring case) after the pull | 409 `exists`, nothing written |
+| Source link moved, overlapping source edit, source conflict pulled | 409 `source-changed`, nothing written |
+| The repository ignores the file name | 409 `ignored`, nothing written |
+| Any other error before the push is sent (pull, building the commit, check-ignore error, guard) | 500 `not-created`, nothing written |
+| Push exit 0 | 201 `created` |
+| Push: porcelain `!` `[rejected]` or a ref lock, retries left | the whole create runs again |
+| The same after the first push and 3 retries | 503 `busy`, nothing written |
+| Push: porcelain `!`, any other refusal (a hook declined) | 502 `unreachable` (cause rejected), nothing written |
+| Push: anything else (time limit, lost connection, other exit, throw); the remote has the commit | 201 `created` |
+| The same; the remote lacks it, or the check fails or throws | 504 `uncertain` |
+| Created, but the clone cannot fast-forward | 201 `created`, served from the create's files |
+| Index refresh fails after any answer | the answer stands (logged) |
+| Client: 2xx not readable as created, 504, other 5xx | uncertain sentence |
+| Client: no answer at all (fetch rejects) | offline sentence (open item 25) |
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 91)
 
 1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
    by the client; the server does not convert. (A device in another zone writes its local time.)
@@ -342,14 +399,20 @@ Multi-review round 3 (`.multi-review/r3/`), four clusters and a test gap, one co
     Saving, then Saved only if Saved was showing before; a Conflict, Not synced or queued count
     showing before (or an editor's own Saving) comes back after the create, since it is still
     true and more urgent, and the new note's editor opening does not cover it (round 3, item 21).
-25. **A create whose outcome cannot be confirmed** (for Mason). When a push fails without a clear
-    refusal (a time limit, a lost answer, git failing mid-push), the server checks the remote; if
-    that check cannot run either, the answer is 504 and the user sees "Could not confirm whether
-    the note was created. If it was, it appears after the next sync." The note may or may not
-    exist; the app never says "Nothing was created" here and never keeps the create locally. The
-    client reads any 504 (a proxy's time limit too) this way. Not covered: a request whose answer
-    never reaches the browser at all still reads as offline ("Creating notes needs a connection"),
-    as before.
+25. **A create whose outcome cannot be confirmed** (for Mason). Since round 4 the rule is: the
+    app says "Nothing was created" only when that is proven (a failure before anything was sent,
+    or a refusal git reports for the branch). Any other push failure (a time limit, a lost
+    connection, an unexpected exit, git failing to run, a push URL or key problem that git does not
+    report as a refusal) is checked on the remote: if the remote has the note, it counts as
+    created; otherwise, or if the check fails, the answer is 504 and the user sees "Could not
+    confirm whether the note was created. If it was, it appears after the next sync." A negative
+    check is not proof (the remote may still be taking the push). The client also shows this
+    sentence for any answer it cannot read as created or as a no-write answer (a body cut off, a
+    proxy's 5xx). The note may or may not exist; the app never keeps the create locally. Not
+    covered: a request whose answer never reaches the browser at all still reads as offline
+    ("Creating notes needs a connection"), as before.
+27. **A file name the repository ignores** (`.gitignore`) is refused: "The notes repository ignores
+    this file name (<path>). Nothing was created." (409).
 26. **One create at a time** across the app. While a create runs (also from a dismissed sheet), any
     other create is refused before sending with "Another note is still being created. Nothing was
     sent. Try again when it is done."; the buttons themselves are not disabled.
@@ -360,4 +423,5 @@ Multi-review round 3 (`.multi-review/r3/`), four clusters and a test gap, one co
 | --- | --- | --- | --- |
 | 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 2, cluster H: a create is never left unpushed; every push rejected drops the create and answers busy (consistent with open item 10). Recorded as open item 23 for Mason. |
+| 2026-12-16 | Coordinator | Decided (technical) | Review round 4: one principle for a create's outcome: "nothing written" only when proven (pre-send failure or a porcelain `!` refusal); otherwise created if verified present, else uncertain (open item 25 widened). |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 3: the create commit stays off the branch until the push is confirmed (K); a lost push answer is checked, and an unverifiable one answers "not sure" (L, open item 25 for Mason); creates are serialized at shell scope (M, open item 26). |

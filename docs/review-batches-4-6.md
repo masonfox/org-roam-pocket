@@ -369,10 +369,18 @@ with 0 mismatches. The slug table checked against `org-roam-node-slug` is
       edits are never joined…" in `apps/api/test/create-api.test.ts`; question 73).
 - [ ] **Remote down** (tests only: "an unreachable remote creates nothing (502)…" in
       `apps/api/test/create-api.test.ts`): unlike a save, nothing is created (question 74).
-- [ ] **Not sure it was created** (tests only: "a push whose answer was lost (review L)" in
+- [ ] **Not sure it was created** (test: "a push whose answer was lost (review L)" in
       `apps/api/test/create-api.test.ts`): a push that timed out after the remote took it answers
-      created; if the remote cannot be checked either, "Could not confirm whether the note was
-      created. If it was, it appears after the next sync." (question 89).
+      created; if the remote does not show it (or cannot be checked), "Could not confirm whether
+      the note was created. If it was, it appears after the next sync." (question 89). By hand,
+      in `<temp root>/app` run
+      `git remote set-url --push origin /nowhere`
+      and create a note: that sentence, not "Nothing was created". Then run
+      `git config --unset remote.origin.pushurl`
+      and sync: nothing appears.
+- [ ] **Ignored file name** (question 91): in the "Emacs" clone add `permanent/sample_hidden.org`
+      to `.gitignore`, commit and push; create Note "Sample Hidden": "The notes repository
+      ignores this file name (permanent/sample_hidden.org). Nothing was created."
 - [ ] **One create at a time**: in Compost basics' editor, open the picker, start a create and
       close the sheet before it finishes, then create from the New tab straight away: "Another
       note is still being created. Nothing was sent. Try again when it is done." The status comes
@@ -761,12 +769,18 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     the create's Saving instead of Saved, since it is still true, and the new note's editor does
     not cover it either (also a queued count or another note's save still running). OK? _Look:_
     `apps/web/test/create-status.test.tsx`.
-89. **A create the app cannot confirm.** If a create's push fails without a clear refusal (it
-    timed out, the answer was lost) the server checks the notes repository: when it has the note,
-    the create counts as done. When even that check fails, the app says "Could not confirm whether
-    the note was created. If it was, it appears after the next sync." and does not keep the note
-    on the device. Is that wording right, and is it OK that the note may turn up later? _Look:_
-    tests "a push whose answer was lost (review L)" in `apps/api/test/create-api.test.ts`.
+89. **A create the app cannot confirm.** The app says "Nothing was created" only when it is
+    sure: the create failed before sending, or the notes repository refused it. For any other push
+    failure (it timed out, the connection dropped, git failed, a wrong push address or key) the
+    server checks the notes repository: when it has the note, the create counts as done.
+    Otherwise (or when even that check fails) the app says "Could not confirm whether the note was
+    created. If it was, it appears after the next sync." and does not keep the note on the device;
+    the same sentence shows for an answer the app cannot read. Is that wording right, and is it OK
+    that a misconfigured push shows this rather than "Nothing was created"? _Look:_ the table in
+    "Review round 4 fixes" in `openspec/changes/org-roam-pocket-mvp/batch8-decision.md` and the
+    tests "(review P)" in `apps/api/test/create-api.test.ts`.
 90. **One create at a time.** While a note is being created (also from a sheet you already
     closed), any other create is refused with "Another note is still being created. Nothing was
     sent. Try again when it is done."; the buttons stay enabled. OK, or disable them instead?
+91. **A file name the repository ignores** (in `.gitignore`) is refused: "The notes repository
+    ignores this file name (path). Nothing was created." OK?
