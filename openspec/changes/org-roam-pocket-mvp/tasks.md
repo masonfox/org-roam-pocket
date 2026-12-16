@@ -62,10 +62,10 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 8. Batch 8: note creation and templates
 
-- [ ] 8.1 `renderTemplate` and `slug` pure functions with golden files for the four templates, including: Note without filetags, Literature with `#+source:`, MOC with suffix, `:moc:` and `* Notes`, Person with date-only `#+created`. Verify: golden-file tests; Mason compares goldens with his Emacs capture templates (human check on the PR).
-- [ ] 8.2 New tab, template cards, title step with path and header preview. Verify: component tests; preview equals written file.
-- [ ] 8.3 Create endpoint with duplicate protection and a single commit. Verify: API tests including an existing file.
-- [ ] 8.4 Convert a `roam:` link to an id link when its note is created from the missing-link sheet. Verify: test with a fixture note containing a roam link.
+- [ ] 8.1 `renderTemplate` and `slug` pure functions with golden files for the four templates, including: Note without filetags, Literature with `#+source:`, MOC with suffix, `:moc:` and `* Notes`, Person with date-only `#+created`. Verify: golden-file tests; Mason compares goldens with his Emacs capture templates (human check on the PR). Implemented and golden-tested (batch8-decision.md); left open until Mason has compared the goldens.
+- [x] 8.2 New tab, template cards, title step with path and header preview. Verify: component tests; preview equals written file.
+- [x] 8.3 Create endpoint with duplicate protection and a single commit. Verify: API tests including an existing file.
+- [x] 8.4 Convert a `roam:` link to an id link when its note is created from the missing-link sheet. Verify: test with a fixture note containing a roam link.
 
 ## 9. Batch 9: journal and Today
 

@@ -1,0 +1,224 @@
+# Batch 8 decision record: note creation and templates (tasks 8.1 to 8.4)
+
+Status: implemented, 2026-12-15. Branch `masonfox/batch8-note-creation` from freshly fetched
+`origin/main` **ecd46e64a19431b382cc4f95b901ba932a9fa953** (the TanStack Query and Router
+refactor, #11). Classification: **user-facing** (New tab, a new write route, creation from Find,
+the link picker and the missing-link sheet).
+
+Sources read: `tasks.md` section 8, `specs/note-creation`, the create parts of `specs/read-view`
+("Missing roam link"), `specs/search` ("Create from search") and `specs/link-picker` ("Create from
+the picker"), `design.md` D9 (templates as data, slug) and D14 (typed routes, Query, writes
+invalidate), `batch6-decision.md` (save path, review kit), `batch7-decision.md` (picker create
+stub), `refactor-query-router-decision.md`, `c03-flake.md` (no fixed time limits on real git
+saves), and the code: `apps/api/src/{server,git/repo}.ts`, `apps/web/src/{router,shell/*,read/*,
+editor/*,search/FindScreen}.tsx`, `packages/org` (`indexFile`, `link-insert`), the oracle sidecar.
+
+## Plan per task
+
+### 8.1 Templates and slug (`packages/org/src/templates.ts`)
+
+- One data table, `TEMPLATES`: per kind (note, literature, moc, person) its label, card detail,
+  folder, title suffix, filetags, extra header lines and body. `renderTemplate(kind, {title, now,
+  id})` is the only renderer; the server writes with it and the client previews with it.
+- `slug` follows `org-roam-node-slug`: NFD, drop the combining marks org-roam lists, NFC, every run
+  of non-`[:alnum:]` (Emacs: `\p{L}\p{M}\p{Nd}\p{Nl}`) becomes `_`, runs of `_` collapse, one `_`
+  trimmed at each end, lowercase.
+- Timestamps: `inactiveTimestamp(wallClock, withTime)` with English weekday abbreviations,
+  device-local fields (the client sends its wall clock as `YYYY-MM-DDTHH:MM`).
+- Goldens: `fixtures/templates/notes/{permanent/sample_idea,literature/sample_novel,
+  maps/sample_topic,people/robin_sample}.org`, rendered from `packages/org/test/template-cases.ts`
+  and compared byte for byte; the same directory is indexed by the Emacs oracle in `npm run
+  conformance`.
+- Slug oracle: `fixtures/templates/slug-cases.json` (59 invented titles: accents, punctuation, CJK,
+  Cyrillic, emoji, digits in other scripts, combining marks, underscores, edge cases) checked
+  against `org-roam-node-slug` through the sidecar (`sidecar-slug`, `conformance/src/slug.ts`).
+
+### 8.3 Create endpoint (`POST /api/notes`, `NotesRepo.create`)
+
+- Body `{kind, title, now, roam?}`; the server picks the ID (`randomUUID`, regenerated if the index
+  has it) and the path (`folder/slug.org`). The client cannot pass either (extra fields dropped).
+- In the save queue (same lock as saves): fetch, rebase onto the remote, then the duplicate check
+  on `git ls-tree HEAD -- folder/` ignoring case; write; one `#pocket:` commit; fast-forward push
+  with the save flow's retry (fetch, rebase, push again).
+- Responses: 201 created; 202 created but not synced (commit kept locally, as saves); 409
+  `exists` with the existing note's id, title and path; 409 `source-changed` (8.4); 502 unreachable
+  (nothing written); 400 invalid with the title-problem sentence; 403 writes disabled; 404 unknown
+  source note.
+- Review kit: `apps/web/scripts/api-proxy.ts` allows `POST /api/notes` exactly (JSON body, no
+  method-override header) in review mode only; the default proxy still refuses it.
+
+### 8.2 New tab and title step (`apps/web/src/create/*`, `shell/screens/NewScreen.tsx`)
+
+- Routes `#/new` (cards; `?title=` carried from Find) and `#/new/$kind` (title step; `?title=`),
+  typed, validated search, `routerPath` extended for the nested path, New tab current on both.
+- Cards: Note, Literature, Map of content, Person, each with its folder; a disabled journal
+  shortcut with its reason (journal is batch 9).
+- Title step: field, path and full-text preview rendered by `renderTemplate` with the device's
+  wall clock (ticking at each minute) and a placeholder ID; Create disabled with the reason when the
+  title cannot be created; duplicate message with "Open “X”"; offline sentence "Creating notes needs
+  a connection".
+- On 201/202 the index query is invalidated, the new note opens in Edit with the cursor at the end
+  of the body; the status shows Saving then Saved (or Not synced).
+- Entry points: Find's "Create note “q”" opens `#/new?title=q`; the link picker's create row
+  opens the same flow in a sheet and inserts `[[id:<new>][<title>]]` on success.
+- Parent MOC on create ("Create a person under a MOC") is **not built**: task 12.3.
+
+### 8.4 Missing roam link (`packages/org/src/roam-rewrite.ts`, `read/MissingLinkSheet.tsx`)
+
+- The sheet's "Create as Note (permanent)" creates a Note; "Choose a template…" shows the template
+  cards and title step in the sheet, title filled in.
+- The request names the source note, its base revision and the tapped link (its ordinal among the
+  rendered roam links and its raw text). The server rewrites only that link to
+  `[[id:<new>][<desc or path>]]`, merged three-way against the latest source, and commits the new
+  note and the source in **one** commit. Overlap with a remote change, or a link it cannot locate
+  unambiguously, refuses the whole create (409 `source-changed`, nothing written).
+
+## Acceptance criteria
+
+- **AC1** `renderTemplate` output is byte-identical to the four goldens; the goldens index in the
+  Emacs oracle with 0 mismatches.
+- **AC2** `slug` equals `org-roam-node-slug` for every title in the table (oracle-checked).
+- **AC3** Every `note-creation` scenario except "Create a person under a MOC" (12.3) has a passing
+  test named `spec: <scenario>`.
+- **AC4** Create endpoint: duplicate after pull → 409 naming the existing note, nothing written;
+  one `#pocket:` commit; fast-forward push; same queue as saves; byte preservation.
+- **AC5** Review mode can create (only to its temp remote); the default proxy cannot; the
+  allow-list matches only the exact path.
+- **AC6** New tab with four cards and the journal stub; title step with path and header preview;
+  preview equals the written file apart from the ID (end to end, real API and git).
+- **AC7** Typed routes `#/new` and `#/new/<kind>?title=` survive reload, hash change and Back;
+  writes invalidate the index query; the new note opens in Edit with the cursor in the body.
+- **AC8** Duplicate message and offline sentence as above.
+- **AC9** Find and the link picker create real notes.
+- **AC10** Missing roam link: creates the note and rewrites only the tapped link in the same
+  commit; the same roam link twice changes only the tapped one; overlap refuses.
+- **AC11** Screenshots 390/820/1280 × Light/Dark for the New tab, each template's title step,
+  duplicate, offline and the missing-link sheet.
+
+## Test plan (all named tests exist and pass)
+
+| AC | Test |
+| --- | --- |
+| AC1 | `packages/org/test/templates.test.ts` › "golden files (fixtures/templates/notes)" (`<kind>: <path> is byte-identical…` ×4); `npm run conformance` step 2 (`--notes-dir fixtures/templates/notes`: files=4 nodes=4, 0 mismatches) |
+| AC2 | `templates.test.ts` › "spec: Accents and punctuation", "matches org-roam-node-slug over the oracle-checked table…"; `conformance/src/slug.test.ts` › "the table, the app slug and the oracle answer must all agree"; `npm run conformance` step 3 (59 titles, 0 mismatches) |
+| AC3 | `templates.test.ts` › "spec: Drawer text", "spec: Create a note", "spec: Literature title is as typed", "spec: User adds the book habit", "spec: MOC title suffix", "spec: Slug excludes the suffix", "spec: Suffix typed by the user is not doubled", "spec: Person created date", "spec: Weekday abbreviation is English", "spec: Accents and punctuation"; `apps/web/test/create-flow.test.tsx` › "spec: Choose a template…", "spec: Preview matches output (<kind>)…" ×4, "spec: Open after create…", "spec: Duplicate title…"; `create-api.test.ts` › "spec: Duplicate title (No overwrite)" (4 tests) |
+| AC4 | `apps/api/test/create-api.test.ts` (20 tests: each template one commit touching only that file; device trailer; duplicate in the clone / by the pull / ignoring case / racing push; invalid input; extra fields dropped; 403; 502 unreachable; push race; rejected every time → 202); `apps/web/test/byte-preservation.test.ts` › "byte preservation through note creation (batch 8)" (each template adds one file, every other blob identical; the roam rewrite changes only the link bytes) |
+| AC5 | `apps/web/test/review-mode.test.ts` › "create (batch 8) lands in the temp remote as one #pocket: commit", rejected path variants (`/api/notes/`, `?x=1`, `//notes`, `%2F`, `/api/notes/new`, other methods, non-JSON, override header); `api-proxy.test.ts` › "…save and create paths included" |
+| AC6 | `create-flow.test.tsx` › "spec: Choose a template…", "spec: Preview matches output (note/literature/moc/person)…", "Create stays disabled until the title has a letter or digit…" |
+| AC7 | `apps/web/src/router.test.tsx` › `routerPath` cases `#/new/note`, `#/new/moc?title=…`, `#/new/journal` → `/new`, `#/new?title=…`, unknown search dropped; staticData `/new/note` → New; "batch 8: #/new/<template>?title= opens the title step on reload, on a hash change and on Back"; `create-flow.test.tsx` › "spec: Open after create: Edit mode, status Saving then Saved; Back goes to the cards" |
+| AC8 | `create-flow.test.tsx` › "spec: Duplicate title…", "offline: cards and Create are disabled…"; `MissingLinkSheet.test.tsx` › "spec: Offline (read-view)…", "a duplicate file name…" |
+| AC9 | `create-flow.test.tsx` › "spec: Create from search: the template chooser opens with the query as the title", "spec: Create from the picker: the editor contains an id link to the new note" |
+| AC10 | `packages/org/test/roam-rewrite.test.ts` (7 tests, incl. "the same roam link twice: only the tapped one changes", CRLF); `create-api.test.ts` › "POST /api/notes with roam (task 8.4)" (5 tests: one commit, merge, overlap 409, wrong place 409, 404/400); `create-flow.test.tsx` › "spec: Create from a missing link (task 8.4)" (one commit `#pocket: UPDATE worm_bin.org, compost_basics.org - …`; the same roam link twice); `MissingLinkSheet.test.tsx` › "spec: Create from a missing link…", "\"Choose a template…\" goes through the template choice…" |
+| AC11 | `apps/web/scripts/screenshots-create.ts` (part of `npm run screenshots`) → `docs/screenshots/batch8/` (48 images + README) |
+
+The end-to-end tests (`create-flow.test.tsx`) run the real API and git against a local bare remote
+built from `fixtures/read-view`; they wait on the create request's promise and on the UI, never on
+a fixed time limit (`c03-flake.md`).
+
+## What was built, and deviations
+
+Built as planned. Deviations and technical calls:
+
+- **Shared link writer.** `escapeLinkPath`, `cleanDescription` and `orgIdLink` moved from
+  `apps/web/src/editor/link-insert.ts` to `packages/org/src/link-make.ts` so the server writes the
+  8.4 rewrite with the same function as the picker; `link-insert.ts` re-exports them.
+- **Locating the tapped link.** The client sends the link's ordinal among rendered roam links
+  (`roamLinkSites`) and its raw text; the server maps that to an offset by counting occurrences of
+  the raw text inside the link's top-level block and refuses when the count does not match (a roam
+  link whose text also appears outside a link in the same block is refused; open item 18).
+- **The source must be what the reader saw.** The sheet sends the source only when the note on
+  screen equals the server copy; otherwise it says "This note is still saving. Try again in a
+  moment." (an unsaved edit in progress).
+- **Unreachable remote creates nothing** (502), unlike a save, because the duplicate check needs the
+  latest remote.
+- **Commit message** for the missing-link create lists both files:
+  `#pocket: UPDATE <new>.org, <source>.org - <server time>`, the save format with two names.
+- **Pure package typecheck.** `packages/org` has no DOM or Node types, so the 255-byte file-name
+  check counts UTF-8 bytes itself (boundary tests at 3- and 4-byte characters).
+- **Screenshots of earlier batches.** Batch 8 changes three earlier harness states, so their images
+  and READMEs were regenerated: batch 4's missing-link sheet (the create buttons are now enabled;
+  that harness runs with writes disabled, so a tap would be refused), batch 5's Find no-result
+  ("Create note …" now enabled) and batch 7's picker no-match (the row is no longer tapped: it
+  opens real creation). The other images of those sets were left as they were.
+- **Writes disabled is learnt on tap.** The web app has no writes-enabled flag; as with saves, a
+  create on a server without a deploy key is refused (403) and the message says so (open item 19).
+- **Picker default stub.** `LinkPicker`'s default `createNote` stub stays for component tests;
+  `NoteScreen` always passes the real handler.
+
+Bundle (`vite build`, apps/web), against the base commit built the same way: `main` 189.82 kB
+(gzip 64.07) → **203.81 kB (gzip 68.59)**, +14.0 kB (+4.5 gzip: templates, slug, the create flow
+and routes); `EditorScreen` 345.11 kB (gzip 113.63) → 344.86 kB (gzip 113.54) (the link writer
+moved to `packages/org`, shared with `main`); `ThemeSwitcher` unchanged at 234.15 kB. (Batch 7's
+record, before the refactor split the chunks: `main` 75.99 kB, `EditorScreen` 340.73 kB.)
+
+Review kit: `npm run dev` (review mode) creates notes in its temporary remote through the exact
+`POST /api/notes` route; `npm run dev:fixtures` refuses creation as it refuses saves. The checklist
+is section 4d of `docs/review-batches-4-6.md`, questions 65 to 83.
+
+## Human check still open (task 8.1)
+
+**Mason compares the goldens with his Emacs capture templates** before merge:
+
+- `fixtures/templates/notes/permanent/sample_idea.org` (Note)
+- `fixtures/templates/notes/literature/sample_novel.org` (Literature)
+- `fixtures/templates/notes/maps/sample_topic.org` (Map of content)
+- `fixtures/templates/notes/people/robin_sample.org` (Person)
+
+Bytes the spec does not pin (open item 3) are the ones to look at first.
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 83)
+
+1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
+   by the client; the server does not convert. (A device in another zone writes its local time.)
+2. **Title rule:** trimmed only; refused when empty, containing a line break, tab or other control
+   character, with no letter or digit (empty slug: `🌱`, `???`), over 200 characters, or giving a
+   file name over 255 UTF-8 bytes. Inner spaces and every other character kept as typed.
+3. **Bytes the spec does not pin:** one blank line between the header and the body; `#+source:`
+   with no trailing space; the MOC body `* Notes` ends with one newline; Note, Literature and
+   Person end with the blank line after the header (`\n\n`) and no body.
+4. **Folder for Note:** `permanent/` (proposal question 1 still asks).
+5. **Journal shortcut** on the New tab is a disabled stub with the sentence "Adding a topic to
+   today's journal arrives in a later build." (batch 9).
+6. **Back after create:** from the New tab, the title step is replaced by the new note, so Back
+   goes to the template cards; from the missing-link sheet and the picker, Back goes to the source
+   note (the picker case stays in the source note's editor, with the link inserted).
+7. **MOC suffix:** ` (MOC)` is recognised only when typed exactly at the end (case-sensitive); `(moc)`
+   is kept as typed and the suffix added (`x (moc) (MOC)`, file `maps/x_moc.org`). Spaces typed
+   before a recognised suffix go (`x  (MOC)` → `x (MOC)`).
+8. **Only the tapped roam link is rewritten.** Emacs' `org-roam-link-replace-all` (on save, when
+   enabled) would rewrite every `roam:` link to that title. Description = the link's description,
+   or its path when it has none (as `org-roam-link-replace-at-point`).
+9. **Same commit, all or nothing:** the rewrite goes in the create commit; overlap with a remote
+   change or an ambiguous link refuses the whole create (nothing written), rather than creating the
+   note and leaving the link.
+10. **Unreachable remote creates nothing** (502, "Could not reach the notes repository. Nothing was
+    created."), unlike
+    saves, which commit locally.
+11. **Duplicate check ignores case** (`Compost Basics` vs `compost_basics.org`), because a
+    case-insensitive file system cannot hold both; the slug itself is lowercase, so this only
+    matters for files written by hand.
+12. **Picker duplicate:** "Open “X”" opens the existing note (the editor saves on leaving) rather
+    than linking it into the note being edited.
+13. **Wording:** "“X” already has this file name (path). Nothing was created." with "Open “X”";
+    title problems ("Type a title.", "The title must be on one line.", "The title cannot hold tabs
+    or control characters.", "The title needs a letter or digit to make a file name.", "The title
+    is too long (at most 200 characters)."); "Could not reach the notes repository. Nothing was
+    created."; "The note with this link changed elsewhere. Nothing was created. Open it again and
+    retry."; "Could not create the note. Nothing was created."; "This note is still saving. Try
+    again in a moment."
+14. **Parent MOC on create** ("Create a person under a MOC") deferred to 12.3; no test yet.
+15. **Commit message** for a missing-link create: `#pocket: UPDATE <new>.org, <source>.org - <time>`
+    (one commit, both names), not `#pocket: CREATE`.
+16. **Preview ID** shows `(new ID on create)` in the drawer, padded as the real one.
+17. **Cards disabled offline** too (the spec names only Create); "Creating notes needs a connection"
+    beneath.
+18. **A roam link whose raw text also appears outside a link in the same block** (in code or
+    verbatim) is refused rather than guessed.
+19. **Writes disabled:** the create buttons are enabled and a tap is refused with the server's
+    message, as saves are; no up-front disabled state.
+
+## Decision log
+
+| Date | Who | Verdict | Notes |
+| --- | --- | --- | --- |
+| 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
