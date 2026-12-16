@@ -6,7 +6,7 @@
  * the roam link rewrite goes into the same commit and never joins
  * overlapping edits.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -2061,13 +2061,17 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       'MERGE_HEAD',
       'CHERRY_PICK_HEAD',
       'REVERT_HEAD',
+      'sequencer',
     ];
     /** Everything an interrupted git operation keeps: markers, index stages, files, HEAD. */
     async function operationState() {
-      const gitDir = join(r.appDir, '.git');
+      // The real git directory: .git may be a file naming another (review round 10).
+      const gitDir = await git(r.appDir, ['rev-parse', '--absolute-git-dir']);
       return {
         markers: MARKERS.filter((m) => existsSync(join(gitDir, m))).map((m) =>
-          m.startsWith('rebase') ? m : `${m} ${readFileSync(join(gitDir, m), 'utf8')}`,
+          lstatSync(join(gitDir, m)).isDirectory()
+            ? m
+            : `${m} ${readFileSync(join(gitDir, m), 'utf8')}`,
         ),
         stage: await git(r.appDir, ['ls-files', '--stage']),
         status: await status(),
@@ -2145,6 +2149,35 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(existsSync(join(r.appDir, '.git', 'MERGE_HEAD'))).toBe(true);
       expect(await status()).toBe('');
       await expectOperationKept();
+    });
+
+    it('a separate git directory (.git a file): its rebase directory blocks, tree clean (review round 10)', async () => {
+      await start();
+      const separate = join(r.root, 'separate.git');
+      await git(r.appDir, ['init', '--quiet', '--separate-git-dir', separate]);
+      expect(lstatSync(join(r.appDir, '.git')).isFile()).toBe(true);
+      await git(r.appDir, ['commit', '--quiet', '--allow-empty', '-m', 'local'], APP_AUTHOR);
+      // A rebase stopped by a failing --exec step: the tree is clean.
+      await expect(
+        git(r.appDir, ['rebase', '--exec', 'exit 1', `origin/${BRANCH}`]),
+      ).rejects.toThrow();
+      expect(existsSync(join(separate, 'rebase-merge'))).toBe(true);
+      expect(await status()).toBe('');
+      await expectOperationKept();
+    });
+
+    it('a git directory that cannot be resolved blocks (review round 10)', async () => {
+      await start();
+      const log = await restart(undefined, () => {
+        gitSpy((args) =>
+          args[0] === 'rev-parse' && args[1] === '--absolute-git-dir'
+            ? { code: 128, stdout: '', stderr: 'fatal: (test)' }
+            : undefined,
+        );
+      });
+      expect(repo.worktreeBlocked).toBe(true);
+      expect(repo.blockReason).toBe('changes');
+      expect(log.join('\n')).toContain('index not built');
     });
 
     /** A clone whose work tree holds a commit's files with HEAD one behind (all in a commit). */

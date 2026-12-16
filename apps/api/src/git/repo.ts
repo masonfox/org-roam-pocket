@@ -1096,6 +1096,7 @@ export class NotesRepo {
   /**
    * What the checkout holds beyond HEAD (step 1 of settleWorktreeHeld):
    * whether a git operation is in progress (any marker in OPERATION_MARKERS,
+   * in the git directory `rev-parse --absolute-git-dir` names,
    * each checked, or an unmerged index entry) and, for each path `status`
    * reports changed or untracked (not ignored) and each unmerged index
    * entry, its staged blob and the hash of its file's raw bytes. Every git
@@ -1105,7 +1106,9 @@ export class NotesRepo {
     interrupted: boolean;
     entries: Map<string, WorktreeEntry>;
   }> {
-    const gitDir = join(this.dir, '.git');
+    // The real git directory, even when .git is a file naming another
+    // (review round 10); an error throws and so blocks.
+    const gitDir = (await this.gitOk(['rev-parse', '--absolute-git-dir'])).replace(/\r?\n$/u, '');
     const markers = OPERATION_MARKERS.filter((m) => existsSync(join(gitDir, m)));
     const staged = await this.stagedEntries([]);
     const status = await this.gitOk([
