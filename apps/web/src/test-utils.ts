@@ -3,7 +3,13 @@
  * a minimal `<dialog>` showModal()/close() where jsdom lacks them.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, waitFor, type RenderOptions, type RenderResult } from '@testing-library/react';
+import {
+  act,
+  render,
+  waitFor,
+  type RenderOptions,
+  type RenderResult,
+} from '@testing-library/react';
 import { createElement, type ReactElement, type ReactNode } from 'react';
 import { vi } from 'vitest';
 import { createQueryClient } from './api/queries';
@@ -88,4 +94,13 @@ export async function appReady(): Promise<void> {
   await waitFor(() => {
     if (!document.querySelector('[data-ready]')) throw new Error('the app has not rendered yet');
   });
+}
+
+/**
+ * Runs every task and microtask already queued (one zero-delay task, queued
+ * after them), inside `act`. For asserting that something did not happen
+ * once everything it could have started has run; not a wait for time to pass.
+ */
+export async function flushQueued(): Promise<void> {
+  await act(async () => new Promise<void>((r) => setTimeout(r, 0)));
 }

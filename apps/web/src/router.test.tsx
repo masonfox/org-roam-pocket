@@ -20,7 +20,7 @@ import {
   SCREEN_TITLES,
   type AppLocation,
 } from './shell/nav';
-import { appReady, installMatchMedia, type FakeDarkQuery } from './test-utils';
+import { appReady, flushQueued, installMatchMedia, type FakeDarkQuery } from './test-utils';
 import { ThemeProvider } from './theme/ThemeProvider';
 
 const INDEX: IndexSnapshot = {
@@ -90,6 +90,9 @@ const tabBar = () =>
   screen.getAllByRole('navigation', { name: 'Primary' }).find((n) => n.closest('aside') === null)!;
 
 /** What is on screen, in the shell's terms. */
+/** The label of the tab marked current. */
+const currentTab = () => within(tabBar()).getByRole('link', { current: 'page' }).textContent;
+
 async function shown(getNote: ReturnType<typeof api>['getNote']): Promise<AppLocation> {
   if (screen.queryByRole('button', { name: 'Back' })) {
     await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
@@ -190,15 +193,11 @@ describe('navigation', () => {
       await openAt(typed);
       expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe(tab);
       await user.click(within(tabBar()).getByRole('link', { name: tab }));
-      await act(async () => undefined);
-      expect(window.location.hash).toBe(`#/${route}`);
+      await waitFor(() => expect(window.location.hash).toBe(`#/${route}`));
       // A new entry, not a replacement: Back returns to the address as typed.
-      await act(async () => {
-        window.history.back();
-        await new Promise((r) => setTimeout(r, 20));
-      });
-      expect(window.location.hash).toBe(typed);
-      expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe(tab);
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.hash).toBe(typed));
+      await waitFor(() => expect(currentTab()).toBe(tab));
       expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy();
     },
   );
@@ -207,17 +206,14 @@ describe('navigation', () => {
     const user = userEvent.setup();
     await openAt('#/more');
     await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
-    await act(async () => undefined);
+    await waitFor(() => expect(currentTab()).toBe('Find'));
     await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
-    await act(async () => undefined);
     expect(window.location.hash).toBe('#/find');
-    // Back skips no entry of its own: it returns to More.
-    await act(async () => {
-      window.history.back();
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    expect(window.location.hash).toBe('#/more');
-    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('More');
+    // The second tap added no entry: Back returns to More (an entry of its
+    // own would leave the address at #/find).
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/more'));
+    await waitFor(() => expect(currentTab()).toBe('More'));
   });
 
   it('never scrolls the window', async () => {
@@ -232,7 +228,7 @@ describe('navigation', () => {
         window.location.hash = '#/note/abc';
       });
       await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
-      await act(async () => new Promise((r) => setTimeout(r, 10)));
+      await flushQueued();
       expect(scrollTo).not.toHaveBeenCalled();
     } finally {
       window.scrollTo = original;
@@ -354,18 +350,14 @@ describe('the history adapter (routerPath)', () => {
     expect(screen.queryByDisplayValue('abc')).toBeNull();
     expect(window.location.hash).toBe('#/find?q=abc');
     // A hash change and Back through the browser's history keep it so.
-    await act(async () => {
+    act(() => {
       window.location.hash = '#/more?x=1';
-      await new Promise((r) => setTimeout(r, 20));
     });
-    expect(app.router.state.location.search).toEqual({ x: '1' });
-    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('More');
-    await act(async () => {
-      window.history.back();
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    expect(window.location.hash).toBe('#/find?q=abc');
-    expect(app.router.state.location.search).toEqual({ q: 'abc' });
-    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('Find');
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ x: '1' }));
+    await waitFor(() => expect(currentTab()).toBe('More'));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/find?q=abc'));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
+    await waitFor(() => expect(currentTab()).toBe('Find'));
   });
 });

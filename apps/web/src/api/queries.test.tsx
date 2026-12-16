@@ -16,6 +16,7 @@ import { NoteScreen } from '../read/NoteScreen';
 import { markOpenedEntry } from '../shell/history';
 import {
   appReady,
+  flushQueued,
   installDialogPolyfill,
   installMatchMedia,
   type FakeDarkQuery,
@@ -113,11 +114,11 @@ describe('the index query', () => {
   it('is not refetched when the window regains focus', async () => {
     const getIndex = await failedIndex();
     try {
-      await act(async () => {
+      act(() => {
         focusManager.setFocused(false);
         focusManager.setFocused(true);
-        await new Promise((r) => setTimeout(r, 20));
       });
+      await flushQueued();
       expect(getIndex).toHaveBeenCalledTimes(1);
     } finally {
       focusManager.setFocused(undefined);
@@ -127,11 +128,11 @@ describe('the index query', () => {
   it('is not refetched when the device reconnects', async () => {
     const getIndex = await failedIndex();
     try {
-      await act(async () => {
+      act(() => {
         onlineManager.setOnline(false);
         onlineManager.setOnline(true);
-        await new Promise((r) => setTimeout(r, 20));
       });
+      await flushQueued();
       expect(getIndex).toHaveBeenCalledTimes(1);
     } finally {
       onlineManager.setOnline(true);
@@ -283,8 +284,8 @@ describe('the note query', () => {
     // The newer reload answers first, the first one (r1) last.
     act(() => server.held[2]!());
     act(() => server.held[0]!());
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(cached(client)?.rev).toBe('r2');
+    await flushQueued();
+    await waitFor(() => expect(cached(client)?.rev).toBe('r2'));
     expect(screen.getByText(/Second visit\./u)).toBeTruthy();
   });
 
@@ -340,10 +341,10 @@ describe('the note query', () => {
     expect(cached(client)).toEqual(NEWER);
     // The first screen's save settles now: nothing it does reaches the reopened note.
     releaseSave();
-    await act(async () => {
-      await server.saves[0];
-      await new Promise((r) => setTimeout(r, 30));
-    });
+    await act(async () => server.saves[0]);
+    // The save flow reads the note once the save has answered; the exit follows it.
+    await waitFor(() => expect(server.state.gets).toBe(gets + 2));
+    await flushQueued();
     // Neither its text nor its reload replaced the reopened note's.
     expect(cached(client)).toEqual(NEWER);
   });
@@ -367,10 +368,8 @@ describe('the note query', () => {
     await screen.findByText(/Saved on another device\./u);
     expect(cached(client)).toEqual(NEWER);
     // The old reload answers now (with r1): the reopened note keeps r9.
-    await act(async () => {
-      server.held[0]!();
-      await new Promise((r) => setTimeout(r, 30));
-    });
+    act(() => server.held[0]!());
+    await flushQueued();
     expect(cached(client)).toEqual(NEWER);
     expect(screen.getByText(/Saved on another device\./u)).toBeTruthy();
   });
