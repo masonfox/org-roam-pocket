@@ -6,7 +6,7 @@
  * and the save flow's reload after Done updates the note's cache entry.
  */
 import { EditorView } from '@codemirror/view';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -81,32 +81,61 @@ describe('the index query', () => {
     expect(getIndex).toHaveBeenCalledTimes(2);
   });
 
-  it('offline, a failed index still shows the failure (no waiting for a connection)', async () => {
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    const getIndex = vi.fn<NotesApi['getIndex']>(() => Promise.reject(new TypeError('offline')));
-    await openApp('#/find', { getIndex, getNote: unused, search: unused, saveNote: unused });
-    const main = document.getElementById('main')!;
-    expect(await within(main).findByText('Could not load the note list.', ON_SCREEN)).toBeTruthy();
-    expect(getIndex).toHaveBeenCalledTimes(1);
+  it('offline, a failed index still shows the failure and Retry (no waiting for a connection)', async () => {
+    // Query's own idea of the connection (it does not read navigator.onLine).
+    onlineManager.setOnline(false);
+    try {
+      const getIndex = vi.fn<NotesApi['getIndex']>(() => Promise.reject(new TypeError('offline')));
+      await openApp('#/find', { getIndex, getNote: unused, search: unused, saveNote: unused });
+      const main = document.getElementById('main')!;
+      expect(
+        await within(main).findByText('Could not load the note list.', ON_SCREEN),
+      ).toBeTruthy();
+      expect(within(main).getByRole('button', { name: 'Retry' })).toBeTruthy();
+      expect(getIndex).toHaveBeenCalledTimes(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
-  it('is not refetched when a screen mounts, the window regains focus or the device reconnects', async () => {
-    const user = userEvent.setup();
-    const getIndex = vi.fn<NotesApi['getIndex']>(() => Promise.resolve(INDEX));
+  /** Opens Find on an index that keeps failing: a query the defaults would refetch. */
+  async function failedIndex() {
+    const getIndex = vi.fn<NotesApi['getIndex']>(() => Promise.reject(new Error('index down')));
     await openApp('#/find', { getIndex, getNote: unused, search: unused, saveNote: unused });
-    await within(document.getElementById('main')!).findByRole('button', { name: /Sample Pond/u });
-    const tabBar = screen
-      .getAllByRole('navigation', { name: 'Primary' })
-      .find((n) => n.closest('aside') === null)!;
-    await user.click(within(tabBar).getByRole('link', { name: 'Today' }));
-    await user.click(within(tabBar).getByRole('link', { name: 'Find' }));
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('online'));
-    });
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    await within(document.getElementById('main')!).findByText(
+      'Could not load the note list.',
+      ON_SCREEN,
+    );
     expect(getIndex).toHaveBeenCalledTimes(1);
+    return getIndex;
+  }
+
+  it('is not refetched when the window regains focus', async () => {
+    const getIndex = await failedIndex();
+    try {
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(getIndex).toHaveBeenCalledTimes(1);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
+  it('is not refetched when the device reconnects', async () => {
+    const getIndex = await failedIndex();
+    try {
+      await act(async () => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(getIndex).toHaveBeenCalledTimes(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });
 

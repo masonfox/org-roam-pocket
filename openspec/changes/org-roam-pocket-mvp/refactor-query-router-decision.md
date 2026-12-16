@@ -151,8 +151,10 @@ canonical forms the app makes behave exactly as before.
 - `src/shell/history.test.tsx` (ported `useHashRoute.test.tsx`): `goes back within the app, then
   to Today from the deep-linked entry`.
 - `src/api/queries.test.tsx`: `a failed index shows the failure and Retry on Find; Retry loads
-  it`; `offline, a failed index still shows the failure (no waiting for a connection)`; `is not
-  refetched when a screen mounts, the window regains focus or the device reconnects`; `a note
+  it`; `offline, a failed index still shows the failure and Retry (no waiting for a connection)` (drives
+  Query's `onlineManager`); `is not refetched when the window regains focus`; `is not refetched
+  when the device reconnects` (both on a failed index, which the default policy would refetch;
+  each fails with `networkMode: 'online'`, `refetchOnWindowFocus: true`, `refetchOnReconnect: true`); `a note
   opened again is loaded again (no cached copy shown first)`; `after Done, the save flow reload
   puts the server note in the cache`.
 - Existing, unchanged in intent and passing on Query: `src/read/index-refresh.test.tsx` (index
