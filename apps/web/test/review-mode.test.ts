@@ -26,6 +26,7 @@ import type { NotesRepo } from '../../api/src/git/repo';
 import { runGit } from '../../api/src/git/exec';
 import { makeRemote } from '../../api/test/bare-remote';
 import {
+  assertConfined,
   EMACS_ALIAS,
   FIXTURES,
   lanUrls,
@@ -379,6 +380,47 @@ it('the API stops after a create it cannot fast-forward to, and comes back on th
     expect(realpathSync.native(origin)).toBe(realpathSync.native(s.paths.bare));
   } finally {
     await s.stop();
+  }
+});
+
+it('confinement compares the raw url bytes: FF in place of a literal U+FFFD in the fixture path is refused (review round 12)', async () => {
+  // A temp directory whose path holds U+FFFD (UTF-8 EF BF BD), so the
+  // generated fixture path does too.
+  const outer = mkdtempSync(join(tmpdir(), 'orp-fffd-\uFFFD-'));
+  const keys = process.platform === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR'];
+  const saved = keys.map((k) => process.env[k]);
+  for (const k of keys) process.env[k] = outer;
+  try {
+    const remote = await makeRemote();
+    expect(remote.bare).toContain('\uFFFD');
+    const appDir = join(remote.root, 'app');
+    await git(remote.root, ['clone', '--quiet', remote.bare, appDir]);
+    await git(appDir, ['config', '--local', 'protocol.allow', 'never']);
+    await assertConfined(remote, appDir);
+    // The url's U+FFFD bytes become the single byte FF: on POSIX another
+    // path, yet it decodes to the same text as the fixture path.
+    const config = join(appDir, '.git', 'config');
+    const bytes = readFileSync(config);
+    const fffd = Buffer.from('\uFFFD', 'utf8');
+    const parts: Buffer[] = [];
+    let at = 0;
+    for (let i = bytes.indexOf(fffd); i !== -1; i = bytes.indexOf(fffd, at)) {
+      parts.push(bytes.subarray(at, i), Buffer.from([0xff]));
+      at = i + fffd.length;
+    }
+    parts.push(bytes.subarray(at));
+    expect(parts.length).toBeGreaterThan(1);
+    writeFileSync(config, Buffer.concat(parts));
+    const url = await runGit(['remote', 'get-url', 'origin'], { cwd: appDir });
+    expect(url.raw?.includes(0xff)).toBe(true);
+    expect(url.stdout.trim()).toBe(remote.bare);
+    await expect(assertConfined(remote, appDir)).rejects.toThrow('an origin url is not UTF-8');
+  } finally {
+    keys.forEach((k, i) => {
+      if (saved[i] === undefined) Reflect.deleteProperty(process.env, k);
+      else process.env[k] = saved[i];
+    });
+    rmSync(outer, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
 

@@ -216,7 +216,9 @@ const inside = (parent: string, child: string) => {
  * origin's effective fetch or push URLs as git resolves them (`remote
  * get-url --all`, with `--push`): every configured value, after any
  * insteadOf or pushInsteadOf rewrite from any config scope. Throws when git
- * cannot tell.
+ * cannot tell, or when the output's raw bytes do not round-trip as UTF-8
+ * (review round 12): a POSIX url holding a byte such as FF names another
+ * path, yet decodes to U+FFFD, which a fixture path may hold literally.
  */
 async function originUrls(appDir: string, push: boolean): Promise<string[]> {
   const r = await runGit(['remote', 'get-url', ...(push ? ['--push'] : []), '--all', 'origin'], {
@@ -224,6 +226,9 @@ async function originUrls(appDir: string, push: boolean): Promise<string[]> {
   });
   if (r.code !== 0 || !r.stdout.endsWith('\n')) {
     throw new Error('confinement: the urls of origin cannot be read');
+  }
+  if (r.raw === undefined || !Buffer.from(r.stdout, 'utf8').equals(r.raw)) {
+    throw new Error('confinement: an origin url is not UTF-8');
   }
   // Exactly one terminator per record; a url holding CR or LF, or a blank
   // one, is never trimmed into another (review round 10).
