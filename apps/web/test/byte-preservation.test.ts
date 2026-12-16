@@ -18,6 +18,9 @@
  * with the pasted text below them. Batch 8: creating a note (each template)
  * adds exactly one file and leaves every other file byte-identical; creating
  * from a missing `roam:` link changes only that link's bytes in its note.
+ * Batch 9: a journal write for a day with no file adds exactly that file;
+ * a topic appended to a day, and a line added under one of its topics, change
+ * only the added bytes of that day (in its own line breaks) and no other file.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,7 +29,12 @@ import { basename, join, relative } from 'node:path';
 import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { linkDisplayFormat, orgIdLink } from '@org-roam-pocket/org';
+import {
+  journalHeadings,
+  linkDisplayFormat,
+  newJournalText,
+  orgIdLink,
+} from '@org-roam-pocket/org';
 import { fileIdLockRanges, idLockRanges } from '../src/editor/id-lock';
 import { insertLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
@@ -630,6 +638,138 @@ describe('byte preservation through note creation (batch 8)', () => {
       await fresh();
       await rewrite('permanent/twice_source.org', 'literature', 'Twice Target', 0, LINK, (id) =>
         splice(first, id),
+      );
+    },
+  );
+});
+
+describe('byte preservation through journal writes (batch 9)', () => {
+  const runs: { set: string; variant: string; fx: FixtureApi }[] = [];
+  const cleanups: (() => void)[] = [];
+  beforeAll(async () => {
+    for (const set of [EDGE_NOTES, READ_VIEW]) {
+      for (const v of API_VARIANTS) {
+        const copy = variantCopy(set, v.make);
+        cleanups.push(copy.cleanup);
+        const fx = await startFixtureApi(copy.dir);
+        runs.push({ set: basename(set), variant: v.name, fx });
+      }
+    }
+  }, 120_000);
+  afterAll(async () => {
+    for (const r of runs) await r.fx.close();
+    for (const c of cleanups) c();
+  });
+
+  // The existing day of each set, and the unique end of its topic's last line.
+  const DAYS: Record<string, { date: string; topic: string; lastLine: string }> = {
+    'edge-notes': {
+      date: '2026-12-13',
+      topic: '* Reading',
+      lastLine: 'books.example.com/sample-novel.',
+    },
+    'read-view': { date: '2026-12-10', topic: '* Garden', lastLine: 'compost]] bays.' },
+  };
+  const CASES = [EDGE_NOTES, READ_VIEW].flatMap((dir) =>
+    API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
+  );
+  it.for(CASES)(
+    '$set ($variant): a new day adds one file; a topic and a line under a topic change only the bytes added to that day',
+    { timeout: 120_000 },
+    async (c) => {
+      const run = runs.find((r) => r.set === c.set && r.variant === c.variant);
+      expect(run).toBeDefined();
+      if (!run) return;
+      const { fx, set, variant } = run;
+      const where = `${set} (${variant})`;
+      const day = DAYS[set]!;
+      const file = `journal/${day.date}.org`;
+      const blobOf = (path: string) =>
+        execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${path}`]).toString('utf8');
+      const headOf = () =>
+        execFileSync('git', ['-C', fx.remote.bare, 'rev-parse', 'main'], {
+          encoding: 'utf8',
+        }).trim();
+      const post = (payload: Record<string, unknown>) =>
+        fx.app.inject({
+          method: 'POST',
+          url: '/api/journal',
+          payload: { device: 'Browser', ...payload },
+        });
+      /** Posts, then checks that only `changed` differs and that it now reads `want`. */
+      const write = async (
+        what: string,
+        payload: Record<string, unknown>,
+        status: number,
+        changed: string,
+        want: (old: string | undefined) => string,
+      ) => {
+        const at = `${where} ${what}`;
+        const before = treeOf(fx.remote.bare);
+        const old = before.has(changed) ? blobOf(changed) : undefined;
+        const res = await post(payload);
+        expect(res.statusCode, `${at}: ${res.body}`).toBe(status);
+        const after = treeOf(fx.remote.bare);
+        expect(
+          [...after.keys()].filter((p) => !before.has(p)),
+          at,
+        ).toEqual(old === undefined ? [changed] : []);
+        for (const [path, blob] of before) {
+          if (path !== changed) expect(after.get(path), `${at} ${path}`).toBe(blob);
+        }
+        expect(blobOf(changed), at).toBe(want(old));
+      };
+
+      // A day with no file: exactly one new file, the journal file text.
+      await write(
+        'new day',
+        { date: '2026-12-20', topic: { heading: 'Byte check', body: 'First line.' } },
+        201,
+        'journal/2026-12-20.org',
+        () => newJournalText('2026-12-20', { heading: 'Byte check', body: 'First line.' }),
+      );
+
+      // A topic on the existing day: its old bytes, then the topic (in the
+      // file's first line break), computed here rather than by appendTopic.
+      await write(
+        'topic',
+        { date: day.date, topic: { heading: 'Byte check', body: 'Typed line.' } },
+        200,
+        file,
+        (old = '') => {
+          const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
+          const sep = old === '' || old.endsWith('\n') ? '' : eol;
+          return `${old}${sep}* Byte check${eol}Typed line.${eol}`;
+        },
+      );
+
+      // A line under the day's topic: inserted after the topic's last
+      // non-blank line, every other byte kept (the topic above is a later topic,
+      // so this also places the line before it).
+      const text = blobOf(file);
+      const target = journalHeadings(text).find((h) => h.line.replace(/\r$/, '') === day.topic);
+      expect(target, where).toBeDefined();
+      await write(
+        'under',
+        {
+          date: day.date,
+          under: {
+            ordinal: target!.ordinal,
+            line: target!.line,
+            baseRev: headOf(),
+            text: 'Under the topic.',
+          },
+        },
+        200,
+        file,
+        (old = '') => {
+          const end = old.indexOf(day.lastLine);
+          expect(end, where).toBeGreaterThan(0);
+          expect(old.indexOf(day.lastLine, end + 1), where).toBe(-1);
+          const lineEnd = old.indexOf('\n', end) + 1;
+          const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
+          return `${old.slice(0, lineEnd)}Under the topic.${eol}${old.slice(lineEnd)}`;
+        },
       );
     },
   );

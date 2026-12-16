@@ -1,13 +1,15 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter } from '@tanstack/react-router';
 import type { NotesApi } from './api/client';
-import { isTemplateKind } from '@org-roam-pocket/org';
+import { isDayId, isTemplateKind } from '@org-roam-pocket/org';
+import type { Clock } from './journal/clock';
 import {
   AppFrame,
   AreaScreen,
   NewArea,
   NewTitleArea,
   NoteRouteScreen,
+  TodayArea,
   useLegacyLocation,
 } from './shell/AppFrame';
 import { appHistory } from './shell/history';
@@ -27,10 +29,13 @@ import {
  * table is in `refactor-query-router-decision.md`; `router.test.tsx` checks it.
  * Batch 8 adds `#/new?title=<t>` (cards, title from Find) and
  * `#/new/<template>?title=<t>` (the title step; `routerPath` knows the path).
+ * Batch 9 adds `#/today/<YYYY-MM-DD>` (a journal day; `routerPath` knows it).
  */
 export interface RouterContext {
   api: NotesApi;
   queryClient: QueryClient;
+  /** The device clock (task 9.3); the system clock unless a test injects one. */
+  clock?: Clock;
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -66,6 +71,19 @@ const area = <R extends Route>(route: R) =>
     staticData: { area: route },
     component: () => <AreaScreen route={route} />,
   });
+
+/** A journal day (batch 9). A date that is not real shows Today, as the old parser read it. */
+const todayDateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/today/$date',
+  staticData: { area: 'today' },
+  component: TodayDateRoute,
+});
+
+function TodayDateRoute() {
+  const { date } = todayDateRoute.useParams();
+  return <TodayArea date={isDayId(date) ? date : null} />;
+}
 
 /** New: the template cards; `?title=` carries a title from Find's "Create note". */
 const newRoute = createRoute({
@@ -117,6 +135,7 @@ function NoteRoute() {
 const routeTree = rootRoute.addChildren([
   indexRoute,
   area('today'),
+  todayDateRoute,
   area('find'),
   newRoute,
   newKindRoute,

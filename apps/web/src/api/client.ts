@@ -4,7 +4,8 @@ import type { NoteType, TemplateKind } from '@org-roam-pocket/org';
  * The API client: the reads the read view and Find use (task 2.5 and 5.2
  * endpoints, GET only: they never save, normalise or send note text back), and
  * the editor's write, `saveNote` (POST `/api/notes/:id/save`, batch 6), and
- * note creation, `createNote` (POST `/api/notes`, batch 8).
+ * note creation, `createNote` (POST `/api/notes`, batch 8), and journal entries,
+ * `addToJournal` (POST `/api/journal`, batch 9).
  */
 
 /** A node in the index snapshot (`GET /api/index`). */
@@ -184,6 +185,50 @@ export type CreateResult = (
   otherConflictIds?: string[];
 };
 
+/** The body of `POST /api/journal` (batch 9): one day, a new topic or text under one. */
+export type JournalRequest = {
+  /** The device-local day the entry was captured on, `YYYY-MM-DD` (D12). */
+  date: string;
+  device?: string;
+  /** An offline-queue entry id (batch 11; written as `Pocket-Queue-Id`). */
+  queueId?: string;
+} & (
+  | { topic: { heading: string; body?: string }; under?: never }
+  | {
+      under: { ordinal: number; line: string; baseRev: string; text: string };
+      topic?: never;
+    }
+);
+
+/**
+ * A write refused while the server restarts (review round 7). One place for
+ * the wording (Mason's batch 8 decisions change it later).
+ */
+export const RESTARTING_CREATE =
+  'The server is restarting. Nothing was created. Try again in a moment.';
+export const RESTARTING_JOURNAL =
+  'The server is restarting. Nothing was added. Try again in a moment.';
+
+/** The text may or may not have been added (the server's 504, or an unreadable answer). */
+export const JOURNAL_UNCERTAIN =
+  'Could not confirm whether the text was added. If it was, it appears after the next sync.';
+
+/**
+ * What a journal write came back with (mirrors `createResultOf`): 200 or 201
+ * written (and pushed); 409 the topic changed (nothing written, the text kept);
+ * the create path's other answers. Only `written` and `uncertain` may have
+ * written anything.
+ */
+export type JournalResult = (
+  | { kind: 'written'; created: boolean; id: string | null; path: string; rev: string }
+  | { kind: 'topic-changed'; message: string }
+  | { kind: 'unreachable'; message: string }
+  | { kind: 'busy'; message: string }
+  | { kind: 'uncertain'; message: string }
+  | { kind: 'refused'; status: number; message: string }
+  | { kind: 'offline' }
+) & { otherConflictIds?: string[] };
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
@@ -193,6 +238,12 @@ export interface NotesApi {
   saveNote(id: string, body: SaveRequest, opts?: SaveRequestOptions): Promise<SaveResult>;
   /** Creates a note from a template (batch 8). Never throws for an HTTP or network failure. */
   createNote(body: CreateRequest): Promise<CreateResult>;
+  /**
+   * Adds to a journal day (batch 9). Never throws for an HTTP or network
+   * failure. Optional so test doubles of the read-only screens need not
+   * provide it; `httpApi` always does.
+   */
+  addToJournal?(body: JournalRequest): Promise<JournalResult>;
 }
 
 /** Reads a JSON object body, or null when there is none. */
@@ -283,8 +334,7 @@ function createResultOf(res: Response, body: Record<string, unknown> | null): Cr
   // The server refused before any git ran (review round 7): restarting, or a
   // checkout with changes in no commit. Nothing was created.
   if (res.status === 503 && (body?.error === 'restarting' || body?.error === 'blocked')) {
-    const restarting = 'The server is restarting. Nothing was created. Try again in a moment.';
-    const message = body.error === 'restarting' ? restarting : str(body.message);
+    const message = body.error === 'restarting' ? RESTARTING_CREATE : str(body.message);
     return { kind: 'refused', status: 503, message: message ?? 'Nothing was created.' };
   }
   if (res.status === 500 && body?.error === 'not-created') {
@@ -301,6 +351,48 @@ function createResultOf(res: Response, body: Record<string, unknown> | null): Cr
     kind: 'refused',
     status: res.status,
     message: str(body?.message) ?? str(body?.error) ?? `Create failed with ${res.status}`,
+  };
+}
+
+/** Maps a journal response to a `JournalResult`. */
+export async function readJournalResponse(res: Response): Promise<JournalResult> {
+  const body = await jsonOrNull(res);
+  const result = journalResultOf(res, body);
+  const others = strings(body?.otherConflictIds);
+  return others ? { ...result, otherConflictIds: others } : result;
+}
+
+function journalResultOf(res: Response, body: Record<string, unknown> | null): JournalResult {
+  const path = str(body?.path);
+  const rev = str(body?.rev);
+  if ((res.status === 200 || res.status === 201) && body?.status === 'written' && path && rev) {
+    const id = str(body.id) ?? null;
+    return { kind: 'written', created: body.created === true, id, path, rev };
+  }
+  if (res.status === 409 && body?.error === 'topic-changed') {
+    return { kind: 'topic-changed', message: str(body.message) ?? 'This topic changed elsewhere.' };
+  }
+  if (res.status === 502 && body?.error === 'unreachable') {
+    return { kind: 'unreachable', message: str(body.message) ?? 'The repository is unavailable.' };
+  }
+  if (res.status === 503 && body?.error === 'busy') {
+    return { kind: 'busy', message: str(body.message) ?? 'Nothing was added. Try again.' };
+  }
+  // Refused before any git ran: restarting, or a blocked checkout (the same
+  // sentences as a create's, so a later change of wording is one place).
+  if (res.status === 503 && (body?.error === 'restarting' || body?.error === 'blocked')) {
+    const message = body.error === 'restarting' ? RESTARTING_JOURNAL : str(body.message);
+    return { kind: 'refused', status: 503, message: message ?? 'Nothing was added.' };
+  }
+  if (res.status === 500 && body?.error === 'not-created') {
+    return { kind: 'refused', status: 500, message: str(body.message) ?? 'Nothing was added.' };
+  }
+  if (res.status < 400 || res.status >= 500)
+    return { kind: 'uncertain', message: JOURNAL_UNCERTAIN };
+  return {
+    kind: 'refused',
+    status: res.status,
+    message: str(body?.message) ?? str(body?.error) ?? `Adding failed with ${res.status}`,
   };
 }
 
@@ -344,6 +436,19 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         return { kind: 'offline' };
       }
       return readSaveResponse(res);
+    },
+    async addToJournal(body) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/journal`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      return readJournalResponse(res);
     },
     async createNote(body) {
       let res: Response;

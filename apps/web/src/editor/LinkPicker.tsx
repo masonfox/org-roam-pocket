@@ -217,8 +217,13 @@ function PickerBody({
   else if (q === '' && type) label = `${counted(result.rows.length, NOUNS[type])} · A–Z`;
   else label = counted(result.rows.length, ['title', 'titles']);
 
+  // A journal day is always described by its title (journal-today "Journal
+  // link target"), also when the query matched an alias it has (batch 9).
   const pick = (row: PickerRow) =>
-    onPick({ id: row.node.id, description: row.alias ?? row.node.title });
+    onPick({
+      id: row.node.id,
+      description: row.node.type === 'journal' ? row.node.title : (row.alias ?? row.node.title),
+    });
 
   const canCreate = online && create.state !== 'pending';
   const startCreate = () => {

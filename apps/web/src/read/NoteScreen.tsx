@@ -488,7 +488,7 @@ export function NoteScreen({
             ) : (
               <EmptyState
                 message="Editing needs a connection"
-                detail="Adding to today's journal instead arrives in a later build."
+                detail="Adding to today's journal needs a connection too, until offline capture arrives."
                 action={<Button onClick={() => changeMode('read')}>Back to Read</Button>}
               />
             )}

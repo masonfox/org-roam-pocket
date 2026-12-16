@@ -135,6 +135,25 @@ describe('review mode', () => {
     );
   });
 
+  it('journal (batch 9) lands in the temp remote as one #pocket: commit', async () => {
+    const headBefore = await remoteHead();
+    const res = await fetch(`${server.webUrl}/api/journal`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ date: '2026-12-03', topic: { heading: 'Review topic' } }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { path: string; id: string };
+    expect(body).toMatchObject({ path: 'journal/2026-12-03.org', id: '2026-12-03' });
+    const log = await git(server.paths.bare, ['log', '--format=%s', `${headBefore}..main`]);
+    expect(log.split('\n')).toEqual([expect.stringMatching(/^#pocket: UPDATE 2026-12-03\.org - /)]);
+    const files = await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main']);
+    expect(files).toBe('journal/2026-12-03.org');
+    expect(await git(server.paths.bare, ['show', `main:${body.path}`])).toContain(
+      '#+title: December, 03 2026 (Thu)\n#+filetags: :journal:daily:\n\n* Review topic',
+    );
+  });
+
   it('proxy rejects every other write', async () => {
     const id = encodeURIComponent(server.notes[0]!.id);
     const json = { 'content-type': 'application/json' };
@@ -154,6 +173,12 @@ describe('review mode', () => {
       '/api//notes',
       '/api/notes%2F',
       '/api/notes/new',
+      '/api/journal/',
+      '/api/journal?x=1',
+      '/api//journal',
+      '/api/journal%2F',
+      '/api/journal/2026-12-03',
+      '/api/journals',
     ];
     const cases: { method: string; path: string; headers: Record<string, string> }[] = [];
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -162,6 +187,7 @@ describe('review mode', () => {
     for (const method of ['PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
       cases.push({ method, path: `/api/notes/${id}/save`, headers: json });
       cases.push({ method, path: '/api/notes', headers: json });
+      cases.push({ method, path: '/api/journal', headers: json });
     }
     const save = `/api/notes/${id}/save`;
     cases.push(
@@ -180,6 +206,9 @@ describe('review mode', () => {
       { method: 'POST', path: '/api/notes', headers: { 'content-type': 'text/plain' } },
       { method: 'POST', path: '/api/notes', headers: {} },
       { method: 'POST', path: '/api/notes', headers: { ...json, 'x-http-method-override': 'PUT' } },
+      { method: 'POST', path: '/api/journal', headers: { 'content-type': 'text/plain' } },
+      { method: 'POST', path: '/api/journal', headers: {} },
+      { method: 'POST', path: '/api/journal', headers: { ...json, 'x-http-method': 'DELETE' } },
     );
     const head = await remoteHead();
     apiSeen.length = 0;

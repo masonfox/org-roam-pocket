@@ -1,0 +1,112 @@
+/**
+ * Batch 9: one journal write (`POST /api/journal`). A write, so hand-written
+ * (design D14 rule 4): after it succeeds, the index query is refetched (the
+ * day may be new), then the day's note is read with a GET of its own and
+ * written into the Query cache, only while the screen that wrote is open.
+ *
+ * Like a create (useCreateNote), it claims the shell's status for its Saving
+ * and is refused before sending while another create or journal write holds
+ * the claim: one write of this kind at a time across the app.
+ */
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { JournalRequest, JournalResult, NotesApi } from '../api/client';
+import { queryKeys } from '../api/queries';
+import { currentDevice } from '../editor/device';
+import type { ClaimStatus } from '../sync/status-owner';
+
+/** Offline (no queue until batch 11): the same treatment as creating a note. */
+export const JOURNAL_NEEDS_CONNECTION = 'Adding to the journal needs a connection';
+export const JOURNAL_UNREACHABLE = 'Could not reach the notes repository. Nothing was added.';
+export const JOURNAL_REFUSED = 'Could not add to the journal. Nothing was added.';
+export const JOURNAL_ONE_AT_A_TIME =
+  'Another note is still being created or added. Nothing was sent. Try again when it is done.';
+
+export type JournalWriteState =
+  { kind: 'idle' } | { kind: 'pending' } | { kind: 'error'; message: string };
+
+/** What a write that wrote nothing (or may not have) tells the user. */
+export function journalMessage(res: Exclude<JournalResult, { kind: 'written' }>): string {
+  switch (res.kind) {
+    case 'offline':
+      return JOURNAL_NEEDS_CONNECTION;
+    case 'unreachable':
+      return JOURNAL_UNREACHABLE;
+    case 'topic-changed':
+    case 'busy':
+    case 'uncertain':
+      return res.message;
+    case 'refused':
+      // A 400 (what was typed) or 409 (a file name) says why; a 503 says what the server is doing.
+      return [400, 409, 503].includes(res.status) && res.message ? res.message : JOURNAL_REFUSED;
+  }
+}
+
+export function useJournalWrite(api: NotesApi, claimStatus: ClaimStatus | undefined) {
+  const queryClient = useQueryClient();
+  const [state, setState] = useState<JournalWriteState>({ kind: 'idle' });
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const busy = useRef(false);
+
+  /** Sends `request` as built (its day is never recomputed). True once written. */
+  const send = useCallback(
+    async (request: JournalRequest): Promise<boolean> => {
+      if (busy.current) return false;
+      const claim = claimStatus?.({ kind: 'saving' });
+      if (claim === null) {
+        setState({ kind: 'error', message: JOURNAL_ONE_AT_A_TIME });
+        return false;
+      }
+      busy.current = true;
+      setState({ kind: 'pending' });
+      let res: JournalResult;
+      try {
+        res = api.addToJournal
+          ? await api.addToJournal({ ...request, device: currentDevice() })
+          : { kind: 'refused', status: 0, message: JOURNAL_REFUSED };
+      } catch (err) {
+        if (claim?.owned()) claim.set(claim.before);
+        else claim?.end();
+        busy.current = false;
+        throw err;
+      }
+      busy.current = false;
+      if (claim) {
+        if (res.kind !== 'offline' && res.otherConflictIds?.length) claim.set({ kind: 'conflict' });
+        else if (claim.owned()) {
+          const wasSaved = claim.before.kind === 'saved';
+          claim.set(res.kind === 'written' && wasSaved ? { kind: 'saved' } : claim.before);
+        } else claim.end();
+      }
+      if (res.kind !== 'written') {
+        if (alive.current) setState({ kind: 'error', message: journalMessage(res) });
+        return false;
+      }
+      // The day may be new: the index first (its own request, after the write).
+      await queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
+      if (res.id !== null) {
+        try {
+          const note = await api.getNote(res.id);
+          if (alive.current) queryClient.setQueryData(queryKeys.note(res.id), note);
+        } catch {
+          // The day's own query shows its error and Retry.
+          if (alive.current) {
+            await queryClient.invalidateQueries({ queryKey: queryKeys.note(res.id), exact: true });
+          }
+        }
+      }
+      if (alive.current) setState({ kind: 'idle' });
+      return true;
+    },
+    [api, claimStatus, queryClient],
+  );
+
+  const reset = useCallback(() => setState({ kind: 'idle' }), []);
+  return { state, send, reset };
+}

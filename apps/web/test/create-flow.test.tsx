@@ -123,7 +123,7 @@ describe('New tab', () => {
       'PersonPersonpeople/ · created date only',
     ]);
     const journal = screen.getByRole('button', { name: /Or add a topic to today.s journal/u });
-    expect((journal as HTMLButtonElement).disabled).toBe(true);
+    expect((journal as HTMLButtonElement).disabled).toBe(false);
   });
 
   for (const [card, kind, title, path] of [

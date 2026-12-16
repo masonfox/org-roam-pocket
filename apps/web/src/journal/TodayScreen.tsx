@@ -1,0 +1,435 @@
+/**
+ * Task 9.2: Today (journal-today "Today screen", "Empty day", "Add a topic",
+ * "Add under an existing topic", "Date picker and day stepping"). The app's
+ * start screen (`#/`, `#/today`), or any day (`#/today/<YYYY-MM-DD>`).
+ *
+ * The day's file comes from the index (`dayNodeOf`: `journal/<date>.org`, else
+ * the file whose ID is the date) and its text from the note query; the topics
+ * are rendered by the read view (OrgBlocks). Writes go through
+ * useJournalWrite; nothing is written until the user adds text.
+ */
+import {
+  addDays,
+  dayNodeOf,
+  journalHeadings,
+  journalPath,
+  journalTitle,
+  parseOrgDocument,
+  topicProblem,
+  underProblem,
+  JOURNAL_PROBLEMS,
+  type TopicSite,
+} from '@org-roam-pocket/org';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
+import { noteQuery } from '../api/queries';
+import { useOnline } from '../api/useOnline';
+import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
+import { Icon } from '../components/icons';
+import { ListRow, RowList } from '../components/ListRow';
+import { OrgBlocks, OrgProvider } from '../read/OrgView';
+import type { NoteLookup, NoteSummary } from '../read/lookup';
+import type { ClaimStatus } from '../sync/status-owner';
+import { useDeviceDay, type Clock } from './clock';
+import { captureDay, topicRequest, underRequest } from './requests';
+import { JOURNAL_NEEDS_CONNECTION, useJournalWrite } from './useJournalWrite';
+
+export const EMPTY_TODAY = 'Nothing written today yet';
+export const EMPTY_DAY = 'Nothing written on this day yet';
+
+/** The empty state's note: what the first line will create. */
+export function firstLineNote(day: string): string {
+  return `The first line creates ${journalPath(day)} with the ID ${day} and the title “${journalTitle(day)}”.`;
+}
+
+export interface TodayScreenProps {
+  api: NotesApi;
+  /** A picked day (`#/today/<date>`), or null for the device's today. */
+  date: string | null;
+  clock: Clock;
+  index: IndexSnapshot | null;
+  indexError: boolean;
+  onRetryIndex: () => void;
+  lookup: NoteLookup;
+  claimStatus?: ClaimStatus | undefined;
+  recent?: readonly NoteSummary[];
+  /** Opens a note (a recent row, the day as a note). */
+  onOpen: (id: string) => void;
+  /** Shows another day; null is Today. */
+  onDay: (date: string | null) => void;
+  /** Open the new-topic field at once (the New tab's journal shortcut), used once. */
+  addOnOpen?: boolean;
+  onAddOpened?: () => void;
+}
+
+type Adding =
+  { kind: 'topic'; day: string } | { kind: 'under'; day: string; site: TopicSite; rev: string };
+
+const FIELD =
+  'min-h-11 w-full rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] text-ink';
+
+export function TodayScreen(props: TodayScreenProps) {
+  const { api, date, clock, index, indexError, onRetryIndex, lookup, onOpen, onDay } = props;
+  const deviceDay = useDeviceDay(clock);
+  const day = date ?? deviceDay;
+  const isToday = day === deviceDay;
+  const online = useOnline();
+  const node = index ? dayNodeOf(index.nodes, day) : null;
+  const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
+  const write = useJournalWrite(api, props.claimStatus);
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const [heading, setHeading] = useState('');
+  const [body, setBody] = useState('');
+  const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const whyId = useId();
+  const pending = write.state.kind === 'pending';
+
+  /**
+   * Opens a form and focuses its field in the same tap (iOS opens the
+   * keyboard only for a focus inside the user's gesture). The day is
+   * captured now: the shown day, or the device's today at this moment.
+   */
+  const open = (next: Adding) => {
+    flushSync(() => {
+      write.reset();
+      setAdding(next);
+    });
+    fieldRef.current?.focus();
+  };
+  const openTopic = () => open({ kind: 'topic', day: captureDay(clock, date) });
+  const openUnder = (site: TopicSite, rev: string) => open({ kind: 'under', day, site, rev });
+  const close = () => {
+    setAdding(null);
+    setHeading('');
+    setBody('');
+    write.reset();
+  };
+
+  // The New tab's shortcut: open the field once on arrival.
+  const [autoOpened, setAutoOpened] = useState(false);
+  if (props.addOnOpen && !autoOpened && adding === null) {
+    setAutoOpened(true);
+    setAdding({ kind: 'topic', day: captureDay(clock, date) });
+    props.onAddOpened?.();
+  }
+  // Focused once rendered (after a navigation, iOS may keep the keyboard closed).
+  useEffect(() => {
+    if (autoOpened) fieldRef.current?.focus();
+  }, [autoOpened]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adding || pending || !online) return;
+    const request =
+      adding.kind === 'topic'
+        ? topicRequest(adding.day, heading, body)
+        : underRequest(adding.day, adding.site, adding.rev, body);
+    if (await write.send(request)) close();
+  };
+
+  const problem = !adding
+    ? null
+    : adding.kind === 'topic'
+      ? topicProblem({ heading, body })
+      : underProblem(body);
+  // An empty field needs no message: Add is disabled until something is typed.
+  const shownProblem =
+    problem && problem !== 'empty-heading' && problem !== 'empty-text'
+      ? JOURNAL_PROBLEMS[problem]
+      : null;
+
+  const form = (site: TopicSite | null) => {
+    if (!adding) return null;
+    if (site === null ? adding.kind !== 'topic' : adding.kind !== 'under') return null;
+    if (adding.kind === 'under' && site && adding.site.ordinal !== site.ordinal) return null;
+    const label =
+      adding.kind === 'topic'
+        ? adding.day === deviceDay
+          ? 'New topic for today'
+          : `New topic for ${journalTitle(adding.day)}`
+        : `Add under “${site && note.data ? topicName(parseOrgDocument(note.data.text), site) : ''}”`;
+    return (
+      <form
+        onSubmit={(e) => void submit(e)}
+        className="mt-3 flex flex-col gap-3 rounded-lg border border-solid border-border bg-raised p-4"
+        data-journal-form={adding.kind}
+        aria-label={label}
+      >
+        {adding.kind === 'topic' ? (
+          <>
+            <label className="flex flex-col gap-1.5">
+              <span className="type-label text-muted uppercase">{label}</span>
+              <input
+                ref={(el) => {
+                  fieldRef.current = el;
+                }}
+                type="text"
+                autoComplete="off"
+                enterKeyHint="next"
+                value={heading}
+                onChange={(e) => setHeading(e.target.value)}
+                className={FIELD}
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="type-label text-muted uppercase">Text (optional)</span>
+              <textarea
+                rows={3}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                className={FIELD}
+              />
+            </label>
+          </>
+        ) : (
+          <label className="flex flex-col gap-1.5">
+            <span className="type-label text-muted uppercase">{label}</span>
+            <textarea
+              ref={(el) => {
+                fieldRef.current = el;
+              }}
+              rows={3}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              className={FIELD}
+            />
+          </label>
+        )}
+        {shownProblem && <p className="type-ui m-0 text-muted">{shownProblem}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!online || pending || problem !== null}
+            aria-describedby={online ? undefined : whyId}
+          >
+            {pending ? 'Adding…' : 'Add'}
+          </Button>
+          <Button variant="quiet" onClick={close} disabled={pending}>
+            Cancel
+          </Button>
+        </div>
+        {!online && (
+          <p id={whyId} data-why className="type-ui m-0 text-muted">
+            {JOURNAL_NEEDS_CONNECTION}
+          </p>
+        )}
+        {write.state.kind === 'error' && (
+          <p role="alert" className="type-ui m-0 text-status-error">
+            {write.state.message}
+          </p>
+        )}
+      </form>
+    );
+  };
+
+  const addLabel = isToday ? 'Add to today' : 'Add a topic';
+  let content: ReactNode;
+  if (index === null) {
+    content = indexError ? (
+      <EmptyState
+        message="Could not load the notes index."
+        action={<Button onClick={onRetryIndex}>Retry</Button>}
+      />
+    ) : (
+      <p role="status" className="type-ui text-muted">
+        Loading…
+      </p>
+    );
+  } else if (node === null) {
+    content =
+      adding?.kind === 'topic' ? (
+        <p className="type-ui m-0 text-muted">{firstLineNote(day)}</p>
+      ) : (
+        <EmptyState
+          message={isToday ? EMPTY_TODAY : EMPTY_DAY}
+          detail={firstLineNote(day)}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="primary" onClick={openTopic} disabled={!online}>
+                Start a topic
+              </Button>
+              <Button onClick={() => onDay(addDays(day, -1))}>Open yesterday</Button>
+            </div>
+          }
+        />
+      );
+  } else if (note.status === 'pending') {
+    content = (
+      <p role="status" className="type-ui text-muted">
+        Loading…
+      </p>
+    );
+  } else if (note.status === 'error') {
+    const restarting = note.error instanceof ApiError && note.error.code === 'restarting';
+    content = (
+      <EmptyState
+        message={
+          restarting
+            ? 'The server is restarting. Try again in a moment.'
+            : 'Could not load this day.'
+        }
+        action={<Button onClick={() => void note.refetch()}>Retry</Button>}
+      />
+    );
+  } else {
+    content = (
+      <DayBody
+        text={note.data.text}
+        rev={note.data.rev}
+        form={form}
+        onAdd={openUnder}
+        canAdd={online && !pending}
+      />
+    );
+  }
+
+  return (
+    <OrgProvider
+      lookup={lookup}
+      // Links that need a sheet (a missing note) open the day as a note, where it works.
+      actions={{
+        onMissingRoam: () => node && onOpen(node.id),
+        onMissingId: () => node && onOpen(node.id),
+      }}
+    >
+      <div data-today={day}>
+        <p className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</p>
+        <p data-day-title className="type-display mt-1 mb-4 text-ink">
+          {journalTitle(day)}
+        </p>
+        <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-2">
+          <Button
+            aria-label="Previous day"
+            icon={<Icon name="back" size={20} />}
+            onClick={() => onDay(addDays(day, -1))}
+          />
+          <Button
+            onClick={() => onDay(null)}
+            aria-current={isToday && date === null ? 'date' : undefined}
+          >
+            Today
+          </Button>
+          <Button
+            aria-label="Next day"
+            icon={<Icon name="chevron" size={20} />}
+            onClick={() => onDay(addDays(day, 1))}
+          />
+          <input
+            type="date"
+            aria-label="Pick a date"
+            value={day}
+            required
+            onChange={(e) => {
+              if (e.target.value) onDay(e.target.value);
+            }}
+            className="min-h-11 rounded-md border border-solid border-border bg-raised px-3 type-ui text-ink"
+          />
+          {node && (
+            <a
+              href={`#/note/${encodeURIComponent(node.id)}`}
+              className="inline-flex min-h-11 items-center px-2 type-ui text-accent"
+            >
+              Open as note
+            </a>
+          )}
+          <div className="ml-auto hidden lg:block">
+            <Button variant="primary" onClick={openTopic} disabled={!online || pending}>
+              {addLabel}
+            </Button>
+          </div>
+        </nav>
+        {content}
+        {form(null)}
+        {!online && !adding && (
+          <p data-why className="type-ui mt-3 text-muted">
+            {JOURNAL_NEEDS_CONNECTION}
+          </p>
+        )}
+        {isToday && props.recent && props.recent.length > 0 && (
+          <div className="mt-8">
+            <RowList label="Recently edited">
+              {props.recent.slice(0, 3).map((n) => (
+                <ListRow
+                  key={n.key}
+                  title={n.title}
+                  type={n.type}
+                  {...(n.href ? { onSelect: () => onOpen(n.key) } : {})}
+                />
+              ))}
+            </RowList>
+          </div>
+        )}
+        {adding === null && (
+          <button
+            type="button"
+            onClick={openTopic}
+            disabled={!online || pending}
+            className="fixed right-[max(16px,env(safe-area-inset-right))] bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] z-10 inline-flex min-h-14 cursor-pointer items-center gap-2 rounded-full border-0 bg-accent px-5 type-ui text-on-accent shadow-sheet disabled:cursor-not-allowed disabled:opacity-50 lg:hidden"
+          >
+            <Icon name="new" size={22} />
+            {addLabel}
+          </button>
+        )}
+      </div>
+    </OrgProvider>
+  );
+}
+
+/**
+ * The day's text in the read view, with "Add under" after each top-level
+ * topic (in file order, tags shown by the heading renderer).
+ */
+function DayBody({
+  text,
+  rev,
+  form,
+  onAdd,
+  canAdd,
+}: {
+  text: string;
+  rev: string;
+  form: (site: TopicSite) => ReactNode;
+  onAdd: (site: TopicSite, rev: string) => void;
+  canAdd: boolean;
+}) {
+  const doc = parseOrgDocument(text);
+  const topics = journalHeadings(text).filter((h) => h.level === 1);
+  const before = doc.blocks.filter(
+    (b) => topics.length === 0 || b.from < (topics[0] as TopicSite).lineNo,
+  );
+  return (
+    <div data-day-body className="type-body text-ink">
+      <OrgBlocks blocks={before} />
+      {topics.map((t) => {
+        const blocks = doc.blocks.filter((b) => b.from >= t.lineNo && b.from < t.endLine);
+        const name = topicName(doc, t);
+        return (
+          <section key={`${t.ordinal}-${t.line}`} data-topic={t.ordinal}>
+            <OrgBlocks blocks={blocks} />
+            {form(t) ?? (
+              <Button
+                variant="quiet"
+                className="-ml-4"
+                aria-label={`Add under “${name}”`}
+                disabled={!canAdd}
+                onClick={() => onAdd(t, rev)}
+              >
+                Add under
+              </Button>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A topic's heading text as the read view shows it (no stars, keyword or tags). */
+function topicName(doc: ReturnType<typeof parseOrgDocument>, site: TopicSite): string {
+  const b = doc.blocks.find((x) => x.t === 'heading' && x.from === site.lineNo);
+  return b?.t === 'heading' ? b.text : site.line.replace(/^\*+\s+/u, '');
+}

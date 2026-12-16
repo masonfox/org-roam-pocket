@@ -56,6 +56,8 @@ import { apiProxy } from './api-proxy.ts';
 
 /** The invented notes served by both modes. */
 export const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures', 'read-view');
+/** Invented journal days the review kit adds on top (batch 9: Today, stepping, a UUID-ID day). */
+export const JOURNAL_DAYS = join(WEB_ROOT, '..', '..', 'fixtures', 'journal-days');
 /** Prefix of the temporary root's folder name under the OS temp directory. */
 export const ROOT_PREFIX = 'orp-remote-';
 /** Name of the git alias review mode installs in the "Emacs" clone. */
@@ -138,7 +140,9 @@ export function liveRootsSnapshot(): string[] {
  * the first git call), so a signal during construction still deletes it; a
  * construction failure deletes it and takes it off the list.
  */
-export async function makeRegisteredRemote(fixtures: string = FIXTURES): Promise<Remote> {
+export async function makeRegisteredRemote(
+  fixtures: string | readonly string[] = [FIXTURES, JOURNAL_DAYS],
+): Promise<Remote> {
   const created: string[] = [];
   try {
     return await makeRemote(fixtures, (root) => {
@@ -343,7 +347,7 @@ async function installEmacsAlias(remote: Remote): Promise<void> {
 
 export async function startFixtureServer(options: FixtureServerOptions): Promise<FixtureServer> {
   const { lan } = options;
-  const remote = await makeRegisteredRemote(FIXTURES);
+  const remote = await makeRegisteredRemote([FIXTURES, JOURNAL_DAYS]);
   let api: FastifyInstance | null = null;
   let web: ViteDevServer | null = null;
   let fts: FtsStore | null = null;

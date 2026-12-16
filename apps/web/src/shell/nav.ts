@@ -1,4 +1,4 @@
-import { isTemplateKind } from '@org-roam-pocket/org';
+import { isDayId, isTemplateKind } from '@org-roam-pocket/org';
 import type { IconName } from '../components/icons';
 
 /**
@@ -150,6 +150,11 @@ export function stringifySearch(search: Record<string, unknown>): string {
  * own must extend this function (design.md D14).
  */
 export function routerPath(hash: string): string {
+  // `#/today/<YYYY-MM-DD>` (batch 9): a journal day. The old parser reads it as
+  // Today; the router has a route of its own for a real date (design.md D14
+  // rule 2). Anything else after `#/today/` stays Today.
+  const day = /^#\/today\/(\d{4}-\d{2}-\d{2})$/u.exec(hash);
+  if (day && isDayId(day[1])) return `/today/${day[1]}`;
   // `#/new/<template>` (batch 8): the title step. The old parser reads it as
   // New; the router has a route of its own for it (design.md D14 rule 2).
   const step = /^#\/new\/([^/?#]+)(\?[^#]*)?$/u.exec(hash);
