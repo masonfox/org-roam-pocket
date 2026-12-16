@@ -712,8 +712,8 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     `org-roam-link-replace-all` would rewrite every roam link to that title on save. Tapped only,
     or all of them?
 73. **All or nothing.** The rewrite is in the create commit; if the source changed elsewhere in the
-    same place, or the link cannot be told apart, nothing is created. Or create the note anyway and
-    leave the link?
+    same place, or the link cannot be told apart, nothing is created, also when the change arrives
+    while the app is pushing (the create runs again). Or create the note anyway and leave the link?
 74. **Remote unreachable:** nothing is created (a save would commit locally). OK?
 75. **Duplicate check ignores case.** OK?
 76. **Duplicate from the picker:** "Open “X”" opens the existing note rather than linking it. Link
@@ -730,3 +730,17 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     `~code~`) is refused rather than guessed. OK?
 83. **Writes disabled** (no deploy key): the create buttons look enabled and a tap is refused with
     the server's message, as saves are. Disable them up front instead?
+84. **Card names and order.** The New tab shows **Note**, **Literature**, **Map of content**,
+    **Person**, in that order; the spec lists "Note (permanent), Person, MOC and Literature". The
+    labels and order come from the `TEMPLATES` table in `packages/org/src/templates.ts` (its
+    `label` fields and row order); the missing-link sheet says "Create as Note (permanent)". Keep,
+    or use the spec's names and order? _Look:_ 4d "New tab".
+85. **Opening a note keeps Not synced / Conflict.** An editor with nothing of its own pending no
+    longer shows Saved on opening while an unpushed commit or a conflict exists; the status stays
+    until a save or sync changes it. OK? _Look:_ the test "a create answered 202 (not pushed)…" in
+    `apps/web/test/create-flow.test.tsx`.
+86. **Conflicts found by a create's pull** (for earlier unpushed saves) turn the status to
+    Conflict after the create. OK?
+87. **A create that could not be pushed** (202 Not synced) is pushed with the next sync or save; if
+    a file with that name or an overlapping source change arrived meanwhile, it becomes a conflict
+    (both sides kept) rather than a refusal. OK?

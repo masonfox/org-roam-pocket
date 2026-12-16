@@ -38,8 +38,10 @@ editor/*,search/FindScreen}.tsx`, `packages/org` (`indexFile`, `link-insert`), t
 - Body `{kind, title, now, roam?}`; the server picks the ID (`randomUUID`, regenerated if the index
   has it) and the path (`folder/slug.org`). The client cannot pass either (extra fields dropped).
 - In the save queue (same lock as saves): fetch, rebase onto the remote, then the duplicate check
-  on `git ls-tree HEAD -- folder/` ignoring case; write; one `#pocket:` commit; fast-forward push
-  with the save flow's retry (fetch, rebase, push again).
+  on `git ls-tree HEAD -- folder/` ignoring case; write; one `#pocket:` commit; fast-forward push.
+  A rejected push drops the create commit and runs the whole create again (pull, duplicate check,
+  source merge) up to the save flow's retry limit (review round 1, cluster A); only when every push
+  is rejected does the commit stay local (202 Not synced).
 - Responses: 201 created; 202 created but not synced (commit kept locally, as saves); 409
   `exists` with the existing note's id, title and path; 409 `source-changed` (8.4); 502 unreachable
   (nothing written); 400 invalid with the title-problem sentence; 403 writes disabled; 404 unknown
@@ -166,7 +168,44 @@ is section 4d of `docs/review-batches-4-6.md`, questions 65 to 83.
 
 Bytes the spec does not pin (open item 3) are the ones to look at first.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 83)
+## Review round 1 fixes (2026-12-16)
+
+Multi-review round 1 (`.multi-review/r1/`), seven clusters, one commit each:
+
+- **A** A rejected create push is never replayed file by file. Before, the rebase after a rejected
+  push treated the create commit like a save: a file arriving in the race answered 409 "nothing
+  created" while the source's `[[id:<new>]]` rewrite was pushed (a dangling link); a case variant
+  was not re-checked; a source overlap answered 201 with a silent conflict record
+  (`sourceConflictId`). Now the create commit (new file and source edit) is dropped with
+  `reset --keep` to the commit before it, with no conflict record, and the whole create runs again
+  on the new remote, answering exists / source-changed / created exactly as before a push. A failed
+  fetch on a retry answers 502 (nothing created). `sourceConflictId` is removed. When every push
+  is rejected (or the push fails for another reason), the commit stays local and the answer is 202
+  Not synced, as before; the next sync or save rebases it like any local commit, so a file or an
+  overlapping source change that arrived meanwhile is captured as a conflict (never joined) and
+  shown as Conflict (open item 23).
+- **B** A create that writes nothing leaves the shell's one status alone. Status updates may be a
+  function of the current status (`StatusUpdate`): the create marks its own Saving, puts back the
+  status it replaced when nothing was written, and leaves a status someone else set meanwhile (the
+  editor's Saving) alone unless it has worse news. A create's `otherConflictIds` (conflicts its
+  pull recorded for earlier saves) are read and shown as Conflict (open item 22).
+- **C** A failed write during a create (the source after the new file) removes the new file and
+  restores the source, so the title is not blocked.
+- **D** A roam link across a line break (CRLF, list continuation) is located through the source
+  bytes (each parsed line break matches any line break plus indentation), and its description keeps
+  its bytes, inner line breaks and indentation included, as `org-roam-link-replace-at-point` takes
+  it from the buffer; only its ends are trimmed (`org-trim`). No refusal or new open item needed.
+- **E** byte-preservation pins its roam cases (ordinal, link text, unique context) and rewrites the
+  same link twice in one paragraph of a fresh source, later occurrence first; every case must
+  succeed. A new create-flow test answers the create with 202: it found that an opening editor
+  reported Saved over Not synced; an editor with nothing of its own to report now leaves an
+  actionable status (Not synced, Conflict) alone (open item 21).
+- **F** One offline constant, one `CreateOutcome` component for the duplicate and error alerts,
+  an exhaustive block walk in `roamLinkSites`, AreaScreen's `new` case delegates to NewArea,
+  no re-exports from `link-insert`.
+- **G** Card names and order recorded as open item 20 (not changed).
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 87)
 
 1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
    by the client; the server does not convert. (A device in another zone writes its local time.)
@@ -190,7 +229,9 @@ Bytes the spec does not pin (open item 3) are the ones to look at first.
    or its path when it has none (as `org-roam-link-replace-at-point`).
 9. **Same commit, all or nothing:** the rewrite goes in the create commit; overlap with a remote
    change or an ambiguous link refuses the whole create (nothing written), rather than creating the
-   note and leaving the link.
+   note and leaving the link. This holds when the change arrives between the pull and the push too:
+   the create runs again and refuses (review A). Exception: when every push is rejected the commit
+   stays local (202), and a later pull captures an overlap as a conflict (item 23).
 10. **Unreachable remote creates nothing** (502, "Could not reach the notes repository. Nothing was
     created."), unlike
     saves, which commit locally.
@@ -216,6 +257,19 @@ Bytes the spec does not pin (open item 3) are the ones to look at first.
     verbatim) is refused rather than guessed.
 19. **Writes disabled:** the create buttons are enabled and a tap is refused with the server's
     message, as saves are; no up-front disabled state.
+20. **Card names and order.** The New tab shows Note, Literature, Map of content, Person (in that
+    order, with their folders); the spec lists "Note (permanent), Person, MOC and Literature". The
+    labels and order come from the `TEMPLATES` table (`label`, table order) in
+    `packages/org/src/templates.ts`; the missing-link sheet says "Create as Note (permanent)".
+    Not changed in review (finding spec-3).
+21. **An opening editor keeps Not synced / Conflict.** An editor with nothing of its own pending
+    no longer reports Saved on opening over an actionable status; it stays until a save or sync
+    reports otherwise. Before, opening any note in Edit showed Saved even with an unpushed commit.
+22. **Conflicts pulled by a create** (recorded for earlier unpushed saves) show the status
+    Conflict after the create; saves parse the same field but do not show it yet (batch 10).
+23. **A create left unpushed (202)** is pushed by the next sync or save, which rebases it like a
+    save: a file with that name or an overlapping source change arriving meanwhile becomes a
+    conflict record (both sides kept, nothing joined), not a refusal.
 
 ## Decision log
 
