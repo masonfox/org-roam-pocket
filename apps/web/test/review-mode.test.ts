@@ -109,6 +109,27 @@ describe('review mode', () => {
     expect(blob.stdout).toBe(text);
   });
 
+  it('create (batch 8) lands in the temp remote as one #pocket: commit', async () => {
+    const headBefore = await remoteHead();
+    const res = await fetch(`${server.webUrl}/api/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'note', title: 'Review Sample', now: '2026-12-15T09:30' }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { path: string; id: string };
+    expect(body.path).toBe('permanent/review_sample.org');
+    const log = await git(server.paths.bare, ['log', '--format=%s', `${headBefore}..main`]);
+    expect(log.split('\n')).toEqual([
+      expect.stringMatching(/^#pocket: UPDATE review_sample\.org - /),
+    ]);
+    const files = await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main']);
+    expect(files).toBe('permanent/review_sample.org');
+    expect(await git(server.paths.bare, ['show', `main:${body.path}`])).toContain(
+      '#+title: Review Sample\n#+created: [2026-12-15 Tue 09:30]',
+    );
+  });
+
   it('proxy rejects every other write', async () => {
     const id = encodeURIComponent(server.notes[0]!.id);
     const json = { 'content-type': 'application/json' };
@@ -123,6 +144,11 @@ describe('review mode', () => {
       `/api/notes/${id}%2Fsave`,
       '/api/notes/../save',
       '/api/notes/./save',
+      '/api/notes/',
+      '/api/notes?x=1',
+      '/api//notes',
+      '/api/notes%2F',
+      '/api/notes/new',
     ];
     const cases: { method: string; path: string; headers: Record<string, string> }[] = [];
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -130,6 +156,7 @@ describe('review mode', () => {
     }
     for (const method of ['PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
       cases.push({ method, path: `/api/notes/${id}/save`, headers: json });
+      cases.push({ method, path: '/api/notes', headers: json });
     }
     const save = `/api/notes/${id}/save`;
     cases.push(
@@ -145,6 +172,9 @@ describe('review mode', () => {
       { method: 'POST', path: save, headers: { ...json, 'x-http-method': 'DELETE' } },
       { method: 'POST', path: save, headers: { ...json, 'x-method-override': 'PUT' } },
       { method: 'GET', path: '/api/index', headers: { 'x-http-method-override': 'POST' } },
+      { method: 'POST', path: '/api/notes', headers: { 'content-type': 'text/plain' } },
+      { method: 'POST', path: '/api/notes', headers: {} },
+      { method: 'POST', path: '/api/notes', headers: { ...json, 'x-http-method-override': 'PUT' } },
     );
     const head = await remoteHead();
     apiSeen.length = 0;
