@@ -296,6 +296,26 @@ export class CreateNotSentError extends Error {
   }
 }
 
+/**
+ * Runs a create's preparation: any error but a PathError or SaveError (a bad
+ * request) becomes a CreateNotSentError, since nothing was sent yet.
+ */
+async function notSent<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof PathError || err instanceof SaveError) throw err;
+    throw new CreateNotSentError(err);
+  }
+}
+
+/** The answer for a push git reported refused for the branch: nothing written. */
+function refusedAnswer(retryable: boolean, others: OtherConflicts): CreateResult {
+  return retryable
+    ? { status: 'busy', ...others }
+    : { status: 'unreachable', cause: 'rejected', message: CAUSE_MESSAGES.rejected, ...others };
+}
+
 /** A save request that cannot be applied (bad or unknown base revision). */
 export class SaveError extends Error {
   constructor(message: string) {
@@ -545,15 +565,7 @@ export class NotesRepo {
       if (opts.also.path === path)
         throw new PathError('the new note and the edited note are one file');
     }
-    // Everything that can throw runs before the push is sent (the push and
-    // what follows catch their own errors), so a throw means nothing was
-    // written: it is answered as such (open item 25).
-    return this.queue.run(() =>
-      this.createLocked(path, text, opts).catch((err: unknown) => {
-        if (err instanceof PathError || err instanceof SaveError) throw err;
-        throw new CreateNotSentError(err);
-      }),
-    );
+    return this.queue.run(() => this.createLocked(path, text, opts));
   }
 
   /** The path at HEAD that equals `path` ignoring case, or null. */
@@ -576,16 +588,18 @@ export class NotesRepo {
   ): Promise<CreateResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
     const also = opts.also;
-    let alsoBase: string | null = null;
-    if (also) {
+    // Everything up to the push is preparation: an error there means nothing
+    // was sent, answered as such (open item 25). Only that is wrapped.
+    const alsoBase = await notSent(async () => {
+      if (!also) return null;
       if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(also.baseRev)) {
         throw new SaveError('baseRev must be a full commit id');
       }
       const known = await this.git(['cat-file', '-e', `${also.baseRev}^{commit}`]);
       if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
-      alsoBase = await this.readAt(also.baseRev, also.path);
-      if (alsoBase === null) return { status: 'source-changed' };
-    }
+      return await this.readAt(also.baseRev, also.path);
+    });
+    if (also && alsoBase === null) return { status: 'source-changed' };
     const otherIds: string[] = [];
     const others = (): OtherConflicts =>
       otherIds.length > 0 ? { otherConflictIds: otherIds } : {};
@@ -595,73 +609,115 @@ export class NotesRepo {
     // source merge), so a file or an overlapping source edit arriving in the
     // race refuses it exactly as before the push.
     for (let attempt = 0; ; attempt++) {
-      // Unlike a save, an unreachable remote creates nothing: the duplicate
-      // check must see the latest remote, and a new file is no draft to keep.
-      const fetchError = await this.fetch();
-      if (fetchError) {
-        return {
-          status: 'unreachable',
-          cause: fetchError.cause,
-          message: fetchError.message,
-          ...others(),
-        };
-      }
-      // Only earlier unpushed saves are rebased here (a create commit is never
-      // on the branch before the remote has it); their conflicts are reported.
-      const pulled = (await this.rebaseOntoRemote()).conflicts;
-      this.lastPullAt = this.now();
-      otherIds.push(...pulled.map((c) => c.id));
+      const ready = await notSent(
+        async (): Promise<
+          | { result: CreateResult }
+          | { sha: string; files: { path: string; text: string }[]; parent: string }
+        > => {
+          // Unlike a save, an unreachable remote creates nothing: the duplicate
+          // check must see the latest remote, and a new file is no draft to keep.
+          const fetchError = await this.fetch();
+          if (fetchError) {
+            return {
+              result: {
+                status: 'unreachable',
+                cause: fetchError.cause,
+                message: fetchError.message,
+                ...others(),
+              },
+            };
+          }
+          // Only earlier unpushed saves are rebased here (a create commit is never
+          // on the branch before the remote has it); their conflicts are reported.
+          const pulled = (await this.rebaseOntoRemote()).conflicts;
+          this.lastPullAt = this.now();
+          otherIds.push(...pulled.map((c) => c.id));
 
-      const existing = await this.existingAtHead(path);
-      if (existing !== null) return { status: 'exists', path: existing, ...others() };
+          const existing = await this.existingAtHead(path);
+          if (existing !== null)
+            return { result: { status: 'exists', path: existing, ...others() } };
 
-      const files: { path: string; text: string }[] = [{ path, text }];
-      if (also && alsoBase !== null) {
-        // An unpushed edit to the source that conflicted upstream: refuse.
-        if (pulled.some((c) => c.path === also.path)) {
-          return { status: 'source-changed', ...others() };
-        }
-        const mine = also.edit(alsoBase);
-        const current = await this.readAt('HEAD', also.path);
-        if (mine === null || current === null) return { status: 'source-changed', ...others() };
-        const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
-        if (merged === null) return { status: 'source-changed', ...others() };
-        if (merged !== current) files.push({ path: also.path, text: merged });
-      }
-      // A path the clone's ignore rules exclude is never written: `git add`
-      // refused it, and the temporary index below would not (review R).
-      if (await this.ignored(path)) return { status: 'ignored', path, ...others() };
-      // The create commit is built beside the branch (a temporary index, no
-      // work tree change) and pushed by its ID: the local branch and the work
-      // tree only take it once the remote is known to have it.
-      const sha = await this.createCommit(files, opts);
-      await this.beforePushChecks(attempt);
-      // From here on nothing throws (see create), and "nothing written" is
-      // answered only for a refusal git reports for the branch (open item 25).
-      const sent = await this.pushCommit(sha);
-      if (sent.kind === 'accepted') return await this.created(sha, files, others());
+          const files: { path: string; text: string }[] = [{ path, text }];
+          if (also && alsoBase !== null) {
+            // An unpushed edit to the source that conflicted upstream: refuse.
+            if (pulled.some((c) => c.path === also.path)) {
+              return { result: { status: 'source-changed', ...others() } };
+            }
+            const mine = also.edit(alsoBase);
+            const current = await this.readAt('HEAD', also.path);
+            if (mine === null || current === null)
+              return { result: { status: 'source-changed', ...others() } };
+            const merged =
+              current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
+            if (merged === null) return { result: { status: 'source-changed', ...others() } };
+            if (merged !== current) files.push({ path: also.path, text: merged });
+          }
+          // A path the clone's ignore rules exclude is never written: `git add`
+          // refused it, and the temporary index below would not (review R).
+          if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
+          const parent = await this.head();
+          // The create commit is built beside the branch (a temporary index, no
+          // work tree change) and pushed by its ID: the local branch and the work
+          // tree only take it once the remote is known to have it.
+          const sha = await this.createCommit(files, opts);
+          await this.beforePushChecks(attempt);
+          return { sha, files, parent };
+        },
+      );
+      if ('result' in ready) return ready.result;
+      // Sent: never a no-write answer unless git reported the branch refused.
+      const settled = await this.sendCreate(ready.sha, ready.files, attempt, otherIds);
+      if (settled !== 'retry') return settled;
+    }
+  }
+
+  /**
+   * Pushes a prepared create commit and answers for it. Never throws: once
+   * the push was sent, "nothing written" is answered only for a refusal git
+   * reported for the branch, and any exception (bookkeeping, a clock, a
+   * local merge) goes through the remote check; a confirmed acceptance
+   * survives them all (review V).
+   */
+  private async sendCreate(
+    sha: string,
+    files: { path: string; text: string }[],
+    attempt: number,
+    otherIds: string[],
+  ): Promise<CreateResult | 'retry'> {
+    const others = (): OtherConflicts =>
+      otherIds.length > 0 ? { otherConflictIds: [...otherIds] } : {};
+    let sent: Awaited<ReturnType<NotesRepo['pushCommit']>> = {
+      kind: 'ambiguous',
+      cause: 'unknown',
+    };
+    let present = false;
+    try {
+      sent = await this.pushCommit(sha);
       if (sent.kind === 'refused') {
-        if (sent.retryable && attempt < this.pushRetries) continue; // start over on the new remote
+        if (sent.retryable && attempt < this.pushRetries) return 'retry'; // start over on the new remote
         this.fail('rejected');
         // Leave the clone on the latest remote, as a refused create would.
         await this.catchUp(otherIds);
-        return sent.retryable
-          ? { status: 'busy', ...others() }
-          : {
-              status: 'unreachable',
-              cause: 'rejected',
-              message: CAUSE_MESSAGES.rejected,
-              ...others(),
-            };
+        return refusedAnswer(sent.retryable, others());
       }
-      // Anything else (a time limit, a lost connection, an unexpected exit, a
-      // thrown subprocess): the remote may have the commit, or may still be
-      // taking it. Only a positive check proves anything.
-      if ((await this.remoteHasAfterFetch(sha)) === 'present') {
-        return await this.created(sha, files, others());
-      }
-      const error = this.fail(sent.cause);
+      // Anything but exit 0 (a time limit, a lost connection, a missing
+      // report, a thrown subprocess): the remote may have the commit, or may
+      // still be taking it. Only a positive check proves anything.
+      present = sent.kind === 'accepted' || (await this.remoteHasAfterFetch(sha)) === 'present';
+      if (present) return await this.created(sha, files, others());
+      const error = this.fail(sent.kind === 'ambiguous' ? sent.cause : 'unknown');
       return { status: 'uncertain', cause: error.cause, message: error.message, ...others() };
+    } catch {
+      // Something threw after the push was sent.
+      if (sent.kind === 'refused') return refusedAnswer(sent.retryable, others());
+      if (!present) present = (await this.remoteHasAfterFetch(sha)) === 'present';
+      if (present) return { status: 'created', rev: sha, local: false, files, ...others() };
+      return {
+        status: 'uncertain',
+        cause: 'unknown',
+        message: CAUSE_MESSAGES.unknown,
+        ...others(),
+      };
     }
   }
 
@@ -757,11 +813,8 @@ export class NotesRepo {
     } catch {
       return { kind: 'ambiguous', cause: 'unknown' };
     }
-    if (r.code === 0) {
-      this.lastPushAt = this.now();
-      this.lastError = null;
-      return { kind: 'accepted' };
-    }
+    // Bookkeeping for an accepted push is done by created().
+    if (r.code === 0) return { kind: 'accepted' };
     const refusal = definiteRefusal(porcelainRefStatus(r.stdout, `refs/heads/${this.branch}`));
     if (refusal) return { kind: 'refused', retryable: refusal.retryable };
     return { kind: 'ambiguous', cause: classifyFailure(r.stderr) };
@@ -776,7 +829,7 @@ export class NotesRepo {
   private async remoteHasAfterFetch(sha: string): Promise<'present' | 'absent' | 'unknown'> {
     try {
       if (await this.fetch()) return 'unknown';
-      this.lastPullAt = this.now();
+      this.lastPullAt = this.stamp() ?? this.lastPullAt;
       const r = await this.git(['merge-base', '--is-ancestor', sha, this.remoteRef]);
       return r.code === 0 ? 'present' : r.code === 1 ? 'absent' : 'unknown';
     } catch {
@@ -795,15 +848,27 @@ export class NotesRepo {
     files: readonly { path: string; text: string }[],
     others: OtherConflicts,
   ): Promise<CreateResult> {
-    this.lastPushAt = this.now();
+    this.lastPushAt = this.stamp() ?? this.lastPushAt;
     this.lastError = null;
-    const local = await this.git(['merge', '--ff-only', '--quiet', sha]).then(
-      (r) => r.code === 0,
-      () => false,
-    );
+    let local = false;
+    try {
+      // A merge that throws, even synchronously, only leaves the clone behind.
+      local = (await this.git(['merge', '--ff-only', '--quiet', sha])).code === 0;
+    } catch {
+      // The create stands; the next save or sync fast-forwards.
+    }
     return local
       ? { status: 'created', rev: sha, local: true, ...others }
       : { status: 'created', rev: sha, local: false, files: [...files], ...others };
+  }
+
+  /** The clock for bookkeeping after a push was sent: a throwing clock gives null. */
+  private stamp(): Date | null {
+    try {
+      return this.now();
+    } catch {
+      return null;
+    }
   }
 
   /** Best effort after a definite refusal: the clone on the latest remote. */

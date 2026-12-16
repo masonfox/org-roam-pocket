@@ -1361,3 +1361,65 @@ describe('only a definite refusal of the branch is "nothing written" (review U)'
     });
   }
 });
+
+describe('after the push was sent, no exception is "nothing written" (review V)', () => {
+  const TIMED_OUT: GitResult = { code: -1, stdout: '', stderr: 'git timed out' };
+
+  it('the local merge after an accepted push throws synchronously: 201', async () => {
+    await start();
+    let pushed = false;
+    const spy = gitSpy((args) => {
+      if (args[0] === 'push') pushed = true;
+      if (args[0] === 'merge' && pushed) throw new Error('synchronous failure (test)');
+      return undefined;
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    expect(await filesOf(await remoteHead(r))).toEqual(['permanent/garden_plan.org']);
+  });
+
+  for (const lost of [false, true]) {
+    it(`the clock throws after the push${lost ? ' (answer lost, checked)' : ''}: 201`, async () => {
+      let pushed = false;
+      await start({
+        now: () => {
+          if (pushed) throw new Error('clock failure (test)');
+          return SERVER_TIME;
+        },
+      });
+      const spy = gitSpy((args, real) => {
+        if (args[0] !== 'push') return undefined;
+        pushed = true;
+        return lost ? real().then(() => TIMED_OUT) : undefined;
+      });
+      const res = await create({ kind: 'note', title: 'Garden Plan' });
+      spy.mockRestore();
+      expect(res.statusCode).toBe(201);
+      expect(await filesOf(await remoteHead(r))).toEqual(['permanent/garden_plan.org']);
+    });
+  }
+
+  it('the clock throws after a lost answer and the check cannot run: 504, never no-write', async () => {
+    let pushed = false;
+    await start({
+      now: () => {
+        if (pushed) throw new Error('clock failure (test)');
+        return SERVER_TIME;
+      },
+    });
+    const spy = gitSpy((args, real) => {
+      if (args[0] === 'push') {
+        pushed = true;
+        return real().then(() => TIMED_OUT);
+      }
+      return args[0] === 'fetch' && pushed
+        ? { code: 128, stdout: '', stderr: 'fatal: unable to access (test)' }
+        : undefined;
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(504);
+    expect(res.json()).toMatchObject({ error: 'uncertain' });
+  });
+});
