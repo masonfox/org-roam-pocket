@@ -16,6 +16,7 @@ import {
 } from '@org-roam-pocket/org';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WriteAccess } from '../src/config';
+import type { GitResult } from '../src/git/exec';
 import { MemoryConflictSink, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { buildApp, refreshIndex } from '../src/server';
@@ -79,6 +80,25 @@ async function filesOf(rev: string): Promise<string[]> {
     rev,
   ]);
   return out.split('\n').filter(Boolean);
+}
+
+type GitFn = (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+/**
+ * Replaces the repo's git runner: `fake` answers (or throws) for the commands
+ * it picks and returns undefined to let the real git run.
+ */
+function gitSpy(
+  fake: (
+    args: readonly string[],
+    real: () => Promise<GitResult>,
+  ) => GitResult | Promise<GitResult> | undefined,
+) {
+  const target = repo as unknown as { git: GitFn };
+  const real = target.git.bind(repo);
+  return vi.spyOn(target, 'git').mockImplementation((args, ...rest) => {
+    const answer = fake(args, () => real(args, ...rest));
+    return answer === undefined ? real(args, ...rest) : Promise.resolve(answer);
+  });
 }
 
 const show = (rev: string, path: string) => git(r.bare, ['show', `${rev}:${path}`]);
@@ -512,19 +532,12 @@ describe('a failed source write leaves nothing behind (review C)', () => {
     await repo.sync();
     await refreshIndex(repo, index);
     const baseRev = await repo.head();
-    // Writing the source fails after the new file was written.
-    const proto = Object.getPrototypeOf(repo) as {
-      writeWorktree: (path: string, text: string) => Promise<void>;
-    };
-    const real = proto.writeWorktree;
-    const spy = vi.spyOn(proto, 'writeWorktree').mockImplementation(async function (
-      this: unknown,
-      path: string,
-      text: string,
-    ) {
-      if (path === SOURCE) throw new Error('disk full (test)');
-      return real.call(this, path, text);
-    });
+    // Storing the source fails after the new file was stored.
+    const spy = gitSpy((args) =>
+      args[0] === 'hash-object' && args.includes(`--path=${SOURCE}`)
+        ? { code: 128, stdout: '', stderr: 'fatal: disk full (test)' }
+        : undefined,
+    );
     const roam = { sourceId: 'roam-source-1', baseRev, ordinal: 0, raw: '[[roam:Worm Bin]]' };
     try {
       const res = await create({ kind: 'note', title: 'Worm Bin', roam });
@@ -636,5 +649,150 @@ describe('conflicts a refused create pulled are still reported (review I)', () =
     expect(res.statusCode).toBe(409);
     expect(sink.items.map((c) => c.path)).toEqual(['maps/sample_topic.org']);
     expect(res.json()).toMatchObject({ error: 'exists', otherConflictIds: [sink.items[0]!.id] });
+  });
+});
+
+describe('a create is never on the local branch before the remote has it (review K)', () => {
+  async function withSource(extra: Partial<NotesRepoOptions> = {}) {
+    await start(extra);
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    return await repo.head();
+  }
+  const roamOf = (baseRev: string) => ({
+    sourceId: 'roam-source-1',
+    baseRev,
+    ordinal: 1,
+    raw: '[[roam:Worm Bin]]',
+  });
+
+  /** Nothing of the create anywhere; the next save (or sync) pushes only its own change. */
+  async function untouched(baseRev: string, path: string) {
+    expect(await repo.head()).toBe(baseRev);
+    expect(await remoteHead(r)).toBe(baseRev);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    expect(await repo.readAt('HEAD', SOURCE)).toBe(SOURCE_TEXT);
+    const sync = await repo.sync();
+    expect(sync.status).toBe('synced');
+    expect(await remoteHead(r)).toBe(baseRev);
+    const edited = SOURCE_TEXT.replace('A line Emacs may change.', 'A line the app changed.');
+    const save = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${encodeURIComponent('roam-source-1')}/save`,
+      payload: { text: edited, baseRev },
+    });
+    expect(save.statusCode).toBe(200);
+    const after = await remoteHead(r);
+    expect((await commitInfo(r, after)).parents).toEqual([baseRev]);
+    expect(await filesOf(after)).toEqual([SOURCE]);
+    expect(await repo.readAt(after, path)).toBeNull();
+  }
+
+  /** git itself fails to run for the next push (as runGit rejects on a spawn error). */
+  const throwOnce = () => {
+    let left = 1;
+    return gitSpy((args) => {
+      if (args[0] !== 'push' || left <= 0) return undefined;
+      left--;
+      throw Object.assign(new Error('spawn git EAGAIN (test)'), { code: 'EAGAIN' });
+    });
+  };
+
+  it('plain create, the push throws: 500, HEAD, tree and remote unchanged, nothing replayed later', async () => {
+    const baseRev = await withSource();
+    const spy = throwOnce();
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(500);
+    await untouched(baseRev, 'permanent/garden_plan.org');
+  });
+
+  it('roam create, the push throws: the source is untouched and never published alone', async () => {
+    const baseRev = await withSource();
+    const spy = throwOnce();
+    const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(500);
+    await untouched(baseRev, 'permanent/worm_bin.org');
+  });
+
+  it('the push hook throws (before git runs): the same', async () => {
+    let left = 1;
+    const baseRev = await withSource({
+      hooks: {
+        beforePush: async () => {
+          if (left-- > 0) throw new Error('hook failed (test)');
+        },
+      },
+    });
+    const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
+    expect(res.statusCode).toBe(500);
+    await untouched(baseRev, 'permanent/worm_bin.org');
+  });
+
+  it('a push failure that is no rejection, fetch still working: 502, nothing left to replay (tests-4)', async () => {
+    const baseRev = await withSource();
+    await git(r.appDir, ['remote', 'set-url', '--push', 'origin', join(r.root, 'missing.git')]);
+    const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: 'unreachable' });
+    await git(r.appDir, ['config', '--unset', 'remote.origin.pushurl']);
+    await untouched(baseRev, 'permanent/worm_bin.org');
+  });
+
+  it('the same while the rollback git command fails (index.lock held): nothing published later', async () => {
+    const baseRev = await withSource();
+    await git(r.appDir, ['remote', 'set-url', '--push', 'origin', join(r.root, 'missing.git')]);
+    const spy = gitSpy((args) =>
+      args[0] === 'reset'
+        ? {
+            code: 128,
+            stdout: '',
+            stderr: "fatal: Unable to create '.git/index.lock': File exists.",
+          }
+        : undefined,
+    );
+    const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(502);
+    await git(r.appDir, ['config', '--unset', 'remote.origin.pushurl']);
+    await untouched(baseRev, 'permanent/worm_bin.org');
+  });
+
+  it('building the commit fails: 500, and the clone is as before', async () => {
+    const baseRev = await withSource();
+    const spy = gitSpy((args) =>
+      args[0] === 'commit-tree' ? { code: 128, stdout: '', stderr: 'fatal: test' } : undefined,
+    );
+    const res = await create({ kind: 'note', title: 'Worm Bin', roam: roamOf(baseRev) });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(500);
+    await untouched(baseRev, 'permanent/worm_bin.org');
+  });
+
+  it('the push is accepted but the local fast-forward fails: 201, and the next sync catches up', async () => {
+    const baseRev = await withSource();
+    const spy = gitSpy((args) =>
+      args[0] === 'merge' && args[1] === '--ff-only' && !String(args[3] ?? '').startsWith('origin/')
+        ? {
+            code: 128,
+            stdout: '',
+            stderr: "fatal: Unable to create '.git/index.lock': File exists.",
+          }
+        : undefined,
+    );
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(201);
+    const head = await remoteHead(r);
+    expect(res.json().rev).toBe(head);
+    expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
+    expect(await repo.head()).toBe(baseRev);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    expect((await repo.sync()).status).toBe('synced');
+    expect(await repo.head()).toBe(head);
+    expect(await remoteHead(r)).toBe(head);
   });
 });

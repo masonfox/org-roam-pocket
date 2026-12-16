@@ -136,6 +136,9 @@ export interface OtherConflicts {
   otherConflictIds?: string[];
 }
 
+/** One push's result. */
+type PushOutcome = { ok: true } | { ok: false; retryable: boolean; cause: FailureCause };
+
 /** A conflict captured while bringing the local branch on top of the remote. */
 interface PulledConflict {
   id: string;
@@ -153,8 +156,9 @@ export type SyncResult =
 /**
  * What a note creation came to (task 8.3). A create is all or nothing when it
  * is answered: only `created` wrote anything, and it is pushed; a create is
- * never left unpushed. Every answer carries the conflicts its pulls recorded
- * for earlier unpushed saves, whether or not the create wrote anything.
+ * never left unpushed.
+ * Every answer carries the conflicts its pulls recorded for earlier unpushed
+ * saves, whether or not the create wrote anything.
  */
 export type CreateResult = (
   | { status: 'created'; rev: string }
@@ -309,19 +313,28 @@ export class NotesRepo {
   }
 
   /** Runs git in the clone. Every command the repo issues passes through here. */
-  protected git(args: readonly string[], input?: string, cwd = this.dir): Promise<GitResult> {
+  protected git(
+    args: readonly string[],
+    input?: string,
+    cwd = this.dir,
+    env?: Record<string, string>,
+  ): Promise<GitResult> {
     return runGit(args, {
       cwd,
       sshCommand: this.sshCommand,
-      extra: this.identityEnv(),
+      extra: { ...this.identityEnv(), ...env },
       ...(input === undefined ? {} : { input }),
       // Only commands that talk to the remote can stall on the network.
       ...(NETWORK_COMMANDS.has(args[0] ?? '') ? { timeoutMs: this.networkTimeoutMs } : {}),
     });
   }
 
-  private async gitOk(args: readonly string[], input?: string): Promise<string> {
-    const r = await this.git(args, input);
+  private async gitOk(
+    args: readonly string[],
+    input?: string,
+    env?: Record<string, string>,
+  ): Promise<string> {
+    const r = await this.git(args, input, this.dir, env);
     if (r.code !== 0) throw new GitError(args[0] ?? '', r);
     return r.stdout;
   }
@@ -490,10 +503,11 @@ export class NotesRepo {
     const otherIds: string[] = [];
     const others = (): OtherConflicts =>
       otherIds.length > 0 ? { otherConflictIds: otherIds } : {};
-    // A create commit is never replayed file by file: when the push is
-    // rejected it is dropped and the whole create runs again on the new remote
-    // (pull, duplicate check, source merge), so a file or an overlapping source
-    // edit arriving in the race refuses it exactly as before the push.
+    // A create commit is never replayed file by file: it never sits on the
+    // local branch unpushed (see createCommit), and when its push is rejected
+    // the whole create runs again on the new remote (pull, duplicate check,
+    // source merge), so a file or an overlapping source edit arriving in the
+    // race refuses it exactly as before the push.
     for (let attempt = 0; ; attempt++) {
       // Unlike a save, an unreachable remote creates nothing: the duplicate
       // check must see the latest remote, and a new file is no draft to keep.
@@ -506,8 +520,8 @@ export class NotesRepo {
           ...others(),
         };
       }
-      // Only earlier unpushed saves are rebased here (the create commit of a
-      // rejected attempt was dropped below); their conflicts are reported.
+      // Only earlier unpushed saves are rebased here (a create commit is never
+      // on the branch before the remote has it); their conflicts are reported.
       const pulled = (await this.rebaseOntoRemote()).conflicts;
       this.lastPullAt = this.now();
       otherIds.push(...pulled.map((c) => c.id));
@@ -528,41 +542,93 @@ export class NotesRepo {
         if (merged === null) return { status: 'source-changed', ...others() };
         if (merged !== current) files.push({ path: also.path, text: merged });
       }
-      const before = await this.head();
-      try {
-        for (const f of files) await this.writeWorktree(f.path, f.text);
-        await this.commit(
-          files.map((f) => f.path),
-          opts,
-        );
-      } catch (err) {
-        // Leave nothing behind in the work tree: a new file left there would
-        // refuse this title for ever, and a half-written source must go back.
-        await rm(join(this.dir, ...path.split('/')), { force: true }).catch(() => undefined);
-        if (files[1]) {
-          await this.git(['checkout', '-q', 'HEAD', '--', files[1].path]).catch(() => undefined);
+      // The create commit is built beside the branch (a temporary index, no
+      // work tree change) and pushed by its ID: the local branch and the work
+      // tree only take it once the remote has it. Whatever fails or throws
+      // before that, a later save or sync cannot publish or replay it.
+      const sha = await this.createCommit(files, opts);
+      const pushed = await this.pushOnce(attempt, sha);
+      if (pushed.ok) return { status: 'created', rev: await this.takeCreated(sha), ...others() };
+      if (pushed.retryable) {
+        // The remote said no (a non-fast-forward or a lock): certainly not written.
+        if (attempt < this.pushRetries) continue; // start over on the new remote
+        this.fail(pushed.cause);
+        // Leave the clone on the latest remote, as a refused create would.
+        if (!(await this.fetch())) {
+          otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
+          this.lastPullAt = this.now();
         }
-        throw err;
+        return { status: 'busy', ...others() };
       }
-
-      const pushed = await this.pushOnce(attempt);
-      if (pushed.ok) return { status: 'created', rev: await this.head(), ...others() };
-      // Drop the create commit (new file and source edit alike): a create is
-      // never left unpushed, because a later pull would replay it file by
-      // file (a source rewrite pushed while the new file became a conflict).
-      await this.gitOk(['reset', '--keep', before]);
-      const retry = pushed.retryable;
-      if (retry && attempt < this.pushRetries) continue; // start over on the new remote
       const error = this.fail(pushed.cause);
       // Leave the clone on the latest remote, as a refused create would.
       if (!(await this.fetch())) {
         otherIds.push(...(await this.rebaseOntoRemote()).conflicts.map((c) => c.id));
         this.lastPullAt = this.now();
       }
-      return retry
-        ? { status: 'busy', ...others() }
-        : { status: 'unreachable', cause: error.cause, message: error.message, ...others() };
+      return { status: 'unreachable', cause: error.cause, message: error.message, ...others() };
     }
+  }
+
+  /**
+   * Commits `files` on top of HEAD without moving the branch, the index or
+   * the work tree (a temporary index file, removed on every exit), and returns
+   * the commit ID. Blobs go through the same clean filters as `git add`.
+   */
+  private async createCommit(
+    files: readonly { path: string; text: string }[],
+    trailers: CommitTrailers,
+  ): Promise<string> {
+    for (const f of files) {
+      if (await this.blockedAt('HEAD', f.path)) {
+        throw new PathError('a parent of the note is not a plain directory');
+      }
+    }
+    const indexFile = join(
+      this.dir,
+      '.git',
+      `pocket-create-${randomBytes(6).toString('hex')}.index`,
+    );
+    const env = { GIT_INDEX_FILE: indexFile };
+    try {
+      await this.gitOk(['read-tree', 'HEAD'], undefined, env);
+      for (const f of files) {
+        const blob = (
+          await this.gitOk(['hash-object', '-w', '--stdin', `--path=${f.path}`], f.text)
+        ).trim();
+        const mode =
+          (await this.gitOk(['ls-tree', 'HEAD', '--', f.path])).split(' ')[0] || '100644';
+        await this.gitOk(
+          ['update-index', '--add', '--cacheinfo', `${mode},${blob},${f.path}`],
+          undefined,
+          env,
+        );
+      }
+      const tree = (await this.gitOk(['write-tree'], undefined, env)).trim();
+      const head = await this.head();
+      return (
+        await this.gitOk(
+          ['commit-tree', tree, '-p', head, '-F', '-'],
+          commitMessage(
+            files.map((f) => f.path),
+            this.now(),
+            trailers,
+          ),
+        )
+      ).trim();
+    } finally {
+      await rm(indexFile, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Moves the local branch and the work tree to a create commit the remote
+   * has accepted. If that fails (a held index.lock), the create still stands:
+   * the remote has it and the next save or sync fast-forwards to it.
+   */
+  private async takeCreated(sha: string): Promise<string> {
+    const r = await this.git(['merge', '--ff-only', '--quiet', sha]).catch(() => null);
+    return r?.code === 0 ? await this.head() : sha;
   }
 
   /**
@@ -775,27 +841,21 @@ export class NotesRepo {
     }
   }
 
-  private async push(): Promise<GitResult> {
-    const ref = `refs/heads/${this.branch}`;
-    return this.git(['push', '--porcelain', 'origin', `${ref}:${ref}`]);
+  /** Pushes `src` (the local branch, or a create commit's ID) to the remote branch. */
+  private async push(src = `refs/heads/${this.branch}`): Promise<GitResult> {
+    return this.git(['push', '--porcelain', 'origin', `${src}:refs/heads/${this.branch}`]);
   }
 
   /**
-   * Pushes HEAD as a fast-forward; on a non-fast-forward rejection fetches,
-   * rebases and tries again, at most `pushRetries` more times.
-   */
-  /**
-   * One push of HEAD as a fast-forward, shared by saves, syncs and creates:
+   * One fast-forward push of HEAD (or `src`), shared by saves, syncs and creates:
    * the read-only guard, the test hook, the success bookkeeping and whether
    * the failure is a rejection worth a fetch and another try.
    */
-  private async pushOnce(
-    attempt: number,
-  ): Promise<{ ok: true } | { ok: false; retryable: boolean; cause: FailureCause }> {
+  private async pushOnce(attempt: number, src?: string): Promise<PushOutcome> {
     // Defense in depth: read-only mode never pushes, whoever the caller is.
     if (!this.canPush) throw new Error('push refused: writes are disabled');
     await this.hooks.beforePush?.(attempt);
-    const r = await this.push();
+    const r = await this.push(src);
     if (r.code === 0) {
       this.lastPushAt = this.now();
       this.lastError = null;
@@ -805,6 +865,10 @@ export class NotesRepo {
     return { ok: false, retryable: isRetryablePushFailure(output), cause: classifyFailure(output) };
   }
 
+  /**
+   * Pushes HEAD as a fast-forward; on a non-fast-forward rejection fetches,
+   * rebases and tries again, at most `pushRetries` more times.
+   */
   private async pushWithRetries(): Promise<{
     error: SyncError | null;
     conflicts: PulledConflict[];
