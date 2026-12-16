@@ -671,11 +671,9 @@ export class NotesRepo {
     rev: string,
     keep: (paths: string[]) => string[],
   ): Promise<{ path: string; bytes: Buffer }[]> {
-    const listing = await this.gitOk(['ls-tree', '-r', '-z', '--full-tree', rev]);
     const oids = new Map<string, string>();
-    for (const entry of listing.split('\0')) {
-      const m = /^(100644|100755) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
-      if (m?.[2] !== undefined && m[3] !== undefined) oids.set(m[3], m[2]);
+    for (const [path, blob] of await this.treeOf(rev)) {
+      if (blob.mode === '100644' || blob.mode === '100755') oids.set(path, blob.oid);
     }
     const paths = keep([...oids.keys()]);
     if (paths.length === 0) return [];
@@ -1167,13 +1165,33 @@ export class NotesRepo {
     return { staged, work };
   }
 
-  /** The paths among `paths` that are files in `rev`, with their blobs. Errors throw. */
+  /**
+   * Every blob committed in `rev` (files and symlinks), by path: one
+   * `ls-tree -r` with no path on its command line, however many paths the
+   * caller asks about (review round 9: a long path list could pass the
+   * Windows command-line limit). Shared by filesAt and pathsIn. Errors throw.
+   */
+  private async treeOf(rev: string): Promise<Map<string, { mode: string; oid: string }>> {
+    const listing = await this.gitOk(['ls-tree', '-r', '-z', '--full-tree', rev]);
+    const blobs = new Map<string, { mode: string; oid: string }>();
+    for (const entry of listing.split('\0')) {
+      const m = /^(\d+) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
+      if (m?.[1] && m[2] && m[3]) blobs.set(m[3], { mode: m[1], oid: m[2] });
+    }
+    return blobs;
+  }
+
+  /**
+   * The paths among `paths` that are blobs in `rev`, with their blob IDs:
+   * the whole tree read once (treeOf), filtered in memory. Errors throw.
+   */
   private async pathsIn(rev: string, paths: readonly string[]): Promise<Map<string, string>> {
     const found = new Map<string, string>();
     if (paths.length === 0) return found;
-    for (const line of (await this.gitOk(['ls-tree', '-z', rev, '--', ...paths])).split('\0')) {
-      const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(line);
-      if (m?.[1] && m[2]) found.set(m[2], m[1]);
+    const tree = await this.treeOf(rev);
+    for (const path of paths) {
+      const blob = tree.get(path);
+      if (blob) found.set(path, blob.oid);
     }
     return found;
   }

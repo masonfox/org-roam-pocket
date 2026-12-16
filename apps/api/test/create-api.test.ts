@@ -2237,6 +2237,32 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(index.rev).toBe(await remoteHead(r));
     });
 
+    it('the changed paths are never put on one command line: 600 long paths past the Windows limit (review round 9)', async () => {
+      await start();
+      const IDEA = 'permanent/sample_idea.org';
+      const calls: string[] = [];
+      gitSpy((args) => {
+        calls.push(args.join(' '));
+        return undefined;
+      });
+      const paths = Array.from(
+        { length: 600 },
+        (_, i) => `permanent/${'a_generated_note_with_a_long_name_'.padEnd(60, 'x')}_${i}.org`,
+      );
+      expect(paths.join(' ').length).toBeGreaterThan(32_767);
+      const target = repo as unknown as {
+        allCommitted(e: Map<string, { staged: null; work: null }>): Promise<boolean>;
+        pathsIn(rev: string, paths: readonly string[]): Promise<Map<string, string>>;
+      };
+      const absent = new Map(paths.map((p) => [p, { staged: null, work: null }] as const));
+      expect(await target.allCommitted(absent)).toBe(true);
+      const inHead = await target.pathsIn('HEAD', [...paths, IDEA]);
+      expect([...inHead]).toEqual([[IDEA, await git(r.appDir, ['rev-parse', `HEAD:${IDEA}`])]]);
+      // One whole-tree read per revision, never the path list.
+      expect(calls.filter((c) => c.startsWith('ls-tree'))).toHaveLength(3);
+      expect(Math.max(...calls.map((c) => c.length))).toBeLessThan(200);
+    });
+
     it('an interrupted rebase with a unique edit: not aborted, the bytes kept, blocked', async () => {
       await start();
       const idea = 'permanent/sample_idea.org';
