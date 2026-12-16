@@ -6,25 +6,40 @@
  * The day's file comes from the index (`dayNodeOf`: `journal/<date>.org`, else
  * the file whose ID is the date) and its text from the note query; the topics
  * are rendered by the read view (OrgBlocks). Writes go through
- * useJournalWrite; nothing is written until the user adds text.
+ * useJournalWrite; nothing is written until the user adds text. A pencil on
+ * every heading edits that heading's section in place (SectionEditor: the
+ * note's own save flow, Mason's decision of 2026-12-16).
  */
 import {
   addDays,
   dayNodeOf,
+  editedSection,
+  headingSections,
   journalHeadings,
   journalPath,
   journalTitle,
   parseOrgDocument,
   topicProblem,
   underProblem,
+  sectionText,
   JOURNAL_PROBLEMS,
+  type Section,
   type TopicSite,
 } from '@org-roam-pocket/org';
-import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
-import { noteQuery } from '../api/queries';
+import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
@@ -32,12 +47,27 @@ import { Icon } from '../components/icons';
 import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup, NoteSummary } from '../read/lookup';
+import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
+import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useDeviceDay, type Clock } from './clock';
 import { captureDay, topicRequest, underRequest } from './requests';
 import { JOURNAL_NEEDS_CONNECTION, useJournalWrite } from './useJournalWrite';
 
+/** The section field: CodeMirror and the save flow load with the first pencil tap. */
+const SectionEditor = lazy(() => import('./SectionEditor'));
+
 export const EMPTY_TODAY = 'Nothing written today yet';
+/** Offline on Today: adding and editing both wait for a connection (until batch 11). */
+export const TODAY_OFFLINE = 'Adding to or editing the journal needs a connection';
+/** A day with a stored draft the section field cannot show (changes in several sections). */
+export const DAY_DRAFT_ELSEWHERE =
+  'This day has unsaved changes on this device in more than one place. Open it as a note to see them.';
+/** A day whose stored draft is in conflict. */
+export const DAY_DRAFT_CONFLICT =
+  'This day has a draft in conflict on this device. Open it as a note to see it.';
+/** While a section is open, adding waits (one edit of a note at a time). */
+export const finishEditingFirst = (name: string) => `Finish editing “${name}” first.`;
 export const EMPTY_DAY = 'Nothing written on this day yet';
 /** The "Add under" field's placeholder: what the typed lines become. */
 export const SUBTOPIC_PLACEHOLDER = 'Subtopic on the first line, its text on the next lines';
@@ -65,6 +95,19 @@ export interface TodayScreenProps {
   /** Open the new-topic field at once (the New tab's journal shortcut), used once. */
   addOnOpen?: boolean;
   onAddOpened?: () => void;
+  /** The shell's sync status, told by the section field's save flow. */
+  onStatus?: (status: StatusUpdate, message: string | null) => void;
+}
+
+/** A heading's section open for editing. */
+interface Editing {
+  /** The heading as named in the text the field started from. */
+  target: { ordinal: number; line: string };
+  name: string;
+  note: { id: string; file: string; rev: string; text: string };
+  range: { from: number; end: number };
+  initial: string;
+  restored: Draft | null;
 }
 
 type Adding =
@@ -88,6 +131,93 @@ export function TodayScreen(props: TodayScreenProps) {
   const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const whyId = useId();
   const pending = write.state.kind === 'pending';
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [draftNotice, setDraftNotice] = useState<'elsewhere' | 'conflict' | null>(null);
+
+  // Another day: the open section closes (its flow saves on the way out, as
+  // leaving the editor does) and the next day's draft is looked at afresh.
+  const [shownDay, setShownDay] = useState(day);
+  const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  if (shownDay !== day) {
+    setShownDay(day);
+    setEditing(null);
+    setDraftNotice(null);
+    setCheckedFor(null);
+  }
+  // Each day's note, once loaded: a draft of it on this device (the editor's
+  // or a section's, one key per note) opens again, as the editor reopens one.
+  // A draft that changes one section opens in that section's field; any other
+  // is left to the note view, and the pencils wait.
+  const loaded = note.data;
+  if (loaded && checkedFor !== loaded.id) {
+    setCheckedFor(loaded.id);
+    const storage = defaultStorage();
+    const found = storage ? classifyDraft(storage, loaded) : ({ kind: 'none' } as const);
+    if (found.kind === 'restore') {
+      const d = found.draft;
+      const es = d.conflictId === undefined ? editedSection(d.baseText, d.text) : null;
+      if (es) {
+        const doc = parseOrgDocument(d.baseText);
+        setEditing({
+          target: { ordinal: es.section.ordinal, line: es.section.line },
+          name: topicName(doc, { ...es.section, lineNo: lineOf(d.baseText, es.section.from) }),
+          note: loaded,
+          range: { from: es.section.from, end: es.section.end },
+          initial: es.field,
+          restored: d,
+        });
+      } else setDraftNotice(d.conflictId === undefined ? 'elsewhere' : 'conflict');
+    }
+  }
+  const openSection = (s: Section, name: string) => {
+    if (!loaded) return;
+    setEditing({
+      target: { ordinal: s.ordinal, line: s.line },
+      name,
+      note: loaded,
+      range: { from: s.from, end: s.end },
+      initial: sectionText(loaded.text, s),
+      restored: null,
+    });
+  };
+  const closeSection = (how: { kind: 'saved'; text: string } | { kind: 'discarded' }) => {
+    const id = editing?.note.id;
+    setEditing(null);
+    if (!id || how.kind !== 'saved') return;
+    // The saved text at once, then the saved rev from the server (D14 rule 4).
+    queryClient.setQueryData(queryKeys.note(id), (n: typeof loaded) =>
+      n ? { ...n, text: how.text } : n,
+    );
+    void queryClient.invalidateQueries({ queryKey: queryKeys.note(id), exact: true });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
+  };
+  const sectionEditor = (s: Section | null) => {
+    if (!editing) return null;
+    if (s && !(s.ordinal === editing.target.ordinal && s.line === editing.target.line)) return null;
+    return (
+      <Suspense
+        fallback={
+          <p role="status" className="type-ui text-muted">
+            Loading editor…
+          </p>
+        }
+      >
+        <SectionEditor
+          key={`${editing.note.id}:${editing.target.ordinal}`}
+          api={api}
+          note={editing.note}
+          range={editing.range}
+          initial={editing.initial}
+          restored={editing.restored}
+          name={editing.name}
+          onStatus={props.onStatus}
+          onClose={closeSection}
+        />
+      </Suspense>
+    );
+  };
+  const blockedBy = editing ? finishEditingFirst(editing.name) : null;
 
   /**
    * Opens a form and focuses its field in the same tap (iOS opens the
@@ -260,7 +390,7 @@ export function TodayScreen(props: TodayScreenProps) {
           detail={firstLineNote(day)}
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="primary" onClick={openTopic} disabled={!online}>
+              <Button variant="primary" onClick={openTopic} disabled={!online || editing !== null}>
                 Start a topic
               </Button>
               <Button onClick={() => onDay(addDays(day, -1))}>Open yesterday</Button>
@@ -287,14 +417,29 @@ export function TodayScreen(props: TodayScreenProps) {
       />
     );
   } else {
+    const shown = note.data.text;
+    // The open section in this text (a restored draft names it in its own base).
+    const placed =
+      editing !== null &&
+      headingSections(shown).some(
+        (x) => x.ordinal === editing.target.ordinal && x.line === editing.target.line,
+      );
     content = (
-      <DayBody
-        text={note.data.text}
-        rev={note.data.rev}
-        form={form}
-        onAdd={openUnder}
-        canAdd={online && !pending}
-      />
+      <>
+        {editing && !placed && sectionEditor(null)}
+        <DayBody
+          text={shown}
+          rev={note.data.rev}
+          form={form}
+          onAdd={openUnder}
+          canAdd={online && !pending && editing === null}
+          onEdit={openSection}
+          canEdit={
+            online && !pending && editing === null && adding === null && draftNotice === null
+          }
+          editor={(x) => (placed ? sectionEditor(x) : null)}
+        />
+      </>
     );
   }
 
@@ -323,7 +468,7 @@ export function TodayScreen(props: TodayScreenProps) {
             variant="primary"
             icon={<Icon name="new" size={20} />}
             onClick={openTopic}
-            disabled={!online || pending}
+            disabled={!online || pending || editing !== null}
             className="w-full justify-center md:w-auto md:shrink-0"
           >
             {addLabel}
@@ -365,9 +510,19 @@ export function TodayScreen(props: TodayScreenProps) {
             </a>
           )}
         </nav>
-        {!online && !adding && (
+        {!online && !adding && !editing && (
           <p data-why className="type-ui -mt-2 mb-6 text-muted">
-            {JOURNAL_NEEDS_CONNECTION}
+            {TODAY_OFFLINE}
+          </p>
+        )}
+        {blockedBy && (
+          <p data-why className="type-ui -mt-2 mb-6 text-muted">
+            {blockedBy}
+          </p>
+        )}
+        {draftNotice && node && (
+          <p role="status" className="type-ui -mt-2 mb-6 text-muted">
+            {draftNotice === 'conflict' ? DAY_DRAFT_CONFLICT : DAY_DRAFT_ELSEWHERE}
           </p>
         )}
         {content}
@@ -392,8 +547,9 @@ export function TodayScreen(props: TodayScreenProps) {
 }
 
 /**
- * The day's text in the read view, with "Add under" after each top-level
- * topic (in file order, tags shown by the heading renderer).
+ * The day's text in the read view: each heading with a pencil (its section
+ * edited in place, or the open field instead), and "Add under" after each
+ * top-level topic's subtree (in file order, tags shown by the heading renderer).
  */
 function DayBody({
   text,
@@ -401,27 +557,63 @@ function DayBody({
   form,
   onAdd,
   canAdd,
+  onEdit,
+  canEdit,
+  editor,
 }: {
   text: string;
   rev: string;
   form: (site: TopicSite) => ReactNode;
   onAdd: (site: TopicSite, rev: string) => void;
   canAdd: boolean;
+  onEdit: (section: Section, name: string) => void;
+  canEdit: boolean;
+  /** The open section field in place of this section, or null. */
+  editor: (section: Section) => ReactNode;
 }) {
   const doc = parseOrgDocument(text);
-  const topics = journalHeadings(text).filter((h) => h.level === 1);
+  const heads = journalHeadings(text);
+  const sections = headingSections(text);
+  const topics = heads.filter((h) => h.level === 1);
   const before = doc.blocks.filter(
     (b) => topics.length === 0 || b.from < (topics[0] as TopicSite).lineNo,
   );
+  /** A heading's own blocks: up to the next heading of any level. */
+  const own = (h: TopicSite) => {
+    const next = heads[h.ordinal + 1];
+    return doc.blocks.filter((b) => b.from >= h.lineNo && (!next || b.from < next.lineNo));
+  };
   return (
     <div data-day-body className="type-body text-ink">
       <OrgBlocks blocks={before} />
       {topics.map((t) => {
-        const blocks = doc.blocks.filter((b) => b.from >= t.lineNo && b.from < t.endLine);
         const name = topicName(doc, t);
+        const inTopic = heads.filter((h) => h.lineNo >= t.lineNo && h.lineNo < t.endLine);
         return (
           <section key={`${t.ordinal}-${t.line}`} data-topic={t.ordinal}>
-            <OrgBlocks blocks={blocks} />
+            {inTopic.map((h) => {
+              const section = sections[h.ordinal] as Section;
+              const hName = topicName(doc, h);
+              return (
+                <div key={`${h.ordinal}-${h.line}`} data-section={h.ordinal}>
+                  {editor(section) ?? (
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <OrgBlocks blocks={own(h)} />
+                      </div>
+                      <Button
+                        variant="quiet"
+                        aria-label={`Edit “${hName}”`}
+                        icon={<Icon name="edit" size={20} />}
+                        disabled={!canEdit}
+                        onClick={() => onEdit(section, hName)}
+                        className="mt-2 shrink-0"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {form(t) ?? (
               <Button
                 variant="quiet"
@@ -440,8 +632,16 @@ function DayBody({
   );
 }
 
+/** The 0-based line number at offset `at`. */
+function lineOf(text: string, at: number): number {
+  return (text.slice(0, at).match(/\r\n|\r|\n/gu) ?? []).length;
+}
+
 /** A topic's heading text as the read view shows it (no stars, keyword or tags). */
-function topicName(doc: ReturnType<typeof parseOrgDocument>, site: TopicSite): string {
+function topicName(
+  doc: ReturnType<typeof parseOrgDocument>,
+  site: { lineNo: number; line: string },
+): string {
   const b = doc.blocks.find((x) => x.t === 'heading' && x.from === site.lineNo);
   return b?.t === 'heading' ? b.text : site.line.replace(/^\*+\s+/u, '');
 }

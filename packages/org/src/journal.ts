@@ -375,3 +375,84 @@ export function dayNodeOf<N extends DayCandidate>(nodes: readonly N[], dayId: st
     null
   );
 }
+
+// ---------------------------------------------------------------------------
+// Sections: a heading edited in place on Today (Mason, 2026-12-16)
+
+/**
+ * A heading's section: its line and its own text, up to the next heading of
+ * any level (its first child, or the next heading of the same or a higher
+ * level). Children are sections of their own. Offsets into the file's text.
+ */
+export interface Section extends TopicTarget {
+  level: number;
+  /** Start of the heading line. */
+  from: number;
+  /** End of the editable text: `to` without the line break that ends the section. */
+  end: number;
+  /** Start of the next heading line, or the end of the file. */
+  to: number;
+}
+
+/** Every heading's section, in file order (headings as the read view's parser finds them). */
+export function headingSections(text: string): Section[] {
+  const lines = sourceLines(text);
+  const heads = journalHeadings(text);
+  return heads.map((h, i) => {
+    const next = heads[i + 1];
+    const from = (lines[h.lineNo] as SourceLine).start;
+    const to = next ? (lines[next.lineNo] as SourceLine).start : text.length;
+    const brk = /\r\n$|\r$|\n$/u.exec(text.slice(from, to));
+    return {
+      ordinal: h.ordinal,
+      line: h.line,
+      level: h.level,
+      from,
+      end: to - (brk?.[0].length ?? 0),
+      to,
+    };
+  });
+}
+
+/** The section of the heading `target` names (same ordinal, same line), else null. */
+export function findSection(text: string, target: TopicTarget): Section | null {
+  const s = headingSections(text)[target.ordinal];
+  return s && s.line === target.line ? s : null;
+}
+
+/** The text of a section as the field shows it: without the line break that ends it. */
+export function sectionText(text: string, section: Section): string {
+  return text.slice(section.from, section.end);
+}
+
+/**
+ * The file with `section`'s text replaced by `field`, saved as typed. Every
+ * byte outside the section, the line break that ends it included, is kept.
+ */
+export function spliceSection(text: string, section: Section, field: string): string {
+  return text.slice(0, section.from) + field + text.slice(section.end);
+}
+
+/**
+ * The section of `base` that `edited` differs from it in, with that section's
+ * edited text: the first section whose bytes before and after are the same in
+ * both. Null when no single section holds every difference (or none differ).
+ */
+export function editedSection(
+  base: string,
+  edited: string,
+): { section: Section; field: string } | null {
+  if (base === edited) return null;
+  for (const section of headingSections(base)) {
+    const before = base.slice(0, section.from);
+    const after = base.slice(section.end);
+    if (
+      edited.length >= before.length + after.length &&
+      edited.startsWith(before) &&
+      edited.endsWith(after)
+    ) {
+      return { section, field: edited.slice(before.length, edited.length - after.length) };
+    }
+  }
+  return null;
+}

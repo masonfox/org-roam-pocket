@@ -22,6 +22,11 @@ import {
   relocateTopic,
   topicProblem,
   subtopicOf,
+  headingSections,
+  findSection,
+  sectionText,
+  spliceSection,
+  editedSection,
   underProblem,
 } from '../src/index';
 import { applyJournalCase } from './journal-golden';
@@ -281,5 +286,107 @@ describe('golden files (fixtures/journal)', () => {
       expect(node?.tags).toEqual(c.id === c.day ? ['journal', 'daily'] : ['journal']);
       expect(types.get(c.id)).toBe('journal');
     }
+  });
+});
+
+describe('spec: Edit a heading in place (sections: Mason, 2026-12-16)', () => {
+  const DAY = [
+    ':PROPERTIES:',
+    ':ID:       2026-12-14',
+    ':END:',
+    '#+title: December, 14 2026 (Mon)',
+    '',
+    '* First',
+    'one',
+    '** Child',
+    'two',
+    '*** Grandchild',
+    'three',
+    '',
+    '* Middle',
+    'four',
+    '* Last',
+    'five',
+    '',
+  ].join('\n');
+  const at = (line: string) => {
+    const s = headingSections(DAY).find((x) => x.line === line);
+    if (!s) throw new Error(line);
+    return s;
+  };
+  /** Replaces the section, then checks every byte outside it is kept. */
+  const edit = (text: string, line: string, field: string) => {
+    const s = headingSections(text).find((x) => x.line === line)!;
+    const out = spliceSection(text, s, field);
+    expect(out.slice(0, s.from)).toBe(text.slice(0, s.from));
+    expect(out.slice(out.length - (text.length - s.end))).toBe(text.slice(s.end));
+    return out;
+  };
+
+  it('a section is the heading and its own text, up to its first child or the next heading', () => {
+    expect(sectionText(DAY, at('* First'))).toBe('* First\none');
+    expect(sectionText(DAY, at('** Child'))).toBe('** Child\ntwo');
+    // Trailing blank lines belong to the section; only its last line break is outside.
+    expect(sectionText(DAY, at('*** Grandchild'))).toBe('*** Grandchild\nthree\n');
+    expect(sectionText(DAY, at('* Last'))).toBe('* Last\nfive');
+    expect(findSection(DAY, { ordinal: 1, line: '** Child' })?.level).toBe(2);
+    expect(findSection(DAY, { ordinal: 1, line: '* First' })).toBeNull();
+  });
+
+  it('the first section: only its bytes change', () => {
+    expect(edit(DAY, '* First', '* First\none, edited')).toBe(
+      DAY.replace('* First\none\n', '* First\none, edited\n'),
+    );
+  });
+
+  it('a middle section', () => {
+    expect(edit(DAY, '* Middle', '* Middle renamed\nfour\nmore')).toBe(
+      DAY.replace('* Middle\nfour\n', '* Middle renamed\nfour\nmore\n'),
+    );
+  });
+
+  it('the last section', () => {
+    expect(edit(DAY, '* Last', '* Last\nfive\nsix')).toBe(DAY.replace('five\n', 'five\nsix\n'));
+  });
+
+  it('a section with children: the children are not part of it and stay as they are', () => {
+    const out = edit(DAY, '* First', '* First :tag:\nchanged');
+    expect(out).toContain('* First :tag:\nchanged\n** Child\ntwo\n*** Grandchild\nthree\n');
+  });
+
+  it('a deeply nested section', () => {
+    expect(edit(DAY, '*** Grandchild', '*** Grandchild\nthree, then three and a half\n')).toBe(
+      DAY.replace('three\n', 'three, then three and a half\n'),
+    );
+  });
+
+  it('CRLF: the field keeps its \\r, the line break after the section is kept', () => {
+    const crlf = '* A\r\nx\r\n* B\r\ny\r\n';
+    const a = headingSections(crlf)[0]!;
+    expect(sectionText(crlf, a)).toBe('* A\r\nx');
+    expect(edit(crlf, '* A', '* A\r\nx\r\nnew')).toBe('* A\r\nx\r\nnew\r\n* B\r\ny\r\n');
+  });
+
+  it('a file without a final line break', () => {
+    const text = '* A\nx\n* B\ny';
+    expect(sectionText(text, headingSections(text)[1]!)).toBe('* B\ny');
+    expect(edit(text, '* B', '* B\ny\nz')).toBe('* A\nx\n* B\ny\nz');
+  });
+
+  it('text that changes structure is saved as typed (open item 21)', () => {
+    expect(edit(DAY, '* Middle', '* Middle\nfour\n* New top\nfive?')).toBe(
+      DAY.replace('* Middle\nfour\n', '* Middle\nfour\n* New top\nfive?\n'),
+    );
+  });
+
+  it('the section a draft changed, found from its base text', () => {
+    const edited = DAY.replace('four\n', 'four and more\n');
+    expect(editedSection(DAY, edited)).toEqual({
+      section: at('* Middle'),
+      field: '* Middle\nfour and more',
+    });
+    // Changes in two sections: no single section.
+    expect(editedSection(DAY, edited.replace('five', 'FIVE'))).toBeNull();
+    expect(editedSection(DAY, DAY)).toBeNull();
   });
 });

@@ -19,8 +19,10 @@
  * adds exactly one file and leaves every other file byte-identical; creating
  * from a missing `roam:` link changes only that link's bytes in its note.
  * Batch 9: a journal write for a day with no file adds exactly that file;
- * a topic appended to a day, and a line added under one of its topics, change
- * only the added bytes of that day (in its own line breaks) and no other file.
+ * a topic appended to a day, and a subtopic added under one of its topics, change
+ * only the added bytes of that day (in its own line breaks) and no other file;
+ * a heading edited in place on Today (the note save with one section spliced
+ * in) changes only that section's bytes.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,10 +32,13 @@ import { cursorLineEnd, deleteCharBackward, deleteCharForward, undo } from '@cod
 import { EditorView } from '@codemirror/view';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  headingSections,
   journalHeadings,
   linkDisplayFormat,
   newJournalText,
   orgIdLink,
+  sectionText,
+  spliceSection,
 } from '@org-roam-pocket/org';
 import { fileIdLockRanges, idLockRanges } from '../src/editor/id-lock';
 import { insertLink } from '../src/editor/link-insert';
@@ -674,7 +679,7 @@ describe('byte preservation through journal writes (batch 9)', () => {
     API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
   );
   it.for(CASES)(
-    '$set ($variant): a new day adds one file; a topic and a line under a topic change only the bytes added to that day',
+    '$set ($variant): a new day adds one file; a topic, a subtopic and a section edited in place change only those bytes of that day',
     { timeout: 120_000 },
     async (c) => {
       const run = runs.find((r) => r.set === c.set && r.variant === c.variant);
@@ -690,12 +695,8 @@ describe('byte preservation through journal writes (batch 9)', () => {
         execFileSync('git', ['-C', fx.remote.bare, 'rev-parse', 'main'], {
           encoding: 'utf8',
         }).trim();
-      const post = (payload: Record<string, unknown>) =>
-        fx.app.inject({
-          method: 'POST',
-          url: '/api/journal',
-          payload: { device: 'Browser', ...payload },
-        });
+      const post = (payload: Record<string, unknown>, url = '/api/journal') =>
+        fx.app.inject({ method: 'POST', url, payload: { device: 'Browser', ...payload } });
       /** Posts, then checks that only `changed` differs and that it now reads `want`. */
       const write = async (
         what: string,
@@ -703,11 +704,12 @@ describe('byte preservation through journal writes (batch 9)', () => {
         status: number,
         changed: string,
         want: (old: string | undefined) => string,
+        url?: string,
       ) => {
         const at = `${where} ${what}`;
         const before = treeOf(fx.remote.bare);
         const old = before.has(changed) ? blobOf(changed) : undefined;
-        const res = await post(payload);
+        const res = await post(payload, url);
         expect(res.statusCode, `${at}: ${res.body}`).toBe(status);
         const after = treeOf(fx.remote.bare);
         expect(
@@ -770,6 +772,53 @@ describe('byte preservation through journal writes (batch 9)', () => {
           const lineEnd = old.indexOf('\n', end) + 1;
           const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
           return `${old.slice(0, lineEnd)}** Under the topic${eol}Its text.${eol}${old.slice(lineEnd)}`;
+        },
+      );
+
+      // Edit a heading in place (Mason, 2026-12-16): the note save with one
+      // section spliced in. The topic's own section ends before its new
+      // subtopic; a line typed at its end lands just above that subtopic, and
+      // a last section (the topic added above) changes only its own line.
+      const id = (await fx.api.getIndex()).nodes.find((n) => n.file === file && n.level === 0)?.id;
+      expect(id, where).toBeDefined();
+      const saveUrl = `/api/notes/${encodeURIComponent(id!)}/save`;
+      const editSection = async (
+        what: string,
+        heading: string,
+        edit: (field: string, eol: string) => string,
+        want: (old: string, eol: string) => string,
+      ) => {
+        const current = blobOf(file);
+        const h = headingSections(current).find((x) => x.line.replace(/\r$/, '') === heading);
+        expect(h, `${where} ${what}`).toBeDefined();
+        // The break that ends the section (files may mix CRLF and LF).
+        const eol = current.slice(h!.end, h!.to) || '\n';
+        const sent = spliceSection(current, h!, edit(sectionText(current, h!), eol));
+        await write(
+          what,
+          { text: sent, baseRev: headOf() },
+          200,
+          file,
+          (old = '') => want(old, eol),
+          saveUrl,
+        );
+      };
+      await editSection(
+        'section with a child',
+        day.topic,
+        (field, eol) => `${field}${eol}Section edit.`,
+        (old, eol) => {
+          const at = old.indexOf('** Under the topic');
+          return `${old.slice(0, at)}Section edit.${eol}${old.slice(at)}`;
+        },
+      );
+      await editSection(
+        'last section',
+        '* Byte check',
+        (field) => field.replace('Typed line.', 'Typed line, edited.'),
+        (old) => {
+          expect(old.split('Typed line.').length, where).toBe(2);
+          return old.replace('Typed line.', 'Typed line, edited.');
         },
       );
     },

@@ -86,6 +86,11 @@ oracle sidecar.
 - **AC9** Screenshots 390/820/1280 × Light/Dark: Today with topics, empty today, add field
   focused, add under, a past date picked, offline.
 
+- **AC10** Edit a heading in place (Mason, 2026-12-16): a pencil on every heading opens that
+  heading's own section as a field on Today; Save is the note save with the section spliced in at
+  the loaded rev (no new write path); every byte outside the section is unchanged; Conflict keeps
+  the draft and commits nothing; the section field and the editor share one draft per note.
+
 ## Test plan (all named tests exist and pass)
 
 | AC | Test |
@@ -98,6 +103,7 @@ oracle sidecar.
 | AC6 | `today.test.tsx` (16 tests); `apps/web/scripts/screenshots-today.ts` tap count (1 tap from launch to a focused "New topic for today" in Chromium at 390 px, touch; fails above 2) |
 | AC7 | `apps/web/src/router.test.tsx` › `routerPath` cases `#/today/2026-12-15`, `#/today/2026-02-30`, `/x`, `?x=1`, `/yesterday`; "batch 9: #/today/<date> opens that day on reload, on a hash change and on Back" |
 | AC8 | `apps/web/src/journal/clock.test.ts` (11 tests: 23:59:59 / 00:00:00, midnight turn-over, foreground re-read, DST spring and fall in America/New_York, Pacific/Kiritimati, Pacific/Pago_Pago, month and year ends, leap day, 23:50 → 00:10); `today.test.tsx` › "spec: Written offline before midnight, synced after…", "the field opened before midnight writes to the day it showed…" |
+| AC10 | `journal.test.ts` › "spec: Edit a heading in place (sections: Mason, 2026-12-16)" (first, middle and last section; with children; deeply nested; CRLF; no final newline; structure typed in the field saved as typed; `editedSection`); `today.test.tsx` › "spec: Edit a heading in place (Mason's decision, 2026-12-16)" (pencils and the field's slice, one at a time, adds wait, Cancel discards; edit, save: one commit, only the section changed, the view shows the saved text; Conflict when the same section changed elsewhere; a section draft survives a reload; the editor and the section field share the draft); `byte-preservation.test.ts` › batch 9 (a section with a child and a last section, edited through `POST /api/notes/:id/save`, × 2 sets × 3 line-break variants) |
 | AC9 | `apps/web/scripts/screenshots-today.ts` (part of `npm run screenshots`) → `docs/screenshots/batch9/` (36 images + README) |
 
 The end-to-end tests run the real API and git against local bare remotes; they wait on the
@@ -151,6 +157,25 @@ Built as planned. Deviations and technical calls:
   body text and no children) and 2026-11-24 (CRLF) were regenerated and re-checked by the
   oracle. The field is labelled "New subtopic under “X”" with the placeholder "Subtopic on the
   first line, its text on the next lines".
+- **Edit a heading in place (Mason, 2026-12-16).** Every heading on Today, at any depth, has a
+  quiet pencil ("Edit “<heading>”", 44 px) that opens its section as a CodeMirror field in place
+  (`SectionEditor`, a lazy chunk, the editor's own setup). A section is the heading line and its
+  own body up to its first child or the next heading (`headingSections`, `sectionText`,
+  `spliceSection` in `packages/org/src/journal.ts`). It is not a new write path: the field's
+  text is spliced into the full text loaded at its rev and sent through `useSaveFlow`, the
+  editor's save flow (base rev, the device draft under the note's one key, keepalive, Not synced,
+  Conflict: draft kept, nothing committed; the server's three-way merge never joins overlapping
+  edits). No server change. A remote change that arrives while the field is open is mapped
+  around it as in the editor. Save closes the field unless there is a conflict; Cancel discards
+  the field's changes and its draft (refused, and the field stays, while a save is in flight).
+  On load, a draft of the day that changes exactly one section (`editedSection`) reopens that
+  section's field with "Unsaved changes from this device."; any other draft (several sections, or
+  a conflict) shows a notice pointing to the note view, and the pencils wait, so neither surface
+  overwrites the other's draft. One section at a time; while one is open, "Add to today" and
+  "Add under" are disabled with "Finish editing “<heading>” first." After a save, Today shows the
+  saved text at once and then the server's rev (D14 rule 4). Offline: the pencils are disabled
+  with the journal's offline message ("Adding to or editing the journal needs a connection"), as
+  the adds are.
 - **Desktop width, shell-wide (Mason, 2026-12-16; pulled forward from batch 13's wide-layout
   work).** At about 1420 px the 672 px column (1024 px for the note view) left wide empty margins,
   wrapped the Today title and truncated titles in the note view's rail. From 1024 px (`lg`) the
@@ -181,6 +206,10 @@ The one-to-two-tap check on Mason's iPhone: from launch, tap **Add to today**; t
 must have focus with the keyboard up. The harness counts one tap in Chromium but cannot see the
 iOS keyboard. Record the count in the PR (review doc 4e, "One tap to type").
 
+Also on the iPhone: tap a heading's pencil. The field is a lazy chunk, so its focus comes after
+the tap's gesture; iOS may show the caret without raising the keyboard until a second tap. Record
+whether the keyboard comes up (review doc 4e, "Edit in place").
+
 ## Known debt (out of scope by the threat model, 2026-12-16)
 
 - A hand edit of the server's own clone between the server's read and its write is not guarded
@@ -188,7 +217,7 @@ iOS keyboard. Record the count in the PR (review doc 4e, "One tap to type").
 - `queueId` does not de-duplicate a resent request yet (batch 11, D5).
 - No fixed clock in the review kit; the fixture days are fixed dates.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 114)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 95 to 116)
 
 Question 94 is reserved for the batch 8 blocked-server question.
 
@@ -226,6 +255,15 @@ Question 94 is reserved for the batch 8 blocked-server question.
     or subtopic's further lines `a\nb\n` show as one paragraph in Org); no blank lines or list
     markers are added.
 
+21. **Structure typed into a section is saved as typed** (Q115). A line starting with stars at
+    the section's level or higher (`* New topic` typed into `* Market`'s field) is kept: the
+    save makes it a new heading, and Today then shows it as its own section. Nothing is refused or
+    rewritten. Alternatives: refuse with a message, or demote such lines.
+22. **A draft that is not one section's** (Q116): a device draft that changes two sections (or is
+    a conflict) is never opened in a field; Today shows a notice pointing to the note view and
+    disables the pencils until it is saved or discarded there. A section save that could not be
+    sent closes the field like the editor's Done and reopens on the next load.
+
 ## Decision log
 
 | Date | Who | Verdict | Notes |
@@ -234,3 +272,4 @@ Question 94 is reserved for the batch 8 blocked-server question.
 | 2026-12-16 | Mason (via coordinator) | Layout change | "Add to today" beside the title from 768 px, full width under it on phones, controls on one row beneath; typed lines joining into one paragraph recorded as open item 20 (Q114), renderer unchanged. |
 | 2026-12-16 | Mason (via coordinator) | Desktop width | Shell columns 896 / 1152 px from 1024 px, rail 19rem, gap 3rem, 75ch measure, Today title row wraps rather than splitting; pulled forward from batch 13. |
 | 2026-12-16 | Mason (via coordinator) | Decided | "Add under" writes a subtopic (child heading one level below, first line the heading, the rest its body, at the end of the subtree); spec requirement updated; open items 2 and 20 (Q96, Q114) decided. Same request shape (the batch 11 queue entry is unchanged). |
+| 2026-12-16 | Mason (via coordinator) | Decided | Edit a heading in place on Today: the note save applied to one section, no new write path, shared draft, one section at a time; spec requirement "Edit a heading in place" added; open items 21 and 22 (Q115, Q116). |

@@ -126,6 +126,18 @@ const STATES: State[] = [
     },
   },
   {
+    slug: 'edit-section',
+    shows:
+      'The pencil "Edit “Frost”" tapped: "Frost" and its own line open in place as a field (raw Org, the editor\'s styling) with Save and Cancel; its "Beds" subheading stays below with its own pencil; the adds and other pencils wait with "Finish editing “Frost” first." Nothing is typed, so nothing is saved',
+    hash: '#/',
+    run: async (page) => {
+      await dayTitle(page, 'December, 14 2026 (Mon)');
+      await page.getByRole('button', { name: 'Edit “Frost”' }).click();
+      await page.getByRole('textbox', { name: 'Edit “Frost”' }).waitFor();
+      await page.getByText('Finish editing “Frost” first.').waitFor();
+    },
+  },
+  {
     slug: 'past-date',
     shows:
       'A past date picked with the date input (Friday 11 December 2026, a day whose file has a UUID ID): its title, its topic in the read view, "Add a topic"',
@@ -140,13 +152,13 @@ const STATES: State[] = [
   {
     slug: 'offline',
     shows:
-      'Today with the device offline: the day still reads, "Add to today" and "Add under" disabled, and "Adding to the journal needs a connection"',
+      'Today with the device offline: the day still reads, "Add to today", "Add under" and the pencils disabled, and "Adding to or editing the journal needs a connection"',
     hash: '#/',
     run: async (page, ctx) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
       await page.locator('[data-topic]').first().waitFor();
       await ctx.setOffline(true);
-      await page.getByText('Adding to the journal needs a connection').waitFor();
+      await page.getByText('Adding to or editing the journal needs a connection').waitFor();
     },
   },
 ];

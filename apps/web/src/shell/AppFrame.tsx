@@ -410,6 +410,7 @@ export function TodayArea({ date }: { date: string | null }) {
       onDay={s.openDay}
       addOnOpen={s.todayAdd}
       onAddOpened={s.todayAddOpened}
+      onStatus={s.onStatus}
     />
   );
 }

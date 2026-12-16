@@ -434,9 +434,25 @@ temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's 
       kept." and nothing is committed (question 100).
 - [ ] **New tab shortcut**: **New** → **Or add a topic to today's journal**: Today opens with the
       field open (on the iPhone the keyboard may need one more tap, question 109).
+- [ ] **Edit in place** (your decision of 2026-12-16): on `#/today/2026-12-15` tap the pencil
+      beside "Market" ("Edit “Market”"). A field opens in place holding `* Market` and its line
+      only. Add a line, **Save**: one `#pocket: UPDATE 2026-12-15.org - …` commit whose diff is
+      that line, and the day shows it. On `#/today/2026-12-14` the pencil beside "Frost" opens
+      "Frost" without its "Beds" subheading, which has its own pencil. While a field is open, the
+      other pencils and both adds are disabled ("Finish editing “Frost” first."); **Cancel**
+      discards. On the iPhone, note whether the keyboard comes up on the pencil's tap (the field
+      loads after the tap, so iOS may need a second tap). Type `* New topic` on a line of its own
+      and save: it becomes a heading of its own (question 115).
+- [ ] **Edit in place: draft and conflict**: open "Market"'s field, go offline (DevTools), type,
+      **Save**: "Not synced" and the field closes. Reload while still offline, then go online:
+      "Market"'s field is open again with your text and "Unsaved changes from this device."
+      (**Open as note** → Edit shows the same draft). Then change "Market"'s line in the Emacs
+      clone and push, and save an overlapping change from the field: the conflict message shows,
+      the draft is kept and nothing is committed (question 116).
 - [ ] **Offline**: DevTools offline (or airplane mode with the app open): the day still shows,
-      **Add to today** and **Add under** are disabled and "Adding to the journal needs a
-      connection" shows under the day controls (question 106). Back online: enabled.
+      **Add to today**, **Add under** and the pencils are disabled and "Adding to or editing the
+      journal needs a connection" shows under the day controls (question 106). Back online:
+      enabled.
 - [ ] **Link to yesterday**: in a note's editor open the picker and type `December, 15`: the day
       is a row with its title; choose it: `[[id:2026-12-15][December, 15 2026 (Tue)]]`
       (question 107).
@@ -921,8 +937,8 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
 104.  **Empty-day wording.** "Nothing written today yet" for today, "Nothing written on this day
       yet" for other days, with "The first line creates journal/<date>.org …" below. OK?
 105.  **Day stepping replaces history**: Back leaves Today rather than walking the days. OK?
-106.  **Offline** until batch 11: adding is disabled with "Adding to the journal needs a
-      connection". The note view's offline sentence now reads "Adding to today's journal needs a
+106.  **Offline** until batch 11: adding and editing in place are disabled with "Adding to or
+      editing the journal needs a connection". The note view's offline sentence now reads "Adding to today's journal needs a
       connection too, until offline capture arrives." OK?
 107.  **Journal days in the picker** are always described by their title, even when an alias
       matched the query. OK?
@@ -943,6 +959,13 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
 114.  **Typed lines join into one paragraph.** _Decided 2026-12-16:_ settled by question 96 ("Add
       under" writes a subtopic, so added text no longer continues the paragraph above). Typed lines
       are still written as typed.
+115.  **Structure typed into a section is saved as typed.** A line like `* New topic` typed into
+      a section's field becomes a heading of its own when saved; nothing is refused or rewritten.
+      OK, or refuse with a message, or demote such lines?
+116.  **A draft that is not one section's.** A device draft of the day that changes two sections
+      (or is in conflict) is never opened in a field: Today shows a notice pointing to the note
+      view, and the pencils wait until it is saved or discarded there. A section save that could
+      not be sent closes the field (as the editor's Done) and reopens on the next load. OK?
 
 ### From batch 14 (deployment)
 

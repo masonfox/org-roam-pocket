@@ -1,0 +1,227 @@
+/**
+ * Edit a heading in place on Today (Mason's decision, 2026-12-16;
+ * journal-today "Edit a heading in place"). Not a write path of its own: the
+ * field holds one heading's section (its line and its own text, children
+ * excluded) as raw org text in the editor's own CodeMirror setup, and the
+ * note's save flow (`useSaveFlow`: drafts under the note's draft key, idle
+ * save, keepalive on leaving, Not synced, Conflict) saves the whole note with
+ * that section spliced in. Every byte outside the section is the text the
+ * flow holds. Loaded lazily, like the editor, so Today does not carry
+ * CodeMirror until a pencil is tapped.
+ */
+import { EditorView } from '@codemirror/view';
+import { Compartment, EditorState, Prec, Transaction, type ChangeSet } from '@codemirror/state';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { NotesApi } from '../api/client';
+import { Button } from '../components/Button';
+import type { Draft } from '../editor/drafts';
+import { CONFLICT_PLACEHOLDER } from '../editor/EditorScreen';
+import { REMOTE } from '../editor/id-lock';
+import { createEditorState } from '../editor/setup';
+import { useSaveFlow } from '../editor/useSaveFlow';
+import type { StatusUpdate, SyncStatus } from '../sync/status';
+
+export interface SectionEditorProps {
+  api: NotesApi;
+  /** The note as the screen loaded it (rev and text together). */
+  note: { id: string; file: string; rev: string; text: string };
+  /**
+   * The section's range in the text the flow starts from: `note.text`, or the
+   * restored draft's `baseText`.
+   */
+  range: { from: number; end: number };
+  /** The field's first text: the section as stored, or as the restored draft has it. */
+  initial: string;
+  /** A stored draft of this note that this field takes over (its base and its text). */
+  restored: Draft | null;
+  /** The heading's name, for the field's label. */
+  name: string;
+  onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
+  /**
+   * The field closes: `saved` with the note's whole text after Save (or a
+   * conflict left as a draft), or `discarded` after Cancel.
+   */
+  onClose: (how: { kind: 'saved'; text: string } | { kind: 'discarded' }) => void;
+}
+
+const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
+
+export default function SectionEditor({
+  api,
+  note,
+  range,
+  initial,
+  restored,
+  name,
+  onStatus,
+  onClose,
+}: SectionEditorProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const editable = useRef(new Compartment());
+  // The whole text around the field, and where the field sits in it. Server
+  // changes folded in by the flow (`applyRemote`) move both.
+  const full = useRef(restored?.baseText ?? note.text);
+  const at = useRef(range);
+  const lastField = useRef(initial);
+  /** After Cancel: the flow holds the server's text again (a leave then sends nothing). */
+  const discarded = useRef(false);
+  const field = () => view.current?.state.doc.toString() ?? lastField.current;
+  const getText = useCallback(
+    () =>
+      discarded.current
+        ? full.current
+        : full.current.slice(0, at.current.from) + field() + full.current.slice(at.current.end),
+    [],
+  );
+  const applyRemote = useCallback((changes: ChangeSet, text: string) => {
+    const from = changes.mapPos(at.current.from, 1);
+    const end = Math.max(from, changes.mapPos(at.current.from + field().length, -1));
+    const next = text.slice(from, end);
+    full.current = text;
+    at.current = { from, end };
+    const v = view.current;
+    const now = field();
+    lastField.current = next;
+    if (!v || next === now) return;
+    // The smallest replacement, so the cursor stays where it was.
+    let p = 0;
+    while (p < now.length && p < next.length && now[p] === next[p]) p++;
+    let s = 0;
+    while (s < now.length - p && s < next.length - p && now.at(-1 - s) === next.at(-1 - s)) s++;
+    v.dispatch({
+      changes: { from: p, to: now.length - s, insert: next.slice(p, next.length - s) },
+      annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
+    });
+  }, []);
+  const flow = useSaveFlow({
+    api,
+    note,
+    getText,
+    applyRemote,
+    ...(onStatus
+      ? { onStatus: (status: SyncStatus, message: string | null) => onStatus(status, message) }
+      : {}),
+  });
+  const flowRef = useRef(flow);
+  useLayoutEffect(() => {
+    flowRef.current = flow;
+  });
+
+  // A restored draft is this flow's base (its own baseRev: the server's three-way merge decides).
+  useEffect(() => {
+    if (restored) flowRef.current.adoptDraft(restored);
+    // Once per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [busy, setBusy] = useState(false);
+  const save = useCallback(() => {
+    const f = flowRef.current;
+    if (f.current().status.kind === 'conflict') {
+      onClose({ kind: 'saved', text: getText() });
+      return;
+    }
+    setBusy(true);
+    void f.saveNow().then(() => {
+      setBusy(false);
+      // A conflict stays open, so it is seen; anything else (Saved, or kept
+      // as a draft that could not be sent) closes, as the editor's Done does.
+      if (f.current().status.kind !== 'conflict') onClose({ kind: 'saved', text: getText() });
+    });
+  }, [getText, onClose]);
+  const cancel = () => {
+    const f = flowRef.current;
+    const live = f.current();
+    // A conflict draft stays until the conflict view (batch 10): Cancel only closes.
+    if (live.readOnly || live.conflictId !== null) {
+      onClose({ kind: 'saved', text: getText() });
+      return;
+    }
+    // Refused while a save is in flight (its text may be pushed): stay open.
+    if (!f.discardDraft({ rev: note.rev, text: note.text })) return;
+    full.current = note.text;
+    discarded.current = true;
+    onClose({ kind: 'discarded' });
+  };
+
+  useEffect(() => {
+    if (!host.current) return;
+    const v = new EditorView({
+      parent: host.current,
+      state: createEditorState(initial, {
+        onSave: () => save(),
+        extra: [
+          editable.current.of(editableExt(!flowRef.current.readOnly)),
+          // Highest: the shared setup labels the field "Note text"; this one names the heading.
+          Prec.highest(EditorView.contentAttributes.of({ 'aria-label': `Edit “${name}”` })),
+        ],
+      }),
+      dispatchTransactions(trs, ed) {
+        ed.update(trs);
+        lastField.current = ed.state.doc.toString();
+        if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) flowRef.current.onChange();
+      },
+    });
+    view.current = v;
+    v.dispatch({ selection: { anchor: v.state.doc.line(1).to } });
+    v.focus();
+    v.dom.closest('form')?.scrollIntoView?.({ block: 'nearest' });
+    return () => {
+      lastField.current = v.state.doc.toString();
+      view.current = null;
+      v.destroy();
+    };
+    // Once per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: editable.current.reconfigure(editableExt(!flow.readOnly)),
+    });
+  }, [flow.readOnly]);
+
+  const conflict = flow.status.kind === 'conflict';
+  const messageId = useId();
+  return (
+    <form
+      data-section-editor
+      aria-label={`Edit “${name}”`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      className="my-3 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] flex-col gap-3 rounded-lg border border-solid border-border bg-raised p-4"
+    >
+      {restored && !conflict && (
+        <p className="type-ui m-0 text-muted">Unsaved changes from this device.</p>
+      )}
+      <div
+        ref={host}
+        data-editor
+        className="rounded-md border border-solid border-border bg-sunken px-3"
+      />
+      {flow.status.kind === 'not-synced' && flow.message && (
+        <p role="status" className="type-ui m-0 text-muted">
+          {flow.message}
+        </p>
+      )}
+      {conflict && (
+        <p id={messageId} role="alert" className="type-ui m-0 text-ink">
+          {CONFLICT_PLACEHOLDER}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {!conflict && (
+          <Button type="submit" variant="primary" disabled={busy}>
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+        )}
+        <Button variant="quiet" onClick={cancel} disabled={busy}>
+          {conflict ? 'Close' : 'Cancel'}
+        </Button>
+      </div>
+    </form>
+  );
+}
