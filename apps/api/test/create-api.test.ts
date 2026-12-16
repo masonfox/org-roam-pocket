@@ -14,7 +14,7 @@ import {
   roamLinkSites,
   type TemplateKind,
 } from '@org-roam-pocket/org';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WriteAccess } from '../src/config';
 import { MemoryConflictSink, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
@@ -522,5 +522,39 @@ describe('a push race re-runs the whole create, never a file-by-file replay (rev
     expect(await remoteHead(r)).toBe(competing);
     expect(await repo.unpushedCount()).toBe(0);
     expect(sink.items).toEqual([]);
+  });
+});
+
+describe('a failed source write leaves nothing behind (review C)', () => {
+  it('the new file is removed and the source restored, so the same title can be created later', async () => {
+    await start();
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const baseRev = await repo.head();
+    // Writing the source fails after the new file was written.
+    const proto = Object.getPrototypeOf(repo) as {
+      writeWorktree: (path: string, text: string) => Promise<void>;
+    };
+    const real = proto.writeWorktree;
+    const spy = vi.spyOn(proto, 'writeWorktree').mockImplementation(async function (
+      this: unknown,
+      path: string,
+      text: string,
+    ) {
+      if (path === SOURCE) throw new Error('disk full (test)');
+      return real.call(this, path, text);
+    });
+    const roam = { sourceId: 'roam-source-1', baseRev, ordinal: 0, raw: '[[roam:Worm Bin]]' };
+    try {
+      const res = await create({ kind: 'note', title: 'Worm Bin', roam });
+      expect(res.statusCode).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+    expect(await repo.head()).toBe(baseRev);
+    const again = await create({ kind: 'note', title: 'Worm Bin', roam });
+    expect(again.statusCode).toBe(201);
   });
 });
