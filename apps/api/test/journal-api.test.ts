@@ -40,7 +40,7 @@ let r: Remote;
 let app: FastifyInstance;
 let repo: NotesRepo;
 let index: ServedIndex;
-let onFatal: ReturnType<typeof vi.fn>;
+let onFatal: ReturnType<typeof vi.fn<() => void>>;
 
 async function start(extra: Partial<NotesRepoOptions> = {}, writes: WriteAccess = WRITES_ON) {
   repo = new NotesRepo({
@@ -55,7 +55,7 @@ async function start(extra: Partial<NotesRepoOptions> = {}, writes: WriteAccess 
   index = new ServedIndex();
   await repo.ensureClone();
   await refreshIndex(repo, index);
-  onFatal = vi.fn();
+  onFatal = vi.fn<() => void>();
   app = buildApp({ repo, index, writes, onFatal });
   await app.ready();
 }
@@ -394,7 +394,7 @@ describe('POST /api/journal: refusals', () => {
   });
 
   it('403 when writes are disabled', async () => {
-    await start({}, { enabled: false, reason: 'no-key', message: 'Writes are off (test).' });
+    await start({}, { enabled: false, reason: 'no deploy key', message: 'Writes are off (test).' });
     const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
     expect(res.statusCode).toBe(403);
   });
