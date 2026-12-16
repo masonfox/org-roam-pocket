@@ -11,7 +11,6 @@ import { findFileIdDrawer } from '@org-roam-pocket/org';
 import {
   REMOTE,
   fileIdLockRanges,
-  fileIdLockRangesOf,
   idLock,
   idLockRanges,
   idLockScanCount,
@@ -136,28 +135,26 @@ describe('fileIdLockRanges', () => {
     }
   });
 
-  it('reads only as many lines as the leading drawer needs', () => {
+  it('a large note: the editor locks its drawer and scans it once per keystroke', () => {
     const body = Array.from({ length: 50_000 }, (_, i) => `Body line ${i}`).join('\n');
-    const count = (doc: string) => {
-      let read = 0;
-      const pieces = function* () {
-        for (const p of doc.split('\n')) {
-          read++;
-          yield p;
-        }
+    for (const doc of [`${DRAWER}${body}`, `${DRAWER}${body}`.replace(/\n/gu, '\r\n')]) {
+      let state = EditorState.create({
+        doc,
+        extensions: [EditorState.lineSeparator.of('\n'), idLock()],
+      });
+      const step = (from: number, insert: string) => {
+        const before = idLockScanCount();
+        state = state.update({ changes: { from, insert }, userEvent: 'input.type' }).state;
+        return idLockScanCount() - before;
       };
-      const ranges = fileIdLockRangesOf(pieces(), doc.length);
-      return { read, ranges };
-    };
-    expect(count(`${DRAWER}${body}`)).toMatchObject({ read: 4 });
-    expect(count(`${DRAWER}${body}`).ranges).toEqual(fileIdLockRanges(`${DRAWER}${body}`));
-    expect(count(`# one\n\n# two\n${DRAWER}${body}`).read).toBe(7);
-    expect(count(`Prose first\n${DRAWER}${body}`)).toEqual({ read: 1, ranges: [] });
-    expect(count(body)).toEqual({ read: 1, ranges: [] });
-    // An unclosed drawer: reading stops at the first line that cannot be in it.
-    expect(count(`:PROPERTIES:\n${ID}\n${body}`)).toEqual({ read: 3, ranges: [] });
-    // Lone-CR files are one editor line: still cut short inside it.
-    expect(count(`${DRAWER}${body}`.replace(/\n/gu, '\r')).ranges).toHaveLength(3);
+      // Typing at the end of the body: kept, one scan.
+      expect(step(state.doc.length, 'x')).toBe(1);
+      expect(state.doc.toString()).toBe(`${doc}x`);
+      // Typing in the ID value: refused.
+      step(doc.indexOf('cccccccc') + 1, 'x');
+      expect(state.doc.toString()).toBe(`${doc}x`);
+      expect(fileIdLockRanges(state.doc.toString())).toEqual(fileIdLockRanges(doc));
+    }
   });
 
   it('gives the indexer rules answer on malformed and unusual drawers', () => {
