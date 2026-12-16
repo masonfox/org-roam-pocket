@@ -461,8 +461,10 @@ const lockTheme = EditorView.baseTheme({
  * losing it (review decision 35, 2026-12-15). The rest of the selection is
  * deleted as usual: the lock keeps the locked lines, other properties in the
  * drawer go. Null when a plain paste already keeps the text (the ordinary
- * paste then runs), when there is no file drawer or the selection does not
- * cover its `:END:` line, or when the lock would still drop the text.
+ * paste then runs), or when there is no file drawer or the selection does not
+ * cover its `:END:` line's text. When even this paste would lose the text,
+ * the spec changes nothing (so the ordinary paste cannot delete properties
+ * without inserting the clipboard).
  */
 export function pasteBelowDrawer(state: EditorState, text: string): TransactionSpec | null {
   if (!text || state.selection.ranges.length !== 1) return null;
@@ -474,23 +476,45 @@ export function pasteBelowDrawer(state: EditorState, text: string): TransactionS
   const props = file.lines[0] as Locked;
   const end = file.lines.at(-1) as Locked;
   if (from > end.from || to < end.textTo) return null;
-  // Right after the `:END:` line's break; when it has none in the selection
-  // (the drawer ends the file), after its text with a break like the drawer's.
-  const below = end.to > end.textTo && end.to <= to;
-  const at = below ? end.to : end.textTo;
-  const insert = below ? text : (state.doc.sliceString(props.textTo, props.to) || '\n') + text;
-  const changes = [...(from < end.from ? [{ from, to: end.from }] : []), { from: at, to, insert }];
+  const doc = state.doc;
+  const brk = doc.sliceString(end.textTo, end.to); // the :END: line's break ('' at the file end)
+  let at: number; // where the text goes
+  let delTo: number; // the selection's end, when it reaches past the drawer
+  let insert: string;
+  let cursorBack = 0;
+  if (!brk) {
+    // The drawer ends the file: after its text, with a break like the drawer's.
+    at = end.textTo;
+    delTo = to;
+    insert = (doc.sliceString(props.textTo, props.to) || '\n') + text;
+  } else if (to >= end.to) {
+    // The break is selected: right after it, replacing the rest of the selection.
+    at = end.to;
+    delTo = to;
+    insert = text;
+  } else {
+    // The selection stops before the break: after the (locked) break, and a
+    // break of the same kind keeps the text off the line below.
+    at = end.to;
+    delTo = end.to;
+    insert = text + brk;
+    cursorBack = brk.length;
+  }
+  const changes = [
+    ...(from < end.from ? [{ from, to: end.from }] : []),
+    { from: at, to: delTo, insert },
+  ];
   const spec: TransactionSpec = {
     changes,
     // In the document as if nothing were locked; the lock maps it onto what it keeps.
-    selection: EditorSelection.cursor(from + (at - end.from) + insert.length),
+    selection: EditorSelection.cursor(from + (at - end.from) + insert.length - cursorBack),
     userEvent: 'input.paste',
     scrollIntoView: true,
   };
-  const tail = state.doc.sliceString(to);
+  const suffix = doc.sliceString(end.from, at) + insert + doc.sliceString(delTo);
   const tr = state.update(spec);
-  const done = tr.newDoc.sliceString(tr.newDoc.length - tail.length - insert.length);
-  return done === insert + tail ? spec : null;
+  const done = tr.newDoc.sliceString(Math.max(0, tr.newDoc.length - suffix.length));
+  return done === suffix ? spec : {};
 }
 
 /** Native paste (keyboard, menu, iOS callout) goes through `pasteBelowDrawer` first. */

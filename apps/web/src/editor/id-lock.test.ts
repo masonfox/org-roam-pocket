@@ -679,6 +679,22 @@ describe('decision 35: select all then paste goes below the file drawer', () => 
     expect(text(v)).toBe(`:PROPERTIES:\r\n${ID}\r\n:END:\r\nP`);
   });
 
+  it('a selection ending at the last character of :END: (its break not selected), LF and CRLF', () => {
+    for (const nl of ['\n', '\r\n']) {
+      const doc = [':PROPERTIES:', ':A: foo', ':ID: f', ':END:', 'old'].join(nl);
+      const endText = doc.indexOf(':END:') + ':END:'.length;
+      // Up to the end of the :END: text, and (CRLF) between its \r and \n.
+      for (const to of nl === '\n' ? [endText] : [endText, endText + 1]) {
+        const v = makeView(doc);
+        nativePaste(v, 0, to, 'P');
+        // The selected property goes, the clipboard text lands below the drawer
+        // on its own line, the body line stays.
+        expect(text(v)).toBe([':PROPERTIES:', ':ID: f', ':END:', 'P', 'old'].join(nl));
+        expect(v.state.selection.main.head).toBe(text(v).indexOf(`${nl}P${nl}`) + nl.length + 1);
+      }
+    }
+  });
+
   it('other pastes are the ordinary paste', () => {
     // Inside the body: CodeMirror's own paste (not taken over).
     const body = DOC.indexOf('Body line');
