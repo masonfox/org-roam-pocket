@@ -246,7 +246,8 @@ describe('scans per edit', () => {
   it('a boundary edit the lock trims scans the note once too (glue found before scanning)', () => {
     const body = 'Body line\n'.repeat(5_000);
     // A selection replaced across a protected line: the heading's title and
-    // the start of its :PROPERTIES: line ('Old\n:PRO' becomes 'foo').
+    // the start of its :PROPERTIES: line ('Old\n:PRO' becomes 'A longer title',
+    // so every line below, the ID line too, moves down the document).
     const heading = `* Old\n:PROPERTIES:\n:ID: old\n:END:\n${body}`;
     // The decorations of the trimmed result, as rendered: one label and one
     // muted line, on the (shifted) ID line and nowhere else.
@@ -264,11 +265,16 @@ describe('scans per edit', () => {
       // The label sits at the end of the ID text.
       const at = view.posAtDOM(labels[0] as Node);
       expect(state.doc.sliceString(at - idLine.length, at)).toBe(idLine);
+      return at;
     };
-    let r = scansFor(stateOf(heading), 2, 10, 'foo');
-    expect(r.next.doc.toString()).toBe(`* foo\n:PROPERTIES:\n:ID: old\n:END:\n${body}`);
+    let r = scansFor(stateOf(heading), 2, 10, 'A longer title');
+    const trimmed = `* A longer title\n:PROPERTIES:\n:ID: old\n:END:\n${body}`;
+    expect(r.next.doc.toString()).toBe(trimmed);
     expect(r.scans).toBe(1);
-    labelsOn(r.next, ':ID: old');
+    // The ID line really moved, and the label is at the end of it where it is now.
+    const idAt = trimmed.indexOf(':ID: old');
+    expect(idAt).not.toBe(heading.indexOf(':ID: old'));
+    expect(labelsOn(r.next, ':ID: old')).toBe(idAt + ':ID: old'.length);
     // A property value deleted through its line break, before :END:.
     const file = `:PROPERTIES:\n:ID: abc\n:FOO: bar\n:END:\n${body}`;
     const bar = file.indexOf('bar');
