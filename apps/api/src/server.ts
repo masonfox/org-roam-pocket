@@ -9,7 +9,8 @@
  *                              note is missing or changed since the index's commit
  *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
  *   POST /api/notes            { kind, title, now, device?, roam? } -> create a note (task 8.3), see below
- *   POST /api/sync             pull (and push anything unpushed), then rebuild the index
+ *   POST /api/sync             pull (and push anything unpushed), then rebuild the index; the
+ *                              only way to retry recovery of a blocked checkout without a restart
  *   GET  /api/search?q=&offset=&limit=   full-text search (task 5.2), see below
  *
  * The index is rebuilt after every pull and every write from the files
@@ -578,7 +579,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         throw err;
       }
     }
-    const res = await repo.sync();
+    // The one explicit retry of a blocked checkout (review round 9).
+    const res = await repo.sync({ retryBlocked: true });
     // A blocked checkout: the sync result says so (not-synced), nothing indexed.
     await refreshIndex(repo, index).catch((err: unknown) => {
       if (!(err instanceof WorktreeBlockedError)) throw err;

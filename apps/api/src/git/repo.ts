@@ -697,9 +697,14 @@ export class NotesRepo {
     return out;
   }
 
-  /** Fetch, then bring the local branch on top of the remote and push anything unpushed. */
-  sync(): Promise<SyncResult> {
-    return this.run(() => this.syncLocked());
+  /**
+   * Fetch, then bring the local branch on top of the remote and push anything
+   * unpushed. While the checkout is blocked nothing runs (not even the fetch)
+   * unless `retryBlocked`: only an explicit POST /api/sync tries recovery
+   * again in the same process (review round 9).
+   */
+  sync(opts: { retryBlocked?: boolean } = {}): Promise<SyncResult> {
+    return this.run(() => this.syncLocked(opts.retryBlocked ?? false));
   }
 
   /**
@@ -1053,8 +1058,14 @@ export class NotesRepo {
    * Anything else, any git error included, blocks ('changes'): nothing more
    * is touched, writes are refused (`worktreeBlocked`) and /healthz answers
    * 503. True when the checkout matches HEAD. Runs on the queue; never throws.
+   *
+   * A block holds for the rest of the process (review round 9): later
+   * passes (startup's pull and refresh, refreshes after reads and writes)
+   * return false without looking or touching anything. Only `retry` (an
+   * explicit POST /api/sync) or a restart checks again.
    */
-  async settleWorktreeHeld(): Promise<boolean> {
+  async settleWorktreeHeld(retry = false): Promise<boolean> {
+    if (this.blockedBy !== null && !retry) return false;
     try {
       const found = await this.settle();
       this.blockedBy = found === 'clean' ? null : found;
@@ -1483,19 +1494,24 @@ export class NotesRepo {
     }
   }
 
-  private async syncLocked(): Promise<SyncResult> {
+  private async syncLocked(retryBlocked: boolean): Promise<SyncResult> {
     if (!this.cloned) {
       const cause = 'repository unavailable';
       return { status: 'not-synced', rev: null, cause, message: CAUSE_MESSAGES[cause] };
     }
     const before = await this.head();
+    const blocked = (): SyncResult => ({
+      status: 'not-synced',
+      rev: before,
+      cause: 'unknown',
+      message: BLOCK_MESSAGES[this.blockedBy ?? 'changes'],
+    });
+    // A block holds until an explicit retry (review round 9).
+    if (this.blockedBy !== null && !retryBlocked) return blocked();
     const fetchError = await this.fetch();
     // After the fetch, so a file an interrupted fast-forward left is compared
     // with the latest remote too; nothing is pulled onto a blocked checkout.
-    if (!(await this.settleWorktreeHeld())) {
-      const message = BLOCK_MESSAGES[this.blockedBy ?? 'changes'];
-      return { status: 'not-synced', rev: before, cause: 'unknown', message };
-    }
+    if (!(await this.settleWorktreeHeld(retryBlocked))) return blocked();
     if (fetchError) {
       return {
         status: 'not-synced',

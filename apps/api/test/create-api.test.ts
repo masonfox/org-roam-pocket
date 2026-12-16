@@ -2196,6 +2196,46 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(await status()).toBe(before);
     });
 
+    it('one failed ls-files blocks for the rest of the process: no later pass acts until an explicit sync (review round 9)', async () => {
+      await recoverableMixedTree();
+      const before = await status();
+      const head = await git(r.appDir, ['rev-parse', 'HEAD']);
+      let failed = 0;
+      const log = await restart(undefined, () => {
+        gitSpy((args) => {
+          if (args[0] !== 'ls-files' || failed > 0) return undefined;
+          failed++;
+          return { code: 128, stdout: '', stderr: 'fatal: test' };
+        });
+      });
+      expect(failed).toBe(1);
+      // Startup's pull and refresh did not try again.
+      await expectBlocked(log);
+      const passes = [
+        () => app.inject({ method: 'GET', url: '/api/index' }),
+        () => app.inject({ method: 'GET', url: '/api/notes/other-note-1' }),
+        () => app.inject({ method: 'GET', url: '/api/search?q=plain' }),
+        () => app.inject({ method: 'GET', url: '/healthz' }),
+        () => refreshIndex(repo, index).catch(() => undefined),
+        () => refreshIndex(repo, index, true).catch(() => undefined),
+        () => repo.sync(),
+      ];
+      for (const pass of passes) {
+        await pass();
+        expect(repo.worktreeBlocked).toBe(true);
+        expect(index.rev).toBeNull();
+        expect(await status()).toBe(before);
+        expect(await git(r.appDir, ['rev-parse', 'HEAD'])).toBe(head);
+      }
+      vi.restoreAllMocks();
+      // Only an explicit sync tries again, and then recovers.
+      const sync = await app.inject({ method: 'POST', url: '/api/sync' });
+      expect(sync.statusCode).toBe(200);
+      expect(repo.worktreeBlocked).toBe(false);
+      expect(await status()).toBe('');
+      expect(index.rev).toBe(await remoteHead(r));
+    });
+
     it('an interrupted rebase with a unique edit: not aborted, the bytes kept, blocked', async () => {
       await start();
       const idea = 'permanent/sample_idea.org';
