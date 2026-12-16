@@ -156,7 +156,7 @@ record, before the refactor split the chunks: `main` 75.99 kB, `EditorScreen` 34
 
 Review kit: `npm run dev` (review mode) creates notes in its temporary remote through the exact
 `POST /api/notes` route; `npm run dev:fixtures` refuses creation as it refuses saves. The checklist
-is section 4d of `docs/review-batches-4-6.md`, questions 65 to 83.
+is section 4d of `docs/review-batches-4-6.md`, questions 65 to 90.
 
 ## Human check still open (task 8.1)
 
@@ -233,7 +233,42 @@ Multi-review round 2 (`.multi-review/r2/`), three clusters, one commit each:
   shared by saves, syncs and creates; the race tests also check the source bytes on the remote and
   in the clone and a clean work tree.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 88)
+## Review round 3 fixes (2026-12-16)
+
+Multi-review round 3 (`.multi-review/r3/`), four clusters and a test gap, one commit each:
+
+- **K** A create commit never sits on the local branch before the remote has it. Round 2 committed
+  on the branch and reset on a failed push, so a push that threw (git could not be started, the
+  push hook) or a failing reset (index.lock held) left the commit there for a later sync to publish
+  or replay file by file. Now the commit is built beside the branch (blobs through the same clean
+  filters as `git add`, a temporary index file removed in a `finally`, `write-tree`,
+  `commit-tree` on HEAD), pushed by its ID (`<sha>:refs/heads/<branch>`), and the branch and work
+  tree fast-forward to it only after the push is confirmed. Nothing touches the work tree, the
+  index or the branch before that, so there is nothing to roll back and no reset: whatever throws,
+  the commit is on no ref that a save or sync pushes. If the local fast-forward fails after a
+  confirmed push, the answer is still created and the next save or sync fast-forwards. Tests: a
+  thrown push (plain and roam), a throwing push hook, a push-only URL failure with fetch working
+  (tests-4), the same with `reset` failing, a failing `commit-tree`, a failing local
+  fast-forward after a confirmed push; each checks HEAD, the source bytes, a clean tree, and that
+  the next sync and save push only their own change.
+- **L** A push whose answer was lost. After a push that failed without a clear refusal (anything
+  but a non-fast-forward or lock rejection) or threw, the create fetches and checks whether the
+  remote branch contains the commit it pushed: if so it answers created and the clone fast-forwards.
+  If that fetch fails too, it answers **504 uncertain** (open item 25). Tests: a real fixture push
+  answered as timed out (201); the same with the check's fetch failing (504, then the next sync
+  brings the note).
+- **M** One create at a time across the app. The status owner has at most one open claim; a
+  create that cannot claim it is refused before sending, with "Another note is still being
+  created. Nothing was sent. Try again when it is done." (open item 26). Tests: two mounts, the
+  first dismissed while running, no-write answers in both orders: the prior Conflict comes back.
+- **N** An editor opening with nothing of its own to report writes no status at all: Conflict,
+  Not synced, a queued count, another writer's Saving and a running create's claim all stay, and a
+  save still running publishes its own result. Tests through the real route (App, fixture API):
+  a create with 2 queued showing; a create while another note's save is held, then released.
+- **O** Every refusal's `otherConflictIds` (409 exists and source-changed, 502, 503, 504) is
+  tested from the response body through `readCreateResponse` to the Conflict status.
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 90)
 
 1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
    by the client; the server does not convert. (A device in another zone writes its local time.)
@@ -261,7 +296,8 @@ Multi-review round 2 (`.multi-review/r2/`), three clusters, one commit each:
    the create runs again and refuses (review A), and when every push is rejected nothing is created
    (item 23).
 10. **Unreachable remote creates nothing** (502, "Could not reach the notes repository. Nothing was
-    created."), unlike saves, which commit locally. Since round 2 this covers a failed push too.
+    created."), unlike saves, which commit locally. Since round 2 this covers a failed push too;
+    since round 3 only after the remote was checked and does not have the create (item 25).
 11. **Duplicate check ignores case** (`Compost Basics` vs `compost_basics.org`), because a
     case-insensitive file system cannot hold both; the slug itself is lowercase, so this only
     matters for files written by hand.
@@ -289,9 +325,9 @@ Multi-review round 2 (`.multi-review/r2/`), three clusters, one commit each:
     labels and order come from the `TEMPLATES` table (`label`, table order) in
     `packages/org/src/templates.ts`; the missing-link sheet says "Create as Note (permanent)".
     Not changed in review (finding spec-3).
-21. **An opening editor keeps Not synced / Conflict.** An editor with nothing of its own pending
-    no longer reports Saved on opening over an actionable status; it stays until a save or sync
-    reports otherwise. Before, opening any note in Edit showed Saved even with an unpushed commit.
+21. **An opening editor keeps the status it finds.** An editor with nothing of its own pending
+    writes no status on opening (round 3: not only Not synced and Conflict but also a queued count
+    and another writer's Saving stay); it stays until a save or sync reports otherwise. Before, opening any note in Edit showed Saved even with an unpushed commit.
     Test: "Not synced from an earlier save stays when another note opens in Edit" in
     `apps/web/src/editor/EditorScreen.test.tsx`.
 22. **Conflicts pulled by a create** (recorded for earlier unpushed saves) show the status
@@ -305,7 +341,18 @@ Multi-review round 2 (`.multi-review/r2/`), three clusters, one commit each:
 24. **Status after a successful create** refines the spec's "Saving then Saved": the create shows
     Saving, then Saved only if Saved was showing before; a Conflict, Not synced or queued count
     showing before (or an editor's own Saving) comes back after the create, since it is still
-    true and more urgent.
+    true and more urgent, and the new note's editor opening does not cover it (round 3, item 21).
+25. **A create whose outcome cannot be confirmed** (for Mason). When a push fails without a clear
+    refusal (a time limit, a lost answer, git failing mid-push), the server checks the remote; if
+    that check cannot run either, the answer is 504 and the user sees "Could not confirm whether
+    the note was created. If it was, it appears after the next sync." The note may or may not
+    exist; the app never says "Nothing was created" here and never keeps the create locally. The
+    client reads any 504 (a proxy's time limit too) this way. Not covered: a request whose answer
+    never reaches the browser at all still reads as offline ("Creating notes needs a connection"),
+    as before.
+26. **One create at a time** across the app. While a create runs (also from a dismissed sheet), any
+    other create is refused before sending with "Another note is still being created. Nothing was
+    sent. Try again when it is done."; the buttons themselves are not disabled.
 
 ## Decision log
 
@@ -313,3 +360,4 @@ Multi-review round 2 (`.multi-review/r2/`), three clusters, one commit each:
 | --- | --- | --- | --- |
 | 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 2, cluster H: a create is never left unpushed; every push rejected drops the create and answers busy (consistent with open item 10). Recorded as open item 23 for Mason. |
+| 2026-12-16 | Coordinator | Decided (technical) | Review round 3: the create commit stays off the branch until the push is confirmed (K); a lost push answer is checked, and an unverifiable one answers "not sure" (L, open item 25 for Mason); creates are serialized at shell scope (M, open item 26). |

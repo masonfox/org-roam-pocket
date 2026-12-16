@@ -369,6 +369,15 @@ with 0 mismatches. The slug table checked against `org-roam-node-slug` is
       edits are never joined…" in `apps/api/test/create-api.test.ts`; question 73).
 - [ ] **Remote down** (tests only: "an unreachable remote creates nothing (502)…" in
       `apps/api/test/create-api.test.ts`): unlike a save, nothing is created (question 74).
+- [ ] **Not sure it was created** (tests only: "a push whose answer was lost (review L)" in
+      `apps/api/test/create-api.test.ts`): a push that timed out after the remote took it answers
+      created; if the remote cannot be checked either, "Could not confirm whether the note was
+      created. If it was, it appears after the next sync." (question 89).
+- [ ] **One create at a time**: in Compost basics' editor, open the picker, start a create and
+      close the sheet before it finishes, then create from the New tab straight away: "Another
+      note is still being created. Nothing was sent. Try again when it is done." The status comes
+      back to what it was (question 90). Hard to time by hand; test: "overlapping creates from two
+      mounts (review M)" in `apps/web/src/create/useCreateNote.test.tsx`.
 
 ## 5. Still placeholders (expected, not bugs)
 
@@ -749,4 +758,15 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     rejected: a create is never left unpushed (review H)" in `apps/api/test/create-api.test.ts`.
 88. **Status after creating.** The spec says the status shows Saving then Saved. If Conflict, Not
     synced or a queued count was showing before (or the editor was saving), that comes back after
-    the create's Saving instead of Saved, since it is still true. OK?
+    the create's Saving instead of Saved, since it is still true, and the new note's editor does
+    not cover it either (also a queued count or another note's save still running). OK? _Look:_
+    `apps/web/test/create-status.test.tsx`.
+89. **A create the app cannot confirm.** If a create's push fails without a clear refusal (it
+    timed out, the answer was lost) the server checks the notes repository: when it has the note,
+    the create counts as done. When even that check fails, the app says "Could not confirm whether
+    the note was created. If it was, it appears after the next sync." and does not keep the note
+    on the device. Is that wording right, and is it OK that the note may turn up later? _Look:_
+    tests "a push whose answer was lost (review L)" in `apps/api/test/create-api.test.ts`.
+90. **One create at a time.** While a note is being created (also from a sheet you already
+    closed), any other create is refused with "Another note is still being created. Nothing was
+    sent. Try again when it is done."; the buttons stay enabled. OK, or disable them instead?
