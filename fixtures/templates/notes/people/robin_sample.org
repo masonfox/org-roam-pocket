@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID:       cccccccc-0000-4000-8000-000000000004
+:END:
+#+title: Robin Sample
+#+created: [2026-12-13 Sun]
+#+filetags: :person:
+

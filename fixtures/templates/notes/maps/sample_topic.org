@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID:       cccccccc-0000-4000-8000-000000000003
+:END:
+#+title: Sample Topic (MOC)
+#+created: [2026-12-13 Sun 10:00]
+#+filetags: :moc:
+
+* Notes

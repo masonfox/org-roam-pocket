@@ -1,0 +1,143 @@
+/**
+ * Task 8.4: turning one tapped `roam:` link into an `id:` link once its note
+ * exists (read-view "Missing roam link", "Create from a missing link").
+ *
+ * The read view renders the note from {@link parseOrgDocument}; every `roam:`
+ * link it renders is a "site", numbered in render order ({@link roamLinkSites}).
+ * The client sends the tapped site's number and its text as written; the API
+ * parses the same text the same way, so both mean the same link.
+ *
+ * Only the tapped link's bytes change. The new link is written as org-roam's
+ * `org-roam-link-replace-at-point` writes it: `(org-link-make-string (concat
+ * "id:" id) (or desc path))`, so the description stays as written (trimmed,
+ * as `org-link-make-string` trims it) and a link without one gets its
+ * `roam:` path as description.
+ */
+import { orgIdLink } from './link-make';
+import { inlineSource, parseOrgDocument, type Block, type Inline, type OrgDoc } from './render';
+
+type LinkNode = Extract<Inline, { t: 'link' }>;
+
+export interface RoamLinkSite {
+  /** The parsed link (the object the read view renders). */
+  link: LinkNode;
+  /** The top-level block holding it (top-level blocks partition the source lines). */
+  top: Block;
+}
+
+function inlineLinks(nodes: readonly Inline[], out: LinkNode[]): void {
+  for (const n of nodes) {
+    if (n.t === 'link') out.push(n);
+    else if (n.t === 'bold' || n.t === 'italic' || n.t === 'underline' || n.t === 'strike')
+      inlineLinks(n.c, out);
+  }
+}
+
+/** Links of a block in render order (the order `OrgView` renders them in). */
+function blockLinks(b: Block, out: LinkNode[]): void {
+  switch (b.t) {
+    case 'heading':
+      inlineLinks(b.title, out);
+      return;
+    case 'paragraph':
+      inlineLinks(b.c, out);
+      return;
+    case 'list':
+      for (const it of b.items) {
+        if (it.term) inlineLinks(it.term, out);
+        inlineLinks(it.c, out);
+        for (const c of it.children) blockLinks(c, out);
+      }
+      return;
+    case 'table':
+      for (const row of b.rows) if (row !== 'rule') for (const cell of row) inlineLinks(cell, out);
+      return;
+    case 'quote':
+    case 'center':
+    case 'special':
+      for (const c of b.c) blockLinks(c, out);
+      return;
+    case 'verse':
+      for (const l of b.lines) inlineLinks(l, out);
+      return;
+    case 'planning':
+      for (const p of b.items) inlineLinks(p.ts, out);
+      return;
+    case 'keyword':
+      inlineLinks(b.value, out);
+      return;
+    default:
+      return;
+  }
+}
+
+/** Every `roam:` link the read view renders in the body, in render order. */
+export function roamLinkSites(doc: OrgDoc): RoamLinkSite[] {
+  const out: RoamLinkSite[] = [];
+  for (const top of doc.blocks) {
+    const links: LinkNode[] = [];
+    blockLinks(top, links);
+    for (const link of links) if (link.linkType === 'roam') out.push({ link, top });
+  }
+  return out;
+}
+
+/** UTF-16 offsets of the start of each line, as `parseOrgDocument` splits lines. */
+function lineStarts(text: string): number[] {
+  const starts = [0];
+  const re = /\r\n|\r|\n/gu;
+  for (let m = re.exec(text); m; m = re.exec(text)) starts.push(m.index + m[0].length);
+  return starts;
+}
+
+/**
+ * Where site `ordinal` is in `text`: the range of its bytes, or null when the
+ * site does not exist, is not the link `raw`, or cannot be told apart (the
+ * same link text also sits in that block where it is not rendered as a link,
+ * such as inside verbatim text).
+ */
+export function locateRoamLink(
+  text: string,
+  ordinal: number,
+  raw: string,
+): { from: number; to: number; site: RoamLinkSite } | null {
+  const sites = roamLinkSites(parseOrgDocument(text));
+  const site = sites[ordinal];
+  if (!site || site.link.raw !== raw) return null;
+  // The same link text in the same top-level block, as rendered and as written.
+  const siblings = sites.filter((s) => s.top === site.top && s.link.raw === raw);
+  const nth = siblings.indexOf(site);
+  const starts = lineStarts(text);
+  const from = starts[site.top.from] ?? text.length;
+  const to = starts[site.top.to] ?? text.length;
+  const found: number[] = [];
+  for (let at = text.indexOf(raw, from); at !== -1 && at + raw.length <= to;) {
+    found.push(at);
+    at = text.indexOf(raw, at + raw.length);
+  }
+  if (found.length !== siblings.length) return null;
+  const at = found[nth] as number;
+  return { from: at, to: at + raw.length, site };
+}
+
+/** The `id:` link that replaces a `roam:` link, as org-roam writes it. */
+export function roamReplacement(link: LinkNode, id: string): string {
+  const description = link.desc !== null ? inlineSource(link.desc) : link.target;
+  return orgIdLink({ id, description });
+}
+
+/**
+ * `text` with site `ordinal` (written `raw`) replaced by an id link to `id`;
+ * null when that link cannot be found exactly (see {@link locateRoamLink}).
+ * Every other byte is unchanged.
+ */
+export function rewriteRoamLink(
+  text: string,
+  ordinal: number,
+  raw: string,
+  id: string,
+): string | null {
+  const at = locateRoamLink(text, ordinal, raw);
+  if (!at) return null;
+  return text.slice(0, at.from) + roamReplacement(at.site.link, id) + text.slice(at.to);
+}
