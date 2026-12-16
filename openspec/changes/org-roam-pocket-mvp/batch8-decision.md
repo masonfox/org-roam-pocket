@@ -156,7 +156,7 @@ record, before the refactor split the chunks: `main` 75.99 kB, `EditorScreen` 34
 
 Review kit: `npm run dev` (review mode) creates notes in its temporary remote through the exact
 `POST /api/notes` route; `npm run dev:fixtures` refuses creation as it refuses saves. The checklist
-is section 4d of `docs/review-batches-4-6.md`, questions 65 to 92.
+is section 4d of `docs/review-batches-4-6.md`, questions 65 to 93.
 
 ## Human check still open (task 8.1)
 
@@ -304,13 +304,13 @@ answers **created**.
   nothing of it; a temporary index that cannot be removed is never the real index, and startup
   now removes leftovers.
 
-Every exit of a create and its answer (as corrected in rounds 5 to 8, below):
+Every exit of a create and its answer (as corrected in rounds 5 to 9, below):
 
 | Exit | Answer |
 | --- | --- |
 | Invalid kind, title or time; bad or unknown base commit | 400, nothing written |
 | Writes disabled | 403, nothing written |
-| The checkout is blocked (changes in no commit) | 503 `blocked` with its message, checked before any ID lookup (saves too), nothing written |
+| The checkout is blocked (changes in no commit, or an interrupted git operation) | 503 `blocked` with the message for that reason, checked before any ID lookup (saves too), nothing written |
 | Unknown source note | 404, nothing written |
 | First fetch fails (any attempt) | 502 `unreachable`, nothing written |
 | The file name exists (ignoring case) after the pull | 409 `exists`, nothing written |
@@ -328,11 +328,14 @@ Every exit of a create and its answer (as corrected in rounds 5 to 8, below):
 | The same, and the client disconnected before the answer | `onFatal` runs at once (the closed response emits nothing more), exactly once |
 | After the stop, until the restart: any request (reads, `/healthz`, saves, creates, syncs, search) | 503 `restarting`, nothing run (client: open item 28) |
 | Restart | the startup path: clone check, pull (fast-forwards to the create when nothing is unpushed), index |
-| Restart in the review kit | the same confinement checks as the first start, before any sync or push; a missing or changed clone or remote keeps the API down |
-| Startup: the checkout has changes, an interrupted rebase or unmerged entries | first a checked inventory (operation in progress, `ls-files --stage`, `status`); any git error blocks |
-| Startup: every inventoried path's staged blob and file are absent or the bytes of that path in HEAD or `origin/<branch>` (a fast-forward cut short) | an interrupted rebase is aborted only now; each path is checked again and put back to HEAD (`restore`) or, untracked, removed; the final inventory must be clean; then the pull fast-forwards |
-| Startup (or any refresh): a path in no commit, unmerged entries, a merge in progress, a path that appears or changes during recovery, or a failed git command | nothing more touched or indexed; every byte kept; logged without paths or text; `/healthz` 503; saves and creates 503 `blocked`; syncs `not-synced`, until fixed by hand |
-| Startup: the pull fails (a held lock, an unreachable remote) | never an exit: the server serves HEAD, `/healthz` 503 until a later pull and refresh succeed |
+| Restart in the review kit | the same confinement checks as the first start, before any sync or push (exactly one effective fetch url and one effective push url, both the temporary bare remote); a missing or changed clone or remote keeps the API down |
+| Startup: the checkout has changes or a git operation in progress | first a checked inventory (each operation marker, `ls-files --stage`, `status`); any git error blocks |
+| Startup: any operation marker (`rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer`), each checked on its own, or any unmerged index entry | blocked as an interrupted git operation: never finished or aborted by the server; every byte, marker and index stage kept; logged without paths ("a git operation was interrupted ... someone must finish or abort it by hand in the server's clone"); `/healthz` 503; saves and creates 503 `blocked` with that message; syncs `not-synced` with it |
+| Startup: no operation, and every inventoried path's staged blob and file are absent or the bytes of that path in HEAD or `origin/<branch>` (a fast-forward cut short) | each path is checked again and put back to HEAD (`restore`) or, untracked, removed; the final inventory must be clean; then the pull fast-forwards |
+| Startup (or any refresh): a path in no commit, a path that appears or changes during recovery, or a failed git command | nothing more touched or indexed; every byte kept; logged without paths or text; `/healthz` 503; saves and creates 503 `blocked`; syncs `not-synced`, until fixed by hand |
+| After a block, in the same process: startup's pull and refresh, refreshes after reads and writes, any automatic retry | blocked without looking or acting; only an explicit `POST /api/sync` (or a restart) runs recovery again |
+| Startup: the pull fails (a held lock, an unreachable remote), or read-only mode leaves remote commits outside HEAD | never an exit: the server serves HEAD, `/healthz` 503 until a pull succeeds and a refresh after it indexes the current HEAD |
+| `/healthz` | 200 only when a pull succeeded since the start, a refresh completed after it, the last refresh did not fail and the index's commit is the current HEAD |
 | Any other startup failure | never an exit: the server serves, `/healthz` 503 |
 | Index refresh fails after any answer | the answer stands (logged by name); the index is marked stale (`/healthz` 503 until a refresh succeeds); GET of a missing note, or of one changed since the index's commit (or whose text cannot be read at either), retries the refresh, else 503 `stale` |
 | Client: 2xx not readable as created, 504, other 5xx | uncertain sentence |
@@ -554,7 +557,95 @@ six problems. Stop and restart (option B) stays; each is fixed inside it.
   fail there; the AE tests fail with the check removed.
 - Round 1 to 7 guarantees are unchanged. The 6.5 byte-preservation test passes as before.
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 92)
+## Review round 9 fixes (2026-12-16)
+
+Multi-review round 9 (`.multi-review/r9/`, 26 findings in 8 clusters, Codex) on 6cb7cba..2c40820.
+
+**Threat model (coordinator, round 9).** Nothing but the server writes to the server's private
+clone while it runs. A person editing it by hand in the instant between the inventory and an
+action is out of scope: the per-path rechecks stay, but no machinery is built against that race.
+Recovery is not a place for cleverness: when in doubt, it blocks.
+
+- **BA. A search cache from before the HEAD-only index** (correctness-4, maintainability-1,
+  security-3, spec-1, tests-1). A schema-1 full-text cache built from the work tree at commit H
+  was reused by the new build at the same H, so a draft's text could still be found.
+  `FTS_SCHEMA` is now 2: such a cache is rebuilt once, then reused per HEAD as before.
+- **BB. The server never aborts a git operation** (correctness-1/2, maintainability-2,
+  security-2/4, spec-2/3, tests-4). Round 8 aborted an interrupted rebase once its inventory was
+  clean, and a rebase directory hid a merge in progress. The abort path is gone. Each marker
+  (`rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`,
+  `sequencer`) is checked on its own, and so are unmerged index entries; any one blocks, keeping
+  every byte, marker and stage. The log line (no paths), `/healthz`, the sync result and the
+  blocked answer of a save or create say a git operation was interrupted and someone must finish
+  or abort it by hand in the server's clone. (The `rebase --abort` inside a sync, right after
+  the server's own rebase stops on a conflict, is the conflict handling of round 1, not recovery,
+  and stays.)
+- **Can the server's own sync leave a rebase behind?** Yes, rarely. The server runs `git
+  rebase` only when the clone has unpushed commits (a save that could not push: offline or
+  rejected), in a sync, save, create or push retry. If the process dies while that rebase runs
+  (milliseconds for a few small commits), or between a rebase stopping on a conflict and the
+  `rebase --abort` that follows it, `.git/rebase-merge` stays. `docker stop` once the server
+  listens closes Fastify, which lets running requests finish first, so a sync request normally
+  completes; during startup (before the signal handler exists), or after the 10 s grace
+  (SIGKILL), or on power loss, git is killed mid-rebase. Most likely case: a NAS reboot or a
+  container update just as the startup pull rebases saves made while offline. A fast-forward
+  (`merge --ff-only`) cut short leaves no marker and is still put back automatically. Since round
+  9 such a rebase blocks the server until a person aborts it (open item 29).
+- **BC. A block holds for the process** (correctness-3, spec-4). After one failed `ls-files`
+  blocked startup, startup's pull ran recovery again and could act. Now, once recovery blocks,
+  later automatic passes (startup's pull and refresh, refreshes after reads and writes) return
+  blocked without looking; a blocked sync does not even fetch. Only an explicit `POST /api/sync`,
+  or a restart, tries again.
+- **BD. Readiness** (correctness-6/7, maintainability-3, spec-6/7). `/healthz` turned 200 as
+  soon as a recovery pull succeeded, before the refresh of the pulled commit (the old index at
+  the old HEAD), and a read-only fetch counted as a pull even when the remote had commits HEAD
+  lacks. Now the refresh that completes after a pull sets the ready flag
+  (`ServedIndex.pulledAndIndexed`), never the pull; `/healthz` also requires the index's commit
+  to equal the current HEAD; in read-only mode a fetch counts only when `origin/<branch>` is an
+  ancestor of HEAD. Read as: a pull has succeeded since the start (as in round 8), not that the
+  latest one did: a later failed fetch keeps 200 and reports the error in the body, as before.
+- **BE. Review-kit confinement** (correctness-5, security-1, spec-5). The check read one
+  `remote.origin.url` with `--get` (the last value), while git fetches from the first and
+  pushes to every one. It now reads origin's effective urls with `git remote get-url --all` and
+  `--push --all` (after any rewrite, from any config scope) and requires exactly one of each,
+  both the temporary bare remote, besides the round 8 checks (no pushurl, no local `url.*`
+  rewrite, `protocol.allow` never), at the first start and before every restart.
+- **BF. Command-line length** (maintainability-4). Recovery passed every changed path to one
+  `ls-tree`; 600 long paths pass the Windows limit (32,767 characters) and spawn fails on every
+  retry. It now reads each revision's whole tree once (`treeOf`, shared with `filesAt`) and
+  filters in memory.
+- **BG. Tests** (tests-2, tests-3), below.
+- Tests ("review round 9" in `apps/api/test/fts-store.test.ts`, `apps/api/test/api.test.ts`,
+  `apps/api/test/create-api.test.ts` and `apps/web/test/review-mode.test.ts`):
+  - a schema-1 cache holding a draft's words at the current HEAD: rebuilt, the draft's hits gone,
+    the committed hits kept, and reused afterwards;
+  - restart with `MERGE_HEAD` and a clean tree; with conflict stages whose file bytes equal HEAD
+    and no marker; with a rebase directory and `MERGE_HEAD` together: each blocks as
+    interrupted, through startup and an explicit sync, with the markers, `ls-files --stage`,
+    status, HEAD and file bytes unchanged;
+  - a one-shot `ls-files` failure: blocked through startup, index, note, search and health reads,
+    refreshes and an automatic sync, with the checkout and HEAD unchanged; then an explicit
+    `POST /api/sync` recovers;
+  - the refresh after a recovery pull held at `cat-file`: `/healthz` 503 until it publishes, then
+    200 at the pulled commit; read-only with a local commit and remote commits HEAD lacks: 503;
+    read-only with only a local commit on top: 200 (control);
+  - restart with another url first and the fixture url last: the API stays down; the first start
+    refuses a second url;
+  - 600 paths over 32,767 characters: no git command line over 200 characters, one tree read per
+    revision;
+  - before the refresh, a tracked note edited (same ID, new title and words) and an ordinary
+    untracked note: the committed title, text and search hits are served, neither draft's words;
+  - a work-only and a stage-only change to a second recoverable path made after the first
+    restore: blocked, its exact bytes and blob kept, no second restore.
+- Fail-before against 2c40820 (`.multi-review/r9/failbefore/`, git-ignored, with a README): the
+  BA to BF tests fail there (BB's `MERGE_HEAD`-only and stages-only cases already blocked, and
+  fail only on the new reason and message); BG's tests pass there and fail under mutations
+  (work-tree bytes in `readNotesAt`; the per-path recheck removed).
+- Unchanged in this round, awaiting Mason: whether a blocked server should serve HEAD read-only
+  (it still serves no index while blocked).
+- Round 1 to 8 guarantees are unchanged. The 6.5 byte-preservation test passes as before.
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 65 to 93)
 
 1. **Clock and zone for `#+created`:** the device's local wall clock at the moment of Create, sent
    by the client; the server does not convert. (A device in another zone writes its local time.)
@@ -649,6 +740,18 @@ six problems. Stop and restart (option B) stays; each is fixed inside it.
     moment." and Retry; the editor never opens on old or missing text. Anything else sent during
     the restart is refused ("The server is restarting. Try again in a moment."; a create says
     "Nothing was created").
+29. **An interrupted sync needs a manual abort on the NAS** (round 9, for Mason). If the server
+    is killed while it rebases unpushed saves onto the remote (rare: a reboot, power loss or a
+    container stop just then), it keeps the clone as it is and refuses saves, creates and syncs
+    ("A git operation in the notes checkout on the server was interrupted. ... Someone must finish
+    or abort it by hand in the server's clone."), `/healthz` 503. To fix it (the default data
+    directory; the container name as deployed):
+    `docker exec <container> git -C /data/notes status` (says which operation), then
+    `docker exec <container> git -C /data/notes rebase --abort` (for a merge, cherry-pick or
+    revert: `merge --abort`, `cherry-pick --abort`, `revert --abort`), then
+    `docker restart <container>`. The abort puts back the branch with the unpushed saves; the
+    restarted server's pull rebases and pushes them again. The server never runs the abort
+    itself.
 26. **One create at a time** across the app. While a create runs (also from a dismissed sheet), any
     other create is refused before sending with "Another note is still being created. Nothing was
     sent. Try again when it is done."; the buttons themselves are not disabled.
@@ -659,6 +762,7 @@ six problems. Stop and restart (option B) stays; each is fixed inside it.
 | --- | --- | --- | --- |
 | 2026-12-15 | Implementer | Proceed | No blocking product question; conservative readings above, recorded as open items. The 8.1 human check (goldens vs Emacs capture templates) is a stop for Mason before merge. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 2, cluster H: a create is never left unpushed; every push rejected drops the create and answers busy (consistent with open item 10). Recorded as open item 23 for Mason. |
+| 2026-12-16 | Coordinator | Decided (technical) | Review round 9: threat model (only the server writes to its clone while it runs; a hand edit between inventory and action is out of scope); the server never finishes or aborts a git operation, any marker or unmerged entry blocks; a block holds for the process until `POST /api/sync` or a restart; ready only after a refresh following a pull indexes HEAD (read-only divergent is not ready); FTS schema 2; the review kit requires one effective fetch and push url. Open item 29 for Mason. Serving HEAD read-only while blocked is unchanged pending Mason. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 8, inside option B: serve the index and search from HEAD only (untracked and ignored `.org` files in the server's clone are not served); startup recovery inventories and checks everything before acting, rechecks each path, and blocks on anything new or any git error; a disconnect cannot stop the restart; `/healthz` 503 until a pull and refresh succeed; blocked answers before ID lookups; the review kit's restart re-checks confinement. |
 | 2026-12-16 | Mason | Decided (option B) | Review round 7: remove the round 6 catch-up state; a confirmed create the clone cannot fast-forward to answers 201 and the server exits after it (restart policy required); a startup failure never exits; a work tree with changes is put back to HEAD only when every changed byte is in a commit, else kept, not indexed, writes refused. Client sentence: open item 28 (reworded) for Mason. |
 | 2026-12-16 | Coordinator | Decided (technical) | Review round 6: remove the index overlay; the clone takes a confirmed create before the answer or is marked catching up (memory and disk), and nothing is written or served without it meanwhile; the index is built from the real HEAD only. Client sentence recorded as open item 28 for Mason. |

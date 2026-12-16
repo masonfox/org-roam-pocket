@@ -801,3 +801,13 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     server's clone needs attention, a save or create shows "The notes checkout on the server has
     changes that are in no commit. Nothing was saved or created." (not "not found"). _Look:_
     "Review round 8 fixes" in the same decision record.
+93. **An interrupted sync needs a manual abort on the NAS.** If the server is stopped while it
+    is putting saves it could not push yet on top of the notes repository (rare: a reboot, power
+    loss or a container stop at that moment), it never undoes that itself. It keeps its copy of
+    the notes as it is, refuses saves and creates with "A git operation in the notes checkout on
+    the server was interrupted. Nothing was saved or created. Someone must finish or abort it by
+    hand in the server's clone.", and `/healthz` answers 503. You fix it on the NAS with
+    `docker exec <container> git -C /data/notes rebase --abort` and then
+    `docker restart <container>`; the restarted server sends those saves again. Is a manual step
+    acceptable here? _Look:_ open item 29 and "Review round 9 fixes" in
+    `openspec/changes/org-roam-pocket-mvp/batch8-decision.md`.
