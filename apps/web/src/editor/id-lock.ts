@@ -290,9 +290,10 @@ function sameLock(
       n.lines.every((l, i) => {
         const old = d.lines[i] as Locked;
         // A line that ended the document may gain a line break (\n, or \r\n in
-        // a CRLF file): its text must stay; otherwise its \r too.
+        // a CRLF file), and undo may take it away again so it ends the document
+        // once more: its text must stay; otherwise its \r too.
         const same =
-          old.to === old.textTo
+          old.to === old.textTo || l.to === l.textTo
             ? after.sliceString(l.from, l.textTo) === before.sliceString(old.from, old.textTo)
             : lineText(after, l) === lineText(before, old);
         return l.kind === old.kind && same;
