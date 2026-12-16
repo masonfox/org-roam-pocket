@@ -7,7 +7,7 @@
 import { formatWallClock, type TemplateKind, type WallClock } from '@org-roam-pocket/org';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CreateRequest, ExistingNote, NotesApi } from '../api/client';
+import type { CreateRequest, CreateResult, ExistingNote, NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { currentDevice } from '../editor/device';
@@ -17,6 +17,9 @@ export const CREATE_UNREACHABLE = 'Could not reach the notes repository. Nothing
 export const CREATE_SOURCE_CHANGED =
   'The note with this link changed elsewhere. Nothing was created. Open it again and retry.';
 export const CREATE_REFUSED = 'Could not create the note. Nothing was created.';
+/** Another create is still running (one at a time across the app, review M). */
+export const CREATE_ONE_AT_A_TIME =
+  'Another note is still being created. Nothing was sent. Try again when it is done.';
 
 /** A note that was created (committed and pushed). */
 export interface Created {
@@ -39,8 +42,10 @@ export interface CreateInput {
 }
 
 /**
- * Sends one creation at a time. `onCreated` runs once the note exists. A
- * create is all or nothing.
+ * Sends one creation at a time, across the whole app: while another create
+ * holds the status claim, this one is refused before anything is sent (a
+ * dismissed sheet's create may still be running). `onCreated` runs once the
+ * note exists. A create is all or nothing.
  *
  * The status is the whole app's, so the create only claims it for its Saving
  * (sync/status-owner) and then:
@@ -71,23 +76,36 @@ export function useCreateNote(
   const create = useCallback(
     async (input: CreateInput) => {
       if (busy.current) return;
+      const claim = claimStatus?.({ kind: 'saving' });
+      if (claim === null) {
+        setState({ kind: 'error', message: CREATE_ONE_AT_A_TIME });
+        return;
+      }
       busy.current = true;
       setState({ kind: 'pending' });
-      const claim = claimStatus?.({ kind: 'saving' });
-      const res = await api.createNote({
-        kind: input.kind,
-        title: input.title,
-        now: formatWallClock(input.now),
-        device: currentDevice(),
-        ...(input.roam ? { roam: input.roam } : {}),
-      });
+      let res: CreateResult;
+      try {
+        res = await api.createNote({
+          kind: input.kind,
+          title: input.title,
+          now: formatWallClock(input.now),
+          device: currentDevice(),
+          ...(input.roam ? { roam: input.roam } : {}),
+        });
+      } catch (err) {
+        // Never leave the claim open (it would refuse every later create).
+        if (claim?.owned()) claim.set(claim.before);
+        else claim?.end();
+        busy.current = false;
+        throw err;
+      }
       busy.current = false;
       if (claim) {
         if (res.kind !== 'offline' && res.otherConflictIds?.length) claim.set({ kind: 'conflict' });
         else if (claim.owned()) {
           const wasSaved = claim.before.kind === 'saved';
           claim.set(res.kind === 'created' && wasSaved ? { kind: 'saved' } : claim.before);
-        }
+        } else claim.end();
       }
       if (res.kind === 'created') {
         // The index changed: refetch it (a request of its own, after the write).

@@ -17,7 +17,7 @@ import {
 } from '../api/client';
 import type { SyncStatus } from '../sync/status';
 import { statusOwner } from '../sync/status-owner';
-import { useCreateNote } from './useCreateNote';
+import { CREATE_ONE_AT_A_TIME, useCreateNote } from './useCreateNote';
 
 const NOW = { year: 2026, month: 12, day: 13, hour: 10, minute: 0 };
 const INPUT = { kind: 'note' as const, title: 'Mulch depth', now: NOW };
@@ -235,17 +235,93 @@ describe('statusOwner (review I: explicit ownership)', () => {
   it('a claim is owned until anyone writes; its before is the value shown when claimed', () => {
     const shown: SyncStatus[] = [];
     const owner = statusOwner((s) => shown.push(s), { kind: 'not-synced' });
-    const claim = owner.claim({ kind: 'saving' });
+    const claim = owner.claim({ kind: 'saving' })!;
     expect(claim.before).toEqual({ kind: 'not-synced' });
     expect(claim.owned()).toBe(true);
-    owner.set((current) => current);
+    owner.set({ kind: 'queued', count: 1 });
     expect(claim.owned()).toBe(false);
-    const again = owner.claim({ kind: 'saving' });
-    const later = owner.claim({ kind: 'saving' });
-    expect(again.owned()).toBe(false);
-    expect(later.owned()).toBe(true);
-    later.set(later.before);
-    expect(owner.current()).toEqual({ kind: 'saving' });
-    expect(shown.at(-1)).toEqual({ kind: 'saving' });
+    claim.end();
+    expect(owner.current()).toEqual({ kind: 'queued', count: 1 });
+    expect(shown.at(-1)).toEqual({ kind: 'queued', count: 1 });
   });
+
+  it('one claim at a time: another is refused until the open one is set or ended (review M)', () => {
+    const owner = statusOwner(() => undefined, { kind: 'conflict' });
+    const first = owner.claim({ kind: 'saving' })!;
+    expect(owner.claim({ kind: 'saving' })).toBeNull();
+    first.set(first.before);
+    expect(owner.current()).toEqual({ kind: 'conflict' });
+    const second = owner.claim({ kind: 'saving' })!;
+    expect(second.before).toEqual({ kind: 'conflict' });
+    owner.set({ kind: 'not-synced' });
+    second.end();
+    // A closed claim writes nothing more.
+    second.set({ kind: 'saved' });
+    expect(owner.current()).toEqual({ kind: 'not-synced' });
+    expect(owner.claim({ kind: 'saving' })).not.toBeNull();
+  });
+});
+
+describe('overlapping creates from two mounts (review M)', () => {
+  /** Two create forms (a dismissed picker sheet and the New tab, say) on one shell. */
+  function twoMounts(initial: SyncStatus) {
+    const s = shell(initial);
+    const a = pendingApi();
+    const b = pendingApi();
+    let bCalls = 0;
+    const bApi = {
+      createNote: (...args: unknown[]) => {
+        bCalls++;
+        return (b.api.createNote as (...x: unknown[]) => Promise<CreateResult>)(...args);
+      },
+    } as unknown as NotesApi;
+    const first = renderHook(() => useCreateNote(a.api, s.owner.claim, () => undefined), {
+      wrapper,
+    });
+    const second = renderHook(() => useCreateNote(bApi, s.owner.claim, () => undefined), {
+      wrapper,
+    });
+    return { s, a, b, first, second, bCalls: () => bCalls };
+  }
+
+  for (const order of ['first answers first', 'second answers first'] as const) {
+    it(`the second create is refused while the first runs; the prior Conflict comes back (${order})`, async () => {
+      const m = twoMounts({ kind: 'conflict' });
+      let doneA: Promise<void> = Promise.resolve();
+      let doneB: Promise<void> = Promise.resolve();
+      act(() => {
+        doneA = m.first.result.current.create(INPUT);
+      });
+      act(() => {
+        doneB = m.second.result.current.create({ ...INPUT, title: 'Other' });
+      });
+      expect(m.s.box.status.kind).toBe('saving');
+      // The first form is dismissed while its create runs.
+      m.first.unmount();
+      const answers = [() => m.a.answer(EXISTS), () => m.b.answer(EXISTS)];
+      if (order === 'second answers first') answers.reverse();
+      await act(async () => {
+        for (const answer of answers) answer();
+        await doneA;
+        await doneB;
+      });
+      expect(m.s.box.status).toEqual({ kind: 'conflict' });
+      expect(m.bCalls()).toBe(0);
+      expect(m.second.result.current.state).toEqual({
+        kind: 'error',
+        message: CREATE_ONE_AT_A_TIME,
+      });
+      // Once the first is done, the second form can create.
+      act(() => {
+        doneB = m.second.result.current.create({ ...INPUT, title: 'Other' });
+      });
+      expect(m.bCalls()).toBe(1);
+      expect(m.s.box.status.kind).toBe('saving');
+      await act(async () => {
+        m.b.answer(EXISTS);
+        await doneB;
+      });
+      expect(m.s.box.status).toEqual({ kind: 'conflict' });
+    });
+  }
 });
