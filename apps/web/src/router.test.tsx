@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi } from './api/client';
 import { App, createApp } from './App';
 import { goBack, markOpenedEntry } from './shell/history';
-import { parseLocation, ROUTES, SCREEN_TITLES, type AppLocation } from './shell/nav';
+import { NAV_ITEMS, parseLocation, ROUTES, SCREEN_TITLES, type AppLocation } from './shell/nav';
 import { appReady, installMatchMedia, type FakeDarkQuery } from './test-utils';
 import { ThemeProvider } from './theme/ThemeProvider';
 
@@ -168,13 +168,49 @@ describe('navigation', () => {
     expect(window.location.hash).toBe('#/more');
   });
 
-  it('tapping the current tab adds no history entry', async () => {
+  it.each([
+    ['#/find/extra', 'find'],
+    ['#find', 'find'],
+    ['#/find?q=abc', 'find'],
+    ['#/more?x=1', 'more'],
+    ['#/nowhere', 'today'],
+  ] as const)(
+    'tapping the current tab at %s adds the canonical address as an entry; Back returns to the form typed',
+    async (typed, route) => {
+      const user = userEvent.setup();
+      const title = SCREEN_TITLES[route];
+      const tab = NAV_ITEMS.find((n) => n.route === route)!.label;
+      await openAt(typed);
+      expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe(tab);
+      await user.click(within(tabBar()).getByRole('link', { name: tab }));
+      await act(async () => undefined);
+      expect(window.location.hash).toBe(`#/${route}`);
+      // A new entry, not a replacement: Back returns to the address as typed.
+      await act(async () => {
+        window.history.back();
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(window.location.hash).toBe(typed);
+      expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe(tab);
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy();
+    },
+  );
+
+  it('tapping the current tab at the canonical address adds no entry', async () => {
     const user = userEvent.setup();
-    await openAt('#/find');
-    const length = window.history.length;
+    await openAt('#/more');
     await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
     await act(async () => undefined);
-    expect(window.history.length).toBe(length);
+    await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+    await act(async () => undefined);
+    expect(window.location.hash).toBe('#/find');
+    // Back skips no entry of its own: it returns to More.
+    await act(async () => {
+      window.history.back();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(window.location.hash).toBe('#/more');
+    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('More');
   });
 
   it('never scrolls the window', async () => {

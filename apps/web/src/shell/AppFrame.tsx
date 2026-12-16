@@ -4,14 +4,27 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { indexQuery, queryKeys } from '../api/queries';
 import { Icon } from '../components/icons';
-import { buildLookup, UNAVAILABLE_LOOKUP, type NoteLookup, type NoteSummary } from '../read/lookup';
+import {
+  buildLookup,
+  noteHref,
+  UNAVAILABLE_LOOKUP,
+  type NoteLookup,
+  type NoteSummary,
+} from '../read/lookup';
 import { NoteScreen } from '../read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { SyncStatus } from '../sync/status';
 import { AppShell } from './AppShell';
 import { goBack } from './history';
-import { noteHeading, parseLocation, type AppLocation, type NoteSearch, type Route } from './nav';
+import {
+  noteHeading,
+  parseLocation,
+  routerPath,
+  type AppLocation,
+  type NoteSearch,
+  type Route,
+} from './nav';
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen } from './screens/NewScreen';
 import { TodayScreen } from './screens/TodayScreen';
@@ -82,6 +95,19 @@ function useAppLocation(): AppLocation {
 }
 
 /**
+ * Goes to `href` (`#/find`, `#/note/abc?h=2`) as the hash routing before the
+ * router did: a new entry unless the address is already exactly `href`. When
+ * the address is another form of the same screen (`#find`, `#/find/extra`),
+ * the router sees no change and would add no entry, so the hash is assigned
+ * directly; Back then returns to the form typed.
+ */
+function go(href: string, push: () => void): void {
+  const hash = window.location.hash;
+  if (hash !== href && routerPath(hash) === routerPath(href)) window.location.hash = href;
+  else push();
+}
+
+/**
  * The root route: the navigation shell around the current screen, and the
  * state the screens share (index snapshot, recent notes, sync status, Find's
  * query). The index is a query (`['index']`); notes load in their screen.
@@ -127,19 +153,23 @@ export function AppFrame() {
   );
   const openNote = useCallback(
     (id: string, heading?: number) => {
-      void navigate({
-        to: '/note/$id',
-        params: { id },
-        search: heading !== undefined && heading >= 0 ? { h: heading } : {},
-        // Keep the entry's state, so opening the note already open adds no entry.
-        state: (prev) => prev,
-      });
+      go(
+        noteHref(id, heading),
+        () =>
+          void navigate({
+            to: '/note/$id',
+            params: { id },
+            search: heading !== undefined && heading >= 0 ? { h: heading } : {},
+            // Keep the entry's state, so opening the note already open adds no entry.
+            state: (prev) => prev,
+          }),
+      );
     },
     [navigate],
   );
   const onNavigate = useCallback(
     (route: Route) => {
-      void navigate({ to: `/${route}`, state: (prev) => prev });
+      go(`#/${route}`, () => void navigate({ to: `/${route}`, state: (prev) => prev }));
     },
     [navigate],
   );

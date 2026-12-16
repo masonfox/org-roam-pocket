@@ -68,7 +68,8 @@ whole app, the screenshot harnesses, and the TanStack sources in `node_modules`
   safety net.
 - Navigation: tabs and opening a note use `navigate` with typed `to`/`params`/`search` and
   `state: (prev) => prev`, so tapping the tab already open adds no history entry (as the old
-  `location.hash = …` did not). Links in note text and Recent keep their plain `href`s
+  `location.hash = …` did not). At a non-canonical form of the same address the hash is assigned
+  directly instead, adding an entry as before (see under the URL table). Links in note text and Recent keep their plain `href`s
   (`noteHref`), which the router follows through `popstate`.
 - Back rule (ported from `useHashRoute`): each entry stores its in-app depth in `history.state`
   (`orpDepth`, merged with the router's own keys); entries made by the router's pushes are
@@ -126,10 +127,11 @@ rewrote `#find`, `#note/abc` and `?h=002` in place; no longer). The page's `?que
 `#` is ignored, as before. The app makes exactly the URLs it made before (`#/today` …
 `#/note/<encodeURIComponent(id)>?h=<n>`), checked by tests.
 
-Remaining difference, hand-typed forms only: tapping the tab of the area a non-canonical hash
-opened (`#find`, `#/find/extra`, `#/more?x=1`, `#/nowhere` for Today) adds no history entry,
-because the router sees the canonical path; before, the hash changed and an entry was added. The
-canonical forms the app makes behave exactly as before.
+Tapping the tab of the area a non-canonical hash opened (`#find`, `#/find/extra`,
+`#/more?x=1`, `#/nowhere` for Today) adds the canonical hash as a new entry, as before, so Back
+returns to the form typed (review round 2). The router sees no change there, so `AppFrame`'s
+`go` assigns the hash itself when the address differs from the target but reads as the same
+location; opening a note at another form of its own address does the same.
 
 ## Acceptance criteria
 
@@ -149,7 +151,8 @@ canonical forms the app makes behave exactly as before.
 
 - `src/router.test.tsx`: `every legacy URL opens the same screen` (26 URLs, each also checked
   against the old parser); `tabs and notes keep the URLs the app made before`; `tapping the
-  current tab adds no history entry`; `never scrolls the window`; `after tab pushes, Back steps
+  current tab at the canonical address adds no entry`; `tapping the current tab at %s adds the
+  canonical address as an entry; Back returns to the form typed` (five hand-typed forms); `never scrolls the window`; `after tab pushes, Back steps
   back within the app, then goes to Today`.
 - `src/shell/history.test.tsx` (ported `useHashRoute.test.tsx`): `goes back within the app, then
   to Today from the deep-linked entry`.
