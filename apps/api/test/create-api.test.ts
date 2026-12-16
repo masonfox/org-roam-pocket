@@ -1,0 +1,421 @@
+/**
+ * Task 8.3 (and the API half of 8.4): POST /api/notes against a fixture remote
+ * (a local bare repository built from fixtures/edge-notes). Each template
+ * lands as one `#pocket:` commit touching only the new file; a file that
+ * already exists (locally, or arriving with the pull) is never overwritten;
+ * the roam link rewrite goes into the same commit and never joins
+ * overlapping edits.
+ */
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import {
+  parseOrgDocument,
+  renderTemplate,
+  roamLinkSites,
+  type TemplateKind,
+} from '@org-roam-pocket/org';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { WriteAccess } from '../src/config';
+import { NotesRepo, type NotesRepoOptions } from '../src/git/repo';
+import { ServedIndex } from '../src/notes';
+import { buildApp, refreshIndex } from '../src/server';
+import {
+  APP_AUTHOR,
+  BRANCH,
+  commitInfo,
+  git,
+  makeRemote,
+  remoteHead,
+  type Remote,
+} from './bare-remote';
+
+const WRITES_ON: WriteAccess = { enabled: true, keyFile: '/run/secrets/notes_deploy_key' };
+const NOW_TEXT = '2026-12-13T10:00';
+const NOW = { year: 2026, month: 12, day: 13, hour: 10, minute: 0 };
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const SERVER_TIME = new Date(2026, 11, 13, 21, 5);
+
+let r: Remote;
+let app: FastifyInstance;
+let repo: NotesRepo;
+let index: ServedIndex;
+
+async function start(extra: Partial<NotesRepoOptions> = {}, writes: WriteAccess = WRITES_ON) {
+  repo = new NotesRepo({
+    dir: r.appDir,
+    remote: r.bare,
+    branch: BRANCH,
+    author: APP_AUTHOR,
+    canPush: writes.enabled,
+    now: () => SERVER_TIME,
+    ...extra,
+  });
+  index = new ServedIndex(repo.dir);
+  await repo.ensureClone();
+  await refreshIndex(repo, index);
+  app = buildApp({ repo, index, writes });
+  await app.ready();
+}
+
+beforeEach(async () => {
+  r = await makeRemote();
+});
+afterEach(async () => {
+  await app?.close();
+  r.cleanup();
+});
+
+const create = (payload: Record<string, unknown>) =>
+  app.inject({ method: 'POST', url: '/api/notes', payload: { now: NOW_TEXT, ...payload } });
+
+/** Files changed by `rev` (relative to its parent), from the bare remote. */
+async function filesOf(rev: string): Promise<string[]> {
+  const out = await git(r.bare, [
+    'diff-tree',
+    '--no-commit-id',
+    '--name-only',
+    '-r',
+    `${rev}^`,
+    rev,
+  ]);
+  return out.split('\n').filter(Boolean);
+}
+
+const show = (rev: string, path: string) => git(r.bare, ['show', `${rev}:${path}`]);
+/** `git show` output trimmed; compare file text with the trailing newline dropped too. */
+const trimEnd = (s: string) => s.replace(/\n+$/u, '');
+
+describe('POST /api/notes: each template', () => {
+  const cases: [TemplateKind, string, string][] = [
+    ['note', 'Garden Plan', 'permanent/garden_plan.org'],
+    ['literature', 'Sample Field Guide', 'literature/sample_field_guide.org'],
+    ['moc', 'Sample Orchard', 'maps/sample_orchard.org'],
+    ['person', 'Sam Example', 'people/sam_example.org'],
+  ];
+  for (const [kind, title, path] of cases) {
+    it(`${kind}: writes ${path} from the template, one #pocket: commit touching only that file`, async () => {
+      await start();
+      const before = await remoteHead(r);
+      const res = await create({ kind, title, device: 'iPhone' });
+      expect(res.statusCode).toBe(201);
+      const body = res.json();
+      expect(body).toMatchObject({ status: 'created', path });
+      expect(body.id).toMatch(UUID_V4);
+      const head = await remoteHead(r);
+      expect(body.rev).toBe(head);
+      const info = await commitInfo(r, head);
+      // Exactly one commit, fast-forward on the previous head.
+      expect(info.parents).toEqual([before]);
+      expect(info.subject).toBe(`#pocket: UPDATE ${path.split('/')[1]} - 2026-12-13 09:05 PM`);
+      expect(info.author).toBe(`${APP_AUTHOR.name} <${APP_AUTHOR.email}>`);
+      expect(await filesOf(head)).toEqual([path]);
+      // The bytes are the template's, with the server's ID and the client's time.
+      const want = renderTemplate(kind, { title, now: NOW, id: body.id });
+      const raw = await git(r.bare, ['cat-file', 'blob', `${head}:${path}`]);
+      expect(trimEnd(raw)).toBe(trimEnd(want.text));
+      expect((await repo.readAt(head, path)) ?? '').toBe(want.text);
+      expect(body.title).toBe(want.title);
+      // The index knows the new note at once.
+      expect(index.node(body.id)).toMatchObject({ file: path, title: want.title });
+      expect(index.rev).toBe(head);
+    });
+  }
+
+  it('commit body carries the device trailer, as saves do', async () => {
+    await start();
+    await create({ kind: 'note', title: 'Garden Plan', device: 'iPad' });
+    const msg = await git(r.bare, ['log', '-1', '--format=%B', BRANCH]);
+    expect(msg).toContain('Pocket-Device: iPad');
+  });
+});
+
+describe('spec: Duplicate title (No overwrite)', () => {
+  it('an existing file in the clone: 409 naming the note, nothing written or committed', async () => {
+    await start();
+    const before = await remoteHead(r);
+    const res = await create({ kind: 'note', title: 'Sample Idea' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      error: 'exists',
+      path: 'permanent/sample_idea.org',
+      existing: {
+        id: index.snapshot().nodes.find((n) => n.file === 'permanent/sample_idea.org')?.id,
+        title: 'Sample Idea',
+        path: 'permanent/sample_idea.org',
+      },
+    });
+    expect(await remoteHead(r)).toBe(before);
+    expect(await repo.head()).toBe(before);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('a file created elsewhere since the last index (arriving by the pull) is still a duplicate', async () => {
+    await start();
+    const emacsText =
+      ':PROPERTIES:\n:ID:       emacs-made-1\n:END:\n#+title: Garden Plan\n\nWritten in Emacs.\n';
+    const emacs = await r.emacs.commit('permanent/garden_plan.org', emacsText);
+    expect(index.node('emacs-made-1')).toBeNull();
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({
+      error: 'exists',
+      existing: { id: 'emacs-made-1', title: 'Garden Plan', path: 'permanent/garden_plan.org' },
+    });
+    expect(await remoteHead(r)).toBe(emacs);
+    expect(await show(emacs, 'permanent/garden_plan.org')).toBe(trimEnd(emacsText));
+  });
+
+  it('file names are compared ignoring case (a file system may not tell them apart)', async () => {
+    await start();
+    await r.emacs.commit('people/Sam_Example.org', '#+title: Sam\n');
+    const res = await create({ kind: 'person', title: 'Sam Example' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({
+      error: 'exists',
+      path: 'people/Sam_Example.org',
+      existing: null,
+    });
+  });
+
+  it('the remote creates the same file between the pull and the push: theirs is kept, ours is not pushed', async () => {
+    let emacsCommit = '';
+    await start({
+      hooks: {
+        beforePush: async (attempt) => {
+          if (attempt === 0) {
+            emacsCommit = await r.emacs.commit(
+              'permanent/garden_plan.org',
+              '#+title: Garden Plan\n',
+            );
+          }
+        },
+      },
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'exists', path: 'permanent/garden_plan.org' });
+    expect(await remoteHead(r)).toBe(emacsCommit);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(await show(emacsCommit, 'permanent/garden_plan.org')).toBe('#+title: Garden Plan');
+  });
+});
+
+describe('invalid input and refusals', () => {
+  it('400 for an unknown template, an empty or unusable title, a bad time or no title', async () => {
+    await start();
+    const before = await remoteHead(r);
+    const bad: Record<string, unknown>[] = [
+      { kind: 'journal', title: 'X' },
+      { kind: 'note', title: '' },
+      { kind: 'note', title: '   ' },
+      { kind: 'note', title: '???' },
+      { kind: 'note', title: 'a\nb' },
+      { kind: 'note', title: 'x'.repeat(201) },
+      { kind: 'note', title: 'X', now: '2026-02-30T10:00' },
+      { kind: 'note', title: 'X', now: '2026-12-13 10:00' },
+      { kind: 'note' },
+    ];
+    for (const payload of bad) {
+      const res = await create(payload);
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    const res = await create({ kind: 'note', title: '???' });
+    expect(res.json()).toEqual({
+      error: 'invalid title',
+      message: 'The title needs a letter or digit to make a file name.',
+    });
+    expect(await remoteHead(r)).toBe(before);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('the client cannot choose the ID or the path: extra fields are dropped', async () => {
+    await start();
+    const res = await create({
+      kind: 'note',
+      title: 'Garden Plan',
+      id: 'chosen',
+      path: '../x.org',
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().id).toMatch(UUID_V4);
+    expect(res.json().path).toBe('permanent/garden_plan.org');
+  });
+
+  it('403 when writes are disabled', async () => {
+    await start({}, { enabled: false, reason: 'no deploy key', message: 'Writes disabled' });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('an unreachable remote creates nothing (502): the duplicate check needs the latest remote', async () => {
+    await start();
+    const before = await repo.head();
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: 'unreachable', cause: 'repository unavailable' });
+    expect(await repo.head()).toBe(before);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+  });
+});
+
+describe('push rejected: as the save flow', () => {
+  it('a remote commit racing the push: fetch, rebase, push again; still one app commit', async () => {
+    let emacsCommit = '';
+    await start({
+      hooks: {
+        beforePush: async (attempt) => {
+          if (attempt === 0) {
+            emacsCommit = await r.emacs.commit('maps/sample_topic.org', '#+title: Raced\n');
+          }
+        },
+      },
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(201);
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).parents).toEqual([emacsCommit]);
+    expect(await filesOf(head)).toEqual(['permanent/garden_plan.org']);
+  });
+
+  it('rejected every time: 202 Not synced, the commit kept locally, nothing retried after that', async () => {
+    let n = 0;
+    await start({
+      hooks: {
+        beforePush: async () => {
+          n++;
+          await r.emacs.commit('maps/sample_topic.org', `#+title: Race ${n}\n`);
+        },
+      },
+    });
+    const res = await create({ kind: 'note', title: 'Garden Plan' });
+    expect(res.statusCode).toBe(202);
+    const body = res.json();
+    expect(body).toMatchObject({
+      status: 'not-synced',
+      cause: 'rejected',
+      path: 'permanent/garden_plan.org',
+    });
+    expect(n).toBe(4); // first push plus the save flow's three retries
+    expect(await repo.unpushedCount()).toBe(1);
+    // The note exists in the clone and the index (Not synced), as a save's commit would.
+    expect(index.node(body.id)).toMatchObject({ file: 'permanent/garden_plan.org' });
+    // A second create of the same title is now a duplicate, never a second file.
+    expect((await create({ kind: 'note', title: 'Garden Plan' })).statusCode).toBe(409);
+  });
+});
+
+/** A source note with roam links, committed by Emacs. */
+const SOURCE = 'permanent/roam_source.org';
+const SOURCE_TEXT = [
+  ':PROPERTIES:',
+  ':ID:       roam-source-1',
+  ':END:',
+  '#+title: Roam Source',
+  '',
+  'First [[roam:Worm Bin]] here.',
+  '',
+  'Second [[roam:Worm Bin]] there.',
+  '',
+  'A line Emacs may change.',
+  '',
+].join('\n');
+
+describe('POST /api/notes with roam (task 8.4)', () => {
+  async function withSource() {
+    await start();
+    await r.emacs.commit(SOURCE, SOURCE_TEXT);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    return { baseRev: await repo.head() };
+  }
+
+  it('spec: Create from a missing link: the note and the rewritten source in one commit', async () => {
+    const { baseRev } = await withSource();
+    const sites = roamLinkSites(parseOrgDocument(SOURCE_TEXT));
+    expect(sites).toHaveLength(2);
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 1, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(res.statusCode).toBe(201);
+    const { id } = res.json();
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).parents).toEqual([baseRev]);
+    expect(await filesOf(head)).toEqual(['permanent/roam_source.org', 'permanent/worm_bin.org']);
+    expect((await commitInfo(r, head)).subject).toBe(
+      '#pocket: UPDATE worm_bin.org, roam_source.org - 2026-12-13 09:05 PM',
+    );
+    // Only the tapped (second) link changed, byte for byte.
+    expect(await repo.readAt(head, SOURCE)).toBe(
+      SOURCE_TEXT.replace('Second [[roam:Worm Bin]]', `Second [[id:${id}][Worm Bin]]`),
+    );
+  });
+
+  it('a non-overlapping change to the source since the read is merged', async () => {
+    const { baseRev } = await withSource();
+    const theirs = SOURCE_TEXT.replace('A line Emacs may change.', 'A line Emacs changed.');
+    await r.emacs.commit(SOURCE, theirs);
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 0, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(res.statusCode).toBe(201);
+    const { id } = res.json();
+    expect(await repo.readAt(await remoteHead(r), SOURCE)).toBe(
+      theirs.replace('First [[roam:Worm Bin]]', `First [[id:${id}][Worm Bin]]`),
+    );
+  });
+
+  it('overlapping edits are never joined: 409 source-changed, nothing created or committed', async () => {
+    const { baseRev } = await withSource();
+    const emacs = await r.emacs.commit(
+      SOURCE,
+      SOURCE_TEXT.replace(
+        'First [[roam:Worm Bin]] here.',
+        'First [[roam:Worm Bin]] edited in Emacs.',
+      ),
+    );
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 0, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'source-changed' });
+    expect(await remoteHead(r)).toBe(emacs);
+    expect(await repo.unpushedCount()).toBe(0);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('a link that is not at that place in the text: 409 source-changed, nothing written', async () => {
+    const { baseRev } = await withSource();
+    const res = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev, ordinal: 2, raw: '[[roam:Worm Bin]]' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(await remoteHead(r)).toBe(baseRev);
+  });
+
+  it('unknown source note: 404; unknown base commit: 400', async () => {
+    const { baseRev } = await withSource();
+    const raw = '[[roam:Worm Bin]]';
+    const missing = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'nope', baseRev, ordinal: 0, raw },
+    });
+    expect(missing.statusCode).toBe(404);
+    const unknownRev = await create({
+      kind: 'note',
+      title: 'Worm Bin',
+      roam: { sourceId: 'roam-source-1', baseRev: 'f'.repeat(40), ordinal: 0, raw },
+    });
+    expect(unknownRev.statusCode).toBe(400);
+    expect(await remoteHead(r)).toBe(baseRev);
+  });
+});

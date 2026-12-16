@@ -5,6 +5,7 @@
  *   GET  /api/index            index snapshot (nodes with type, links) and the commit it was built from
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks
  *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
+ *   POST /api/notes            { kind, title, now, device?, roam? } -> create a note (task 8.3), see below
  *   POST /api/sync             pull (and push anything unpushed), then rebuild the index
  *   GET  /api/search?q=&offset=&limit=   full-text search (task 5.2), see below
  *
@@ -28,11 +29,38 @@
  *       letters or digits searches nothing: `total: 0, groups: [], tooShort: true`.
  *   503 when FTS5 is unavailable (`/healthz` is unaffected: reading still works).
  * Property drawers, `#+keyword` lines, planning lines and comments are not searchable.
+ *
+ * POST /api/notes (task 8.3) creates a note from a template (packages/org renderTemplate):
+ *   kind    note | literature | moc | person; title: as typed (trimmed; MOC suffix added).
+ *   now     the device's local wall clock at Create, `YYYY-MM-DDTHH:MM` (for `#+created`):
+ *           the server's clock and zone are not the user's.
+ *   roam    { sourceId, baseRev, ordinal, raw } (task 8.4): also rewrite the tapped `roam:`
+ *           link (site `ordinal` in render order, written `raw`, in the source note's
+ *           text at `baseRev`) as an id link to the new note, in the same commit.
+ *   The server generates the ID (UUID v4). One commit `#pocket: UPDATE <file>[, <source>]`,
+ *   pushed fast-forward only, under the same git queue as saves.
+ *   201 { status: 'created', id, title, path, rev }   202 the same, `status: 'not-synced'`
+ *       (committed, not pushed, as a save).
+ *   409 { error: 'exists', path, existing: { id, title, path } | null }: nothing written
+ *       (checked after pulling the latest remote, file names compared ignoring case).
+ *   409 { error: 'source-changed' }: the roam link could not be rewritten in the latest
+ *       source text (moved, or overlapping changes): nothing written.
+ *   502 { error: 'unreachable', cause, message }: the fetch failed, nothing written.
+ *   400 invalid kind, title (message says why) or time; 403 writes disabled; 404 unknown source.
  */
+import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
+import {
+  isTemplateKind,
+  parseWallClock,
+  renderTemplate,
+  rewriteRoamLink,
+  titleProblem,
+  TITLE_PROBLEMS,
+} from '@org-roam-pocket/org';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { WriteAccess } from './config';
-import { GitError, NotesRepo, PathError, SaveError } from './git/repo';
+import { GitError, NotesRepo, PathError, SaveError, type CreateAlso } from './git/repo';
 import { ServedIndex } from './notes';
 import { registerSearch } from './search/route';
 
@@ -66,6 +94,37 @@ interface SaveBody {
   baseRev: string;
   device?: string;
   queueId?: string;
+}
+
+const CREATE_BODY = {
+  type: 'object',
+  required: ['kind', 'title', 'now'],
+  additionalProperties: false,
+  properties: {
+    kind: { type: 'string', maxLength: 32 },
+    title: { type: 'string', maxLength: 1000 },
+    now: { type: 'string', maxLength: 32 },
+    device: { type: 'string', maxLength: 64 },
+    roam: {
+      type: 'object',
+      required: ['sourceId', 'baseRev', 'ordinal', 'raw'],
+      additionalProperties: false,
+      properties: {
+        sourceId: { type: 'string', minLength: 1, maxLength: 200 },
+        baseRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+        ordinal: { type: 'integer', minimum: 0, maximum: 100000 },
+        raw: { type: 'string', minLength: 1, maxLength: 4000 },
+      },
+    },
+  },
+} as const;
+
+interface CreateBody {
+  kind: string;
+  title: string;
+  now: string;
+  device?: string;
+  roam?: { sourceId: string; baseRev: string; ordinal: number; raw: string };
 }
 
 async function cloneReadable(repo: NotesRepo): Promise<boolean> {
@@ -162,6 +221,72 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         if (res.status === 'conflict') return reply.code(409).send(res);
         if (res.status === 'not-synced') return reply.code(202).send(res);
         return res;
+      } catch (err) {
+        if (err instanceof SaveError || err instanceof PathError) {
+          return reply.code(400).send({ error: err.message });
+        }
+        throw err;
+      }
+    },
+  );
+
+  app.post<{ Body: CreateBody }>(
+    '/api/notes',
+    { schema: { body: CREATE_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      const { kind, title: typed, now: nowText, device, roam } = req.body;
+      if (!isTemplateKind(kind)) return reply.code(400).send({ error: 'unknown template' });
+      const problem = titleProblem(kind, typed);
+      if (problem) {
+        return reply.code(400).send({ error: 'invalid title', message: TITLE_PROBLEMS[problem] });
+      }
+      const now = parseWallClock(nowText);
+      if (!now) return reply.code(400).send({ error: 'invalid time' });
+      // The server picks the ID: a fresh UUID v4, never one the index already has.
+      let id = randomUUID();
+      while (index.node(id)) id = randomUUID();
+      const note = renderTemplate(kind, { title: typed, now, id });
+      let also: CreateAlso | undefined;
+      if (roam) {
+        const source = index.node(roam.sourceId);
+        if (!source) return reply.code(404).send({ error: 'not found' });
+        also = {
+          path: source.file,
+          baseRev: roam.baseRev,
+          edit: (base) => rewriteRoamLink(base, roam.ordinal, roam.raw, id),
+        };
+      }
+      try {
+        const res = await repo
+          .create(note.path, note.text, { device, ...(also ? { also } : {}) })
+          .finally(() => refreshIndex(repo, index));
+        const created = { id, title: note.title, path: note.path };
+        switch (res.status) {
+          case 'created':
+            return reply.code(201).send({ ...res, ...created });
+          case 'not-synced':
+            return reply.code(202).send({ ...res, ...created });
+          case 'exists': {
+            const lower = res.path.toLowerCase();
+            const hit = index
+              .snapshot()
+              .nodes.find((n) => n.level === 0 && n.file.toLowerCase() === lower);
+            return reply.code(409).send({
+              error: 'exists',
+              path: res.path,
+              existing: hit ? { id: hit.id, title: hit.title, path: hit.file } : null,
+            });
+          }
+          case 'source-changed':
+            return reply.code(409).send({ error: 'source-changed' });
+          case 'unreachable':
+            return reply
+              .code(502)
+              .send({ error: 'unreachable', cause: res.cause, message: res.message });
+        }
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {
           return reply.code(400).send({ error: err.message });

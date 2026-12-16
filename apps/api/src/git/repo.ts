@@ -150,6 +150,31 @@ export type SyncResult =
   | { status: 'not-synced'; rev: string | null; cause: FailureCause; message: string }
   | { status: 'conflict'; conflictIds: string[]; rev: string };
 
+/**
+ * What a note creation came to (task 8.3). Nothing is written for `exists`,
+ * `source-changed` and `unreachable`.
+ */
+export type CreateResult =
+  | ({ status: 'created'; rev: string; sourceConflictId?: string } & OtherConflicts)
+  | ({ status: 'not-synced'; rev: string; cause: FailureCause; message: string } & OtherConflicts)
+  /** A file with that name (ignoring case) is already in the folder after the pull: `path` is it. */
+  | { status: 'exists'; path: string }
+  /** The second file's edit cannot be applied to its latest text (task 8.4). */
+  | { status: 'source-changed' }
+  /** The fetch failed: the duplicate check cannot see the latest remote, so nothing is created. */
+  | { status: 'unreachable'; cause: FailureCause; message: string };
+
+/**
+ * A second file changed in the creation's commit (task 8.4: the source note
+ * whose `roam:` link becomes an id link). `edit` turns the file's text at
+ * `baseRev` into the wanted text, or returns null when it cannot.
+ */
+export interface CreateAlso {
+  path: string;
+  baseRev: string;
+  edit: (base: string) => string | null;
+}
+
 export interface SaveOptions extends CommitTrailers {
   /** Commit the client edited from; a newer remote text is merged three-way (task 2.4). */
   baseRev?: string | undefined;
@@ -402,6 +427,121 @@ export class NotesRepo {
     if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
     assertNotePath(path);
     return this.queue.run(() => this.saveLocked(path, text, opts));
+  }
+
+  /**
+   * Creates the note `path` with `text` as one commit (task 8.3), on the same
+   * queue and with the same fetch, rebase and fast-forward push as a save. The
+   * duplicate check runs after the pull, so a file created elsewhere since the
+   * last index is still refused; a failed fetch creates nothing. With `also`,
+   * a second file's edit goes into the same commit, merged three-way against
+   * its latest text; overlapping changes refuse the whole creation.
+   */
+  create(
+    path: string,
+    text: string,
+    opts: CommitTrailers & { also?: CreateAlso } = {},
+  ): Promise<CreateResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    assertNotePath(path);
+    if (opts.also) {
+      assertNotePath(opts.also.path);
+      if (opts.also.path === path)
+        throw new PathError('the new note and the edited note are one file');
+    }
+    return this.queue.run(() => this.createLocked(path, text, opts));
+  }
+
+  /** The path at HEAD that equals `path` ignoring case, or null. */
+  private async existingAtHead(path: string): Promise<string | null> {
+    const slash = path.lastIndexOf('/');
+    const dir = slash >= 0 ? path.slice(0, slash + 1) : '';
+    const out = await this.gitOk(['ls-tree', '-z', '--name-only', 'HEAD', '--', dir || '.']);
+    const want = path.toLowerCase();
+    for (const name of out.split('\0').filter(Boolean)) {
+      if (name.toLowerCase() === want) return name;
+    }
+    // Not committed but on disk (never expected in the app's clone): still not overwritten.
+    return (await lstatOrNull(join(this.dir, ...path.split('/')))) ? path : null;
+  }
+
+  private async createLocked(
+    path: string,
+    text: string,
+    opts: CommitTrailers & { also?: CreateAlso },
+  ): Promise<CreateResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    const also = opts.also;
+    let alsoBase: string | null = null;
+    if (also) {
+      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(also.baseRev)) {
+        throw new SaveError('baseRev must be a full commit id');
+      }
+      const known = await this.git(['cat-file', '-e', `${also.baseRev}^{commit}`]);
+      if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
+      alsoBase = await this.readAt(also.baseRev, also.path);
+      if (alsoBase === null) return { status: 'source-changed' };
+    }
+    // Unlike a save, an unreachable remote creates nothing: the duplicate check
+    // must see the latest remote, and a new file is no draft to keep.
+    const fetchError = await this.fetch();
+    if (fetchError) {
+      return { status: 'unreachable', cause: fetchError.cause, message: fetchError.message };
+    }
+    const pulled = (await this.rebaseOntoRemote()).conflicts;
+    this.lastPullAt = this.now();
+    const others: OtherConflicts =
+      pulled.length > 0 ? { otherConflictIds: pulled.map((c) => c.id) } : {};
+
+    const existing = await this.existingAtHead(path);
+    if (existing !== null) return { status: 'exists', path: existing };
+
+    const files: { path: string; text: string }[] = [{ path, text }];
+    if (also && alsoBase !== null) {
+      // An unpushed edit to the source that conflicted upstream: refuse.
+      if (pulled.some((c) => c.path === also.path)) return { status: 'source-changed' };
+      const mine = also.edit(alsoBase);
+      const current = await this.readAt('HEAD', also.path);
+      if (mine === null || current === null) return { status: 'source-changed' };
+      const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
+      if (merged === null) return { status: 'source-changed' };
+      if (merged !== current) files.push({ path: also.path, text: merged });
+    }
+    for (const f of files) await this.writeWorktree(f.path, f.text);
+    try {
+      await this.commit(
+        files.map((f) => f.path),
+        opts,
+      );
+    } catch (err) {
+      // Leave no new file behind in the work tree when the commit failed.
+      await rm(join(this.dir, ...path.split('/')), { force: true }).catch(() => undefined);
+      if (files[1]) await this.git(['checkout', '-q', 'HEAD', '--', files[1].path]);
+      throw err;
+    }
+
+    const pushed = await this.pushWithRetries();
+    // The remote created the same file between the pull and the push: the
+    // rebase captured ours as a conflict and the branch holds theirs.
+    if (pushed.conflicts.some((c) => c.path === path)) {
+      return { status: 'exists', path: (await this.existingAtHead(path)) ?? path };
+    }
+    const source = also ? pushed.conflicts.find((c) => c.path === also.path) : undefined;
+    if (pushed.error) {
+      return {
+        status: 'not-synced',
+        rev: await this.head(),
+        cause: pushed.error.cause,
+        message: pushed.error.message,
+        ...others,
+      };
+    }
+    return {
+      status: 'created',
+      rev: await this.head(),
+      ...(source ? { sourceConflictId: source.id } : {}),
+      ...others,
+    };
   }
 
   /**
