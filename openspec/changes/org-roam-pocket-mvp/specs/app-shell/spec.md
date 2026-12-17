@@ -7,11 +7,16 @@ Defines the navigation shell on phone and desktop, the More tab, shared empty an
 ## ADDED Requirements
 
 ### Requirement: Phone navigation
-The system SHALL show a bottom tab bar of Today, Find, New and More on phones, 56px tall plus the safe-area inset, with an "Add to today" floating action on Today.
+The system SHALL show a bottom tab bar of Today, Find, New and More on phones, 56px tall plus the safe-area inset, with the "Add to today…" composer and its Add button pinned just above it on Today (see `journal-today`). Phone screens SHALL have no separate title bar: the eyebrow and the display title name the screen, and the status indicator sits on the eyebrow row, the screen's header. (C01, Mason's decision on 2026-12-17; code in conformance batch B3.)
 
 #### Scenario: Notch and home indicator
 - **WHEN** the app runs full-screen on a notched iPhone
 - **THEN** no control is hidden under the notch or home indicator
+
+#### Scenario: No phone title bar (C01)
+- **WHEN** any screen is shown at 390px
+- **THEN** no titled bar sits above the content; the eyebrow and the display title name the screen, and the status indicator is on the eyebrow row
+- **AND** the indicator stays in the screen's header below 1024px, as `batch10-decision.md:27-28` records
 
 ### Requirement: Wide navigation
 The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding Today, Find, New note, a Recent list and the sync status, and SHALL leave room for additional sidebar entries.

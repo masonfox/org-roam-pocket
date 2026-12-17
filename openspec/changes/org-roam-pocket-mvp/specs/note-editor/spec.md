@@ -112,3 +112,21 @@ The system SHALL record the revision a draft was started from and, if the note c
 #### Scenario: Note changed in Emacs while editing
 - **WHEN** the same note was committed upstream after the user opened it
 - **THEN** non-overlapping changes merge silently and overlapping changes open the conflict view
+
+### Requirement: Edit shows the editor without the read header
+The system SHALL, in Edit, hide the read view's note header (the type and parent line, the title, the meta line and the tag chips), while the controls that leave Edit (Done and the Read/Edit toggle) stay available. (C32, Mason's decision on 2026-12-17; code in conformance batch B5.)
+
+#### Scenario: Toggle to Edit (C32)
+- **WHEN** the user toggles a note from Read to Edit
+- **THEN** the editor follows the note's controls directly, the read header's title, meta line and tag chips are not shown, and Done and the toggle remain reachable
+
+### Requirement: Folded drawer and short IDs are phase 2
+The system SHALL NOT include drawer folding or ID abbreviation in the MVP, where the editor shows the file-level `:PROPERTIES:` drawer and every `id:` link target in full. It is planned as phase 2 (task 15.4, C32): the file-level drawer folded to one line that keeps the "ID locked" label, and `id:` link targets shown as their first 4 characters plus "…", both display-only CodeMirror decorations.
+
+#### Scenario: Folding leaves the text unchanged (phase 2, not yet implemented)
+- **WHEN** a note is open in the editor with its drawer folded and its `id:` targets abbreviated, and the user edits a line elsewhere and saves
+- **THEN** the document text, copied text and the saved file hold the full drawer and the full IDs, and the file differs from the original only on the edited line
+
+#### Scenario: ID lock rules unaffected by folding (phase 2, not yet implemented)
+- **WHEN** the drawer is folded and the user selects the whole document and deletes, or pastes over it
+- **THEN** the rules of "ID is locked" apply exactly as with the drawer unfolded: the drawer and ID line remain and the fold still shows "ID locked"

@@ -57,7 +57,11 @@ The system SHALL require at least two characters for full-text search, treat the
 - **THEN** it is searched as literal words with no error
 
 ### Requirement: No results
-The system SHALL show, for no matches, one plain sentence ("No titles or aliases match “<query>”"), then the actions "Search full text for “<query>”" and "Create note “<query>”".
+The system SHALL show, for no matches, one plain sentence ("No titles or aliases match “<query>”"), then the actions "Search full text for “<query>”" and "Create note “<query>”". "Create note" SHALL be the primary action and "Search full text" the secondary one. (C24, Mason's decision on 2026-12-17; code in conformance batch B2.)
+
+#### Scenario: Create note is the primary action (C24)
+- **WHEN** a Titles query has no matches
+- **THEN** "Create note “<query>”" is styled as the primary action and "Search full text for “<query>”" as the secondary one
 
 #### Scenario: Create from search
 - **WHEN** the user taps "Create note"
@@ -80,3 +84,16 @@ The system SHALL show title-search results within 100 ms of a keystroke for a co
 #### Scenario: Typing speed
 - **WHEN** the user types one character into the search field
 - **THEN** the list updates without waiting on a network request
+
+### Requirement: Departures from the design on Find
+The system SHALL keep the shipped Find behaviour in each scenario below where it departs from the design document. Each scenario names the finding (see `conformance-decisions.md`), the design page it supersedes, the reason and the decision that records it.
+
+#### Scenario: Segmented Titles and Full text switch (C19, supersedes design p04)
+- **WHEN** Find is shown
+- **THEN** Titles and Full text are the shared segmented control, where the design draws underline tabs
+- **AND** the reason is reuse of the existing `SegmentedControl` component; decision `batch5-decision.md:128`
+
+#### Scenario: Sort label is static (C23, supersedes design p05)
+- **WHEN** a type chip is selected with an empty query
+- **THEN** `Sort: name` is a static muted label, not an action, because name is the only sort offered
+- **AND** the reason is that no other sort exists; decisions `batch5-decision.md:85` and `review-decisions-4-7.md:34-35` (Q14 and Q15, Keep)
