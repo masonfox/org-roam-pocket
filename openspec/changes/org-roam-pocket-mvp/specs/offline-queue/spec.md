@@ -97,5 +97,5 @@ The system SHALL keep the shipped offline behaviour in each scenario below where
 
 #### Scenario: Offline notice without a box (C15, supersedes design p03)
 - **WHEN** Today is shown offline
-- **THEN** the offline notice is plain muted text with no box or icon, followed by "Editing needs a connection."
+- **THEN** the offline notice is plain muted text with no box or icon, followed, when the day has a journal file, by "Editing needs a connection."
 - **AND** the reason is that offline is shown without a banner (see "Offline indication") and that editing is disabled offline; decision `batch11-decision.md:71-74`

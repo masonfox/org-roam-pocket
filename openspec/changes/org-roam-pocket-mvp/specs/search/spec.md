@@ -94,6 +94,6 @@ The system SHALL keep the shipped Find behaviour in each scenario below where it
 - **AND** the reason is reuse of the existing `SegmentedControl` component; decision `batch5-decision.md:128`
 
 #### Scenario: Sort label is static (C23, supersedes design p05)
-- **WHEN** a type chip is selected with an empty query
+- **WHEN** a type chip with at least one note is selected with an empty query
 - **THEN** `Sort: name` is a static muted label, not an action, because name is the only sort offered
-- **AND** the reason is that no other sort exists; decisions `batch5-decision.md:85` and `review-decisions-4-7.md:34-35` (Q14 and Q15, Keep)
+- **AND** the reason is that no other sort exists; decisions `batch5-decision.md:85` and `review-decisions-4-7.md:34` (Q14, Keep)

@@ -2,7 +2,7 @@
 
 A UI conformance audit compared the shipped app (main at Batch 13) with the design document, page by page. The audit report and the design document are private and are not in this repository; finding ids C01 to C40 refer to that report. This file records, for the findings that change or confirm the specs, what was decided, which conformance batch carries any code, and which spec records it, so the change can be archived without the specs contradicting the app.
 
-Batches B1 to B6 are the planned conformance pull requests that follow this one. "Spec only" means the shipped behaviour is kept and only the spec changes. Design pages are cited by number (pNN). Cited decision lines were checked on this base (55ab55a).
+Batches B1 to B6 are the planned conformance pull requests that follow this one. "Spec only" means the shipped behaviour is kept and only the spec changes. The change MUST NOT be archived until batches B2 to B5 (the C01, C16, C24, C28 and C32 items) have merged, otherwise the archived specs would contradict the app. Design pages are cited by number (pNN). Cited decision lines were checked on this base (55ab55a).
 
 ## Kept as shipped (design superseded)
 
@@ -17,7 +17,7 @@ Each of these is a "Departures from the design" scenario in the spec named.
 | C11 | p01, p02 | Keep the "Recently edited" list under the day on Today. `batch9-decision.md:428` (Q110) | Spec only | `specs/journal-today/spec.md` |
 | C15 | p03 | Keep the offline notice as plain muted text with no box or icon, plus "Editing needs a connection." `batch11-decision.md:71-74` | Spec only | `specs/offline-queue/spec.md` |
 | C19 | p04 | Keep the shared segmented control for Titles and Full text instead of underline tabs. `batch5-decision.md:128` | Spec only | `specs/search/spec.md` |
-| C23 | p05 | Keep `Sort: name` as a static label, since name is the only sort. `batch5-decision.md:85`, `review-decisions-4-7.md:34-35` | Spec only | `specs/search/spec.md` |
+| C23 | p05 | Keep `Sort: name` as a static label, since name is the only sort. `batch5-decision.md:85`, `review-decisions-4-7.md:34` (Q14) | Spec only | `specs/search/spec.md` |
 | C27 | p07 | Keep `· linked from N` in the meta line under the title. `decision.md:117`, `review-decisions-4-7.md:21-22` | Spec only | `specs/read-view/spec.md` |
 | C29 | p07, p08 | Keep the 20px body indent on phones so margin stars are not clipped. `batch9-decision.md:227-229` (the audit cited 226-227; the padding sentence is on 228-229) | Spec only | `specs/read-view/spec.md` |
 

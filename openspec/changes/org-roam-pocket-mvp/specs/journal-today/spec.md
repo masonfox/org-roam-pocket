@@ -121,7 +121,7 @@ The system SHALL keep the shipped Today behaviour in each scenario below where i
 
 #### Scenario: Segmented day stepper (C07, supersedes design p01, p02 and p19)
 - **WHEN** the day header is shown
-- **THEN** the day stepper is a segmented control (previous day, Today, next day) with 44px items, followed by the calendar button and a quiet "Open as note" (an icon below 640px), where the design draws an inline text stepper with only Today on a pill
+- **THEN** the day stepper is a segmented control (previous day, Today, next day) with 44px items, followed by the calendar button and, when the day has a journal file, a quiet "Open as note" (an icon below 640px), where the design draws an inline text stepper with only Today on a pill
 - **AND** the reason is Mason's day header decision of 2026-12-16 (touch targets, one row at 390px); decisions `batch9-decision.md:260-266` and `batch9-decision.md:459` (Q122)
 
 #### Scenario: Edit and add controls on every heading (C09, supersedes design p01)
@@ -135,6 +135,6 @@ The system SHALL keep the shipped Today behaviour in each scenario below where i
 - **AND** the reason is Mason's heading hierarchy design task of 2026-12-16, which replaced the earlier heading style; decision `batch9-decision.md:218-234`
 
 #### Scenario: Recently edited under the day (C11, supersedes design p01 and p02)
-- **WHEN** Today is shown
+- **WHEN** Today shows the current day and there is at least one recently edited note
 - **THEN** a "Recently edited" list follows the day, where the design has no such list
 - **AND** the reason is that Mason kept it on Today (Q110); decision `batch9-decision.md:428`

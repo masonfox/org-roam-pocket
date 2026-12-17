@@ -99,7 +99,7 @@ The system SHALL keep the shipped read view behaviour in each scenario below whe
 
 #### Scenario: Backlink count in the meta line (C27, supersedes design p07)
 - **WHEN** a note with backlinks is opened
-- **THEN** the meta line under the title ends with `· linked from N`, which the design does not show
+- **THEN** the meta line under the title ends with the backlink count (`linked from N`), which the design does not show
 - **AND** the reason is that the count was chosen in batch 4 and kept in review; decisions `decision.md:117` and `review-decisions-4-7.md:21-22`
 
 #### Scenario: Body indented for margin stars (C29, supersedes design p07 and p08)
