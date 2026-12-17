@@ -1,6 +1,7 @@
 /**
  * What a create that wrote nothing tells the user, in one place for the title
- * step and the missing-link sheet: the duplicate (with "Open “X”") or the
+ * step and the missing-link sheet: the duplicate (with "Open “X”", or "Link
+ * to “X”" from the link picker) or the
  * error sentence.
  */
 import { Button } from '../components/Button';
@@ -9,10 +10,16 @@ import type { CreateState } from './useCreateNote';
 export function CreateOutcome({
   state,
   onOpenExisting,
+  existingVerb = 'Open',
   block = false,
 }: {
   state: CreateState;
-  onOpenExisting: (id: string) => void;
+  onOpenExisting: (id: string, title: string) => void;
+  /**
+   * The duplicate's action: "Open “X”", or from the link picker "Link to “X”"
+   * (batch 12, Mason's decision Q76: link the existing note, stay in the editor).
+   */
+  existingVerb?: 'Open' | 'Link to';
   /** Full-width button (in a sheet). */
   block?: boolean;
 }) {
@@ -30,8 +37,8 @@ export function CreateOutcome({
             : `A file named ${state.path} already exists. Nothing was created.`}
         </p>
         {existing && (
-          <Button block={block} onClick={() => onOpenExisting(existing.id)}>
-            Open “{existing.title}”
+          <Button block={block} onClick={() => onOpenExisting(existing.id, existing.title)}>
+            {existingVerb} “{existing.title}”
           </Button>
         )}
       </div>

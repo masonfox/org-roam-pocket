@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000011
+:END:
+#+title: Basil cuttings
+#+created: [2026-11-01 Sun 10:00]
+#+filetags: :herbs:
+#+parent: [[id:ffffffff-1200-4000-8000-000000000002][Herb Garden (MOC)]]
+
+Cut below a leaf node and stand the stems in a jar of water.

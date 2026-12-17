@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { createServer, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { formatCommitTime, commitMessage, commitTag } from '../src/git/message';
+import { formatCommitTime, commitMessage, commitTag, finalTrailers } from '../src/git/message';
 import {
   assertNotePath,
   classifyFailure,
@@ -113,6 +113,33 @@ describe('commit message format', () => {
     expect(commitMessage(['a.org'], NOW, { device: 'iPhone\nX', queueId: 'q1' })).toBe(
       `${SUBJECT('a.org')}\n\nPocket-Queue-Id: q1\nPocket-Device: iPhone X\n`,
     );
+  });
+  it('strips Unicode line separators from a trailer value (batch 12 round 1, KD)', () => {
+    expect(
+      commitMessage(['a.org'], NOW, { device: 'x\u2028Pocket-Action: link\u2029\u0085y' }),
+    ).toBe(`${SUBJECT('a.org')}\n\nPocket-Device: x Pocket-Action: link y\n`);
+  });
+  it('reads only the final trailer block, strictly (batch 12 round 1, KD)', () => {
+    const msg = commitMessage(['a.org', 'b.org'], NOW, {
+      action: 'link',
+      linkPaths: ['a.org', 'maps/b.org'],
+    });
+    expect(finalTrailers(msg)).toEqual(
+      new Map([
+        ['Pocket-Action', ['link']],
+        ['Pocket-Link-Note', ['a.org']],
+        ['Pocket-Link-Moc', ['maps/b.org']],
+      ]),
+    );
+    // A trailer-like line in the body, not in the last paragraph, or a last
+    // paragraph with any other line: no trailers.
+    expect(finalTrailers('s\n\nPocket-Action: link\n\nprose\n')).toBeNull();
+    expect(finalTrailers('s\n\nprose\nPocket-Action: link\n')).toBeNull();
+    expect(finalTrailers('Pocket-Action: link\n')).toBeNull();
+    // A path that would break a line is not written (that link cannot be undone).
+    expect(
+      commitMessage(['a.org'], NOW, { action: 'link', linkPaths: ['a\u2028.org', 'b.org'] }),
+    ).toBe(`${SUBJECT('a.org')}\n\nPocket-Action: link\n`);
   });
   it('reads the tag of a subject', () => {
     expect(commitTag('#desktop: UPDATE x.org')).toBe('desktop');

@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
-    "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts && tsx scripts/screenshots-picker.ts && tsx scripts/screenshots-create.ts && tsx scripts/screenshots-today.ts",
+    "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts && tsx scripts/screenshots-picker.ts && tsx scripts/screenshots-create.ts && tsx scripts/screenshots-today.ts && tsx scripts/screenshots-moc.ts",
     "review": "node --import tsx scripts/review.ts"
   },
   "dependencies": {

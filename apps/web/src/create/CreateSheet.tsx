@@ -11,7 +11,9 @@ interface CreateSheetProps {
   online: boolean;
   claimStatus?: ClaimStatus | undefined;
   onCreated: (note: Created) => void;
-  onOpenExisting: (id: string) => void;
+  onOpenExisting: (id: string, title: string) => void;
+  /** The duplicate's action wording (the link picker: "Link to", Q76). */
+  existingVerb?: 'Open' | 'Link to';
   onClose: () => void;
 }
 

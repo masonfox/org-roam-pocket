@@ -1,0 +1,14 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000001
+:END:
+#+title: Sample Index
+#+created: [2026-10-01 Thu 08:00]
+
+The invented starting point of the sample notes.
+
+* Maps of Content
+- [[id:ffffffff-1200-4000-8000-000000000005][Pantry Staples (MOC)]]
+- [[id:ffffffff-1200-4000-8000-000000000006][Spice Rack (MOC)]]
+
+* Other Higher-Order Notes
+- [[id:ffffffff-1200-4000-8000-000000000013][Soup stock]]

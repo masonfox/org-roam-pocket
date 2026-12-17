@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000018
+:END:
+#+title: Sample seed tin
+#+created: [2026-11-08 Sun 09:30]
+
+An invented tin of seed packets.

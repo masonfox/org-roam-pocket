@@ -6,3 +6,8 @@
 # The journal's CRLF golden (batch 9) keeps its CRLF line endings byte for byte.
 fixtures/journal/before/journal/2026-11-24.org -text
 fixtures/journal/notes/journal/2026-11-24.org -text
+# The link-to-MOC CRLF goldens (batch 12) keep their CRLF line endings byte for byte.
+fixtures/moc-link/before/maps/kitchen_map.org -text
+fixtures/moc-link/notes/maps/kitchen_map.org -text
+fixtures/moc-link/before/permanent/chive_flowers.org -text
+fixtures/moc-link/notes/permanent/chive_flowers.org -text

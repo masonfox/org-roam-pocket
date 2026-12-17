@@ -166,6 +166,11 @@ export interface FileIndex {
   file: string;
   /** `#+filetags` of the file, in order (duplicates kept). */
   fileTags: string[];
+  /**
+   * 0-based line numbers of the `#+filetags` lines `fileTags` was read from, in
+   * order (CRLF, CR and LF each end a line; lines below headings included).
+   */
+  fileTagLines: number[];
   /** ID of the file node, or null if the file has none. */
   fileNodeId: string | null;
   nodes: RoamNode[];
@@ -353,6 +358,7 @@ export function indexFile(text: string, file: string): FileIndex {
   const headings: Heading[] = [];
   const titles: string[] = [];
   const fileTags: string[] = [];
+  const fileTagLines: number[] = [];
   let fileProps: Map<string, string> | null = null;
 
   // File-level property drawer: only blank lines / comments may precede it.
@@ -495,7 +501,10 @@ export function indexFile(text: string, file: string): FileIndex {
       const key = (km[1] as string).toLowerCase();
       lineKind[i] = key !== 'transclude' ? 'keyword' : 'raw';
       if (key === 'title') titles.push(pyStrip(km[2] as string));
-      else if (key === 'filetags') fileTags.push(...parseTags(km[2] as string));
+      else if (key === 'filetags') {
+        fileTags.push(...parseTags(km[2] as string));
+        fileTagLines.push(i);
+      }
       i++;
       continue;
     }
@@ -603,7 +612,7 @@ export function indexFile(text: string, file: string): FileIndex {
     }
   });
 
-  return { file, fileTags, fileNodeId: fileId, nodes, links };
+  return { file, fileTags, fileTagLines, fileNodeId: fileId, nodes, links };
 }
 
 export interface SourceFile {

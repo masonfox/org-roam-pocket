@@ -81,7 +81,7 @@ left in the system temp folder; it only holds fixture data and can be deleted by
       Checklist under "Shared projects", mailto link under "Contact", "soil test kit" is a missing
       link (dashed underline). "Linked from" journal rows show a snippet.
 - [ ] **MOC "Sample Garden (MOC)"**: "Notes · 5" rows with type labels; "Add a note to this map"
-      is disabled with its reason. A note listed twice in a map shows once (decision 3; not in
+      opens the note picker (batch 12; before, it was disabled with its reason). A note listed twice in a map shows once (decision 3; not in
       these fixtures: add a second `- [[id:…][…]]` line for a listed note in Edit, then Read).
 - [ ] **Comment lines** (decision 5): a `# …` line shows in Edit but not in Read (after the
       "Emacs" clone command below, the line `# edited in the Emacs clone` is in Edit only).
@@ -496,6 +496,71 @@ brassicas.`, Enter: `** Fleece` with that line goes after Netting. Nothing else 
       23:50 and sent at 00:10 goes to the earlier day; with no form open, Today turns over at
       local midnight (question 102).
 
+## 4f. Batch 12: link to MOC
+
+Same start as section 1. `npm run dev` now also seeds the invented maps of
+`fixtures/moc-link/before/` and starts the API with `ROOT_NOTE_PATH=maps/sample_root.org`, so
+**Sample Index** is the root note. Its maps: **Herb Garden (MOC)** (lists Mint runners and Thyme
+drying, then a `** To sort` subheading), **Kitchen Map (MOC)** (CRLF line breaks, no `* Notes`
+heading), **Seed Map (MOC)** (no final line break), **Pantry Staples (MOC)** (`:moc:top:`, under
+the root) and **Spice Rack (MOC)** (`:moc:kitchen:`). Notes to link: **Basil cuttings**, **Chive
+flowers** (CRLF), **Mint runners** (parent Herb Garden), **Soup stock** (`:cooking:`), **Seed
+saving**, **Sample seed tin**, **Thyme drying** and a note with no title (`plain_jar.org`). Each
+link is one `#pocket: UPDATE <note>.org, <moc>.org - …` commit in the temporary remote
+(`git -C <temp root>/notes.git log --stat -1 main`), and each Undo is one more. Screenshots:
+`docs/screenshots/batch12/`.
+
+- [ ] **Link to MOC** (spec "No parent yet"): open **Basil cuttings**. Under the tags, **Link to
+      MOC** opens a picker titled "Link to MOC" that lists only maps: Sample Index first, then
+      the MOCs A–Z (question 157). Choose **Herb Garden (MOC)**: the toast "Linked to Herb
+      Garden (MOC)" with **Undo**; the header reads "in Herb Garden (MOC)" and Herb Garden lists
+      "Basil cuttings" after Thyme drying, before "To sort". In the clone, `basil_cuttings.org`
+      has `#+parent: [[id:…][Herb Garden (MOC)]]` after `#+filetags:`; nothing else changed in
+      either file (questions 150, 153).
+- [ ] **Undo**: link **Seed saving** to **Seed Map (MOC)** and tap **Undo** within 4 seconds:
+      "Link undone." and a second commit; `git -C <temp root>/notes.git diff HEAD~2 HEAD` is empty
+      (question 159). Change one of the two files in the Emacs clone between the link and the Undo:
+      "The note or its MOC changed since it was linked. Nothing was undone."
+- [ ] **Change the parent** (spec "Change the parent"): open **Mint runners**. **Link to MOC**
+      opens its parent (Herb Garden); **Choose a different MOC** → **Seed Map (MOC)**: its
+      `#+parent:` line is replaced, Seed Map gets the entry (the file ends with a line break now)
+      and Herb Garden is **not** edited (it still lists Mint runners).
+- [ ] **Missing heading** (spec "Missing heading"): link **Chive flowers** to **Kitchen Map
+      (MOC)**: Kitchen Map gets a blank line, `* Notes` and the entry at the end, in CRLF like the
+      rest of the file (`git show` and look for `^M`, or `file`).
+- [ ] **Under the root** (specs "Link a MOC under root", "MOC under root becomes top"): open
+      **Spice Rack (MOC)**, **Link to MOC** → **Sample Index**: its filetags become
+      `:moc:kitchen:top:` and the root lists it under `* Maps of Content`. Link **Soup stock** to
+      Sample Index: listed under `* Other Higher-Order Notes`, its `:cooking:` tag kept.
+- [ ] **Relink a top MOC** (spec "Relink top MOC under another MOC"): **Pantry Staples (MOC)** →
+      **Herb Garden (MOC)**: `:moc:top:` becomes `:moc:nest:`.
+- [ ] **Refusals**: open **Herb Garden (MOC)**, **Link to MOC** and pick Herb Garden itself: "A
+      note can't be its own MOC". Pick the MOC a note is already linked to (Mint runners, **Choose a different MOC** → Herb
+      Garden): "This note is already linked to “Herb Garden (MOC)”." and nothing is committed
+      (question 155).
+- [ ] **Add a note to this map** (spec "Add a note to a map"): open **Herb Garden (MOC)**; under
+      "Notes" tap **Add a note to this map**: a picker of every note (notes opened recently first,
+      type chips). Choose **Soup stock**: same commit and toast as Link to MOC. On a note that is
+      not tagged `moc` the button is disabled with "Only notes tagged moc can list notes."
+      (question 158).
+- [ ] **Parent when creating** (spec "Create a person under a MOC"): **New** → **Person**, a
+      title, **Choose a parent MOC** → Herb Garden: the field shows it with **Change** and
+      **Remove**, the preview has the `#+parent:` line; **Create**: one commit with the new file
+      and Herb Garden's entry. From a missing `roam:` link there is no parent field (question 160).
+- [ ] **Link to “X” from the picker** (question 76): in a note's editor, Insert link, type
+      `Mint runners!`, **Create note “Mint runners!”**, **Note**, **Create**: the file name is
+      taken, so the sheet offers **Link to “Mint runners”**; it inserts
+      `[[id:…][Mint runners]]` at the cursor and stays in the editor. Nothing is created.
+- [ ] **Offline and one at a time**: DevTools offline: **Link to MOC** with no parent, **Choose a
+      different MOC** and **Add a note to this map** are disabled with "Linking notes needs a
+      connection" (an existing parent still opens; question 161).
+- [ ] **Unsaved draft**: in Edit change Basil cuttings without saving (go offline, type, Done),
+      back online before the draft is sent: **Link to MOC** waits for the save (the link is never
+      sent over a draft).
+- [ ] **Emacs comparison** (task 12.3, human): open the linked files in your Emacs setup and
+      compare with what your own link-to-MOC command writes for the same note and MOC (the
+      byte rules are questions 150 to 154). Only you can tick this.
+
 ## 4z. Batch 14: deployment (reference compose file, image publication)
 
 Nothing in the app's screens changed. The image now also serves the PWA at `/` (follow-up for
@@ -518,11 +583,9 @@ question D1). What to check (no real values in the repo; use your own copies):
 
 ## 5. Still placeholders (expected, not bugs)
 
-- Creating a note under a MOC ("Create a person under a MOC", task 12.3).
 - Adding to the journal offline, including "Add to today's journal instead" (batch 11).
 - The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
 - Sync / pull UI and Sync now (batch 10); review mode blocks `POST /api/sync`.
-- "Add a note to this map" on a MOC (batch 12).
 - Emacs-style tag column alignment (tags are appended with one space).
 - The offline queue and cached full text (batch 11).
 
@@ -864,11 +927,14 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
 74. **Remote unreachable:** nothing is created (a save would commit locally). OK?
 75. **Duplicate check ignores case.** OK?
 76. **Duplicate from the picker:** "Open “X”" opens the existing note rather than linking it. Link
-    it instead?
+    it instead? _Now (batch 12, built as the brief asked; still for you to confirm):_ the sheet
+    opened from the link picker offers "Link to “X”": it inserts `[[id:<id>][X]]` at the cursor
+    and stays in the editor (Find and the New tab still offer "Open “X”"). _Look:_ 4f.
 77. **Wording:** the duplicate sentence, the title-problem sentences, "Could not reach the notes
     repository. Nothing was created.", "The note with this link changed elsewhere. Nothing was
     created. Open it again and retry.", "This note is still saving. Try again in a moment.". OK?
-78. **Parent MOC on create** waits for task 12.3. OK?
+78. **Parent MOC on create** waits for task 12.3. OK? _Now (batch 12):_ the title step has an
+    optional "Parent MOC" (question 160).
 79. **Commit message** for a missing-link create: `#pocket: UPDATE <new>.org, <source>.org - <time>`
     (one commit). Or a `CREATE` verb?
 80. **Preview ID** shows `(new ID on create)`. OK?
@@ -1029,6 +1095,53 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       field holds text ("Adds to <day>."), and moves on once nothing is held. OK?
 122.  **"Open as note" on phones** is an icon (named "Open as note") so the row fits on one line at
       390 px; the words show from 640 px. OK?
+
+### From batch 12 (link to MOC)
+
+Not decided yet. Each matches an open item in `batch12-decision.md`. Numbered from 150 (batch 10
+uses 123 to 149).
+
+150. **Where `#+parent:` goes** when a note has none: after the last of its `#+title:`,
+     `#+created:` and `#+filetags:` header lines; with none of those, after the file's property
+     drawer; with no drawer, at the very start. Is that where your Emacs command puts it?
+     _Look:_ goldens `fixtures/moc-link/before/` vs `fixtures/moc-link/notes/`.
+151. **Changing the parent** replaces the first `#+parent:` header line whole (with the new
+     MOC's ID and title) and leaves any later `#+parent:` lines alone. OK?
+152. **`top` and `nest`.** Only on files tagged `moc`: `top` or `nest` is removed from every
+     `#+filetags:` line that has one and the right one appended once, at the end of the last
+     `#+filetags:` line (`:moc:kitchen:top:`), the spacing before the value kept. Other tags are
+     never touched, and a line with no level tag (other than the last) keeps its bytes. OK?
+153. **Where the entry goes.** Under the first heading (any level, no TODO keyword) whose text
+     is exactly `Notes` (or, in the root, `Maps of Content` / `Other Higher-Order Notes`): after
+     the last non-blank line of that heading's own text, so before a subheading such as
+     `** To sort`. A missing heading is appended at the end of the file after one blank line, as
+     `* Notes`. OK?
+154. **The entry** is `- [[id:<id>][<title>]]`; a note with no title gets `- [[id:<id>]]`. New
+     lines use the file's first line break; a last line with no break gets one first. OK?
+155. **Already linked** (the note's parent is already this MOC) is refused with "This note is
+     already linked to “X”." even when the MOC does not list the note. Or should it add the
+     missing entry instead?
+156. **Push rejected.** The spec's scenario says the link stays local as "Not synced". It is
+     built like note creation (your brief): nothing is written, the commit is built beside the
+     branch and dropped, and the answer is "The notes repository kept changing while linking.
+     Nothing was linked. Try again." OK, or queue it (batch 11)?
+157. **The root note** is `ROOT_NOTE_PATH`; it is offered as a parent even without the `moc` tag.
+     Without `ROOT_NOTE_PATH` there is no root: an untagged index note is not a MOC. OK?
+158. **Untagged maps.** "Add a note to this map" is enabled on notes tagged `moc` and on the
+     root; any other note shows it disabled with "Only notes tagged moc can list notes.". OK?
+159. **Undo** is only offered in the toast (4 seconds), only undoes a Pocket link commit
+     (`Pocket-Action: link` trailer) and is refused if either file changed since. After that,
+     edit by hand. OK, or a longer window / an undo in the note's menu?
+160. **Parent on create** is offered for every template but not when creating from a missing
+     `roam:` link (that already writes two files). If the MOC changed where the entry goes since
+     the index was loaded: "The MOC changed elsewhere where the new note would be listed.
+     Nothing was created. Try again." OK?
+161. **Offline** until batch 11: picking a MOC is disabled with "Linking notes needs a
+     connection"; an existing parent still opens. OK?
+162. **Wording:** "Linked to X" / "Link undone." and the refusals "This note or its MOC changed
+     elsewhere. Nothing was linked. Open the note again and retry.", "Another note is still being
+     created or linked. Nothing was sent. Try again when it is done.", "A note can't be its own
+     MOC". OK?
 
 ### From batch 14 (deployment)
 

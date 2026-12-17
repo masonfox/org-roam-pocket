@@ -7,8 +7,9 @@ const READ_METHODS = new Set(['GET', 'HEAD']);
 export interface ApiProxyOptions {
   /**
    * Review mode only (`npm run review`, batch 6 decision R1): also forward
-   * `POST /api/notes/<id>/save`, (batch 8) `POST /api/notes` (create) and
-   * (batch 9) `POST /api/journal` with a JSON body. Never set by vite.config.ts.
+   * `POST /api/notes/<id>/save`, (batch 8) `POST /api/notes` (create),
+   * (batch 9) `POST /api/journal` and (batch 12) `POST /api/link` and
+   * `POST /api/link/undo` with a JSON body. Never set by vite.config.ts.
    */
   allowSave?: boolean;
 }
@@ -27,6 +28,14 @@ const CREATE_URL = '/api/notes';
 
 /** The journal route (batch 9), exactly: no query string, no trailing slash. */
 const JOURNAL_URL = '/api/journal';
+
+/** The link routes (batch 12), exactly: no query string, no trailing slash. */
+const LINK_URLS: ReadonlySet<string> = new Set(['/api/link', '/api/link/undo']);
+
+/** True when `url` is exactly a link path (link to MOC, or its Undo). */
+export function isLinkUrl(url: string): boolean {
+  return LINK_URLS.has(url);
+}
 
 /** True when `url` is exactly the journal path. */
 export function isJournalUrl(url: string): boolean {
@@ -47,10 +56,10 @@ export function isSaveUrl(url: string): boolean {
 
 /** True when `url` is exactly one of the write paths review mode forwards. */
 function isWriteUrl(url: string): boolean {
-  return isSaveUrl(url) || isCreateUrl(url) || isJournalUrl(url);
+  return isSaveUrl(url) || isCreateUrl(url) || isJournalUrl(url) || isLinkUrl(url);
 }
 
-/** The writes review mode lets through: POST to a save, create or journal path with a JSON body. */
+/** The writes review mode lets through: POST to a save, create, journal or link path with a JSON body. */
 function isAllowedSave(req: IncomingMessage): boolean {
   if (req.method !== 'POST') return false;
   const raw = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
@@ -65,8 +74,9 @@ function isAllowedSave(req: IncomingMessage): boolean {
  * reachable dev listener cannot be used to save notes or trigger a sync.
  *
  * With `{ allowSave: true }` (review mode, scripts/review.ts) it also forwards
- * `POST /api/notes/<id>/save`, `POST /api/notes` (create, batch 8) and
- * `POST /api/journal` (batch 9) with `content-type: application/json`; every
+ * `POST /api/notes/<id>/save`, `POST /api/notes` (create, batch 8),
+ * `POST /api/journal` (batch 9) and `POST /api/link` and `/api/link/undo`
+ * (batch 12) with `content-type: application/json`; every
  * other write (sync, index, other paths, other methods, method-override
  * headers) still gets 405 from the proxy and never reaches the API.
  */
