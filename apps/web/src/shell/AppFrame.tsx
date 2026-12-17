@@ -1,6 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouteContext, useRouterState } from '@tanstack/react-router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { TemplateKind } from '@org-roam-pocket/org';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import type { Created } from '../create/useCreateNote';
@@ -47,7 +55,8 @@ import { JournalQueue, type FlushOutcome, type QueueState } from '../offline/que
 import { useQueueFlush, useQueueState } from '../offline/useQueue';
 import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
-import { applyUpdate, useUpdateReady } from '../sw/register';
+import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
+import { anyWriteOut } from '../editor/pending-saves';
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -128,6 +137,12 @@ function useScreens(): Screens {
 }
 
 /** The location the router last resolved, read as the hand-written hash routing read it. */
+/** Reload into a new version waits while Today holds text not added yet (review round 1, PB). */
+export const RELOAD_HELD_TEXT =
+  'Reload waits: Today has text that is not added yet. Add it or clear it, then reload.';
+/** Reload waits while a save or another write is out. */
+export const RELOAD_HELD_WRITE = 'Reload waits for a save to finish. Try again in a moment.';
+
 export function useLegacyLocation(): AppLocation {
   const href = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).href });
   return useMemo(() => parseLocation(`#${href}`), [href]);
@@ -381,6 +396,25 @@ export function AppFrame() {
   const [todayAdd, setTodayAdd] = useState(false);
   const todayDrafts = useState(NO_TODAY_DRAFTS);
   const setTodayDrafts = todayDrafts[1];
+  // A new version's Reload never drops what this tab holds (review round 1, PB).
+  const shownDrafts = todayDrafts[0];
+  const heldDrafts = useRef(shownDrafts);
+  useEffect(() => {
+    heldDrafts.current = shownDrafts;
+  }, [shownDrafts]);
+  useEffect(
+    () =>
+      holdReload(() => {
+        const d = heldDrafts.current;
+        const text =
+          d.topic.text.trim() !== '' ||
+          Object.values(d.unders).some((u) => u.text.trim() !== '') ||
+          Object.keys(d.sections ?? {}).length > 0;
+        if (text) return RELOAD_HELD_TEXT;
+        return anyWriteOut() ? RELOAD_HELD_WRITE : null;
+      }),
+    [],
+  );
   const addToToday = useCallback(
     (prefill?: string) => {
       if (prefill) {
@@ -608,6 +642,7 @@ export function AppFrame() {
     />
   ) : null;
   const updateReady = useUpdateReady();
+  const [updateHeld, setUpdateHeld] = useState<string | null>(null);
   const blocked = sync.details?.blocked ? (
     <p
       role="note"
@@ -627,11 +662,16 @@ export function AppFrame() {
       <span>A new version of the app is ready.</span>
       <button
         type="button"
-        onClick={applyUpdate}
+        onClick={() => setUpdateHeld(applyUpdate())}
         className="type-ui min-h-11 cursor-pointer border-0 bg-transparent px-2 text-accent"
       >
         Reload
       </button>
+      {updateHeld && (
+        <p role="alert" className="type-ui m-0 w-full text-status-error">
+          {updateHeld}
+        </p>
+      )}
     </div>
   ) : null;
   const banner =
