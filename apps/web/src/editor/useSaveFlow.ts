@@ -313,6 +313,11 @@ export class SaveController {
    */
   private pushConfirmed(): boolean {
     if (!this.needsRetry) return false;
+    if (this.unverified !== null && this.inFlight === null && this.state.conflictId === null) {
+      // The 202's follow-up read failed (round 2, MD): read the note now.
+      void this.reconcileUnverified(this.unverified);
+      return true;
+    }
     const awaited =
       this.committedRev !== null &&
       this.inFlight === null &&
@@ -326,6 +331,35 @@ export class SaveController {
     this.restoredPending = false;
     this.markSaved();
     return false;
+  }
+
+  /**
+   * After a confirmed push, a 202 commit no refresh served yet (round 2,
+   * MD): when the note is that commit with exactly the text sent, it becomes
+   * the base and nothing more is owed for it. Saved when nothing was typed
+   * since; newer typing (or a conflict, a save out) stays as it is.
+   */
+  private async reconcileUnverified(pending: { rev: string; sent: string }): Promise<void> {
+    let fresh: NoteResponse;
+    try {
+      fresh = await this.deps.api.getNote(this.note.id);
+    } catch {
+      return;
+    }
+    if (this.unverified !== pending || this.inFlight !== null || this.state.conflictId !== null) {
+      return;
+    }
+    if (fresh.rev !== pending.rev || fresh.text !== pending.sent) return;
+    this.base = { rev: fresh.rev, text: fresh.text };
+    this.unverified = null;
+    this.savedText = fresh.text;
+    if (this.deps.getText() !== fresh.text) {
+      this.persistOutcome();
+      return;
+    }
+    this.committedRev = null;
+    this.restoredPending = false;
+    this.markSaved();
   }
 
   /** Replaces the callbacks (the hook keeps them current every render). */

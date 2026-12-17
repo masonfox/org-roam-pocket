@@ -348,4 +348,41 @@ describe('round 1, JD: a confirmed push reconciles drafts that only waited for i
     );
     h.unmount();
   });
+
+  it('round 2, MD: a stored 202 draft whose follow-up read failed goes once the note is that commit; newer typing stays', async () => {
+    const base = {
+      v: 1 as const,
+      file: 'permanent/sample_idea.org',
+      baseRev: 'r1',
+      baseText: 'a\n',
+      updatedAt: 1,
+      notSynced: true as const,
+      committed: 'r2',
+      unverified: { rev: 'r2', sent: 'b\n' },
+    };
+    writeDraft(localStorage, { ...base, noteId: 'pushed', text: 'b\n' });
+    writeDraft(localStorage, { ...base, noteId: 'newer', text: 'c\n' });
+    const s = stub({ unpushed: 1 });
+    const api = {
+      ...s.api,
+      getNote: vi.fn(async (id: string) => ({ id, rev: 'r2', text: 'b\n' })),
+    } as unknown as NotesApi;
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const h = renderHook(
+      () => useSync({ api, live: true, activity: { kind: 'saved' }, onPushFailed: vi.fn() }),
+      { wrapper },
+    );
+    await waitFor(() => expect(h.result.current.device.notSynced).toHaveLength(2));
+    s.setOutcome({ kind: 'synced', changed: false, details: { ...DETAILS, unpushed: 0 } });
+    await act(async () => {
+      await h.result.current.syncNow();
+    });
+    await waitFor(() =>
+      expect(h.result.current.device.notSynced.map((d) => d.noteId)).toEqual(['newer']),
+    );
+    expect(h.result.current.status.kind).toBe('not-synced');
+    h.unmount();
+  });
 });

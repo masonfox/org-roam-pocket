@@ -101,6 +101,19 @@ export function useSync({
         const storage = defaultStorage();
         for (const d of deviceDrafts(storage as Storage | null)) {
           if (onlyAwaitedPush(d)) deleteDraftIf(storage, d);
+          else if (d.conflictId === undefined && d.unverified?.sent === d.text) {
+            // A 202 whose follow-up read failed (round 2, MD): owed nothing
+            // once the note is that commit with exactly the text sent.
+            const { rev, sent } = d.unverified;
+            void api
+              .getNote(d.noteId)
+              .then((note) => {
+                if (note.rev === rev && note.text === sent && deleteDraftIf(storage, d)) {
+                  setScan((n) => n + 1);
+                }
+              })
+              .catch(() => undefined);
+          }
         }
         setScan((n) => n + 1);
         onPushConfirmed?.(owed);
@@ -113,7 +126,7 @@ export function useSync({
         void queryClient.invalidateQueries({ queryKey: queryKeys.index });
       }
     },
-    [queryClient, onPushConfirmed],
+    [api, queryClient, onPushConfirmed],
   );
   useQuery({
     queryKey: syncKeys.pull,

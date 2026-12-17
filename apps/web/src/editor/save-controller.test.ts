@@ -827,6 +827,37 @@ describe('a confirmed push (round 1, JD)', () => {
     expect(readDraft(storage, NOTE.id)?.text).toBe('alpha\nbeta (pushed later)\ngamma (newer)\n');
   });
 
+  it.each([
+    ['nothing typed since: Saved, the draft goes', null],
+    ['newer typing: it stays on the newer state', 'alpha\nbeta (pushed later)\ngamma (newer)\n'],
+  ])(
+    'round 2, MD: a 202 whose follow-up read failed, then a confirmed push; %s',
+    async (_name, newer) => {
+      const storage = memoryStorage();
+      const a = editor(storage);
+      const sent = 'alpha\nbeta (pushed later)\ngamma\n';
+      a.type(sent);
+      const done = a.ctl.saveNow();
+      a.saves[0]!.answer.resolve({ kind: 'not-synced', rev: 'r2', message: 'not pushed' });
+      await tick();
+      a.gets[0]!.reject(new Error('offline'));
+      await done;
+      expect(readDraft(storage, NOTE.id)?.unverified).toEqual({ rev: 'r2', sent });
+      if (newer) a.type(newer);
+      expect(confirmPushed()).toBe(true);
+      a.gets[1]!.resolve(a.fresh('r2', sent));
+      await tick();
+      if (newer) {
+        expect(a.ctl.getState().status.kind).toBe('not-synced');
+        a.ctl.flushDraft();
+        expect(readDraft(storage, NOTE.id)).toMatchObject({ text: newer, notSynced: true });
+      } else {
+        expect(a.ctl.getState().status.kind).toBe('saved');
+        expect(readDraft(storage, NOTE.id)).toBeNull();
+      }
+    },
+  );
+
   it('a device-only failure (offline, no commit) is still owed after a confirmed push', async () => {
     const storage = memoryStorage();
     const a = editor(storage);
