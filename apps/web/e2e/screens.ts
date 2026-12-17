@@ -6,8 +6,13 @@
  *
  * `state` names the remote state a screen needs (made once, in this order, by
  * the caller): none, then a conflict, then a refused push (Not synced).
+ *
+ * Batch 11's offline screens (`offline`) are opened online at `offline.warm`
+ * first, so the service worker controls the page and the device holds its
+ * copy; then the network is switched off and the screen's hash is loaded again
+ * from the worker and the device (`load`).
  */
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { AppHarness } from './app-harness.ts';
 
 /** The device clock in every test and capture (a day with a journal file). */
@@ -33,11 +38,37 @@ export interface Screen {
   sheet?: { name: string | RegExp; opener: (page: Page) => ReturnType<Page['getByRole']> };
   /** Answer GET /api/sync with a blocked checkout (the blocked banner). */
   blocked?: boolean;
+  /** Batch 11: shown with the network off, after a first online visit at `warm`. */
+  offline?: { warm(ctx: Ctx): string };
 }
 
 const note = (title: string) => (ctx: Ctx) => `#/note/${encodeURIComponent(ctx.h.idOf(title))}`;
 const file = (path: string) => (ctx: Ctx) => `#/note/${encodeURIComponent(ctx.h.idOfFile(path))}`;
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name }).waitFor();
+
+/** Offline on Today: one topic queued. */
+async function queueOne(page: Page): Promise<void> {
+  await page.getByText(/Hard frost overnight/u).waitFor();
+  await page.getByRole('textbox', { name: 'New topic for today' }).fill('Seed order');
+  await page.getByRole('button', { name: 'Add to today' }).click();
+  await page.locator('[data-queued]').first().waitFor();
+}
+
+/** Offline on Today: two entries queued, a topic and a line under Frost. */
+async function queueTwo(page: Page): Promise<void> {
+  await page.getByText(/Hard frost overnight/u).waitFor();
+  await page
+    .getByRole('textbox', { name: 'New topic for today' })
+    .fill('Seed order\nOnions, leeks and broad beans.');
+  await page.getByRole('button', { name: 'Add to today' }).click();
+  await page.locator('[data-queued]').first().waitFor();
+  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await page
+    .getByRole('textbox', { name: 'New subtopic under Frost' })
+    .fill('Fleece checked\nStill pegged down at noon.');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByText('queued · under Frost').waitFor();
+}
 
 async function edit(page: Page, name: string): Promise<void> {
   await title(page, name);
@@ -248,6 +279,102 @@ export const SCREENS: Screen[] = [
       await page.locator('[data-banner="blocked"]').waitFor();
     },
   },
+  // Batch 11: offline (the app shell from the service worker, the data from the device).
+  {
+    slug: 'read-offline',
+    shows: 'Offline, a note read from this device: “From cache · saved on this device …”',
+    state: 'clean',
+    offline: { warm: note('Pat Sample') },
+    hash: note('Pat Sample'),
+    open: async (page) => {
+      await page.locator('[data-from-cache]').waitFor();
+    },
+  },
+  {
+    slug: 'not-yet-cached',
+    shows: 'Offline, a note added after the last sync: “This note is not available offline.”',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/note/note-added-after-sync',
+    open: async (page) => {
+      await page.getByText('This note is not available offline.').waitFor();
+    },
+  },
+  {
+    slug: 'today-queued',
+    shows: 'Today offline with two queued entries (a topic, a line under Frost) and “2 queued”',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page) => {
+      await queueTwo(page);
+      await page.locator('[data-status="queued"]:visible').first().waitFor();
+    },
+  },
+  {
+    slug: 'queue-list',
+    shows: 'The queue: each entry’s day, place, text and capture time; a Delete asking to confirm',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page) => {
+      await queueTwo(page);
+      await page.locator('[data-status="queued"]:visible').first().click();
+      await page.getByRole('heading', { name: 'Queued on this device' }).waitFor();
+      await page.getByRole('button', { name: 'Delete “Seed order”' }).click();
+      await page.getByText('Delete this text? It cannot be undone.').waitFor();
+    },
+  },
+  {
+    slug: 'more-offline',
+    shows: 'More offline with one entry queued: Queued, notes on this device, Storage',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page, ctx) => {
+      await queueOne(page);
+      // A hash change: no reload, the page stays offline on the worker's shell.
+      await page.goto(`${ctx.h.base}/#/more`);
+      await page.locator('[data-persistence]').waitFor();
+    },
+  },
+  {
+    slug: 'new-offline',
+    shows: 'New offline: the template cards disabled, “Or add a topic to today’s journal” enabled',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/new',
+    open: async (page) => {
+      await page.getByText('Creating notes needs a connection').first().waitFor();
+    },
+  },
+  {
+    slug: 'edit-offline',
+    shows: 'Edit offline: “Editing needs a connection” with Add to today’s journal instead',
+    state: 'clean',
+    offline: { warm: note('Compost basics') },
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.getByRole('radio', { name: 'Edit' }).click();
+      await page.getByRole('button', { name: "Add to today's journal instead" }).waitFor();
+    },
+  },
+  {
+    slug: 'add-instead',
+    shows: 'After “Add to today’s journal instead”: Today’s composer with the note’s link',
+    state: 'clean',
+    offline: { warm: note('Compost basics') },
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.getByRole('radio', { name: 'Edit' }).click();
+      await page.getByRole('button', { name: "Add to today's journal instead" }).click();
+      await expect(page.getByRole('textbox', { name: 'New topic for today' })).toHaveValue(
+        /^\[\[id:/u,
+      );
+    },
+  },
   {
     slug: 'conflict-section',
     shows: 'Conflict view, Changed section',
@@ -286,7 +413,69 @@ export const SCREENS: Screen[] = [
       await page.getByRole('heading', { name: 'Not synced' }).waitFor();
     },
   },
+  {
+    slug: 'flush-failed',
+    shows: 'A queued entry the remote refused on flush: listed with its reason in Not synced',
+    // The remote refuses pushes in this state (a pre-receive hook).
+    state: 'not-synced',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page) => {
+      await queueOne(page);
+      await page.context().setOffline(false);
+      await page.locator('[data-status="not-synced"]:visible').first().click();
+      await page.locator('[data-queue-failed]').waitFor();
+    },
+  },
 ];
+
+/**
+ * Loads `screen` (its hash; for an offline screen, a first online visit, then
+ * the network off and the hash loaded again).
+ */
+export async function load(page: Page, screen: Screen, ctx: Ctx): Promise<void> {
+  const base = ctx.h.base;
+  if (!screen.offline) {
+    await page.goto(`${base}/${screen.hash(ctx)}`);
+    return;
+  }
+  await page.goto(`${base}/${screen.offline.warm(ctx)}`);
+  await deviceReady(page);
+  await page.context().setOffline(true);
+  await page.goto(`${base}/${screen.hash(ctx)}`);
+  await page.reload();
+}
+
+/** The service worker controls the page and the device holds a copy of the notes. */
+async function deviceReady(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (navigator.serviceWorker.controller) return;
+    await new Promise<void>((resolve) => {
+      navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
+        once: true,
+      });
+    });
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const req = indexedDB.open('orp-offline');
+            req.onsuccess = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains('kv')) return resolve(false);
+              const get = db.transaction('kv').objectStore('kv').get('copy');
+              get.onsuccess = () => resolve(get.result !== undefined);
+              get.onerror = () => resolve(false);
+            };
+            req.onerror = () => resolve(false);
+          }),
+      ),
+    )
+    .toBe(true);
+}
 
 /** Answers GET /api/sync with a blocked checkout; everything else reaches the real API. */
 export async function routeBlocked(page: Page): Promise<void> {

@@ -178,5 +178,23 @@ focus back to the opener) already passed; the tests now hold it.
 
 ## Known debt
 
-- After batch 11 merges, its offline screens join `e2e/screens.ts` (layout, axe, 200% text) and the
-  two harnesses can be joined; see the merge note below once it lands.
+- The two e2e harnesses (`e2e/app-harness.ts`, batch 11's `e2e/harness.ts`) are still separate;
+  they could be joined (one remote, one preview server). Not needed for correctness.
+
+## Follow-up: batch 11 merged (2026-12-17)
+
+- **Merge** (`git merge origin/main`, 2abfd83, #18): the Dockerfile copies `sw-plugin.ts` and still
+  not `stories.html`; `.dockerignore` and `scripts/docker-smoke.sh` keep both sides (the `/sw.js`
+  check and the no-story-page check). The `e2e` job runs every `e2e/*.spec.ts`, so
+  `e2e/offline.spec.ts` runs in it with no change.
+- **Offline screens in 13.1 and 13.2**: `e2e/screens.ts` adds batch 11's nine states (read-offline,
+  not-yet-cached, today-queued, queue-list, more-offline, new-offline, edit-offline, add-instead,
+  flush-failed). Each is opened online first (the service worker controls the page, the device holds
+  the copy), then with the network off (`load`). They get the same layout, touch-target, axe,
+  heading and 200% text tests, and captures in `docs/screenshots/batch13/`.
+- **Found and fixed**: a note that cannot be shown (not on this device offline; the server
+  restarting) had no h1: the message is now the page's h1, same look (`EmptyState heading`). At
+  200% text on a phone, a file path in the Not synced lists pushed the page sideways: paths now
+  break anywhere, as on New.
+- `npm run screenshots` now also runs batch 11's `scripts/screenshots-offline.ts` (its README said
+  so, but the chain did not include it).

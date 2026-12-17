@@ -26,6 +26,7 @@ import {
   CLOCK,
   SCREENS,
   advance,
+  load,
   routeBlocked,
   type Ctx,
   type RemoteState,
@@ -75,7 +76,7 @@ async function show(browser: Browser, screen: Screen, view: View): Promise<Page>
   await context.addInitScript(...themeInit(view.theme ?? 'light'));
   const page = await context.newPage();
   if (screen.blocked) await routeBlocked(page);
-  await page.goto(`${h.base}/${screen.hash(ctx)}`);
+  await load(page, screen, ctx);
   if (view.big) await textAt200(page);
   await screen.open(page, ctx);
   await settle(page);

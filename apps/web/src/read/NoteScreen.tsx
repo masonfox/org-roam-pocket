@@ -429,6 +429,7 @@ export function NoteScreen({
     if (err instanceof NotCachedError && !reconnecting) {
       return (
         <EmptyState
+          heading
           message={NOT_CACHED}
           detail={NOT_CACHED_DETAIL}
           action={
@@ -445,6 +446,7 @@ export function NoteScreen({
     }
     return (
       <EmptyState
+        heading
         message={
           reconnecting
             ? NOTE_CREATED_RECONNECTING

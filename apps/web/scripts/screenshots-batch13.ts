@@ -31,6 +31,7 @@ import {
   CLOCK,
   SCREENS,
   advance,
+  load,
   routeBlocked,
   type Ctx,
   type RemoteState,
@@ -46,7 +47,16 @@ const VIEWS = [
 ] as const;
 
 /** Screens also captured at 200% text (Light, phone and desktop): dynamic type, task 13.2. */
-const TEXT_200 = new Set(['today', 'read-note', 'find-results', 'edit', 'new-title', 'more']);
+const TEXT_200 = new Set([
+  'today',
+  'read-note',
+  'find-results',
+  'edit',
+  'new-title',
+  'more',
+  'today-queued',
+  'flush-failed',
+]);
 
 const file = (slug: string, view: (typeof VIEWS)[number], theme: string, big = false) =>
   `13-${slug}-${view.slug}-${view.width}-${theme}${big ? '-text200' : ''}.png`;
@@ -88,7 +98,11 @@ function readme(): string {
     '- The remote moves on in the order of the table: a conflict ("Emacs" and this device change one',
     '  line of Raised bed layout), then Not synced (a pre-receive hook refuses pushes, one save waits).',
     '  The blocked banner is shown with the browser answering `GET /api/sync` with a blocked checkout.',
-    '- Six screens are also captured at 200% text (the root text size doubled, as a device text size',
+    "- Batch 11's offline screens (read-offline to add-instead, and flush-failed) are opened online",
+    '  first (the service worker takes the page, the device copies the notes), then with the network',
+    '  off; queued entries live in that browser context only. flush-failed goes back online while the',
+    '  remote refuses pushes.',
+    '- Eight screens are also captured at 200% text (the root text size doubled, as a device text size',
     '  setting does; files ending `-text200`), at 390 and 1280 px in Light.',
     '- Animations are finished before each capture; reduced motion is on. Each capture passes the',
     '  layout checks of the e2e suite, and on the phone every control is at least 44×44 px. All content',
@@ -131,7 +145,7 @@ async function main(): Promise<void> {
         await context.addInitScript({ content: 'globalThis.__name = (f) => f;' });
         const page = await context.newPage();
         if (screen.blocked) await routeBlocked(page);
-        await page.goto(`${h.base}/${screen.hash(ctx)}`);
+        await load(page, screen, ctx);
         if (big) await textAt200(page);
         await page.evaluate(() => document.fonts.ready);
         await screen.open(page, ctx);
