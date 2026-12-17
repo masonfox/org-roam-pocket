@@ -20,7 +20,7 @@ export function ListRow({ title, type, detail, trailing, onSelect, disabled }: L
     <RowShell onSelect={onSelect} disabled={disabled}>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
         {type && <TypeLabel type={type} />}
-        <span className="truncate font-reading text-[17px] leading-snug text-ink">{title}</span>
+        <span className="truncate font-reading fs-17 leading-snug text-ink">{title}</span>
         {detail && <span className="truncate type-ui text-muted">{detail}</span>}
       </span>
       {trailing && <span className="shrink-0 type-ui text-muted">{trailing}</span>}

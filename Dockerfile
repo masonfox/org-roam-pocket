@@ -21,7 +21,7 @@ RUN npm run build -w @org-roam-pocket/api
 
 # The PWA (batch 14 follow-up): served from /app/public by the API (apps/api/src/static.ts).
 FROM deps AS web
-COPY apps/web/index.html apps/web/stories.html apps/web/vite.config.ts apps/web/vite.shared.ts \
+COPY apps/web/index.html apps/web/vite.config.ts apps/web/vite.shared.ts \
      apps/web/sw-plugin.ts apps/web/tsconfig.json apps/web/tsconfig.node.json apps/web/
 COPY apps/web/scripts/api-proxy.ts apps/web/scripts/
 COPY apps/web/src apps/web/src

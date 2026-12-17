@@ -89,7 +89,7 @@ export function NotSyncedScreen({
                 className="flex min-h-11 flex-col justify-center border-0 border-b border-solid border-border py-1"
               >
                 <span className="type-ui text-ink">{titleOf({ file: f })}</span>
-                <span className="type-ui text-muted">{f}</span>
+                <span className="type-ui break-all text-muted">{f}</span>
               </li>
             ))}
           </ul>
@@ -110,7 +110,7 @@ export function NotSyncedScreen({
                   <span className="type-ui block text-ink">
                     {titleOf({ file: d.file, noteId: d.noteId })}
                   </span>
-                  <span className="type-ui block text-muted">{d.file}</span>
+                  <span className="type-ui block break-all text-muted">{d.file}</span>
                 </span>
                 <Button variant="quiet" onClick={() => onOpenNote(d.noteId)}>
                   Open

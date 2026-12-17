@@ -63,7 +63,7 @@ export function ActionButton({ action, onAction, tooltip = false }: ActionButton
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
       onClick={() => onAction(action.id)}
-      className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-2 font-code text-[15px] text-ink hover:bg-sunken"
+      className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-2 font-code fs-15 text-ink hover:bg-sunken"
     >
       {action.id === 'link' ? <Icon name="link" size={22} /> : action.label}
     </button>

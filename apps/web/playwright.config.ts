@@ -1,8 +1,10 @@
 /**
- * Batch 11: the offline Playwright tests (`npm run e2e`): the built app with
- * its service worker, in Chromium, with the network switched off. Each spec
- * starts its own harness (e2e/harness.ts). One worker: the tests share no
- * state, but each starts an API, a git remote and a preview server.
+ * The Playwright suite (`npm run e2e`, CI job `e2e`): the built app in
+ * Chromium against the real API over a temporary local bare remote. Batch 13
+ * adds the accessibility, layout and keyboard tests and the smoke path
+ * (e2e/a11y.spec.ts, e2e/smoke.spec.ts); batch 11 adds the offline tests. One
+ * worker: the tests share no state, but each file starts an API, a git remote
+ * and a preview server.
  */
 import { defineConfig, devices } from '@playwright/test';
 
@@ -11,6 +13,7 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   workers: 1,
   fullyParallel: false,
+  forbidOnly: !!process.env.CI,
   reporter: [['list']],
   timeout: 180_000,
   // Real git behind every write (a commit and a push): a generous ceiling, never a wait.

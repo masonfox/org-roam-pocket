@@ -331,7 +331,7 @@ describe('conflict view (task 10.2)', () => {
     expect(hunk.textContent).not.toContain('Title');
     await user.click(screen.getByRole('radio', { name: 'Whole file' }));
     expect(container.querySelector('[data-hunk]')).toBeNull();
-    const sides = screen.getAllByRole('heading', { level: 3 });
+    const sides = screen.getAllByRole('heading', { level: 2 });
     expect(sides.map((h) => h.textContent)).toEqual([
       'Your edit · Browser',
       'Emacs · desktop · pushed 9:41',

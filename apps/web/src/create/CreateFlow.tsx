@@ -183,7 +183,7 @@ export function TitleStep({
             setTitle(e.target.value);
             if (state.kind === 'exists' || state.kind === 'error') reset();
           }}
-          className="min-h-11 w-full rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] text-ink"
+          className="min-h-11 w-full rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 text-ink"
         />
         {problem && (
           <p id={hintId} className="type-ui m-0 text-muted">
@@ -196,7 +196,7 @@ export function TitleStep({
           <span className="type-label text-muted uppercase">Parent MOC (optional)</span>
           {parent ? (
             <div className="flex flex-wrap items-center gap-2">
-              <span data-parent-chosen className="font-reading text-[17px] text-ink">
+              <span data-parent-chosen className="font-reading fs-17 text-ink">
                 {parent.title}
               </span>
               <Button variant="quiet" onClick={() => setChoosing(true)} disabled={pending}>
@@ -232,15 +232,15 @@ export function TitleStep({
         </div>
       )}
       <section aria-label="Preview" className="flex flex-col gap-1.5">
-        <h3 className="type-label m-0 text-muted uppercase">Preview</h3>
+        <h2 className="type-label m-0 text-muted uppercase">Preview</h2>
         {preview ? (
           <>
-            <p data-preview-path className="m-0 font-code text-[14px] text-muted">
+            <p data-preview-path className="m-0 font-code fs-14 break-all text-muted">
               {preview.path}
             </p>
             <pre
               data-preview-text
-              className="m-0 overflow-x-auto rounded-md border border-solid border-border bg-sunken p-3 font-code text-[14px] leading-6 whitespace-pre text-org-meta"
+              className="m-0 overflow-x-auto rounded-md border border-solid border-border bg-sunken p-3 font-code fs-14 leading-[1.7] whitespace-pre text-org-meta"
             >
               {preview.text}
             </pre>

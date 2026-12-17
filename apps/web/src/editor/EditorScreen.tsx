@@ -458,7 +458,7 @@ export default function EditorScreen({
       ref={screenRef}
       data-note={note.type}
       data-editor-screen
-      className="lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-12"
+      className="rail:grid rail:grid-cols-[minmax(0,1fr)_19rem] rail:items-start rail:gap-12"
     >
       <article className="min-w-0">
         <HeaderSlot render={header} exit={exit} />
@@ -577,7 +577,7 @@ export default function EditorScreen({
       </article>
       <aside
         aria-label="About this note"
-        className="hidden lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto"
+        className="mt-10 hidden lg:block rail:sticky rail:top-24 rail:mt-0 rail:max-h-[calc(100dvh-8rem)] rail:overflow-y-auto"
       >
         {outline.length > 0 && <Outline headings={outline} onJump={jump} />}
         {backlinks}

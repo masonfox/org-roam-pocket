@@ -37,7 +37,7 @@ export function TabBar({ route, onNavigate }: TabBarProps) {
                 }`}
               >
                 <Icon name={item.icon} size={24} />
-                <span className="text-[11px] font-medium">{item.label}</span>
+                <span className="fs-11 font-medium">{item.label}</span>
               </a>
             </li>
           );

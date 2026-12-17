@@ -63,8 +63,8 @@ export function DayNav({
     }
   };
   return (
-    <nav aria-label="Day" className="mb-6 flex flex-nowrap items-center gap-1">
-      <div className="flex min-w-0 rounded-md bg-sunken p-1" data-day-stepper>
+    <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-1">
+      <div className="flex min-w-0 flex-wrap rounded-md bg-sunken p-1" data-day-stepper>
         <button
           type="button"
           className={`${SEGMENT} text-muted hover:text-ink`}

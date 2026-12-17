@@ -1,7 +1,7 @@
 name: ci
 
 # Required status checks on main (ci-pipeline spec): lint, typecheck, unit,
-# conformance, contrast, hygiene, docker-build. Job ids are the check names.
+# conformance, contrast, hygiene, docker-build, e2e. Job ids are the check names.
 # web-shell is an extra, non-required job (batch 3).
 on:
   push:
@@ -162,6 +162,25 @@ jobs:
       # the deploy key secret. Plain Node (the runner's), no npm install.
       - name: 'Compose file: no published port, tunnel network (docker compose config)'
         run: node scripts/compose-check.mjs deploy/compose.yaml
+
+  # Batch 13 (task 13.3): the Playwright suite (apps/web/e2e) against the built
+  # app and the real API over a temporary local git remote: axe on every screen,
+  # layout at 390/820/1280 px and at 200% text, reduced motion, the keyboard
+  # walkthrough, the smoke path, and batch 11's offline tests. Every wait is on
+  # something the page shows; no fixed sleeps.
+  e2e:
+    name: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
 
   # Not a required check. Builds the PWA and runs the screenshot harness against
   # the built app: it fails when the first paint lacks the saved theme (no-flash

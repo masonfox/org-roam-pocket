@@ -54,6 +54,15 @@ if [ -n "$found" ]; then
 fi
 echo "image listing: no .org files outside fixtures, no .db files"
 
+# The PWA ships the app page only (batch 13): no component story page or its chunk.
+stories="$(docker run --rm --entrypoint sh "$image" -c "ls /app/public /app/public/assets" | grep -i 'stor' || true)"
+if [ -n "$stories" ]; then
+  echo "smoke: FAIL the image ships the component story page:" >&2
+  echo "$stories" | sed 's/^/  /' >&2
+  exit 1
+fi
+echo "image listing: no component story page in /app/public"
+
 # No keys or env files (task 14.2, spec "Image contains no notes"): no file named like
 # key material or an env file anywhere, no private key armor in the app, home, ssh or
 # secret directories (system libraries like libcrypto carry the armor as strings, so

@@ -468,7 +468,7 @@ function PickerBody({
                     >
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <TypeLabel type={row.node.type} />
-                        <span className="truncate font-reading text-[17px] leading-snug text-ink">
+                        <span className="truncate font-reading fs-17 leading-snug text-ink">
                           {row.node.title || 'Untitled'}
                         </span>
                         {detail && <span className="truncate type-ui text-muted">{detail}</span>}
