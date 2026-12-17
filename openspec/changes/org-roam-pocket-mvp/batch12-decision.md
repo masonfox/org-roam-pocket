@@ -178,6 +178,20 @@ Findings in `.multi-review/r1/`; one commit per item, each with a regression tes
 - Known debt: the new note's `#+parent` description and the MOC entry use the titles the index
   had (an Emacs retitle in the race keeps the old title in the link text; IDs are checked).
 
+## Review round 2 fix (2026-12-17, final)
+
+- **LA** (correctness-1, security-1): the indexer exposes `fileTagLines`, the line numbers of
+  every `#+filetags` line it reads (below the first heading too). `isMocText` and
+  `setMocLevelTag` use them, so MOC detection agrees with the server's MOC list and a relinked
+  MOC keeps no stale `top` or `nest` from a `#+filetags` line under a heading. Other bytes and
+  line endings are kept. Tests: `a #+filetags line below the first heading is read and edited
+  too, CRLF kept (round 2, LA)` and `root entry: a MOC whose moc tag sits below the first
+  heading goes under Maps of Content (round 2, LA)`; both fail on `e7428fc`.
+- Known debt (correctness-2, not fixed): a root-level file name with a leading space (for
+  example ` Child.org`) loses its path trailer, because trailer values are trimmed, so Undo of
+  that link answers not-a-link. Undo refuses and nothing is written, so no bytes are at risk;
+  exotic paths are out of scope by the threat model.
+
 ## Decision log
 
 - 2026-12-16: implemented from the brief; byte rules not in the spec chosen conservatively
