@@ -721,4 +721,49 @@ describe('POST /api/journal: write safety (review round 1)', () => {
     expect(await blobAt(head, 'journal/2026-12-09.org')).toBeNull();
     expect(await blobAt(head, 'archive-2026-12-09.org')).toBe(`${text}* After the move\n`);
   });
+
+  /** A day at `path` elsewhere, with `drawer` as its file-level drawer. */
+  async function dayElsewhere(path: string, drawer: string): Promise<string> {
+    const text = `${drawer}#+title: Elsewhere\n\n* Kept\n`;
+    await r.emacs.commit(path, text);
+    return text;
+  }
+
+  /** A topic for `day` goes into `path`, and no `journal/<day>.org` is created. */
+  async function writtenThere(day: string, path: string, text: string): Promise<void> {
+    const res = await post({ date: day, topic: { heading: 'Found' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ path, created: false, id: day });
+    const head = await remoteHead(r);
+    expect(await filesOf(head)).toEqual([path]);
+    expect(await blobAt(head, `journal/${day}.org`)).toBeNull();
+    expect(await blobAt(head, path)).toBe(`${text}* Found\n`);
+  }
+
+  it('a day elsewhere whose drawer gives the date by :ID+: is found, never a second file (round 2, GF)', async () => {
+    const text = await dayElsewhere('archive/plus.org', ':PROPERTIES:\n:ID+: 2026-12-11\n:END:\n');
+    await start();
+    // The indexer reads the same ID.
+    expect(index.node('2026-12-11')).toMatchObject({ file: 'archive/plus.org' });
+    await writtenThere('2026-12-11', 'archive/plus.org', text);
+  });
+
+  it('… also after it moved since the index was built (round 2, GF)', async () => {
+    await start();
+    const text = await dayElsewhere(
+      'archive/plus-late.org',
+      ':PROPERTIES:\n:ID+: 2026-12-10\n:END:\n',
+    );
+    await writtenThere('2026-12-10', 'archive/plus-late.org', text);
+  });
+
+  it('a day Git treats as binary (-diff in .gitattributes) is found, never a second file (round 2, GF)', async () => {
+    await r.emacs.commit('.gitattributes', 'archive/*.org -diff\n');
+    const text = await dayElsewhere(
+      'archive/day.org',
+      ':PROPERTIES:\n:ID:       2026-12-08\n:END:\n',
+    );
+    await start();
+    await writtenThere('2026-12-08', 'archive/day.org', text);
+  });
 });

@@ -34,6 +34,8 @@ import {
   appendTopic,
   appendUnderTopic,
   fileIdOf,
+  isIndexableDirName,
+  isIndexableFileName,
   journalPath,
   newJournalText,
   relocateTopic,
@@ -43,6 +45,9 @@ import {
 import { runGit, type GitResult } from './exec';
 import { commitMessage, type CommitTrailers } from './message';
 import { SerialQueue } from './queue';
+
+/** Lossy decoding, as the indexer reads committed files (readNotesAt). */
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
 export type FailureCause =
   'rejected' | 'authentication' | 'network' | 'repository unavailable' | 'read-only' | 'unknown';
@@ -749,30 +754,24 @@ export class NotesRepo {
 
   /**
    * The files of HEAD (other than `except`) whose file-level ID is `id`, in
-   * path order: one `git grep` over HEAD for the `:ID:` line (no pathspec:
-   * every git run takes pathspecs literally), each `.org` candidate then
-   * checked by parsing.
+   * path order. Every tracked file the indexer would read (filesAt, no
+   * filters, no binary heuristics: `-diff` or `binary` attributes change
+   * nothing) is parsed by the indexer's rule (fileIdOf: `:ID:` and `:ID+:`),
+   * on its text before the first heading line, where a file-level drawer
+   * must sit (review round 2, GF).
    */
   private async filesWithIdAtHead(id: string, except: string): Promise<string[]> {
-    const r = await this.git([
-      'grep',
-      '-l',
-      '-z',
-      '-i',
-      '-I',
-      '-E',
-      `^[[:blank:]]*:ID:[[:blank:]]+${id}[[:space:]]*$`,
-      'HEAD',
-    ]);
-    // 1: no match.
-    if (r.code === 1) return [];
-    if (r.code !== 0) throw new GitError('grep', r);
+    const indexable = (paths: string[]) =>
+      paths.filter((p) => {
+        if (p === except) return false;
+        const parts = p.split('/');
+        return isIndexableFileName(parts.pop() ?? '') && parts.every(isIndexableDirName);
+      });
     const found: string[] = [];
-    for (const name of r.stdout.split('\0').filter(Boolean)) {
-      const path = name.replace(/^HEAD:/, '');
-      if (path === except || !path.endsWith('.org')) continue;
-      const text = await this.readAt('HEAD', path);
-      if (text !== null && fileIdOf(text) === id) found.push(path);
+    for (const f of await this.filesAt('HEAD', indexable)) {
+      const text = UTF8.decode(f.bytes);
+      const heading = /(?:^|\n)\*+ /.exec(text);
+      if (fileIdOf(heading ? text.slice(0, heading.index) : text) === id) found.push(f.path);
     }
     return found.sort();
   }
