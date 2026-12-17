@@ -958,6 +958,45 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
   });
 
+  it('two * Plot parents reordered (same counts, same ancestry): never the other Tasks, the fallback topic (review round 2, QB)', async () => {
+    await start();
+    const old = (await blobAt(await remoteHead(r), DAY)) as string;
+    const head = old.slice(0, old.indexOf('* Sample topic'));
+    const north = '* Plot\nnorth\n** Tasks\n';
+    const south = '* Plot\nsouth\n** Tasks\n';
+    await r.emacs.commit(DAY, `${head}${north}${south}`);
+    const base = await remoteHead(r);
+    await repo.sync({ push: false });
+    // Emacs swaps the Plot subtrees: the first Tasks is now south's.
+    const theirs = `${head}${south}${north}`;
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 1, line: '** Tasks', baseRev: base, text: 'Queued', fallback: 'Tasks' },
+      queueId: ID,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+  });
+
+  it('the first of two * Tasks deleted and a new one appended: never the survivor, the fallback topic (review round 2, QB)', async () => {
+    await start();
+    const old = (await blobAt(await remoteHead(r), DAY)) as string;
+    const head = old.slice(0, old.indexOf('* Sample topic'));
+    await r.emacs.commit(DAY, `${head}* Tasks\n* Garden\n* Tasks\n* Shed\n`);
+    const base = await remoteHead(r);
+    await repo.sync({ push: false });
+    const theirs = `${head}* Garden\n* Tasks\n* Shed\n* Tasks\n`;
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Tasks', baseRev: base, text: 'Queued', fallback: 'Tasks' },
+      queueId: ID,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+  });
+
   it('the whole day was deleted meanwhile: the fallback topic creates the day', async () => {
     await start();
     const base = await remoteHead(r);

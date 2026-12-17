@@ -202,14 +202,52 @@ describe('spec: Add under an existing topic (a subtopic: Mason, 2026-12-16)', ()
     expect(findTopic(TWO_TOPICS, { ordinal: 1, line: '* Second topic' })?.level).toBe(1);
   });
 
-  it('relocating a topic in a newer text: the same occurrence of the same line', () => {
-    const base = '* G\na\n* G\nb\n';
-    const current = '* New\n* G\na\n* G\nb\n';
-    expect(relocateTopic(base, current, { ordinal: 1, line: '* G' })).toEqual({
+  it('relocating a topic in a newer text: the one heading with the same path', () => {
+    const base = '* G\na\n* H\nb\n';
+    const current = '* New\n* G\na\n* H\nb\n';
+    expect(relocateTopic(base, current, { ordinal: 1, line: '* H' })).toEqual({
       ordinal: 2,
-      line: '* G',
+      line: '* H',
     });
-    expect(relocateTopic(base, '* G\na\n', { ordinal: 1, line: '* G' })).toBeNull();
+    expect(relocateTopic(base, '* G\na\n', { ordinal: 1, line: '* H' })).toBeNull();
+    // A unique path stays found when the same line is added elsewhere.
+    expect(
+      relocateTopic('* Garden\n** Tasks\n', '* Shed\n** Tasks\n* Garden\n** Tasks\n', {
+        ordinal: 1,
+        line: '** Tasks',
+      }),
+    ).toEqual({ ordinal: 3, line: '** Tasks' });
+  });
+
+  it('a heading path that repeats is never told apart by its order (review round 2, QB)', () => {
+    // Repeated in base: even an unchanged-looking shift is not trusted.
+    expect(
+      relocateTopic('* G\na\n* G\nb\n', '* New\n* G\na\n* G\nb\n', { ordinal: 1, line: '* G' }),
+    ).toBeNull();
+    // Two Plot parents reordered: counts and ancestry match, the place does not.
+    const north = '* Plot\nnorth\n** Tasks\n';
+    const south = '* Plot\nsouth\n** Tasks\n';
+    expect(
+      relocateTopic(`${north}${south}`, `${south}${north}`, { ordinal: 1, line: '** Tasks' }),
+    ).toBeNull();
+    // The first Tasks deleted, a new one appended.
+    expect(
+      relocateTopic(
+        '* Tasks\n* Garden\n* Tasks\n* Shed\n',
+        '* Garden\n* Tasks\n* Shed\n* Tasks\n',
+        {
+          ordinal: 0,
+          line: '* Tasks',
+        },
+      ),
+    ).toBeNull();
+    // Unique in base, repeated now: not told either.
+    expect(
+      relocateTopic('* Tasks\n* Garden\n', '* Tasks\n* Garden\n* Tasks\n', {
+        ordinal: 0,
+        line: '* Tasks',
+      }),
+    ).toBeNull();
   });
 
   it('never a guess between identical headings (review round 1, PF)', () => {

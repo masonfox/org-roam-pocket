@@ -447,12 +447,13 @@ function ancestry(heads: readonly TopicSite[], i: number): string[] {
 }
 
 /**
- * Where `target` (read in `base`) is in `current`: the heading with the same
- * line that is the same occurrence of that line (the second `* Garden` stays
- * the second), or null when it cannot be told for certain (review round 1,
- * PF): `current` has another number of headings with that line (one was
- * added or deleted: which is which is a guess), or the occurrence sits under
- * other headings than it did.
+ * Where `target` (read in `base`) is in `current`: the one heading whose
+ * path (its line and the lines of the headings it sits under) is the
+ * target's, or null when it cannot be told for certain. Heading paths that
+ * repeat, in `base` or in `current`, are never told apart by their order
+ * (review round 2, QB): two `* Plot` subtrees reordered, or one `* Tasks`
+ * deleted and another added, keep every count and every ancestry, and the
+ * nth match is then a guess. The caller falls back (a new topic).
  */
 export function relocateTopic(
   base: string,
@@ -462,16 +463,15 @@ export function relocateTopic(
   const before = journalHeadings(base);
   const site = before[target.ordinal];
   if (!site || site.line !== target.line) return null;
+  const path = (heads: readonly TopicSite[], h: TopicSite) =>
+    [...ancestry(heads, h.ordinal), h.line].join('\n');
+  const want = path(before, site);
+  if (before.filter((h) => h.line === site.line && path(before, h) === want).length !== 1) {
+    return null;
+  }
   const now = journalHeadings(current);
-  const same = (h: TopicSite) => h.line === target.line;
-  if (before.filter(same).length !== now.filter(same).length) return null;
-  const nth = before.slice(0, target.ordinal).filter(same).length;
-  const found = now.filter(same)[nth];
-  if (!found) return null;
-  const was = ancestry(before, site.ordinal).join('\n');
-  return ancestry(now, found.ordinal).join('\n') === was
-    ? { ordinal: found.ordinal, line: found.line }
-    : null;
+  const found = now.filter((h) => h.line === site.line && path(now, h) === want);
+  return found.length === 1 ? { ordinal: (found[0] as TopicSite).ordinal, line: site.line } : null;
 }
 
 /**
