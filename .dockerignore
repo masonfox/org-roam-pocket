@@ -8,7 +8,6 @@
 !apps/api/src/**
 !apps/web/package.json
 !apps/web/index.html
-!apps/web/stories.html
 !apps/web/vite.config.ts
 !apps/web/vite.shared.ts
 !apps/web/sw-plugin.ts

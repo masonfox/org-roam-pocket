@@ -82,21 +82,21 @@ export function NoteHeader({
                 <a
                   href={noteHref(parent.id)}
                   data-parent
-                  className="inline-flex min-h-11 items-center font-reading text-[15px] tracking-normal text-org-link normal-case underline decoration-1 underline-offset-2"
+                  className="inline-flex min-h-11 items-center font-reading fs-15 tracking-normal text-org-link normal-case underline decoration-1 underline-offset-2"
                 >
                   {parent.title}
                 </a>
               ) : parent.resolved ? (
                 <span
                   data-parent="unresolved"
-                  className="font-reading text-[15px] tracking-normal text-org-link normal-case"
+                  className="font-reading fs-15 tracking-normal text-org-link normal-case"
                 >
                   {parent.title}
                 </span>
               ) : (
                 <span
                   data-parent="missing"
-                  className="font-reading text-[15px] tracking-normal normal-case underline decoration-dashed"
+                  className="font-reading fs-15 tracking-normal normal-case underline decoration-dashed"
                 >
                   {parent.title}
                 </span>

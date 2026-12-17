@@ -97,7 +97,7 @@ describe('AccessoryBar', () => {
       expect(fireEvent.pointerDown(b)).toBe(false);
       expect(fireEvent.mouseDown(b)).toBe(false);
     }
-    await userEvent.click(screen.getByRole('button', { name: 'Heading level up' }));
+    await userEvent.click(screen.getByRole('button', { name: 'H+, heading level up' }));
     expect(document.activeElement).toBe(editor);
     expect(onAction).toHaveBeenCalledWith('headingUp');
   });

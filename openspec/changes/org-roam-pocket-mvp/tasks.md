@@ -96,9 +96,11 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 13. Batch 13: wide layouts and polish
 
-- [ ] 13.1 Verify every MVP screen at 390, 820 and 1280px; fix gaps. Verify: screenshot set attached to the PR.
-- [ ] 13.2 Accessibility pass (focus ring, labels, dynamic type to 200%, reduced motion). Verify: axe checks in e2e and a manual keyboard walkthrough.
-- [ ] 13.3 Add the `e2e` job and make it required. Verify: job green on the PR; check list updated.
+- [x] 13.1 Verify every MVP screen at 390, 820 and 1280px; fix gaps. Verify: screenshot set attached to the PR (`docs/screenshots/batch13/`; layout audit in `apps/web/e2e/a11y.spec.ts`).
+- [x] 13.2 Accessibility pass (focus ring, labels, dynamic type to 200%, reduced motion). Verify: axe checks in e2e and a manual keyboard walkthrough (scripted in `apps/web/e2e/a11y.spec.ts`).
+  - [ ] 13.2 human check: Mason's VoiceOver and keyboard walk, and Larger Text on the iPhone (review doc 4i).
+- [x] 13.3 Add the `e2e` job and make it required. Verify: job green on the PR; check list updated (spec and README name eight checks).
+  - [ ] 13.3 human step: Mason adds `e2e` to the required checks of the "main protection" ruleset.
 
 ## 14. Batch 14: deployment
 

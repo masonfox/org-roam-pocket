@@ -240,7 +240,7 @@ function Heading({ b, end }: { b: HeadingBlock; end?: ReactNode }) {
     <div className="org-heading-row" data-heading-row>
       {heading}
       {'\u2060'}
-      <span className="org-heading-tools" data-heading-tools>
+      <span className="org-heading-tools" data-heading-tools data-overlap-ok>
         {end}
       </span>
     </div>

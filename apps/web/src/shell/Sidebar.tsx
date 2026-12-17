@@ -23,7 +23,7 @@ interface SidebarProps {
 export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: SidebarProps) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-68 shrink-0 flex-col border-0 border-r border-solid border-border bg-raised pt-safe pl-safe lg:flex">
-      <div className="px-5 pt-6 pb-4 font-reading text-[19px] font-semibold text-ink">
+      <div className="px-5 pt-6 pb-4 font-reading fs-19 font-semibold text-ink">
         org-roam-pocket
       </div>
       <nav aria-label="Primary" className="px-3">
@@ -67,12 +67,12 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
                   href={note.href}
                   className="flex min-h-11 flex-col justify-center rounded-md px-3 py-1.5 no-underline hover:bg-sunken"
                 >
-                  <span className="truncate font-reading text-[15px] text-ink">{note.title}</span>
+                  <span className="truncate font-reading fs-15 text-ink">{note.title}</span>
                   <TypeLabel type={note.type} />
                 </a>
               ) : (
                 <div className="flex min-h-11 flex-col justify-center rounded-md px-3 py-1.5">
-                  <span className="truncate font-reading text-[15px] text-ink">{note.title}</span>
+                  <span className="truncate font-reading fs-15 text-ink">{note.title}</span>
                   <TypeLabel type={note.type} />
                 </div>
               )}

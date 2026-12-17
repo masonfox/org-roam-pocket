@@ -23,8 +23,11 @@ Running against a real notes repository: see [Deployment](#deployment).
 
 ## Web app
 
-- `npm run dev -w @org-roam-pocket/web`: bare Vite dev server (no API), for component work; `/stories.html` is the component story page.
+Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`. `web-shell` runs too but is not required.
+
+- `npm run dev -w @org-roam-pocket/web`: bare Vite dev server (no API), for component work; `/stories.html` is the component story page (dev only: the production build and the image ship the app page alone).
 - `npm run build -w @org-roam-pocket/web`: production build into `apps/web/dist/`.
+- `npm run e2e`: builds the app and runs the Playwright suite in `apps/web/e2e/` against the real API over a temporary git remote: axe checks, layout at 390, 820 and 1280 px, 200% text, reduced motion, the keyboard walkthrough and the smoke path (run `npx playwright install chromium` once).
 - `npm run screenshots`: builds the app and regenerates [`docs/screenshots/batch3/`](docs/screenshots/batch3/), [`batch4/`](docs/screenshots/batch4/) and [`batch5/`](docs/screenshots/batch5/) with Playwright (run `npx playwright install chromium` once; harness details in [docs/run-read-view.md](docs/run-read-view.md)). It also checks the no-flash first paint and 44px touch targets.
 - Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css); `npm run lint` rejects color literals anywhere else (`local/no-color-literals`).
 

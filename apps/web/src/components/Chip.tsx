@@ -45,7 +45,7 @@ export function Chip({ children, selected = false, onToggle, count }: ChipProps)
 /** A tag chip in org syntax colours (`:tag:` on notes). */
 export function TagChip({ tag }: { tag: string }) {
   return (
-    <span className="inline-flex items-center rounded-sm bg-sunken px-1.5 py-0.5 font-code text-[13px] text-org-tag">
+    <span className="inline-flex items-center rounded-sm bg-sunken px-1.5 py-0.5 font-code fs-13 text-org-tag">
       :{tag}:
     </span>
   );

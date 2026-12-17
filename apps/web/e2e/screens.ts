@@ -1,0 +1,513 @@
+/**
+ * Every MVP screen (task 13.1), as the batch 13 accessibility tests and the
+ * batch 13 screenshots reach it: a URL hash on the built app and the steps
+ * that put the page in the state shown. Each `open` ends waiting for
+ * something the page shows, never for time.
+ *
+ * `state` names the remote state a screen needs (made once, in this order, by
+ * the caller): none, then a conflict, then a refused push (Not synced).
+ *
+ * Batch 11's offline screens (`offline`) are opened online at `offline.warm`
+ * first, so the service worker controls the page and the device holds its
+ * copy; then the network is switched off and the screen's hash is loaded again
+ * from the worker and the device (`load`).
+ */
+import { expect, type Page } from '@playwright/test';
+import type { AppHarness } from './app-harness.ts';
+
+/** The device clock in every test and capture (a day with a journal file). */
+export const CLOCK = new Date(2026, 11, 14, 9, 30);
+
+export type RemoteState = 'clean' | 'conflict' | 'not-synced';
+
+export interface Ctx {
+  h: AppHarness;
+  /** The conflict made on the remote (state "conflict" only). */
+  conflictId: string;
+}
+
+export interface Screen {
+  slug: string;
+  /** What the screen shows, for the screenshot README. */
+  shows: string;
+  state: RemoteState;
+  hash(ctx: Ctx): string;
+  /** Put the loaded page in this state. */
+  open(page: Page, ctx: Ctx): Promise<void>;
+  /** A modal sheet is open: Escape closes it and focus returns to its opener. */
+  sheet?: { name: string | RegExp; opener: (page: Page) => ReturnType<Page['getByRole']> };
+  /** Answer GET /api/sync with a blocked checkout (the blocked banner). */
+  blocked?: boolean;
+  /** Batch 11: shown with the network off, after a first online visit at `warm`. */
+  offline?: { warm(ctx: Ctx): string };
+}
+
+const note = (title: string) => (ctx: Ctx) => `#/note/${encodeURIComponent(ctx.h.idOf(title))}`;
+const file = (path: string) => (ctx: Ctx) => `#/note/${encodeURIComponent(ctx.h.idOfFile(path))}`;
+const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name }).waitFor();
+
+/** Offline on Today: one topic queued. */
+async function queueOne(page: Page): Promise<void> {
+  await page.getByText(/Hard frost overnight/u).waitFor();
+  await page.getByRole('textbox', { name: 'New topic for today' }).fill('Seed order');
+  await page.getByRole('button', { name: 'Add to today' }).click();
+  await page.locator('[data-queued]').first().waitFor();
+}
+
+/** Offline on Today: two entries queued, a topic and a line under Frost. */
+async function queueTwo(page: Page): Promise<void> {
+  await page.getByText(/Hard frost overnight/u).waitFor();
+  await page
+    .getByRole('textbox', { name: 'New topic for today' })
+    .fill('Seed order\nOnions, leeks and broad beans.');
+  await page.getByRole('button', { name: 'Add to today' }).click();
+  await page.locator('[data-queued]').first().waitFor();
+  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await page
+    .getByRole('textbox', { name: 'New subtopic under Frost' })
+    .fill('Fleece checked\nStill pegged down at noon.');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByText('queued · under Frost').waitFor();
+}
+
+async function edit(page: Page, name: string): Promise<void> {
+  await title(page, name);
+  await page.getByText('Edit', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Note text' }).waitFor();
+}
+
+/** Opens the link picker at the end of the note text (the bar button, or Ctrl+K). */
+async function picker(page: Page): Promise<void> {
+  const editor = page.getByRole('textbox', { name: 'Note text' });
+  await editor.locator('.cm-line').last().click();
+  await page.keyboard.press('Control+End');
+  const bar = page.locator('[data-accessory-bar]').getByRole('button', { name: 'Insert link' });
+  if (await bar.isVisible()) await bar.click();
+  else await page.keyboard.press('Control+k');
+  await page.getByRole('dialog', { name: 'Insert link' }).getByRole('combobox').waitFor();
+}
+
+export const SCREENS: Screen[] = [
+  {
+    slug: 'today',
+    shows: 'Today: the day stepper, the day’s topics and the Add to today composer',
+    state: 'clean',
+    hash: () => '#/today',
+    open: async (page) => {
+      await page.getByRole('textbox', { name: /^New topic for /u }).waitFor();
+    },
+  },
+  {
+    slug: 'today-section-edit',
+    shows: 'Today, a past day with one topic open in its section editor',
+    state: 'clean',
+    hash: () => '#/today/2026-12-10',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Edit “Garden”' }).click();
+      await page.getByRole('textbox', { name: 'Edit “Garden”' }).waitFor();
+    },
+  },
+  {
+    slug: 'read-note',
+    shows: 'Read, a permanent note with headings, links, tags and Linked from',
+    state: 'clean',
+    hash: note('Compost basics'),
+    open: (page) => title(page, 'Compost basics'),
+  },
+  {
+    slug: 'read-journal',
+    shows: 'Read, a journal day',
+    state: 'clean',
+    hash: file('journal/2026-12-12.org'),
+    open: async (page) => {
+      await page.getByRole('heading', { level: 1 }).waitFor();
+    },
+  },
+  {
+    slug: 'read-person',
+    shows: 'Read, a person note',
+    state: 'clean',
+    hash: note('Pat Sample'),
+    open: (page) => title(page, 'Pat Sample'),
+  },
+  {
+    slug: 'read-moc',
+    shows: 'Read, a MOC with its entries and Add a note to this map',
+    state: 'clean',
+    hash: note('Herb Garden (MOC)'),
+    open: (page) => title(page, 'Herb Garden (MOC)'),
+  },
+  {
+    slug: 'read-literature',
+    shows: 'Read, a literature (book) note with its source',
+    state: 'clean',
+    hash: file('literature/garden_book.org'),
+    open: async (page) => {
+      await page.getByRole('heading', { level: 1 }).waitFor();
+    },
+  },
+  {
+    slug: 'missing-link',
+    shows: 'Read, a link to a note that does not exist yet: the sheet offering to create it',
+    state: 'clean',
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.getByRole('button', { name: /^Worm Bin/u }).click();
+      await page.getByRole('dialog', { name: "“Worm Bin” doesn't exist yet" }).waitFor();
+    },
+    sheet: {
+      name: "“Worm Bin” doesn't exist yet",
+      opener: (page) => page.getByRole('button', { name: /^Worm Bin/u }),
+    },
+  },
+  {
+    slug: 'find',
+    shows: 'Find with no query: Recent',
+    state: 'clean',
+    hash: () => '#/find',
+    open: async (page) => {
+      await page.locator('#main').getByRole('heading', { name: 'Recent' }).waitFor();
+    },
+  },
+  {
+    slug: 'find-results',
+    shows: 'Find, titles matching “com”',
+    state: 'clean',
+    hash: () => '#/find',
+    open: async (page) => {
+      await page.getByRole('searchbox').fill('com');
+      await page
+        .getByRole('button', { name: /Compost basics/u })
+        .first()
+        .waitFor();
+    },
+  },
+  {
+    slug: 'find-full-text',
+    shows: 'Find, full text for “beds”, with snippets',
+    state: 'clean',
+    hash: () => '#/find',
+    open: async (page) => {
+      await page.getByText('Full text', { exact: true }).click();
+      await page.getByRole('searchbox').fill('beds');
+      await page.locator('#main mark').first().waitFor();
+    },
+  },
+  {
+    slug: 'edit',
+    shows: 'Edit, the editor on a note',
+    state: 'clean',
+    hash: note('Compost basics'),
+    open: (page) => edit(page, 'Compost basics'),
+  },
+  {
+    slug: 'link-picker',
+    shows: 'Edit, the link picker open',
+    state: 'clean',
+    hash: note('Seed saving'),
+    open: async (page) => {
+      await edit(page, 'Seed saving');
+      await picker(page);
+    },
+  },
+  {
+    slug: 'create-sheet',
+    shows: 'Edit, the create sheet opened from the link picker (template choice)',
+    state: 'clean',
+    hash: note('Seed saving'),
+    open: async (page) => {
+      await edit(page, 'Seed saving');
+      await picker(page);
+      const dialog = page.getByRole('dialog', { name: 'Insert link' });
+      await dialog.getByRole('combobox').fill('Sample sprouts');
+      await dialog.getByRole('button', { name: 'Create note “Sample sprouts”' }).click();
+      await page.getByRole('dialog', { name: 'New note' }).waitFor();
+    },
+  },
+  {
+    slug: 'moc-picker',
+    shows: 'Read, Link to MOC: the MOC picker',
+    state: 'clean',
+    hash: note('Basil cuttings'),
+    open: async (page) => {
+      await title(page, 'Basil cuttings');
+      await page.getByRole('button', { name: 'Link to MOC' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
+      await dialog.locator('[role="listbox"], [data-no-match]').first().waitFor();
+    },
+    sheet: {
+      name: 'Link to MOC',
+      opener: (page) => page.getByRole('button', { name: 'Link to MOC' }),
+    },
+  },
+  {
+    slug: 'new',
+    shows: 'New: the template cards',
+    state: 'clean',
+    hash: () => '#/new',
+    open: async (page) => {
+      await page.getByRole('button', { name: /^Note/u }).first().waitFor();
+    },
+  },
+  {
+    slug: 'new-title',
+    shows: 'New, the title step for a note, with the optional parent MOC',
+    state: 'clean',
+    hash: () => '#/new/note?title=Sample+sprouts',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Create', exact: true }).waitFor();
+    },
+  },
+  {
+    slug: 'more',
+    shows: 'More: theme, sync details, app information',
+    state: 'clean',
+    hash: () => '#/more',
+    open: async (page) => {
+      await page.getByText('Last pull', { exact: true }).waitFor();
+    },
+  },
+  {
+    slug: 'blocked-banner',
+    shows: 'A note while the server reports a blocked checkout: the banner above it',
+    state: 'clean',
+    blocked: true,
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.locator('[data-banner="blocked"]').waitFor();
+    },
+  },
+  // Batch 11: offline (the app shell from the service worker, the data from the device).
+  {
+    slug: 'read-offline',
+    shows: 'Offline, a note read from this device: “From cache · saved on this device …”',
+    state: 'clean',
+    offline: { warm: note('Pat Sample') },
+    hash: note('Pat Sample'),
+    open: async (page) => {
+      await page.locator('[data-from-cache]').waitFor();
+    },
+  },
+  {
+    slug: 'not-yet-cached',
+    shows: 'Offline, a note added after the last sync: “This note is not available offline.”',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/note/note-added-after-sync',
+    open: async (page) => {
+      await page.getByText('This note is not available offline.').waitFor();
+    },
+  },
+  {
+    slug: 'today-queued',
+    shows: 'Today offline with two queued entries (a topic, a line under Frost) and “2 queued”',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page) => {
+      await queueTwo(page);
+      await page.locator('[data-status="queued"]:visible').first().waitFor();
+    },
+  },
+  {
+    slug: 'queue-list',
+    shows: 'The queue: each entry’s day, place, text and capture time; a Delete asking to confirm',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page) => {
+      await queueTwo(page);
+      await page.locator('[data-status="queued"]:visible').first().click();
+      await page.getByRole('heading', { name: 'Queued on this device' }).waitFor();
+      await page.getByRole('button', { name: 'Delete “Seed order”' }).click();
+      await page.getByText('Delete this text? It cannot be undone.').waitFor();
+    },
+  },
+  {
+    slug: 'more-offline',
+    shows: 'More offline with one entry queued: Queued, notes on this device, Storage',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page, ctx) => {
+      await queueOne(page);
+      // A hash change: no reload, the page stays offline on the worker's shell.
+      await page.goto(`${ctx.h.base}/#/more`);
+      await page.locator('[data-persistence]').waitFor();
+    },
+  },
+  {
+    slug: 'new-offline',
+    shows: 'New offline: the template cards disabled, “Or add a topic to today’s journal” enabled',
+    state: 'clean',
+    offline: { warm: () => '#/' },
+    hash: () => '#/new',
+    open: async (page) => {
+      await page.getByText('Creating notes needs a connection').first().waitFor();
+    },
+  },
+  {
+    slug: 'edit-offline',
+    shows: 'Edit offline: “Editing needs a connection” with Add to today’s journal instead',
+    state: 'clean',
+    offline: { warm: note('Compost basics') },
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.getByRole('radio', { name: 'Edit' }).click();
+      await page.getByRole('button', { name: "Add to today's journal instead" }).waitFor();
+    },
+  },
+  {
+    slug: 'add-instead',
+    shows: 'After “Add to today’s journal instead”: Today’s composer with the note’s link',
+    state: 'clean',
+    offline: { warm: note('Compost basics') },
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.getByRole('radio', { name: 'Edit' }).click();
+      await page.getByRole('button', { name: "Add to today's journal instead" }).click();
+      await expect(page.getByRole('textbox', { name: 'New topic for today' })).toHaveValue(
+        /^\[\[id:/u,
+      );
+    },
+  },
+  {
+    slug: 'conflict-section',
+    shows: 'Conflict view, Changed section',
+    state: 'conflict',
+    hash: (ctx) => `#/conflict/${ctx.conflictId}`,
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Keep mine' }).waitFor();
+    },
+  },
+  {
+    slug: 'conflict-file',
+    shows: 'Conflict view, Whole file',
+    state: 'conflict',
+    hash: (ctx) => `#/conflict/${ctx.conflictId}`,
+    open: async (page) => {
+      await page.getByRole('radio', { name: 'Whole file' }).click();
+      await page.getByRole('heading', { level: 2 }).first().waitFor();
+    },
+  },
+  {
+    slug: 'merge-by-hand',
+    shows: 'Conflict view, Merge by hand',
+    state: 'conflict',
+    hash: (ctx) => `#/conflict/${ctx.conflictId}`,
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Merge by hand' }).click();
+      await page.locator('[data-merge-editor] .cm-content').waitFor();
+    },
+  },
+  {
+    slug: 'not-synced',
+    shows: 'Not synced detail after a save the remote refused',
+    state: 'not-synced',
+    hash: () => '#/not-synced',
+    open: async (page) => {
+      await page.getByRole('heading', { name: 'Not synced' }).waitFor();
+    },
+  },
+  {
+    slug: 'flush-failed',
+    shows: 'A queued entry the remote refused on flush: listed with its reason in Not synced',
+    // The remote refuses pushes in this state (a pre-receive hook).
+    state: 'not-synced',
+    offline: { warm: () => '#/' },
+    hash: () => '#/',
+    open: async (page) => {
+      await queueOne(page);
+      await page.context().setOffline(false);
+      await page.locator('[data-status="not-synced"]:visible').first().click();
+      await page.locator('[data-queue-failed]').waitFor();
+    },
+  },
+];
+
+/**
+ * Loads `screen` (its hash; for an offline screen, a first online visit, then
+ * the network off and the hash loaded again).
+ */
+export async function load(page: Page, screen: Screen, ctx: Ctx): Promise<void> {
+  const base = ctx.h.base;
+  if (!screen.offline) {
+    await page.goto(`${base}/${screen.hash(ctx)}`);
+    return;
+  }
+  await page.goto(`${base}/${screen.offline.warm(ctx)}`);
+  await deviceReady(page);
+  await page.context().setOffline(true);
+  await page.goto(`${base}/${screen.hash(ctx)}`);
+  await page.reload();
+}
+
+/** The service worker controls the page and the device holds a copy of the notes. */
+async function deviceReady(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (navigator.serviceWorker.controller) return;
+    await new Promise<void>((resolve) => {
+      navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
+        once: true,
+      });
+    });
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const req = indexedDB.open('orp-offline');
+            req.onsuccess = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains('kv')) return resolve(false);
+              const get = db.transaction('kv').objectStore('kv').get('copy');
+              get.onsuccess = () => resolve(get.result !== undefined);
+              get.onerror = () => resolve(false);
+            };
+            req.onerror = () => resolve(false);
+          }),
+      ),
+    )
+    .toBe(true);
+}
+
+/** Answers GET /api/sync with a blocked checkout; everything else reaches the real API. */
+export async function routeBlocked(page: Page): Promise<void> {
+  await page.route('**/api/sync', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const body = (await res.json()) as Record<string, unknown>;
+    await route.fulfill({
+      response: res,
+      json: {
+        ...body,
+        blocked: {
+          error: 'blocked',
+          message:
+            'Saving is paused: the notes checkout has changes in no commit. Reading still works.',
+        },
+      },
+    });
+  });
+}
+
+/** Puts the remote in `state` (clean → conflict → not-synced, in that order). */
+export async function advance(ctx: Ctx, to: RemoteState, from: RemoteState): Promise<void> {
+  if (to === from) return;
+  if (from === 'clean' && to === 'conflict') {
+    ctx.conflictId = await ctx.h.makeConflict();
+    return;
+  }
+  if (from === 'conflict' && to === 'not-synced') {
+    await ctx.h.dropConflict(ctx.conflictId);
+    await ctx.h.refuseAndSave();
+    return;
+  }
+  throw new Error(`no way from ${from} to ${to}`);
+}

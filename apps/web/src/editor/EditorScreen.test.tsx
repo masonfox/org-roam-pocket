@@ -157,8 +157,8 @@ describe('editor screen', () => {
         .map((b) => b.getAttribute('aria-label')),
     ).toEqual([
       'Insert link',
-      'Heading level down',
-      'Heading level up',
+      'H−, heading level down',
+      'H+, heading level up',
       'New sibling heading',
       'List item',
       'Toggle TODO',
