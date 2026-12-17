@@ -23,6 +23,8 @@ export interface ConflictMeta {
   theirsSubject: string;
   theirsTime: string;
   device?: string;
+  /** The records this one replaces (round 2, MB), newest first. */
+  replaces?: string[];
   hasBase: boolean;
   hasTheirs: boolean;
 }
@@ -73,6 +75,7 @@ export class FileConflictStore implements ConflictSink {
       theirsSubject: input.theirsSubject,
       theirsTime: input.theirsTime,
       ...(input.device ? { device: input.device } : {}),
+      ...(input.replaces?.length ? { replaces: input.replaces } : {}),
       hasBase: input.base !== null,
       hasTheirs: input.theirs !== null,
     };

@@ -1254,11 +1254,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { rev, subject: last?.subject ?? '', time: last?.time ?? '' };
   };
 
+  /** The record ids a replacement of `c` replaces, newest first (round 2, MB). */
+  const chain = (c: { id: string; replaces?: string[] | undefined }) => [
+    c.id,
+    ...(c.replaces ?? []),
+  ];
+  /** The open record that replaced `id`, if any. */
+  const successorOf = async (id: string) => {
+    for (const open of await repo.conflicts.list()) {
+      const c = await repo.conflicts.get(open);
+      if (c?.replaces?.includes(id)) return c;
+    }
+    return null;
+  };
+
   app.get<{ Params: { id: string } }>(
     '/api/conflicts/:id',
     { schema: { params: ID_PARAM } },
     async (req, reply) => {
-      const c = await repo.conflicts.get(req.params.id);
+      // A record replaced by an overtaken resolution leads to its successor
+      // (round 2, MB): a device that never saw the 409 still names the old id.
+      const c = (await repo.conflicts.get(req.params.id)) ?? (await successorOf(req.params.id));
       if (!c) return reply.code(404).send({ error: 'not found' });
       const node = index.snapshot().nodes.find((n) => n.level === 0 && n.file === c.path);
       const gone = await deletedSince(c);
@@ -1442,7 +1458,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const record = conflictId ? await verifiedRecord(conflictId, node.file, theirsRev) : null;
       if (record === 'mismatch') return reply.code(400).send(MISMATCH);
       const recordId = record && record !== 'missing' ? record.id : null;
-      return answerResolve(req, reply, node.file, text, theirsRev, device, recordId);
+      const replaces = record && record !== 'missing' ? chain(record) : [];
+      return answerResolve(req, reply, node.file, text, theirsRev, device, recordId, { replaces });
     },
   );
 
@@ -1474,6 +1491,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // ME); the queued write checks the path is still absent on each attempt.
       return answerResolve(req, reply, c.path, req.body.text, c.theirsRev, req.body.device, c.id, {
         restore: true,
+        replaces: chain(c),
       });
     },
   );

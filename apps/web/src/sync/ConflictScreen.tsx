@@ -158,8 +158,21 @@ function useConflict(api: NotesApi, id: string) {
       } catch {
         return null;
       }
-      const draft =
-        deviceDrafts(storage as Storage | null).find((d) => d.conflictId === record.id) ?? null;
+      const drafts = deviceDrafts(storage as Storage | null);
+      let draft = drafts.find((d) => d.conflictId === record.id) ?? null;
+      const earlier = record.id !== id ? drafts.find((d) => d.conflictId === id) : undefined;
+      if (!draft && earlier) {
+        // The server led from the record this device names to the one that
+        // replaced it (an overtaken resolution whose 409 never arrived, round
+        // 2 MB). The same text moves to it; a different text is kept as this
+        // device's own conflict with the note, so both versions stay.
+        const same = earlier.text === record.mine;
+        const next: Draft = {
+          ...earlier,
+          conflictId: same ? record.id : `local:${record.theirsRev}`,
+        };
+        if (replaceDraftIf(storage, earlier, next) && same) draft = next;
+      }
       if (record.theirs === null || record.deleted === true) {
         // The other side deleted the note (round 1, JC), also after the
         // capture (round 2, MC: the server checks the path at HEAD).

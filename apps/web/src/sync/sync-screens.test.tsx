@@ -364,6 +364,34 @@ describe('conflict view (task 10.2)', () => {
     expect(readDraft(localStorage, 'n1')).toMatchObject({ text: MINE, conflictId: 'c2' });
   });
 
+  it.each([
+    ['the same text: the draft moves to the replacement', MINE, 'c2'],
+    [
+      'a different text: the draft stays as this device’s own conflict',
+      'typed\r\n',
+      'local:theirs-rev',
+    ],
+  ])(
+    'round 2, MB: a draft naming a replaced record reaches its replacement; %s',
+    async (_name, text, after) => {
+      const draft: Draft = {
+        v: 1,
+        noteId: 'n1',
+        file: RECORD.path,
+        baseRev: 'b',
+        baseText: 'Title\r\n',
+        text,
+        updatedAt: 1,
+        conflictId: 'c1',
+      };
+      writeDraft(localStorage, draft);
+      // The server answers c1 with the record that replaced it.
+      open({ id: 'c2' });
+      expect(await screen.findByRole('heading', { name: 'Sample Idea' })).toBeTruthy();
+      expect(readDraft(localStorage, 'n1')).toEqual({ ...draft, conflictId: after });
+    },
+  );
+
   it('a failed resolution says nothing was saved and keeps both versions', async () => {
     const user = userEvent.setup();
     resolveAnswer = { kind: 'offline' };

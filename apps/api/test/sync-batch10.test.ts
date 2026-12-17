@@ -314,6 +314,24 @@ describe('conflict resolution routes (task 10.2)', () => {
     expect(ids.map((c: { id: string }) => c.id)).toEqual([res.json().conflictId]);
   });
 
+  it('round 2, MB: a device that never saw the 409 reaches the replacement through the id it still names', async () => {
+    const { app, conflictId, id, original } = await conflicted();
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();
+    await r.emacs.commit(IDEA, `${r.emacs.read(IDEA)}- a line far below\n`);
+    const merged = original.replace('An idea that', 'A merged idea that');
+    const lost = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/resolve`,
+      payload: { text: merged, theirsRev: one.theirsRev, kind: 'merged', conflictId },
+    });
+    expect(lost.statusCode).toBe(409);
+    const second = lost.json().conflictId as string;
+    // The response is lost: the device asks for the old id again.
+    const again = await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ id: second, mine: merged });
+  });
+
   it('round 1, JF: a resolution whose push is rejected by a newer Emacs edit is Conflict again; resolving the replacement leaves no conflict after a restart', async () => {
     const store = join(r.root, 'conflicts');
     let armed = false;

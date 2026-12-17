@@ -219,12 +219,19 @@ export interface ConflictInput {
   theirsSubject: string;
   theirsTime: string;
   device?: string | undefined;
+  /**
+   * The records this one replaces (a resolution overtaken, round 2 MB), newest
+   * first: a device still naming one of them is led here.
+   */
+  replaces?: string[] | undefined;
 }
 
 /** How a resolution is written (round 2). */
 export interface ResolveOptions {
   /** Restore mine: written only where nothing is at the commit's parent (ME). */
   restore?: boolean;
+  /** The records a replacement conflict replaces, newest first (MB). */
+  replaces?: string[];
 }
 
 /** A captured conflict as the conflict view reads it (batch 10). */
@@ -240,6 +247,11 @@ export interface StoredConflict {
   theirsSubject: string;
   theirsTime: string;
   device?: string | undefined;
+  /**
+   * The records this one replaces (a resolution overtaken, round 2 MB), newest
+   * first: a device still naming one of them is led here.
+   */
+  replaces?: string[] | undefined;
 }
 
 /**
@@ -1235,6 +1247,7 @@ export class NotesRepo {
             theirsSubject: last.subject,
             theirsTime: last.time,
             device: opts.device,
+            ...(how.replaces?.length ? { replaces: how.replaces } : {}),
           });
           return { result: { status: 'conflict', conflictId, path, ...others() } };
         }
