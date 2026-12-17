@@ -4,13 +4,15 @@
  * IndexedDB and a scripted journal route. Every wait is on a promise the
  * test holds (a send it releases), never on time.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JournalRequest, JournalResult, NotesApi } from '../api/client';
 import { beginWrite } from '../editor/pending-saves';
 import { installFakeIdb } from '../test-utils';
 import { idbAllStrict } from './idb';
 import {
   JournalQueue,
+  QUEUE_CLEANUP_FAILED,
   QUEUE_NO_ANSWER,
   QueueWriteError,
   localStamp,
@@ -272,6 +274,42 @@ describe('flush (11.3)', () => {
     const run = q.flush(s.api);
     (await s.next()).answer(written());
     expect((await run).sent).toBe(1);
+  });
+});
+
+describe('a written entry the device cannot delete (review round 2, QD)', () => {
+  it('the flush stops there with a storage error (never the same request again); the next trigger clears it', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const e = await q.add({ date: '2026-12-14', text: 'One' });
+    await q.add({ date: '2026-12-14', text: 'Two' });
+    const s = scripted();
+    const refuse = vi.spyOn(FakeObjectStore.prototype, 'delete').mockImplementation(() => {
+      throw new DOMException('refused', 'UnknownError');
+    });
+    try {
+      const run = q.flush(s.api);
+      (await s.next()).answer(written());
+      // The run settles; no second request (the same head again, or the next one).
+      const again = await Promise.race([run.then(() => null), s.next()]);
+      expect(again).toBeNull();
+      const out = await run;
+      expect(out.sent).toBe(0);
+      expect(out.failed?.id).toBe(e.id);
+      expect(s.sent).toHaveLength(1);
+      // The row stays visible with the storage error.
+      expect(q.snapshot().entries.map((x) => x.text)).toEqual(['One', 'Two']);
+      expect(q.snapshot().entries[0]?.failure?.message).toBe(QUEUE_CLEANUP_FAILED);
+    } finally {
+      refuse.mockRestore();
+    }
+    // The next trigger: the same id, already applied, then the next entry.
+    const next = q.flush(s.api);
+    const retry = await s.next();
+    expect(retry.body.queueId).toBe(e.id);
+    retry.answer({ kind: 'already-applied', rev: 'r1' });
+    (await s.next()).answer(written());
+    expect((await next).sent).toBe(2);
+    expect(q.snapshot().entries).toEqual([]);
   });
 });
 

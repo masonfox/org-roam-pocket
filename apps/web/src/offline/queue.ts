@@ -84,6 +84,9 @@ export const QUEUE_SENDING = 'This entry is being sent. Try again when it is don
 export const QUEUE_NO_ANSWER =
   'No answer from the server, so it may already be added. The next try sends it with the same id; it is never added twice.';
 export const QUEUE_DELETE_FAILED = 'This device could not delete the entry. It is still queued.';
+/** An entry the server wrote that the device then failed to delete (round 2, QD). */
+export const QUEUE_CLEANUP_FAILED =
+  'Added, but this device could not remove it from the queue. The next try checks it again; it is never added twice.';
 
 export type Persistence = 'unknown' | 'granted' | 'denied' | 'unsupported';
 
@@ -428,8 +431,24 @@ export class JournalQueue {
     }
     if (res.kind === 'written' || res.kind === 'already-applied') {
       // Written: it leaves the queue. If the device cannot delete it, the
-      // next flush sends it again and the server answers already applied.
-      await idbDelete('queue', entry.id).catch(() => undefined);
+      // flush stops there (round 2, QD: never the same request again and
+      // again): the row stays with the storage error, and the next trigger
+      // sends it again, which the server answers already applied.
+      try {
+        await idbDelete('queue', entry.id);
+      } catch {
+        const failed: QueueEntry = {
+          ...entry,
+          failure: { message: QUEUE_CLEANUP_FAILED, at: this.clock().toISOString() },
+        };
+        this.set({
+          entries: this.state.entries.map((e) => (e.id === entry.id ? failed : e)),
+          sending: null,
+        });
+        this.announce();
+        out.failed = failed;
+        return 'stop';
+      }
       this.set({ entries: this.state.entries.filter((e) => e.id !== entry.id), sending: null });
       this.announce();
       out.sent += 1;
