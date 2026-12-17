@@ -66,6 +66,9 @@ export const NOT_CACHED_DETAIL =
 /** Offline (offline-queue "Edit disabled offline"). */
 export const EDIT_OFFLINE = 'Editing needs a connection';
 export const ADD_INSTEAD = "Add to today's journal instead";
+/** Offline, a draft on this device waits, shown but not editable (review round 1, PE). */
+export const DRAFT_WAITS_OFFLINE =
+  'This note has unsaved changes on this device. They open for editing when you are online.';
 
 interface NoteScreenProps {
   id: string;
@@ -245,6 +248,10 @@ export function NoteScreen({
       setMode('edit');
       setCursorAtEnd(true);
     }
+  } else if (fetched && arrived?.fromCache && !fetched.fromCache) {
+    // Back online: the server's note replaces the device's copy as the verified one (PC).
+    setArrived(fetched);
+    setServerNote(fetched);
   } else if (!fetched && arrived) setArrived(null);
   const reported = useRef<NoteResponse | null>(null);
   useLayoutEffect(() => {
@@ -265,6 +272,11 @@ export function NoteScreen({
   // upstream changes in on its next save).
   const followed = useRef<string | null>(null);
   const { refetch } = noteLoad;
+  // Back online while the device's copy shows: read the server's (PE).
+  const shownFromCache = note?.fromCache;
+  useEffect(() => {
+    if (online && shownFromCache) void refetch();
+  }, [online, shownFromCache, refetch]);
   useEffect(() => {
     if (mode !== 'read' || !pullHead || !note || note.rev === pullHead) return;
     if (followed.current === pullHead) return;
@@ -538,11 +550,12 @@ export function NoteScreen({
       actions={actions}
     />
   );
-  // Entering Edit needs a connection (offline edits arrive with the queue,
-  // batch 11), except to look at a draft this device already holds. Once the
-  // editor is open it stays open through connectivity changes, so its text,
-  // focus, status and retry-on-online survive a dropped connection.
-  const editing = mode === 'edit' && (editorOpen || online || restored !== null);
+  // Entering Edit needs a connection and the server's note (offline edits
+  // arrive with the queue, batch 11); a draft this device holds waits, shown
+  // but not editable (review round 1, PE). Once the editor is open it stays
+  // open through connectivity changes, so its text, focus, status and
+  // retry-on-online survive a dropped connection (it starts no write offline).
+  const editing = mode === 'edit' && (editorOpen || (online && !note?.fromCache));
   if (editing !== editorOpen) setEditorOpen(editing);
 
   return (
@@ -616,7 +629,11 @@ export function NoteScreen({
             ) : (
               <EmptyState
                 message={EDIT_OFFLINE}
-                detail="New text for today's journal is queued on this device and added when you are online."
+                detail={
+                  restored
+                    ? DRAFT_WAITS_OFFLINE
+                    : "New text for today's journal is queued on this device and added when you are online."
+                }
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
                     {onAddToToday && (

@@ -580,10 +580,15 @@ export class SaveController {
   }
 
   private async saveOnce(keepalive: boolean): Promise<void> {
-    this.set({ status: { kind: 'saving' }, message: null });
     // The typing a failure covers (C18): what was typed by the time this
     // save took its text, not later typing while it was out.
     const startEdits = this.edits;
+    // Offline, an open editor keeps its text and starts no write (review
+    // round 1, PE): Not synced, retried when the connection returns.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return this.notSynced(OFFLINE_MESSAGE, startEdits);
+    }
+    this.set({ status: { kind: 'saving' }, message: null });
     if (this.unverified) {
       // Never sent on the older base: that would merge as if this commit
       // had not happened (an undo of it would be lost, yet reported Saved).

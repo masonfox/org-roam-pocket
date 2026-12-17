@@ -14,8 +14,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ApiError, type NotesApi } from '../src/api/client';
 import { App, createApp } from '../src/App';
 import { NotCachedError, OfflineCache, withOfflineCache } from '../src/offline/cache';
-import { NOT_CACHED, NOT_CACHED_DETAIL } from '../src/read/NoteScreen';
-import { TODAY_OFFLINE } from '../src/journal/TodayScreen';
+import { DRAFT_WAITS_OFFLINE, NOT_CACHED, NOT_CACHED_DETAIL } from '../src/read/NoteScreen';
+import { sectionUnsaved, TODAY_OFFLINE } from '../src/journal/TodayScreen';
 import { CONFLICT_NEEDS_CONNECTION } from '../src/sync/ConflictScreen';
 import { writeDraft } from '../src/editor/drafts';
 import {
@@ -184,6 +184,62 @@ describe('the device copy is for display only (review round 1, PC)', () => {
     act(() => setOnline(true));
     const keep = await screen.findByRole('button', { name: /^Keep (?!mine)/ }, WAIT);
     expect((keep as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('a restored draft offline (review round 1, PE)', () => {
+  it('Read: the draft waits, shown, not editable; it opens in the editor once online', async () => {
+    await syncCopy();
+    const id = fx.idOf('Pat Sample');
+    const note = await fx.api.getNote(id);
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: `${note.text}Typed before going offline.\n`,
+      updatedAt: 1,
+      gen: 1,
+      writer: 'this-writer',
+    });
+    goOffline();
+    await mount(noteHash('Pat Sample'));
+    expect(await screen.findByText(DRAFT_WAITS_OFFLINE, {}, WAIT)).toBeTruthy();
+    expect(document.querySelector('.cm-editor')).toBeNull();
+    fx.setOffline(false);
+    act(() => setOnline(true));
+    await waitFor(() => {
+      if (!document.querySelector('.cm-editor')) throw new Error('no editor yet');
+    }, WAIT);
+    expect(document.querySelector('.cm-content')?.textContent).toContain(
+      'Typed before going offline.',
+    );
+  }, 30_000);
+
+  it('Today: a section draft waits offline (the pencils wait, no field opens)', async () => {
+    await syncCopy('#/');
+    const note = await fx.api.getNote('2026-12-14');
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: note.text.replace('Leek and potato soup', 'Leek soup'),
+      updatedAt: 1,
+      gen: 1,
+      writer: 'this-writer',
+    });
+    goOffline();
+    await mount('#/');
+    expect(await screen.findByText(sectionUnsaved('Kitchen'), {}, WAIT)).toBeTruthy();
+    expect(document.querySelector('[data-section-editor]')).toBeNull();
+    fx.setOffline(false);
+    act(() => setOnline(true));
+    await waitFor(() => {
+      if (!document.querySelector('[data-section-editor]')) throw new Error('no field yet');
+    }, WAIT);
   });
 });
 

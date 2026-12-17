@@ -328,6 +328,12 @@ export function TodayScreen(props: TodayScreenProps) {
   const hint = touch ? TOUCH_COMPOSER_HINT : COMPOSER_HINT;
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
+  // Back online while the day shows from the device: read the server's (PE).
+  const { refetch: refetchDay } = note;
+  const dayFromCache = note.data?.fromCache;
+  useEffect(() => {
+    if (online && dayFromCache) void refetchDay();
+  }, [online, dayFromCache, refetchDay]);
   // A save of the day's note still out (this screen's field before a remount,
   // or the editor's): no field opens on it until it settles (round 2, GC).
   const daySaving = useNoteSaving(node?.id ?? null);
@@ -375,7 +381,10 @@ export function TodayScreen(props: TodayScreenProps) {
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   // A stored draft of the shown day that the pencils and pluses wait for.
   const [draftNotice, setDraftNotice] = useState<
-    { kind: 'elsewhere' } | { kind: 'conflict' } | { kind: 'unsaved'; name: string } | null
+    | { kind: 'elsewhere' }
+    | { kind: 'conflict' }
+    | { kind: 'unsaved'; name: string; offline?: true }
+    | null
   >(null);
   const openSession = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -417,6 +426,18 @@ export function TodayScreen(props: TodayScreenProps) {
     () => (loadedText === undefined ? null : dayOutline(loadedText)),
     [loadedText],
   );
+  // Back online with the server's day: a draft that waited offline opens (PE).
+  if (
+    draftNotice?.kind === 'unsaved' &&
+    draftNotice.offline &&
+    online &&
+    loaded &&
+    !loaded.fromCache &&
+    checkedFor !== null
+  ) {
+    setDraftNotice(null);
+    setCheckedFor(null);
+  }
   if (loaded && checkedFor !== loaded.id && !daySaving) {
     setCheckedFor(loaded.id);
     const storage = defaultStorage();
@@ -430,11 +451,16 @@ export function TodayScreen(props: TodayScreenProps) {
     if (found.kind === 'restore') {
       const d = found.draft;
       const es = d.conflictId === undefined ? editedSection(d.baseText, d.text) : null;
-      if (es) {
+      const name = es ? (dayOutline(d.baseText).names[es.section.ordinal] ?? es.section.line) : '';
+      // Offline, or the day from the device: the draft waits, shown, not
+      // editable (review round 1, PE); it opens once the server's day is back.
+      if (es && (!online || loaded.fromCache)) {
+        setDraftNotice({ kind: 'unsaved', name, offline: true });
+      } else if (es) {
         setEditing({
           session: newSession(),
           target: { ordinal: es.section.ordinal, line: es.section.line },
-          name: dayOutline(d.baseText).names[es.section.ordinal] ?? es.section.line,
+          name,
           note: loaded,
           range: { from: es.section.from, end: es.section.end },
           initial: es.field,
@@ -445,7 +471,8 @@ export function TodayScreen(props: TodayScreenProps) {
     }
   }
   const openSection = (s: Section, name: string) => {
-    if (!loaded || isSaving(loaded.id)) return;
+    // Never on the device's copy, never offline (PC, PE).
+    if (!loaded || loaded.fromCache || !online || isSaving(loaded.id)) return;
     // One composer or section at a time: an empty composer closes.
     closeUnder();
     setEditing({
