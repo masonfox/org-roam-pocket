@@ -19,7 +19,14 @@ import type {
   SyncDetails,
   SyncOutcome,
 } from '../api/client';
-import { draftKey, readDraft, unhideDraft, writeDraft, type Draft } from '../editor/drafts';
+import {
+  draftKey,
+  keptKey,
+  readDraft,
+  unhideDraft,
+  writeDraft,
+  type Draft,
+} from '../editor/drafts';
 import { anyWriteOut } from '../editor/pending-saves';
 import { MoreScreen } from '../shell/screens/MoreScreen';
 import { installMatchMedia, renderWithQuery } from '../test-utils';
@@ -420,7 +427,9 @@ describe('conflict view (task 10.2)', () => {
     await user.click(await screen.findByRole('button', { name: 'Keep Emacs · desktop' }));
     expect(sent).toEqual([]);
     expect(readDraft(localStorage, 'n1')).toBeNull();
-    expect(localStorage.getItem(draftKey('n1'))).toBe(JSON.stringify(draft));
+    // Set aside in its own slot (round 2, MA), the note's slot free.
+    expect(localStorage.getItem(keptKey(draft))).toBe(JSON.stringify(draft));
+    expect(localStorage.getItem(draftKey('n1'))).toBeNull();
     unhideDraft('n1');
     expect(on.onKeepTheirs).toHaveBeenCalledWith({
       routeId: 'c1',

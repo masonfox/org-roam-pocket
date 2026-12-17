@@ -12,7 +12,13 @@
  * write that may clear it is out):
  *   Conflict > Saving > Not synced > N queued > Saved
  */
-import { DRAFT_PREFIX, isHiddenDraft, type Draft, type DraftStorage } from '../editor/drafts';
+import {
+  DRAFT_PREFIX,
+  isHiddenDraft,
+  KEPT_PREFIX,
+  type Draft,
+  type DraftStorage,
+} from '../editor/drafts';
 import type { SyncStatus } from './status';
 
 export interface SyncInputs {
@@ -63,7 +69,11 @@ export function deriveStatus(i: SyncInputs): SyncStatus {
  */
 export type QueuedReporter = (count: number) => void;
 
-/** Every draft kept on this device (`orp-draft:<noteId>`), unreadable ones skipped. */
+/**
+ * Every draft kept on this device (`orp-draft:<noteId>`, and conflict drafts
+ * set aside by Keep <other side>, `orp-kept:`, round 2 MA), unreadable ones
+ * skipped.
+ */
 export function deviceDrafts(
   storage: (DraftStorage & Pick<Storage, 'key' | 'length'>) | null,
 ): Draft[] {
@@ -72,7 +82,7 @@ export function deviceDrafts(
   try {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
-      if (!key?.startsWith(DRAFT_PREFIX)) continue;
+      if (!key || !(key.startsWith(DRAFT_PREFIX) || key.startsWith(KEPT_PREFIX))) continue;
       try {
         const raw = storage.getItem(key) ?? 'null';
         const d = JSON.parse(raw) as Draft | null;

@@ -63,7 +63,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import {
   deleteDraft,
   readDraft,
-  restoreDraftIfAbsent,
+  restoreSetAside,
   unhideDraft,
   writeDraft,
   type Draft,
@@ -1021,9 +1021,9 @@ describe('byte preservation through conflict resolution (batch 10)', () => {
       expect(keptTheirs).not.toBeNull();
       expect(readDraft(localStorage, id)).toBeNull();
       expect(treeOf(fx.remote.bare)).toEqual(before);
-      // Undo (as the shell does): the draft was kept in storage, hidden (round 1, JG).
+      // Undo (as the shell does): the draft was set aside in its own slot (round 2, MA).
       unhideDraft(id);
-      expect(restoreDraftIfAbsent(localStorage, keptTheirs!.draft!)).toBe(true);
+      restoreSetAside(localStorage, keptTheirs!.draft!);
       expect(readDraft(localStorage, id)?.text).toBe(two.mine);
       expect(
         Buffer.from(readDraft(localStorage, id)!.text, 'utf8').equals(

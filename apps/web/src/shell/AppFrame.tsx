@@ -19,7 +19,7 @@ import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { Toast } from '../components/Toast';
-import { defaultStorage, deleteDraftIf, restoreDraftIfAbsent, unhideDraft } from '../editor/drafts';
+import { defaultStorage, deleteDraftIf, restoreSetAside, unhideDraft } from '../editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
 import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
@@ -403,12 +403,12 @@ export function AppFrame() {
           onAction: () => {
             if (settled) return;
             settled = true;
-            // The exact draft shown again (mine, byte for byte: still stored,
-            // round 1 JG), and the view again; never over a newer draft
-            // written meanwhile (round 1, JA).
+            // The exact draft shown again (mine, byte for byte: set aside,
+            // round 2 MA), and the view again; never over a newer draft
+            // written meanwhile, which stays beside it (round 1, JA).
             if (k.draft) {
               unhideDraft(k.noteId);
-              restoreDraftIfAbsent(defaultStorage(), k.draft);
+              restoreSetAside(defaultStorage(), k.draft);
             }
             if (k.recordId) hideConflict(k.recordId, false);
             rescan();
@@ -443,7 +443,7 @@ export function AppFrame() {
               // draft stay, and the conflict shows again (round 1, JE).
               if (k.draft) {
                 unhideDraft(k.noteId);
-                restoreDraftIfAbsent(defaultStorage(), k.draft);
+                restoreSetAside(defaultStorage(), k.draft);
               }
               hideConflict(id, false);
               rescan();

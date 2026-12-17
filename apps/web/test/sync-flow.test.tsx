@@ -20,7 +20,7 @@ import type { NotesApi, SyncOutcome } from '../src/api/client';
 import { App, createApp } from '../src/App';
 import { markOpenedEntry } from '../src/shell/history';
 import { TOAST_MS } from '../src/components/Toast';
-import { draftKey, writeDraft, type Draft } from '../src/editor/drafts';
+import { draftKey, keptKey, unhideDraft, writeDraft, type Draft } from '../src/editor/drafts';
 import { PUSH_FAILED } from '../src/sync/useSync';
 import { appReady, installMatchMedia, type FakeDarkQuery } from '../src/test-utils';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
@@ -400,11 +400,62 @@ describe('round 1: Keep the other side', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /^Keep (?!mine)/ }));
     expect(await screen.findByText(/^Kept /)).toBeTruthy();
-    // What a reload inside the window reads: the draft, exactly.
-    expect(localStorage.getItem(draftKey(id))).toBe(raw);
+    // What a reload inside the window reads: the draft, exactly, set aside
+    // in its own slot (round 2, MA).
+    expect(localStorage.getItem(keptKey(kept))).toBe(raw);
+    expect(localStorage.getItem(draftKey(id))).toBeNull();
     expect(clock.pending()).toBe(1);
     await clock.expire();
-    expect(localStorage.getItem(draftKey(id))).toBeNull();
+    expect(localStorage.getItem(keptKey(kept))).toBeNull();
+  });
+
+  it('round 2, MA: Keep the other side, Edit and type, then a reload inside the window: both texts survive and the conflict shows again', async () => {
+    const id = await idOf(BEDS);
+    const note = await fx.api.getNote(id);
+    const mine = `${note.text}Only on this device, set aside.\n`;
+    const kept: Draft = {
+      v: 1,
+      noteId: id,
+      file: BEDS,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: mine,
+      updatedAt: 1,
+      conflictId: `local:${note.rev}`,
+      gen: 1,
+      writer: 'this-writer',
+    };
+    writeDraft(localStorage, kept);
+    clock = toastClock();
+    await openLive(`#/conflict/note:${id}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /^Keep (?!mine)/ }));
+    expect(await screen.findByText(/^Kept /)).toBeTruthy();
+    await user.click(await screen.findByRole('radio', { name: 'Edit' }));
+    const content = await screen.findByRole('textbox', { name: 'Note text' });
+    const view = EditorView.findFromDOM(content)!;
+    act(() => view.dispatch({ changes: { from: 0, insert: 'Typed during the Undo window.\n' } }));
+    const typed = view.state.doc.toString();
+    // A reload inside the window: the page goes (its draft flushed), the toast with it.
+    cleanup();
+    await settled();
+    clock.restore();
+    clock = null;
+    // Mine, exactly, is still stored; the typing is in the note's draft (or saved).
+    const values = Object.keys(localStorage).map((k) => localStorage.getItem(k));
+    expect(values).toContain(JSON.stringify(kept));
+    const own = localStorage.getItem(draftKey(id));
+    expect(own !== null ? (JSON.parse(own) as Draft).text : blob(BEDS)).toBe(typed);
+    // A new page forgets what this one hid from the status.
+    unhideDraft(id);
+    await openLive('#/');
+    await settled();
+    await waitFor(() => expect(statusShown()).toBe('conflict'));
+    cleanup();
+    await openLive(`#/conflict/note:${id}`);
+    expect(await screen.findByRole('button', { name: 'Keep mine' })).toBeTruthy();
+    expect(document.body.textContent).toContain('Only on this device, set aside.');
+    localStorage.clear();
   });
 
   it('JG: a server conflict: kept until the window ends (controlled clock), then one discard; a reload shows the remote text and no conflict', async () => {

@@ -15,8 +15,8 @@
  * /api/notes/:id/resolve` (the create path's machinery: fast-forward only,
  * never on the branch before the remote has it), against the other side's
  * commit: a newer remote change makes it a conflict again, never a merge.
- * "Keep <other side>" writes nothing: the draft stays in storage, hidden from
- * this page (round 1, JG), and goes with the server record when the 4-second
+ * "Keep <other side>" writes nothing: the draft is set aside in its own slot
+ * (round 2, MA), hidden from the status, and goes with the server record when the 4-second
  * Undo has passed (`onKeepTheirs`); a reload meanwhile shows it again.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,9 +31,9 @@ import {
   defaultStorage,
   deleteDraftIf,
   hideDraft,
-  isStoredDraft,
   readDraft,
   replaceDraftIf,
+  setAside,
   type Draft,
 } from '../editor/drafts';
 import {
@@ -134,7 +134,13 @@ function useConflict(api: NotesApi, id: string) {
       const storage = defaultStorage();
       if (id.startsWith('note:')) {
         const noteId = id.slice('note:'.length);
-        const draft = readDraft(storage, noteId);
+        // The note's own draft, or one set aside by Keep <other side> (MA).
+        const own = readDraft(storage, noteId);
+        const draft = own?.conflictId
+          ? own
+          : (deviceDrafts(storage as Storage | null).find(
+              (d) => d.noteId === noteId && d.conflictId?.startsWith('local:'),
+            ) ?? null);
         if (!draft?.conflictId) return null;
         const note = await api.getNote(noteId, signal);
         const last = api.lastChange ? await api.lastChange(noteId, signal).catch(() => null) : null;
@@ -334,9 +340,10 @@ function ConflictView({
   const keepTheirs = () => {
     // Only the draft this view showed, exactly as stored (round 1, JA): an
     // unrelated or newer draft of the same note is never touched.
-    const storage = defaultStorage();
-    const draft = data.draft && isStoredDraft(storage, data.draft) ? data.draft : null;
-    // Kept in storage, hidden, until the Undo window ends (round 1, JG).
+    // Set aside in its own slot until the Undo window ends (round 2, MA):
+    // typing in the note meanwhile cannot replace it, and a reload offers it
+    // again through its conflict.
+    const draft = data.draft && setAside(defaultStorage(), data.draft) ? data.draft : null;
     if (draft) hideDraft(draft);
     queryClient.removeQueries({ queryKey: queryKeys.note(data.noteId) });
     onKeepTheirs({

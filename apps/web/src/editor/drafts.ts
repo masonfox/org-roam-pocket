@@ -61,6 +61,15 @@ export type StorageResult = { ok: true } | { ok: false; error: unknown };
 
 export const draftKey = (noteId: string): string => `${DRAFT_PREFIX}${noteId}`;
 
+/**
+ * Where "Keep <other side>" sets a conflict's draft aside while its Undo is
+ * up (round 2, MA): its own slot, keyed by the note and the conflict, never
+ * the note's draft slot, so typing in the editor meanwhile cannot replace it.
+ */
+export const KEPT_PREFIX = 'orp-kept:';
+export const keptKey = (d: Pick<Draft, 'noteId' | 'conflictId'>): string =>
+  `${KEPT_PREFIX}${d.noteId}:${d.conflictId ?? ''}`;
+
 /** `window.localStorage`, or null where it is missing or blocked. */
 export function defaultStorage(): DraftStorage | null {
   try {
@@ -97,11 +106,11 @@ function isDraft(v: unknown, noteId: string): v is Draft {
 }
 
 /**
- * Drafts hidden while "Keep <other side>"'s Undo is up (round 1, JG): note id
- * to the exact stored JSON. The draft stays in storage until the toast ends
- * (then it is deleted) or Undo (then it shows again); this page reads it as
- * absent meanwhile. In memory only, so a reload shows it again: the only copy
- * of a device-only conflict is never lost to a reload inside the window.
+ * Drafts hidden from the status while "Keep <other side>"'s Undo is up (round
+ * 1, JG): note id to the exact stored JSON. The draft itself is set aside in
+ * its own slot meanwhile (`setAside`, round 2 MA). In memory only, so a
+ * reload shows it again as a conflict: the only copy of a device-only
+ * conflict is never lost to a reload inside the window.
  */
 const hiddenDrafts = new Map<string, string>();
 
@@ -120,12 +129,12 @@ export function isHiddenDraft(noteId: string, raw: string): boolean {
   return hiddenDrafts.get(noteId) === raw;
 }
 
-/** The stored draft for a note; null when there is none, it is unreadable or hidden. */
+/** The stored draft for a note; null when there is none or it is unreadable. */
 export function readDraft(storage: DraftStorage | null, noteId: string): Draft | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(draftKey(noteId));
-    if (raw === null || isHiddenDraft(noteId, raw)) return null;
+    if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
     return isDraft(parsed, noteId) ? parsed : null;
   } catch {
@@ -175,42 +184,90 @@ export function writeDraft(storage: DraftStorage | null, draft: Draft): StorageR
  * draft a screen showed is still the one stored (round 1, JA).
  */
 export function isStoredDraft(storage: DraftStorage | null, expected: Draft): boolean {
-  if (!storage) return false;
+  return slotOf(storage, expected) !== null;
+}
+
+/** The slot holding exactly `d`: the note's draft slot or its set-aside slot (MA). */
+function slotOf(storage: DraftStorage | null, d: Draft): string | null {
+  if (!storage) return null;
   try {
-    return storage.getItem(draftKey(expected.noteId)) === JSON.stringify(expected);
+    const raw = JSON.stringify(d);
+    if (storage.getItem(draftKey(d.noteId)) === raw) return draftKey(d.noteId);
+    if (d.conflictId !== undefined && storage.getItem(keptKey(d)) === raw) return keptKey(d);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Deletes the stored draft only when it is exactly `expected`; true when deleted. */
+export function deleteDraftIf(storage: DraftStorage | null, expected: Draft): boolean {
+  const slot = slotOf(storage, expected);
+  if (!storage || slot === null) return false;
+  try {
+    storage.removeItem(slot);
+    return true;
   } catch {
     return false;
   }
 }
 
-/** Deletes the stored draft only when it is exactly `expected`; true when deleted. */
-export function deleteDraftIf(storage: DraftStorage | null, expected: Draft): boolean {
-  return isStoredDraft(storage, expected) && deleteDraft(storage, expected.noteId).ok;
-}
-
-/** Replaces the stored draft with `next` only when it is exactly `expected`. */
+/**
+ * Replaces the stored draft with `next` only when it is exactly `expected`.
+ * A set-aside draft goes back to the note's slot when that is free, and
+ * otherwise stays aside under its new conflict (newer typing is never
+ * replaced).
+ */
 export function replaceDraftIf(
   storage: DraftStorage | null,
   expected: Draft,
   next: Draft,
 ): boolean {
-  return isStoredDraft(storage, expected) && writeDraft(storage, next).ok;
-}
-
-/**
- * Writes `draft` back only where nothing is stored for its note (Undo, round
- * 1 JA): a newer draft written meanwhile is never overwritten. True when the
- * draft is stored afterwards (written now, or still there exactly).
- */
-export function restoreDraftIfAbsent(storage: DraftStorage | null, draft: Draft): boolean {
-  if (!storage) return false;
+  const slot = slotOf(storage, expected);
+  if (!storage || slot === null) return false;
+  if (slot === draftKey(expected.noteId)) return writeDraft(storage, next).ok;
   try {
-    const raw = storage.getItem(draftKey(draft.noteId));
-    if (raw !== null) return raw === JSON.stringify(draft);
+    const target =
+      storage.getItem(draftKey(next.noteId)) === null ? draftKey(next.noteId) : keptKey(next);
+    storage.setItem(target, JSON.stringify(next));
+    if (target !== slot) storage.removeItem(slot);
+    return true;
   } catch {
     return false;
   }
-  return writeDraft(storage, draft).ok;
+}
+
+/**
+ * "Keep <other side>" (round 2, MA): moves exactly `draft` out of the note's
+ * draft slot into its own slot (`keptKey`) until the Undo window ends. True
+ * when it is set aside afterwards (moved now, or already there).
+ */
+export function setAside(storage: DraftStorage | null, draft: Draft): boolean {
+  const slot = slotOf(storage, draft);
+  if (!storage || slot === null || draft.conflictId === undefined) return false;
+  if (slot === keptKey(draft)) return true;
+  try {
+    storage.setItem(keptKey(draft), JSON.stringify(draft));
+    storage.removeItem(slot);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Undo (round 2, MA): a set-aside draft goes back to the note's draft slot
+ * when nothing is stored there. When newer typing is there it stays where it
+ * is and is offered through its conflict, so both are kept.
+ */
+export function restoreSetAside(storage: DraftStorage | null, draft: Draft): void {
+  if (!storage || slotOf(storage, draft) !== keptKey(draft)) return;
+  try {
+    if (storage.getItem(draftKey(draft.noteId)) !== null) return;
+    if (writeDraft(storage, draft).ok) storage.removeItem(keptKey(draft));
+  } catch {
+    // Left aside: still offered through its conflict.
+  }
 }
 
 export function deleteDraft(storage: DraftStorage | null, noteId: string): StorageResult {
