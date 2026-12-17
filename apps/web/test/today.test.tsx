@@ -1151,6 +1151,50 @@ describe('offline, and the New tab shortcut', () => {
     expect(await idbAllStrict('queue')).toEqual([]);
   });
 
+  it.each(['topic', 'under'] as const)(
+    'review round 1, PL: the queue transaction aborts after its put succeeded (%s): the text stays, nothing queued',
+    async (target) => {
+      idb = await installFakeIdb();
+      const { IDBObjectStore } = await import('fake-indexeddb');
+      const put = IDBObjectStore.prototype.put;
+      // The put request succeeds, then the device aborts the transaction (quota, eviction).
+      IDBObjectStore.prototype.put = function (
+        this: IDBObjectStore,
+        ...args: [unknown, IDBValidKey?]
+      ) {
+        const req = put.apply(this, args);
+        if (this.name === 'queue') req.addEventListener('success', () => this.transaction.abort());
+        return req;
+      } as typeof put;
+      try {
+        const app = await openApp('#/');
+        await screen.findByText(/Hard frost overnight/u);
+        act(() => setOnline(false));
+        const user = userEvent.setup();
+        let field: HTMLTextAreaElement;
+        if (target === 'topic') {
+          field = screen.getByRole('textbox', { name: 'New topic for today' });
+          await user.click(field);
+          await user.keyboard('Kept on abort');
+          await user.click(screen.getByRole('button', { name: 'Add to today' }));
+        } else {
+          await user.click(await screen.findByRole('button', { name: 'Add under Frost' }));
+          field = screen.getByRole('textbox', { name: subtopicLabel('Frost') });
+          await user.keyboard('Kept on abort');
+          await user.click(screen.getByRole('button', { name: 'Add' }));
+        }
+        expect((await screen.findByRole('alert')).textContent).toMatch(
+          /^This device could not keep the text.*It is still here; nothing was queued\.$/u,
+        );
+        expect(field.value).toBe('Kept on abort');
+        expect(app.queue.snapshot().entries).toEqual([]);
+        expect(await idbAllStrict('queue')).toEqual([]);
+      } finally {
+        IDBObjectStore.prototype.put = put;
+      }
+    },
+  );
+
   it('the device refuses to keep queued text: it stays in the composer with the reason (never lost silently)', async () => {
     // No IndexedDB on this device.
     await openApp('#/');
