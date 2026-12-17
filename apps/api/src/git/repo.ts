@@ -103,6 +103,21 @@ export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
   unknown: 'Git failed for an unknown reason.',
 };
 
+/**
+ * A sync or push refused because a note changed on both sides is not UTF-8
+ * text: merged as text it would come back with U+FFFD (round 3, HA).
+ */
+export const REPLAY_NOT_UTF8 =
+  'A note changed both here and on the repository is not UTF-8 text, so Pocket will not merge it. Nothing was changed; the local commits are kept.';
+
+/** Thrown by rebaseOntoRemote before any reset: `path` does not round-trip as UTF-8. */
+export class ReplayNotUtf8Error extends Error {
+  constructor(readonly path: string) {
+    super(`${path} is not UTF-8 text and cannot be merged`);
+    this.name = 'ReplayNotUtf8Error';
+  }
+}
+
 /** Classifies git's stderr from a fetch, push or clone. */
 export function classifyFailure(stderr: string): FailureCause {
   if (/\[(?:remote )?rejected\]|non-fast-forward|fetch first|stale info/i.test(stderr))
@@ -646,9 +661,21 @@ export class NotesRepo {
     return r.stdout;
   }
 
-  private fail(cause: FailureCause): SyncError {
-    this.lastError = { cause, message: CAUSE_MESSAGES[cause], at: this.now() };
+  private fail(cause: FailureCause, message = CAUSE_MESSAGES[cause]): SyncError {
+    this.lastError = { cause, message, at: this.now() };
     return this.lastError;
+  }
+
+  /** rebaseOntoRemote, with a non-UTF-8 refusal (HA) as a SyncError instead of a throw. */
+  private async rebaseOrRefuse(
+    checkedAhead?: number,
+  ): Promise<{ conflicts: PulledConflict[]; refused: SyncError | null }> {
+    try {
+      return { ...(await this.rebaseOntoRemote(checkedAhead)), refused: null };
+    } catch (err) {
+      if (!(err instanceof ReplayNotUtf8Error)) throw err;
+      return { conflicts: [], refused: this.fail('unknown', REPLAY_NOT_UTF8) };
+    }
   }
 
   /** True when the clone exists (has a `.git` directory). */
@@ -1587,6 +1614,15 @@ export class NotesRepo {
       );
     const mineFiles = await changed(mineRev);
     const theirFiles = await changed(theirsRev);
+    // Every text below is decoded, merged and committed again: bytes that do
+    // not round-trip as UTF-8 would come back as U+FFFD. Refused before any
+    // reset, so the local commits stay as they are (round 3, HA).
+    for (const path of mineFiles) {
+      const revs = theirFiles.has(path) ? [mineRev, theirsRev, base] : [mineRev];
+      for (const rev of revs) {
+        if ((await this.readUtf8At(rev, path)) === 'not-utf8') throw new ReplayNotUtf8Error(path);
+      }
+    }
 
     const conflicts: PulledConflict[] = [];
     // Texts to commit again on top of the remote: local-only changes and clean merges.
@@ -1822,7 +1858,9 @@ export class NotesRepo {
       }
       const fetchError = await this.fetch();
       if (fetchError) return { error: fetchError, conflicts };
-      conflicts.push(...(await this.rebaseOntoRemote()).conflicts);
+      const pulled = await this.rebaseOrRefuse();
+      if (pulled.refused) return { error: pulled.refused, conflicts };
+      conflicts.push(...pulled.conflicts);
       this.pulledNow();
       // Everything left was captured as a conflict: nothing more to push.
       if ((await this.unpushedCount()) === 0) return { error: null, conflicts };
@@ -1877,7 +1915,12 @@ export class NotesRepo {
       const error = this.fail('read-only');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }
-    const conflicts = (await this.rebaseOntoRemote(aheadCount)).conflicts;
+    const pulled = await this.rebaseOrRefuse(aheadCount);
+    if (pulled.refused) {
+      const { cause, message } = pulled.refused;
+      return { status: 'not-synced', rev: before, cause, message };
+    }
+    const conflicts = pulled.conflicts;
     this.pulledNow();
     if ((await this.unpushedCount()) > 0) {
       const pushed = await this.pushWithRetries();
@@ -1979,7 +2022,15 @@ export class NotesRepo {
     const fetchError = await this.fetch();
     let pulled: PulledConflict[] = [];
     if (!fetchError) {
-      pulled = (await this.rebaseOntoRemote()).conflicts;
+      try {
+        pulled = (await this.rebaseOntoRemote()).conflicts;
+      } catch (err) {
+        // A divergent note that is not UTF-8 (round 3, HA): nothing written,
+        // the local commits kept as they are.
+        if (!(err instanceof ReplayNotUtf8Error)) throw err;
+        this.fail('unknown', REPLAY_NOT_UTF8);
+        return { status: 'not-utf8', path: err.path };
+      }
       this.pulledNow();
     }
     // Bytes a decoded text would not give back, at HEAD or at the base the
