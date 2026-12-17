@@ -209,6 +209,10 @@ export const RESTARTING_CREATE =
 export const RESTARTING_JOURNAL =
   'The server is restarting. Nothing was added. Try again in a moment.';
 
+/** A resolution whose outcome is unknown (the server's 504, or an unreadable answer). */
+export const RESOLVE_UNCERTAIN =
+  'Could not confirm whether your choice was saved. If it was, it appears after the next sync.';
+
 /** The text may or may not have been added (the server's 504, or an unreadable answer). */
 export const JOURNAL_UNCERTAIN =
   'Could not confirm whether the text was added. If it was, it appears after the next sync.';
@@ -229,6 +233,67 @@ export type JournalResult = (
   | { kind: 'offline' }
 ) & { otherConflictIds?: string[] };
 
+/** What `GET /api/sync` reports (batch 10): the More tab and the Not synced detail. */
+export interface SyncDetails {
+  lastPullAt: string | null;
+  lastPushAt: string | null;
+  head: string | null;
+  remoteHead: string | null;
+  unpushed: number;
+  unpushedCommits: { rev: string; subject: string; time: string; files: string[] }[];
+  lastError: { cause: string; message: string; at: string } | null;
+  writes: { enabled: true } | { enabled: false; reason: string; message: string };
+  /** The checkout needs a person (Q94): notes are served read-only, writes refused. */
+  blocked: { error: 'blocked'; message: string } | null;
+  /** Open conflicts on the server. */
+  conflicts: number;
+}
+
+/** What `POST /api/sync` came to; `details` is the state after it. */
+export type SyncOutcome =
+  | { kind: 'synced'; changed: boolean; details: SyncDetails }
+  | { kind: 'conflict'; conflictIds: string[]; details: SyncDetails }
+  | { kind: 'not-synced'; cause?: string; message: string; details: SyncDetails | null }
+  | { kind: 'offline' };
+
+/** An open conflict as `GET /api/conflicts` lists it. */
+export interface ConflictSummary {
+  id: string;
+  path: string;
+  createdAt: string;
+  theirsSubject: string;
+  theirsTime: string;
+}
+
+/** One conflict with both versions (`GET /api/conflicts/:id`). */
+export interface ConflictRecord extends ConflictSummary {
+  noteId: string | null;
+  title: string | null;
+  base: string | null;
+  mine: string;
+  theirs: string | null;
+  theirsRev: string;
+}
+
+/** The body of `POST /api/notes/:id/resolve` (Keep mine, Merge by hand). */
+export interface ResolveRequest {
+  text: string;
+  /** The commit whose text the user chose against. */
+  theirsRev: string;
+  kind: 'mine' | 'merged';
+  /** The server record it closes; absent for a conflict found on this device. */
+  conflictId?: string;
+  device: string;
+}
+
+/** What a resolution came back with; only `resolved` and `uncertain` may have written. */
+export type ResolveResult =
+  | { kind: 'resolved'; rev: string; changed: boolean }
+  | { kind: 'conflict'; conflictId: string; message: string }
+  | { kind: 'refused'; status: number; message: string }
+  | { kind: 'uncertain'; message: string }
+  | { kind: 'offline' };
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
@@ -244,6 +309,21 @@ export interface NotesApi {
    * provide it; `httpApi` always does.
    */
   addToJournal?(body: JournalRequest): Promise<JournalResult>;
+  /** Sync details (batch 10). Throws ApiError or a network error. */
+  syncDetails?(signal?: AbortSignal): Promise<SyncDetails>;
+  /** Pull (and, unless `push: false`, push). Never throws for an HTTP or network failure. */
+  sync?(opts: { push: boolean }): Promise<SyncOutcome>;
+  listConflicts?(signal?: AbortSignal): Promise<ConflictSummary[]>;
+  getConflict?(id: string, signal?: AbortSignal): Promise<ConflictRecord>;
+  /** Drops a conflict record ("Keep <other side>" once its Undo passed). Never throws. */
+  discardConflict?(id: string): Promise<boolean>;
+  /** Keep mine / Merge by hand. Never throws for an HTTP or network failure. */
+  resolveNote?(id: string, body: ResolveRequest): Promise<ResolveResult>;
+  /** The note's last commit (a local conflict's label). */
+  lastChange?(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<{ rev: string; subject: string; time: string }>;
 }
 
 /** Reads a JSON object body, or null when there is none. */
@@ -413,7 +493,66 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
     }
     return (await res.json()) as T;
   }
+  async function post(path: string, body: unknown): Promise<Response | null> {
+    try {
+      return await fetchImpl(`${base}${path}`, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      return null;
+    }
+  }
   return {
+    syncDetails: (signal) => get<SyncDetails>('/api/sync', signal),
+    async sync(opts) {
+      const res = await post('/api/sync', { push: opts.push });
+      if (!res) return { kind: 'offline' };
+      const body = await jsonOrNull(res);
+      const details = (body?.details as SyncDetails | undefined) ?? null;
+      if (res.status === 200 && details) {
+        return { kind: 'synced', changed: body?.changed === true, details };
+      }
+      if (res.status === 409 && details) {
+        return { kind: 'conflict', conflictIds: strings(body?.conflictIds) ?? [], details };
+      }
+      const cause = str(body?.cause);
+      return {
+        kind: 'not-synced',
+        ...(cause ? { cause } : {}),
+        message: str(body?.message) ?? `Sync failed with ${res.status}`,
+        details,
+      };
+    },
+    listConflicts: async (signal) =>
+      (await get<{ conflicts: ConflictSummary[] }>('/api/conflicts', signal)).conflicts,
+    getConflict: (id, signal) =>
+      get<ConflictRecord>(`/api/conflicts/${encodeURIComponent(id)}`, signal),
+    async discardConflict(id) {
+      const res = await post(`/api/conflicts/${encodeURIComponent(id)}/discard`, {});
+      return res !== null && (res.status === 200 || res.status === 404);
+    },
+    async resolveNote(id, body) {
+      const res = await post(`/api/notes/${encodeURIComponent(id)}/resolve`, body);
+      if (!res) return { kind: 'offline' };
+      const json = await jsonOrNull(res);
+      const rev = str(json?.rev);
+      if (res.status === 200 && rev)
+        return { kind: 'resolved', rev, changed: json?.changed === true };
+      const message = str(json?.message) ?? str(json?.error) ?? `Failed with ${res.status}`;
+      const conflictId = str(json?.conflictId);
+      if (res.status === 409 && conflictId) return { kind: 'conflict', conflictId, message };
+      if (res.status === 200 || res.status === 504 || (res.status >= 500 && !json?.error)) {
+        return { kind: 'uncertain', message: str(json?.message) ?? RESOLVE_UNCERTAIN };
+      }
+      return { kind: 'refused', status: res.status, message };
+    },
+    lastChange: (id, signal) =>
+      get<{ rev: string; subject: string; time: string }>(
+        `/api/notes/${encodeURIComponent(id)}/last-change`,
+        signal,
+      ),
     getIndex: (signal) => get<IndexSnapshot>('/api/index', signal),
     getNote: (id, signal) => get<NoteResponse>(`/api/notes/${encodeURIComponent(id)}`, signal),
     search: (q, offset, signal) =>

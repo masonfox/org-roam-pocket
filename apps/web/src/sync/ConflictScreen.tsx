@@ -1,0 +1,368 @@
+/**
+ * The conflict view (batch 10, task 10.2; sync-and-conflict "Conflict view",
+ * design D6): full screen, titled with the note, "This note changed in
+ * <other side> while you were editing", "Changed section" and "Whole file",
+ * and the actions Merge by hand, Keep mine and Keep <other side>.
+ *
+ * Which conflict (route `#/conflict/<id>`):
+ * - a server record id: both versions from `GET /api/conflicts/:id`; "mine"
+ *   is the device draft kept with that id when there is one (its exact
+ *   bytes), else the record's.
+ * - `note:<noteId>`: a conflict found on this device (C03, `local:<rev>`):
+ *   mine is the draft, the other side the note as the server has it now.
+ *
+ * Every resolution is one `#pocket:` commit through `POST
+ * /api/notes/:id/resolve` (the create path's machinery: fast-forward only,
+ * never on the branch before the remote has it), against the other side's
+ * commit: a newer remote change makes it a conflict again, never a merge.
+ * "Keep <other side>" writes nothing: the draft leaves storage at once (its
+ * exact object kept in memory for Undo) and the server record is dropped
+ * when the 4-second Undo has passed (`onKeepTheirs`).
+ */
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useId, useMemo, useState } from 'react';
+import type { ConflictRecord, NotesApi } from '../api/client';
+import { queryKeys } from '../api/queries';
+import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { currentDevice } from '../editor/device';
+import { defaultStorage, deleteDraft, readDraft, writeDraft, type Draft } from '../editor/drafts';
+import {
+  changedSections,
+  linesOf,
+  markerText,
+  otherSideLabel,
+  pushedLabel,
+  yourSideLabel,
+} from './conflict-text';
+import { deviceDrafts } from './model';
+import { syncKeys } from './useSync';
+
+const MergeEditor = lazy(() => import('./MergeEditor'));
+
+/** What the view needs, from a server record or a device draft. */
+export interface ConflictData {
+  /** The server record (null for a conflict found on this device). */
+  recordId: string | null;
+  noteId: string;
+  title: string;
+  mine: string;
+  theirs: string;
+  theirsRev: string;
+  theirsSubject: string;
+  theirsTime: string;
+  /** The device draft holding mine, if any (removed once resolved). */
+  draft: Draft | null;
+}
+
+type Mode = 'section' | 'file';
+
+export interface ConflictScreenProps {
+  api: NotesApi;
+  /** `#/conflict/<id>`: a record id or `note:<noteId>`. */
+  id: string;
+  /** The device time (labels). */
+  now: () => Date;
+  /** Resolved (Keep mine, Merge by hand): open the note. */
+  onResolved: (noteId: string) => void;
+  /** Overtaken: the new conflict to show. */
+  onConflictAgain: (routeId: string) => void;
+  /** Keep <other side>: show the note and the 4-second Undo (see the shell). */
+  onKeepTheirs: (k: KeptTheirs) => void;
+  /** The shell's status after a resolution or a refusal. */
+  onSettled: () => void;
+}
+
+/** What "Keep <other side>" hands the shell for its Undo. */
+export interface KeptTheirs {
+  routeId: string;
+  recordId: string | null;
+  noteId: string;
+  label: string;
+  /** The draft exactly as stored, written back on Undo. */
+  draft: Draft | null;
+}
+
+/** Loads a conflict by route id (see the module comment). */
+function useConflict(api: NotesApi, id: string) {
+  return useQuery({
+    queryKey: syncKeys.conflict(id),
+    gcTime: 0,
+    staleTime: Infinity,
+    queryFn: async ({ signal }): Promise<ConflictData | null> => {
+      const storage = defaultStorage();
+      if (id.startsWith('note:')) {
+        const noteId = id.slice('note:'.length);
+        const draft = readDraft(storage, noteId);
+        if (!draft?.conflictId) return null;
+        const note = await api.getNote(noteId, signal);
+        const last = api.lastChange ? await api.lastChange(noteId, signal).catch(() => null) : null;
+        return {
+          recordId: draft.conflictId.startsWith('local:') ? null : draft.conflictId,
+          noteId,
+          title: note.title || noteId,
+          mine: draft.text,
+          theirs: note.text,
+          theirsRev: note.rev,
+          theirsSubject: last?.subject ?? '',
+          theirsTime: last?.time ?? '',
+          draft,
+        };
+      }
+      if (!api.getConflict) return null;
+      let record: ConflictRecord;
+      try {
+        record = await api.getConflict(id, signal);
+      } catch {
+        return null;
+      }
+      const draft =
+        deviceDrafts(storage as Storage | null).find((d) => d.conflictId === record.id) ?? null;
+      const noteId = record.noteId ?? draft?.noteId;
+      if (!noteId) return null;
+      return {
+        recordId: record.id,
+        noteId,
+        title: record.title ?? record.path,
+        mine: draft?.text ?? record.mine,
+        theirs: record.theirs ?? '',
+        theirsRev: record.theirsRev,
+        theirsSubject: record.theirsSubject,
+        theirsTime: record.theirsTime,
+        draft,
+      };
+    },
+  });
+}
+
+/** Lines shown as text (the line break is the layout's, never a drawn `\r`). */
+function Lines({ lines, className = '' }: { lines: readonly string[]; className?: string }) {
+  return (
+    <pre
+      className={`m-0 font-code text-[15px] leading-relaxed whitespace-pre-wrap break-words ${className}`}
+    >
+      {lines.map((l) => l.replace(/\r?\n$/, '')).join('\n')}
+    </pre>
+  );
+}
+
+function Side({ label, detail, lines }: { label: string; detail?: string; lines: string[] }) {
+  return (
+    <section className="min-w-0 flex-1 rounded-md border border-solid border-border bg-raised p-3">
+      <h3 className="type-label m-0 mb-2 text-muted uppercase">
+        {label}
+        {detail ? <span className="normal-case"> · {detail}</span> : null}
+      </h3>
+      {lines.length > 0 ? (
+        <Lines lines={lines} className="text-ink" />
+      ) : (
+        <p className="type-ui m-0 text-muted">(nothing here)</p>
+      )}
+    </section>
+  );
+}
+
+export function ConflictScreen(props: ConflictScreenProps) {
+  const { api, id } = props;
+  const load = useConflict(api, id);
+  if (load.status === 'pending') {
+    return (
+      <p role="status" className="type-ui text-muted">
+        Loading conflict…
+      </p>
+    );
+  }
+  if (load.status === 'error' || !load.data) {
+    return (
+      <EmptyState
+        message="This conflict is no longer open."
+        detail="It was resolved, or the server no longer has it."
+        action={<Button onClick={() => void load.refetch()}>Retry</Button>}
+      />
+    );
+  }
+  return <ConflictView key={id} {...props} data={load.data} />;
+}
+
+function ConflictView({
+  api,
+  id,
+  data,
+  now,
+  onResolved,
+  onConflictAgain,
+  onKeepTheirs,
+  onSettled,
+}: ConflictScreenProps & { data: ConflictData }) {
+  const queryClient = useQueryClient();
+  const headingId = useId();
+  const device = currentDevice();
+  const mineLabel = yourSideLabel(device);
+  const other = otherSideLabel(data.theirsSubject);
+  const pushed = data.theirsTime ? pushedLabel(data.theirsTime, now()) : '';
+  const [mode, setMode] = useState<Mode>('section');
+  const [merging, setMerging] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hunks = useMemo(() => changedSections(data.mine, data.theirs), [data]);
+
+  const resolve = async (text: string, kind: 'mine' | 'merged') => {
+    if (!api.resolveNote || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.resolveNote(data.noteId, {
+        text,
+        theirsRev: data.theirsRev,
+        kind,
+        ...(data.recordId ? { conflictId: data.recordId } : {}),
+        device,
+      });
+      const storage = defaultStorage();
+      if (res.kind === 'resolved') {
+        if (data.draft) {
+          const stored = readDraft(storage, data.noteId);
+          if (stored?.conflictId === data.draft.conflictId) deleteDraft(storage, data.noteId);
+        }
+        queryClient.removeQueries({ queryKey: syncKeys.conflict(id) });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: syncKeys.conflicts }),
+          queryClient.invalidateQueries({ queryKey: syncKeys.details }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.index }),
+        ]);
+        queryClient.removeQueries({ queryKey: queryKeys.note(data.noteId) });
+        onSettled();
+        onResolved(data.noteId);
+        return;
+      }
+      if (res.kind === 'conflict') {
+        // Overtaken by a newer remote change: the draft now belongs to the new conflict.
+        if (data.draft) writeDraft(storage, { ...data.draft, text, conflictId: res.conflictId });
+        queryClient.removeQueries({ queryKey: syncKeys.conflict(id) });
+        void queryClient.invalidateQueries({ queryKey: syncKeys.conflicts });
+        onSettled();
+        onConflictAgain(res.conflictId);
+        return;
+      }
+      setError(
+        res.kind === 'offline'
+          ? 'No connection. Nothing was saved; both versions are kept.'
+          : res.message,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const keepTheirs = () => {
+    const storage = defaultStorage();
+    const stored = readDraft(storage, data.noteId);
+    const draft = stored && stored.conflictId === data.draft?.conflictId ? stored : null;
+    if (draft) deleteDraft(storage, data.noteId);
+    queryClient.removeQueries({ queryKey: queryKeys.note(data.noteId) });
+    onKeepTheirs({
+      routeId: id,
+      recordId: data.recordId,
+      noteId: data.noteId,
+      label: other,
+      draft,
+    });
+  };
+
+  if (merging !== null) {
+    return (
+      <Suspense
+        fallback={
+          <p role="status" className="type-ui text-muted">
+            Loading editor…
+          </p>
+        }
+      >
+        <MergeEditor
+          title={data.title}
+          initial={merging}
+          busy={busy}
+          error={error}
+          onDone={(text) => void resolve(text, 'merged')}
+          onCancel={() => {
+            setError(null);
+            setMerging(null);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  return (
+    <article aria-labelledby={headingId} className="flex flex-col gap-4">
+      <header>
+        <h1 id={headingId} className="type-display m-0 text-ink">
+          {data.title}
+        </h1>
+        <p className="type-body m-0 mt-2 text-ink">
+          This note changed in {other} while you were editing
+        </p>
+        <p className="type-ui m-0 mt-1 text-muted">
+          {mineLabel} · {other}
+          {pushed ? `, ${pushed}` : ''}. Nothing is committed until you choose.
+        </p>
+      </header>
+      <SegmentedControl
+        label="Show"
+        options={[
+          { value: 'section', label: 'Changed section' },
+          { value: 'file', label: 'Whole file' },
+        ]}
+        value={mode}
+        onChange={setMode}
+      />
+      {mode === 'section' ? (
+        <div className="flex flex-col gap-6">
+          {hunks.length === 0 && (
+            <p className="type-ui m-0 text-muted">Both versions hold the same text.</p>
+          )}
+          {hunks.map((h, k) => (
+            <div key={k} className="flex flex-col gap-2" data-hunk={k}>
+              {h.before.length > 0 && <Lines lines={h.before} className="text-muted" />}
+              <div className="flex flex-col gap-2 lg:flex-row">
+                <Side label={mineLabel} lines={h.mine} />
+                <Side label={other} {...(pushed ? { detail: pushed } : {})} lines={h.theirs} />
+              </div>
+              {h.after.length > 0 && <Lines lines={h.after} className="text-muted" />}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 lg:flex-row">
+          <Side label={mineLabel} lines={linesOf(data.mine)} />
+          <Side
+            label={other}
+            {...(pushed ? { detail: pushed } : {})}
+            lines={linesOf(data.theirs)}
+          />
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="type-ui m-0 text-status-error">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          disabled={busy}
+          onClick={() => setMerging(markerText(data.mine, data.theirs, mineLabel, other))}
+        >
+          Merge by hand
+        </Button>
+        <Button variant="primary" disabled={busy} onClick={() => void resolve(data.mine, 'mine')}>
+          {busy ? 'Saving…' : 'Keep mine'}
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={keepTheirs}>
+          Keep {other}
+        </Button>
+      </div>
+    </article>
+  );
+}

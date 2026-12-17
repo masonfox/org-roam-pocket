@@ -8,7 +8,9 @@ import {
   AreaScreen,
   NewArea,
   NewTitleArea,
+  ConflictRouteScreen,
   NoteRouteScreen,
+  NotSyncedRouteScreen,
   TodayArea,
   useLegacyLocation,
 } from './shell/AppFrame';
@@ -36,6 +38,12 @@ export interface RouterContext {
   queryClient: QueryClient;
   /** The device clock (task 9.3); the system clock unless a test injects one. */
   clock?: Clock;
+  /**
+   * Live sync (batch 10): the periodic pull, the server's sync details and
+   * open conflicts feed the status. The app turns it on (main.tsx); tests of
+   * earlier batches leave it off, so they make no request they did not make before.
+   */
+  live?: boolean;
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -132,7 +140,30 @@ function NoteRoute() {
   return <NoteRouteScreen id={id} {...(h !== undefined ? { heading: h } : {})} />;
 }
 
+/** The conflict view (batch 10): `#/conflict/<record id | note:<note id>>`. */
+const conflictRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/conflict/$id',
+  staticData: { detail: 'conflict' },
+  component: ConflictRoute,
+});
+
+function ConflictRoute() {
+  const { id } = conflictRoute.useParams();
+  return <ConflictRouteScreen id={id} />;
+}
+
+/** The Not synced detail (batch 10). */
+const notSyncedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/not-synced',
+  staticData: { detail: 'not-synced' },
+  component: NotSyncedRouteScreen,
+});
+
 const routeTree = rootRoute.addChildren([
+  conflictRoute,
+  notSyncedRoute,
   indexRoute,
   area('today'),
   todayDateRoute,
@@ -178,5 +209,7 @@ declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     area?: Route;
     note?: true;
+    /** A full-screen detail with Back and no current tab (batch 10). */
+    detail?: 'conflict' | 'not-synced';
   }
 }

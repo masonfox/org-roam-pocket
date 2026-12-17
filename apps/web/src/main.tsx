@@ -7,7 +7,8 @@ import { ThemeProvider } from './theme/ThemeProvider';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
-const app = createApp();
+// Live sync on (batch 10): the periodic pull and the server's sync state.
+const app = createApp(undefined, undefined, true);
 // Dev only (the review kit): its API reloaded, refetch without a page reload.
 // A production build has no import.meta.hot: this is dropped from the bundle.
 if (import.meta.hot) listenForApiReload(import.meta.hot, app.queryClient);

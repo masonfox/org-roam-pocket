@@ -1990,7 +1990,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       const before = await status();
       const log = await restart(fts);
       expect(log).toContain(
-        'index not built: the notes checkout has changes in no commit (kept as they are)',
+        'writes refused, notes served read-only from HEAD: the notes checkout has changes in no commit (kept as they are)',
       );
       expect(repo.worktreeBlocked).toBe(true);
       // Nothing touched: the extra edit, the checked-out create and HEAD.
@@ -1998,10 +1998,12 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(readFileSync(newFile).equals(newBytes)).toBe(true);
       expect(await status()).toBe(before);
       expect(await git(r.appDir, ['rev-parse', 'HEAD'])).not.toBe(rev);
-      // Never indexed (nor searched) as if it were HEAD.
-      expect(index.rev).toBeNull();
+      // Served read-only from HEAD (batch 8 Q94, batch 10): the work tree is
+      // never indexed or searched, so the checked-out create is not there.
+      const headNow = await git(r.appDir, ['rev-parse', 'HEAD']);
+      expect(index.rev).toBe(headNow);
       expect(index.node(id)).toBeNull();
-      expect(fts.rev).toBeNull();
+      expect(fts.rev).toBe(headNow);
       const health = await app.inject({ method: 'GET', url: '/healthz' });
       expect(health.statusCode).toBe(503);
       expect(health.json()).toMatchObject({ error: 'notes checkout has changes in no commit' });
@@ -2039,7 +2041,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
     const health = async () => (await app.inject({ method: 'GET', url: '/healthz' })).json();
 
     const INTERRUPTED_LOG =
-      "index not built: a git operation was interrupted in the notes checkout; someone must finish or abort it by hand in the server's clone (kept as it is)";
+      "writes refused, notes served read-only from HEAD: a git operation was interrupted in the notes checkout; someone must finish or abort it by hand in the server's clone (kept as it is)";
 
     /** Blocked: nothing indexed, /healthz 503, saves and creates refused. */
     async function expectBlocked(log: string[], reason: 'changes' | 'interrupted' = 'changes') {
@@ -2048,11 +2050,12 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       expect(log).toContain(
         reason === 'interrupted'
           ? INTERRUPTED_LOG
-          : 'index not built: the notes checkout has changes in no commit (kept as they are)',
+          : 'writes refused, notes served read-only from HEAD: the notes checkout has changes in no commit (kept as they are)',
       );
       // No path or note text in what is logged.
       expect(log.join('\n')).not.toMatch(/permanent|\.org|Sample|draft/iu);
-      expect(index.rev).toBeNull();
+      // Served read-only from HEAD (Q94).
+      expect(index.rev).toBe(await git(r.appDir, ['rev-parse', 'HEAD']));
       const h = await app.inject({ method: 'GET', url: '/healthz' });
       expect(h.statusCode).toBe(503);
       const created = await create({ kind: 'note', title: 'Seed Tray' });
@@ -2222,7 +2225,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       });
       expect(repo.worktreeBlocked).toBe(true);
       expect(repo.blockReason).toBe('changes');
-      expect(log.join('\n')).toContain('index not built');
+      expect(log.join('\n')).toContain('writes refused, notes served read-only from HEAD');
     });
 
     it('a git directory path that is not UTF-8 blocks, never checked under a lossy decoding (review round 11)', async () => {
@@ -2241,7 +2244,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
         );
       });
       expect(repo.worktreeBlocked).toBe(true);
-      expect(log.join('\n')).toContain('index not built');
+      expect(log.join('\n')).toContain('writes refused, notes served read-only from HEAD');
     });
 
     /** A clone whose work tree holds a commit's files with HEAD one behind (all in a commit). */
@@ -2321,7 +2324,7 @@ describe('a confirmed create the clone cannot take: answered, then stop and rest
       for (const pass of passes) {
         await pass();
         expect(repo.worktreeBlocked).toBe(true);
-        expect(index.rev).toBeNull();
+        expect(index.rev).toBe(head);
         expect(await status()).toBe(before);
         expect(await git(r.appDir, ['rev-parse', 'HEAD'])).toBe(head);
       }

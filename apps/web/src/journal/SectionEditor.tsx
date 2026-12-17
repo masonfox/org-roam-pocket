@@ -18,7 +18,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { NotesApi } from '../api/client';
 import { Button } from '../components/Button';
 import type { Draft } from '../editor/drafts';
-import { CONFLICT_PLACEHOLDER } from '../editor/EditorScreen';
+import { CONFLICT_PLACEHOLDER, conflictHref } from '../editor/EditorScreen';
 import { REMOTE } from '../editor/id-lock';
 import { createEditorState } from '../editor/setup';
 import { DRAFT_NOT_KEPT, useSaveFlow } from '../editor/useSaveFlow';
@@ -304,6 +304,14 @@ export default function SectionEditor({
             <Button type="submit" variant="primary" disabled={busy}>
               {busy ? 'Saving…' : 'Save'}
             </Button>
+          )}
+          {conflict && (
+            <a
+              href={conflictHref(note.id, flow.conflictId)}
+              className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 type-ui text-on-accent no-underline"
+            >
+              Open the conflict
+            </a>
           )}
           <Button variant="quiet" onClick={cancel} disabled={busy}>
             {conflict ? 'Close' : 'Cancel'}

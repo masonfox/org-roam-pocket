@@ -1,0 +1,395 @@
+/**
+ * Batch 10 on the server: the sync rebuilt beside the branch (Q93) and its
+ * kill test, conflict resolutions (task 10.2), sync details and the periodic
+ * pull (10.3, 10.4), a failing remote, and the blocked server serving its
+ * notes read-only (Q94). Real git against local bare remotes only.
+ */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { WriteAccess } from '../src/config';
+import { MemoryConflictSink, NotesRepo, REPLAY_REF } from '../src/git/repo';
+import { ServedIndex } from '../src/notes';
+import { buildApp, refreshIndex, startup } from '../src/server';
+import { APP_AUTHOR, BRANCH, git, makeRemote, remoteHead, type Remote } from './bare-remote';
+
+const IDEA = 'permanent/sample_idea.org';
+const TOPIC = 'maps/sample_topic.org';
+const WRITES_ON: WriteAccess = { enabled: true, keyFile: '/run/secrets/notes_deploy_key' };
+
+let r: Remote;
+let apps: FastifyInstance[] = [];
+
+beforeEach(async () => {
+  r = await makeRemote();
+});
+afterEach(async () => {
+  for (const a of apps) await a.close();
+  apps = [];
+  r.cleanup();
+});
+
+function newRepo(extra: Partial<ConstructorParameters<typeof NotesRepo>[0]> = {}) {
+  return new NotesRepo({
+    dir: r.appDir,
+    remote: r.bare,
+    branch: BRANCH,
+    author: APP_AUTHOR,
+    canPush: true,
+    ...extra,
+  });
+}
+
+async function serve(repo: NotesRepo, writes: WriteAccess = WRITES_ON) {
+  const index = new ServedIndex();
+  await repo.ensureClone();
+  await refreshIndex(repo, index).catch(() => undefined);
+  const app = buildApp({ repo, index, writes });
+  await app.ready();
+  apps.push(app);
+  return { app, index };
+}
+
+const appText = (path: string) => readFileSync(join(r.appDir, ...path.split('/')), 'utf8');
+const blobAt = (rev: string, path: string) => git(r.bare, ['show', `${rev}:${path}`]);
+
+/** A save committed while the remote cannot be reached: it stays local (Not synced). */
+async function unpushedSave(repo: NotesRepo, path: string, text: string) {
+  await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+  const res = await repo.save(path, text);
+  await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+  expect(res.status).toBe('not-synced');
+}
+
+const noMarkers = () =>
+  ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD'].every(
+    (m) => !existsSync(join(r.appDir, '.git', m)),
+  );
+
+describe('Q93: unpushed saves are rebuilt beside the branch, never with git rebase', () => {
+  it('replays a local commit onto a moved remote: message and author kept, both commits in history, no rebase state', async () => {
+    const repo = newRepo();
+    await repo.ensureClone();
+    const mine = `${appText(IDEA)}- typed offline\n`;
+    await unpushedSave(repo, IDEA, mine);
+    const localSubject = await git(r.appDir, ['log', '-1', '--format=%s%x00%an']);
+    const emacs = await r.emacs.commit(TOPIC, `${r.emacs.read(TOPIC)}- Emacs entry\n`);
+    const res = await repo.sync();
+    expect(res.status).toBe('synced');
+    const head = await remoteHead(r);
+    expect(await git(r.bare, ['log', '-1', '--format=%s%x00%an', head])).toBe(localSubject);
+    expect(await git(r.bare, ['rev-parse', `${head}^`])).toBe(emacs);
+    expect(await blobAt(head, IDEA)).toBe(mine.trimEnd());
+    expect(noMarkers()).toBe(true);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+    expect(await git(r.appDir, ['for-each-ref', REPLAY_REF])).toBe('');
+  });
+
+  it('a local commit already on top of the remote is not rebuilt (same commit pushed)', async () => {
+    const repo = newRepo();
+    await repo.ensureClone();
+    await unpushedSave(repo, IDEA, `${appText(IDEA)}- typed offline\n`);
+    const local = await git(r.appDir, ['rev-parse', 'HEAD']);
+    await repo.sync();
+    expect(await remoteHead(r)).toBe(local);
+  });
+
+  for (const step of ['rebuilt', 'worktree', 'moved'] as const) {
+    it(`kill test: interrupted ${step === 'rebuilt' ? 'after the rebuild' : step === 'worktree' ? 'after the work tree switched, before the ref update' : 'after the ref update, before the push'}: startup recovery ends clean and no save is lost`, async () => {
+      const first = newRepo();
+      await first.ensureClone();
+      const mine = `${appText(IDEA)}- typed offline before the kill\n`;
+      await unpushedSave(first, IDEA, mine);
+      const theirs = `${r.emacs.read(TOPIC)}- Emacs entry before the kill\n`;
+      await r.emacs.commit(TOPIC, theirs);
+      const killed = newRepo({
+        hooks: {
+          syncStep: async (s) => {
+            if (s === step) throw new Error(`killed at ${s}`);
+          },
+        },
+      });
+      await expect(killed.sync()).rejects.toThrow(`killed at ${step}`);
+      expect(noMarkers()).toBe(true);
+      // Restart: a new process on the same clone, through the startup path.
+      const restarted = newRepo();
+      const index = new ServedIndex();
+      await startup(restarted, index, () => undefined);
+      expect(restarted.worktreeBlocked).toBe(false);
+      expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+      expect(noMarkers()).toBe(true);
+      expect(await restarted.unpushedCount()).toBe(0);
+      const head = await remoteHead(r);
+      expect(await blobAt(head, IDEA)).toBe(mine.trimEnd());
+      expect(await blobAt(head, TOPIC)).toBe(theirs.trimEnd());
+      expect(await git(r.appDir, ['rev-parse', 'HEAD'])).toBe(head);
+      expect(index.rev).toBe(head);
+      // The save is one commit on the remote, not two.
+      const saves = await git(r.bare, ['log', '--format=%s', '--grep=^#pocket:', head]);
+      expect(saves.split('\n').filter(Boolean)).toHaveLength(1);
+    });
+  }
+
+  it('the manual-abort case is gone: a kill mid-move never leaves an operation in progress for a person', async () => {
+    const first = newRepo();
+    await first.ensureClone();
+    await unpushedSave(first, IDEA, `${appText(IDEA)}- typed\n`);
+    await r.emacs.commit(TOPIC, `${r.emacs.read(TOPIC)}- Emacs\n`);
+    const killed = newRepo({
+      hooks: {
+        syncStep: async (s) => {
+          if (s === 'worktree') throw new Error('killed');
+        },
+      },
+    });
+    await expect(killed.sync()).rejects.toThrow('killed');
+    const restarted = newRepo();
+    await restarted.ensureClone();
+    expect(restarted.blockReason).toBeNull();
+  });
+});
+
+describe('conflict resolution routes (task 10.2)', () => {
+  async function conflicted() {
+    const repo = newRepo({ conflicts: new MemoryConflictSink() });
+    const { app, index } = await serve(repo);
+    const base = await git(r.appDir, ['rev-parse', 'HEAD']);
+    const original = appText(IDEA);
+    const theirs = original.replace('An idea that', 'An Emacs idea that');
+    expect(theirs).not.toBe(original);
+    await r.emacs.commit(IDEA, theirs, '#desktop: UPDATE sample_idea.org');
+    const mine = original.replace('An idea that', 'A phone idea that');
+    const id = index.snapshot().nodes.find((n) => n.file === IDEA && n.level === 0)?.id ?? '';
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/save`,
+      payload: { text: mine, baseRev: base, device: 'iPhone' },
+    });
+    expect(res.statusCode).toBe(409);
+    const conflictId = res.json().conflictId as string;
+    return { app, repo, id, conflictId, mine, theirs, original };
+  }
+
+  it('GET /api/conflicts lists it; GET /api/conflicts/:id gives both versions, the note and the other commit', async () => {
+    const { app, conflictId, mine, theirs, id } = await conflicted();
+    const list = (await app.inject({ method: 'GET', url: '/api/conflicts' })).json();
+    expect(list.conflicts.map((c: { id: string }) => c.id)).toEqual([conflictId]);
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();
+    expect(one).toMatchObject({ path: IDEA, noteId: id, mine, theirs });
+    expect(one.theirsSubject).toBe('#desktop: UPDATE sample_idea.org');
+    expect((await app.inject({ method: 'GET', url: '/api/conflicts/nope' })).statusCode).toBe(404);
+  });
+
+  it('Keep mine: one #pocket: commit with exactly my bytes on top of the latest remote; the record goes', async () => {
+    const { app, conflictId, mine, id } = await conflicted();
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/resolve`,
+      payload: { text: mine, theirsRev: one.theirsRev, kind: 'mine', conflictId },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'resolved', changed: true });
+    const head = await remoteHead(r);
+    expect(await git(r.bare, ['log', '-1', '--format=%s', head])).toMatch(
+      /^#pocket: UPDATE sample_idea\.org - /,
+    );
+    expect(await git(r.bare, ['show', `${head}:${IDEA}`])).toBe(mine.trimEnd());
+    expect((await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts).toEqual(
+      [],
+    );
+  });
+
+  it('a resolution overtaken by a newer remote change is a conflict again, never merged (even a disjoint change)', async () => {
+    const { app, conflictId, mine, id } = await conflicted();
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();
+    const before = await r.emacs.commit(IDEA, `${r.emacs.read(IDEA)}- a line far below\n`);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/resolve`,
+      payload: { text: mine, theirsRev: one.theirsRev, kind: 'mine', conflictId },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('conflict');
+    expect(await remoteHead(r)).toBe(before);
+    const ids = (await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts;
+    expect(ids).toHaveLength(2);
+  });
+
+  it('Merge by hand: text still holding a marker line is refused (400), nothing written', async () => {
+    const { app, conflictId, id } = await conflicted();
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();
+    const head = await remoteHead(r);
+    for (const marker of ['<<<<<<< Your edit', '=======', '>>>>>>> Emacs · desktop', '=======\r']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/notes/${id}/resolve`,
+        payload: {
+          text: `a\n${marker}\nb\n`,
+          theirsRev: one.theirsRev,
+          kind: 'merged',
+          conflictId,
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe('markers');
+    }
+    expect(await remoteHead(r)).toBe(head);
+  });
+
+  it('discard (Keep the other side after Undo) removes the record and writes nothing', async () => {
+    const { app, conflictId } = await conflicted();
+    const head = await remoteHead(r);
+    const res = await app.inject({ method: 'POST', url: `/api/conflicts/${conflictId}/discard` });
+    expect(res.statusCode).toBe(200);
+    expect(await remoteHead(r)).toBe(head);
+    expect((await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts).toEqual(
+      [],
+    );
+    expect(
+      (await app.inject({ method: 'POST', url: `/api/conflicts/${conflictId}/discard` }))
+        .statusCode,
+    ).toBe(404);
+  });
+
+  it('GET /api/notes/:id/last-change names the note last commit', async () => {
+    const { app, id } = await conflicted();
+    await app.inject({ method: 'POST', url: '/api/sync' });
+    const res = (await app.inject({ method: 'GET', url: `/api/notes/${id}/last-change` })).json();
+    expect(res.subject).toBe('#desktop: UPDATE sample_idea.org');
+  });
+});
+
+describe('sync details and the periodic pull (tasks 10.3, 10.4)', () => {
+  it('GET /api/sync: heads, unpushed commits with their files, last error, writes', async () => {
+    const repo = newRepo();
+    const { app } = await serve(repo);
+    await unpushedSave(repo, IDEA, `${appText(IDEA)}- offline\n`);
+    const d = (await app.inject({ method: 'GET', url: '/api/sync' })).json();
+    expect(d.unpushed).toBe(1);
+    expect(d.unpushedCommits[0].files).toEqual([IDEA]);
+    expect(d.unpushedCommits[0].subject).toMatch(/^#pocket: UPDATE sample_idea\.org/);
+    expect(d.lastError.cause).toBe('repository unavailable');
+    expect(d.writes).toEqual({ enabled: true });
+    expect(d.head).toBe(await git(r.appDir, ['rev-parse', 'HEAD']));
+    expect(d.blocked).toBeNull();
+    expect(JSON.stringify(d)).not.toContain('notes_deploy_key');
+    expect(JSON.stringify(d)).not.toContain(r.root.replace(/\\/g, '\\\\'));
+  });
+
+  it('POST /api/sync { push: false } pulls but sends nothing (no silent retry); a bare POST pushes', async () => {
+    const repo = newRepo();
+    const { app } = await serve(repo);
+    await unpushedSave(repo, IDEA, `${appText(IDEA)}- offline\n`);
+    const emacs = await r.emacs.commit(TOPIC, `${r.emacs.read(TOPIC)}- Emacs\n`);
+    const pulled = await app.inject({ method: 'POST', url: '/api/sync', payload: { push: false } });
+    expect(pulled.statusCode).toBe(200);
+    expect(await remoteHead(r)).toBe(emacs);
+    expect(pulled.json().details.unpushed).toBe(1);
+    expect(appText(TOPIC)).toContain('- Emacs');
+    const pushed = await app.inject({ method: 'POST', url: '/api/sync' });
+    expect(pushed.statusCode).toBe(200);
+    expect(pushed.json().details.unpushed).toBe(0);
+    expect(await remoteHead(r)).not.toBe(emacs);
+  });
+
+  it('writes disabled: GET /api/sync says why, never the key path or contents', async () => {
+    const repo = newRepo({ canPush: false });
+    const { app } = await serve(repo, {
+      enabled: false,
+      reason: 'no deploy key',
+      message: 'Writes disabled: no deploy key',
+    });
+    const d = (await app.inject({ method: 'GET', url: '/api/sync' })).json();
+    expect(d.writes).toEqual({
+      enabled: false,
+      reason: 'no deploy key',
+      message: 'Writes disabled: no deploy key',
+    });
+  });
+});
+
+describe('a failing local bare remote (task 10.3)', () => {
+  it('rejected push: Not synced with the rejected cause, commit kept', async () => {
+    const repo = newRepo();
+    const { app } = await serve(repo);
+    const hook = join(r.bare, 'hooks', 'pre-receive');
+    writeFileSync(hook, '#!/bin/sh\necho "pushes are closed" >&2\nexit 1\n', { mode: 0o755 });
+    const res = await repo.save(IDEA, `${appText(IDEA)}- refused\n`);
+    expect(res.status).toBe('not-synced');
+    const d = (await app.inject({ method: 'GET', url: '/api/sync' })).json();
+    expect(d.unpushed).toBe(1);
+    expect(d.lastError.cause).toBe('rejected');
+    const sync = await app.inject({ method: 'POST', url: '/api/sync' });
+    expect(sync.statusCode).toBe(502);
+    expect(sync.json().cause).toBe('rejected');
+  });
+
+  it('unreachable remote: Not synced (repository unavailable), commit kept', async () => {
+    const repo = newRepo();
+    const { app } = await serve(repo);
+    await unpushedSave(repo, IDEA, `${appText(IDEA)}- offline\n`);
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const sync = await app.inject({ method: 'POST', url: '/api/sync' });
+    expect(sync.statusCode).toBe(502);
+    expect(sync.json().details.unpushed).toBe(1);
+    expect(sync.json().details.lastError.message).toMatch(/unavailable|reached/);
+  });
+
+  it('read-only: the commit is kept and Not synced says writes are disabled', async () => {
+    const writer = newRepo();
+    await writer.ensureClone();
+    await unpushedSave(writer, IDEA, `${appText(IDEA)}- offline\n`);
+    const repo = newRepo({ canPush: false });
+    const { app } = await serve(repo, {
+      enabled: false,
+      reason: 'key file permissions',
+      message: 'Writes disabled: key file permissions',
+    });
+    const sync = await app.inject({ method: 'POST', url: '/api/sync' });
+    expect(sync.statusCode).toBe(502);
+    expect(sync.json().cause).toBe('read-only');
+    expect(sync.json().details.unpushed).toBe(1);
+  });
+});
+
+describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
+  it('index, note reads and search work; saves, creates, journal writes and resolutions refuse; /healthz 503', async () => {
+    const repo = newRepo();
+    const { app } = await serve(repo);
+    // A change in no commit blocks the checkout (review round 7).
+    writeFileSync(join(r.appDir, 'permanent', 'stray.org'), '#+title: Stray draft words\n');
+    await writeFileSync(join(r.appDir, ...IDEA.split('/')), 'changed in no commit\n');
+    await app.inject({ method: 'POST', url: '/api/sync' });
+    expect(repo.worktreeBlocked).toBe(true);
+    expect((await app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(503);
+    const index = await app.inject({ method: 'GET', url: '/api/index' });
+    expect(index.statusCode).toBe(200);
+    const node = index.json().nodes.find((n: { file: string }) => n.file === IDEA);
+    const note = await app.inject({ method: 'GET', url: `/api/notes/${node.id}` });
+    expect(note.statusCode).toBe(200);
+    expect(note.json().text).not.toContain('changed in no commit');
+    const d = (await app.inject({ method: 'GET', url: '/api/sync' })).json();
+    expect(d.blocked.error).toBe('blocked');
+    const rev = index.json().rev as string;
+    const writes = [
+      { url: `/api/notes/${node.id}/save`, payload: { text: 'x\n', baseRev: rev } },
+      {
+        url: '/api/notes',
+        payload: { kind: 'note', title: 'Blocked try', now: '2026-12-16T09:00' },
+      },
+      { url: '/api/journal', payload: { date: '2026-12-16', topic: { heading: 'Blocked try' } } },
+      {
+        url: `/api/notes/${node.id}/resolve`,
+        payload: { text: 'x\n', theirsRev: rev, kind: 'mine' },
+      },
+    ];
+    for (const w of writes) {
+      const res = await app.inject({ method: 'POST', ...w });
+      expect(res.statusCode, w.url).toBe(503);
+      expect(res.json().error, w.url).toBe('blocked');
+    }
+    expect(readFileSync(join(r.appDir, ...IDEA.split('/')), 'utf8')).toBe('changed in no commit\n');
+  });
+});

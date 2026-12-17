@@ -18,6 +18,12 @@ import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/re
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
+import { Toast } from '../components/Toast';
+import { defaultStorage, writeDraft } from '../editor/drafts';
+import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
+import { conflictRouteId } from '../sync/model';
+import { NotSyncedScreen } from '../sync/NotSyncedScreen';
+import { PUSH_FAILED, syncKeys, useSync, type SyncState } from '../sync/useSync';
 import { AppShell } from './AppShell';
 import { goBack, hasInAppBack } from './history';
 import {
@@ -79,6 +85,16 @@ interface Screens {
   todayAddOpened: () => void;
   /** Today's composers, kept here so stepping between days (another route) keeps them. */
   todayDrafts: TodayDraftsState;
+  /** The shell's sync state (batch 10). */
+  sync: SyncState;
+  /** Opens the conflict view or the Not synced detail for a status. */
+  openStatus: (status: SyncStatus) => void;
+  /** Keep <other side>: the note, then a 4-second Undo. */
+  keepTheirs: (k: KeptTheirs) => void;
+  /** Opens a conflict by route id (replacing the current entry). */
+  openConflict: (routeId: string) => void;
+  /** The writers' own status (the conflict view resets it after a resolution). */
+  setActivity: (s: StatusUpdate) => void;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -101,6 +117,7 @@ function useAppLocation(): AppLocation {
   // each value is selected on its own, so an equal location does not
   // re-render the frame.
   const area = useRouterState({ select: (s) => s.matches.at(-1)?.staticData.area ?? null });
+  const detail = useRouterState({ select: (s) => s.matches.at(-1)?.staticData.detail ?? null });
   const noteId = useRouterState({
     select: (s) => {
       const m = s.matches.at(-1);
@@ -117,12 +134,13 @@ function useAppLocation(): AppLocation {
   // canonical paths) is read by the old parser.
   const legacy = useLegacyLocation();
   return useMemo((): AppLocation => {
+    if (detail !== null) return { route: null, noteId: null, detail };
     if (noteId !== null) {
       return heading !== undefined ? { route: null, noteId, heading } : { route: null, noteId };
     }
     if (area !== null) return { route: area, noteId: null };
     return legacy;
-  }, [area, noteId, heading, legacy]);
+  }, [area, noteId, heading, legacy, detail]);
 }
 
 /**
@@ -144,16 +162,53 @@ function go(href: string, push: () => void): void {
  * query). The index is a query (`['index']`); notes load in their screen.
  */
 export function AppFrame() {
-  const { api, clock = systemClock } = useRouteContext({ from: '__root__' });
+  const { api: baseApi, clock = systemClock, live = false } = useRouteContext({ from: '__root__' });
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const at = useAppLocation();
-  // Driven by the editor's save flow (batch 6) until the sync state machine lands (batch 10).
-  const [status, setStatus] = useState<SyncStatus>({ kind: 'saved' });
-  // The one owner of the status value: writers set it, a create claims it.
-  const [owner] = useState(() => statusOwner(setStatus, { kind: 'saved' }));
+  // What the writers report (the editor's save flow, a create, a journal write).
+  const [activity, setActivityState] = useState<SyncStatus>({ kind: 'saved' });
+  // The one owner of that value: writers set it, a create claims it.
+  const [owner] = useState(() => statusOwner(setActivityState, { kind: 'saved' }));
   const onStatus = owner.set;
   const claimStatus = owner.claim;
+
+  // The shell's toast (batch 10): a failed push with Retry, Keep … with Undo.
+  // `retry`: the action is Retry (the shell's Sync now), set at render.
+  const [toast, setToast] = useState<{
+    message: string;
+    action?: { label: string; onAction: () => void };
+    retry?: true;
+    onDone?: () => void;
+  } | null>(null);
+  const showToast = useCallback((t: NonNullable<typeof toast>) => {
+    setToast((prev) => {
+      // A toast replaced before its time still finishes (a pending discard runs).
+      prev?.onDone?.();
+      return t;
+    });
+  }, []);
+  const onPushFailed = useCallback(() => {
+    showToast({ message: PUSH_FAILED, retry: true });
+  }, [showToast]);
+  // Every save goes through this api: a 202 (committed, push failed) shows the
+  // error toast (sync-and-conflict "Error toast with retry"). Live sync only.
+  const api = useMemo<NotesApi>(
+    () =>
+      live
+        ? {
+            ...baseApi,
+            saveNote: async (...a) => {
+              const res = await baseApi.saveNote(...a);
+              if (res.kind === 'not-synced') onPushFailed();
+              return res;
+            },
+          }
+        : baseApi,
+    [baseApi, live, onPushFailed],
+  );
+  const sync = useSync({ api: baseApi, live, activity, onPushFailed });
+  const status = sync.status;
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
   const indexLoad = useQuery(indexQuery(api));
@@ -303,6 +358,82 @@ export function AppFrame() {
     if (refetches > 0) void refetch({ cancelRefetch: false });
   }, [refetches, refetch]);
 
+  const openConflict = useCallback(
+    (routeId: string) =>
+      void navigate({
+        to: '/conflict/$id',
+        params: { id: routeId },
+        replace: true,
+        state: (prev) => prev,
+      }),
+    [navigate],
+  );
+  // The status opens what it names: the first conflict (this device's first),
+  // or the Not synced detail.
+  const openStatus = useCallback(
+    (s: SyncStatus) => {
+      if (s.kind === 'conflict') {
+        const first = sync.device.conflicts[0];
+        const routeId = first ? conflictRouteId(first) : sync.serverConflicts[0];
+        if (routeId) {
+          void navigate({ to: '/conflict/$id', params: { id: routeId }, state: (prev) => prev });
+          return;
+        }
+      }
+      void navigate({ to: '/not-synced', state: (prev) => prev });
+    },
+    [navigate, sync.device.conflicts, sync.serverConflicts],
+  );
+  const { hideConflict, rescan } = sync;
+  const keepTheirs = useCallback(
+    (k: KeptTheirs) => {
+      if (k.recordId) hideConflict(k.recordId, true);
+      rescan();
+      if (activity.kind === 'conflict') owner.set({ kind: 'saved' });
+      void navigate({
+        to: '/note/$id',
+        params: { id: k.noteId },
+        search: {},
+        replace: true,
+        state: (prev) => prev,
+      });
+      let settled = false;
+      showToast({
+        message: `Kept ${k.label}.`,
+        action: {
+          label: 'Undo',
+          onAction: () => {
+            if (settled) return;
+            settled = true;
+            // The exact draft back (mine, byte for byte), and the view again.
+            if (k.draft) writeDraft(defaultStorage(), k.draft);
+            if (k.recordId) hideConflict(k.recordId, false);
+            rescan();
+            setToast(null);
+            void navigate({
+              to: '/conflict/$id',
+              params: { id: k.routeId },
+              replace: true,
+              state: (prev) => prev,
+            });
+          },
+        },
+        onDone: () => {
+          if (settled) return;
+          settled = true;
+          if (!k.recordId || !baseApi.discardConflict) return;
+          const id = k.recordId;
+          void baseApi.discardConflict(id).then(() => {
+            void queryClient
+              .invalidateQueries({ queryKey: syncKeys.conflicts })
+              .then(() => hideConflict(id, false));
+          });
+        },
+      });
+    },
+    [activity.kind, baseApi, hideConflict, navigate, owner, queryClient, rescan, showToast],
+  );
+
   const screens: Screens = {
     api,
     index,
@@ -334,18 +465,53 @@ export function AppFrame() {
     todayAdd,
     todayDrafts,
     todayAddOpened,
+    sync,
+    openStatus,
+    keepTheirs,
+    openConflict,
+    setActivity: owner.set,
+  };
+  const toastNode = toast ? (
+    <Toast
+      key={toast.message}
+      message={toast.message}
+      {...(toast.retry
+        ? { action: { label: 'Retry', onAction: () => void sync.syncNow() } }
+        : toast.action
+          ? { action: toast.action }
+          : {})}
+      onDismiss={() => {
+        toast.onDone?.();
+        setToast((t) => (t === toast ? null : t));
+      }}
+    />
+  ) : null;
+  const banner = sync.details?.blocked ? (
+    <p
+      role="note"
+      data-banner="blocked"
+      className="type-ui m-0 mb-4 rounded-md bg-sunken px-4 py-3 text-ink"
+    >
+      The server needs attention, so saving is paused. You can still read your notes.
+    </p>
+  ) : null;
+  const shellExtras = {
+    onOpenStatus: openStatus,
+    ...(banner ? { banner } : {}),
+    ...(toastNode ? { toast: toastNode } : {}),
   };
 
   return (
     <ScreensContext.Provider value={screens}>
-      {at.noteId !== null ? (
+      {at.noteId !== null || at.detail ? (
         <AppShell
           route={null}
           onNavigate={onNavigate}
           status={status}
           recent={recent}
           title={null}
-          wide
+          wide={at.noteId !== null}
+          {...shellExtras}
           leading={
             <button
               type="button"
@@ -360,7 +526,13 @@ export function AppFrame() {
           <Outlet />
         </AppShell>
       ) : (
-        <AppShell route={at.route} onNavigate={onNavigate} status={status} recent={recent}>
+        <AppShell
+          route={at.route}
+          onNavigate={onNavigate}
+          status={status}
+          recent={recent}
+          {...shellExtras}
+        >
           <Outlet />
         </AppShell>
       )}
@@ -392,7 +564,15 @@ export function AreaScreen({ route }: { route: Route }) {
       // The router serves New through NewArea; one entry point either way.
       return <NewArea title="" />;
     case 'more':
-      return <MoreScreen status={s.status} />;
+      return (
+        <MoreScreen
+          status={s.status}
+          details={s.sync.details}
+          onSyncNow={s.sync.syncNow}
+          syncing={s.sync.syncing}
+          onOpenStatus={s.openStatus}
+        />
+      );
   }
 }
 
@@ -442,6 +622,46 @@ export function NewTitleArea({ kind, title }: { kind: TemplateKind; title: strin
   );
 }
 
+/** The conflict view (`#/conflict/<id>`, batch 10). */
+export function ConflictRouteScreen({ id }: { id: string }) {
+  const s = useScreens();
+  return (
+    <ConflictScreen
+      api={s.api}
+      id={id}
+      now={s.clock}
+      onResolved={(noteId) => s.openNote(noteId)}
+      onConflictAgain={s.openConflict}
+      onKeepTheirs={s.keepTheirs}
+      onSettled={() => {
+        s.setActivity({ kind: 'saved' });
+        s.sync.rescan();
+      }}
+    />
+  );
+}
+
+/** The Not synced detail (`#/not-synced`, batch 10). */
+export function NotSyncedRouteScreen() {
+  const s = useScreens();
+  const titleOf = ({ file, noteId }: { file?: string; noteId?: string }) => {
+    const node = s.index?.nodes.find(
+      (n) => n.level === 0 && ((file && n.file === file) || (noteId && n.id === noteId)),
+    );
+    return node?.title || file || noteId || '';
+  };
+  return (
+    <NotSyncedScreen
+      details={s.sync.details}
+      deviceDrafts={s.sync.device.notSynced}
+      titleOf={titleOf}
+      onRetry={s.sync.syncNow}
+      syncing={s.sync.syncing}
+      onOpenNote={s.openNote}
+    />
+  );
+}
+
 /** A note's screen (`#/note/<id>`, optionally at heading `?h=<n>`). */
 export function NoteRouteScreen({ id, heading }: { id: string; heading?: number }) {
   const s = useScreens();
@@ -466,6 +686,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       openInEdit={s.createdNote === id}
       onOpenedInEdit={s.createdOpened}
       onCreated={(note) => s.openCreated(note, false)}
+      pullHead={s.sync.details?.head ?? null}
     />
   );
 }

@@ -47,10 +47,12 @@ const EditorScreen = lazy(() => import('../editor/EditorScreen'));
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
 /**
  * The note was just created (201) but the server is restarting to take it
- * (503 restarting, or no answer meanwhile): review round 7, open item 28.
+ * (503 restarting, or no answer meanwhile): review round 7, open item 28;
+ * worded by Mason's batch 8 decision on Q92 (2026-12-16), shown with Retry.
  */
-export const NOTE_CREATED_RECONNECTING =
-  'The note was created. The app is reconnecting to the server.';
+export const NOTE_CREATED_RECONNECTING = 'Note created. Reconnecting to the server…';
+/** Any other read while the server restarts (Q92). */
+export const SERVER_RESTARTING = 'The server is restarting. Try again in a moment.';
 
 interface NoteScreenProps {
   id: string;
@@ -95,6 +97,11 @@ interface NoteScreenProps {
   onOpenedInEdit?: () => void;
   /** A note was created from the missing-link sheet: open it. */
   onCreated?: (note: Created) => void;
+  /**
+   * The server's HEAD after the last pull (batch 10): in Read, a newer one
+   * than the note's reloads it (sync-and-conflict "Emacs edit appears").
+   */
+  pullHead?: string | null;
 }
 
 const NO_TAGS: readonly string[] = [];
@@ -126,6 +133,7 @@ export function NoteScreen({
   openInEdit = false,
   onOpenedInEdit,
   onCreated,
+  pullHead = null,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   const noteLoad = useQuery(noteQuery(api, id));
@@ -231,6 +239,18 @@ export function NoteScreen({
   // (a failed reload leaves it, as a failed refetch never replaces the note).
   const note = arrived ? (fetched ?? null) : null;
 
+  // A pull moved the server's HEAD (batch 10): Read follows it, once per
+  // head, without user action. Edit is left alone (its save flow folds
+  // upstream changes in on its next save).
+  const followed = useRef<string | null>(null);
+  const { refetch } = noteLoad;
+  useEffect(() => {
+    if (mode !== 'read' || !pullHead || !note || note.rev === pullHead) return;
+    if (followed.current === pullHead) return;
+    followed.current = pullHead;
+    void refetch();
+  }, [mode, pullHead, note, refetch]);
+
   // Back to Read with the editor's text; once the save on the way out settles,
   // reload the note quietly so Read and a later Edit start from the server's rev.
   // Counts exits from the editor; a reload applies only for the latest one.
@@ -332,17 +352,15 @@ export function NoteScreen({
         message={
           reconnecting
             ? NOTE_CREATED_RECONNECTING
-            : err instanceof ApiError && err.status === 404
-              ? NOTE_NOT_FOUND
-              : 'Could not load this note.'
+            : restarting
+              ? SERVER_RESTARTING
+              : err instanceof ApiError && err.status === 404
+                ? NOTE_NOT_FOUND
+                : 'Could not load this note.'
         }
-        detail={
-          reconnecting || restarting
-            ? 'Try again in a moment.'
-            : online
-              ? 'Check the connection and try again.'
-              : 'You are offline.'
-        }
+        {...(reconnecting || restarting
+          ? {}
+          : { detail: online ? 'Check the connection and try again.' : 'You are offline.' })}
         action={
           <Button
             onClick={() => {

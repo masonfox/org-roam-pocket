@@ -506,8 +506,13 @@ describe('focus on a conflict', () => {
     act(() => view.focus());
     act(() => view.dispatch({ selection: { anchor: 0 } }));
     expect(document.activeElement).toBe(view.contentDOM);
-    // Keyboard: Tab from the explanation reaches Back to Read; Enter goes back to Read.
+    // Keyboard: Tab from the explanation reaches Open the conflict (batch 10),
+    // then Back to Read; Enter goes back to Read.
     act(() => region().focus());
+    await userEvent.tab();
+    const open = screen.getByRole('link', { name: 'Open the conflict' });
+    expect(document.activeElement).toBe(open);
+    expect(open.getAttribute('href')).toBe('#/conflict/c-1');
     await userEvent.tab();
     expect(document.activeElement).toBe(back);
     await userEvent.keyboard('{Enter}');

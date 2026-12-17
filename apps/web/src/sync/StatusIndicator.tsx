@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { isActionable, statusLabel, type SyncStatus, type SyncStatusKind } from './status';
 
 const TEXT: Record<SyncStatusKind, string> = {
@@ -65,23 +65,50 @@ export function StatusIndicator({ status, onOpen, className = '' }: StatusIndica
   );
 }
 
+/** What the assistive-technology announcement says for a status change. */
+export function announcement(status: SyncStatus): string {
+  switch (status.kind) {
+    case 'conflict':
+      return 'Sync status: Conflict. A note changed in two places; open the status to choose.';
+    case 'not-synced':
+      return 'Sync status: Not synced. Changes are kept but not pushed; open the status for details.';
+    default:
+      return statusLabel(status);
+  }
+}
+
 /**
- * Announces status changes to assistive technology politely, once per change
- * (app-shell spec, "Status announced"). Render exactly one per screen. The
- * first status is not announced; only changes are.
+ * Announces status changes to assistive technology, once per change
+ * (app-shell spec, "Status announced"; task 10.1): politely, except Conflict
+ * and Not synced, which are announced assertively, once each time the status
+ * becomes one of them. Render exactly one per screen. The first status is
+ * not announced; only changes are. Each region is cleared when the other
+ * speaks, so a later visit to the same state is announced again.
  */
 export function StatusAnnouncer({ status }: { status: SyncStatus }) {
   const label = statusLabel(status);
-  const [message, setMessage] = useState('');
-  const previous = useRef(label);
-  useEffect(() => {
-    if (previous.current === label) return;
-    previous.current = label;
-    setMessage(label);
-  }, [label]);
+  const [seen, setSeen] = useState(label);
+  const [polite, setPolite] = useState('');
+  const [assertive, setAssertive] = useState('');
+  // Adjusted while rendering (not in an effect): once per change of label.
+  if (seen !== label) {
+    setSeen(label);
+    if (isActionable(status)) {
+      setPolite('');
+      setAssertive(announcement(status));
+    } else {
+      setAssertive('');
+      setPolite(announcement(status));
+    }
+  }
   return (
-    <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-      {message}
-    </div>
+    <>
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {polite}
+      </div>
+      <div aria-live="assertive" aria-atomic="true" data-announcer="assertive" className="sr-only">
+        {assertive}
+      </div>
+    </>
   );
 }

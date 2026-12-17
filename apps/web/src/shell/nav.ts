@@ -56,6 +56,8 @@ export interface AppLocation {
   noteId: string | null;
   /** `#/note/<id>?h=<n>`: open the note scrolled to its heading number n (0-based). */
   heading?: number;
+  /** A full-screen detail (batch 10): the conflict view or the Not synced detail. */
+  detail?: 'conflict' | 'not-synced';
 }
 
 export function parseLocation(hash: string): AppLocation {
@@ -150,6 +152,12 @@ export function stringifySearch(search: Record<string, unknown>): string {
  * own must extend this function (design.md D14).
  */
 export function routerPath(hash: string): string {
+  // `#/conflict/<id>` and `#/not-synced` (batch 10): the conflict view and the
+  // Not synced detail. The old parser reads both as Today; the router has
+  // routes of their own (design.md D14 rule 2). The id stays one segment.
+  const conflict = /^#\/conflict\/([^/?#]+)$/u.exec(hash);
+  if (conflict) return `/conflict/${conflict[1]}`;
+  if (hash === '#/not-synced') return '/not-synced';
   // `#/today/<YYYY-MM-DD>` (batch 9): a journal day. The old parser reads it as
   // Today; the router has a route of its own for a real date (design.md D14
   // rule 2). Anything else after `#/today/` stays Today.
