@@ -215,6 +215,27 @@ describe('spec: Top and nest tag', () => {
     expect(linkNoteText(before, MOC, true)).toBe(setParentLine(before, MOC));
   });
 
+  it('every #+filetags line: the old level tag goes from each, the new one once at the end of the last (round 1, KE)', () => {
+    const before = note(
+      '#+title: M',
+      '#+filetags: :moc:',
+      '#+filetags: :top:herbs:',
+      '#+filetags: :jar:',
+    );
+    const after = setMocLevelTag(before, false);
+    expect(lines(after).slice(4, 7)).toEqual([
+      '#+filetags: :moc:',
+      '#+filetags: :herbs:',
+      '#+filetags: :jar:nest:',
+    ]);
+    expect(parseOrgDocument(after).fileTags).toEqual(['moc', 'herbs', 'jar', 'nest']);
+    // Every other byte kept.
+    expect(after.replace(':herbs:', ':top:herbs:').replace(':jar:nest:', ':jar:')).toBe(before);
+    // A level tag on an earlier line only: that line loses it, the last gains the new one.
+    const early = note('#+title: M', '#+filetags: :moc:nest:', '#+filetags: :herbs:');
+    expect(parseOrgDocument(setMocLevelTag(early, true)).fileTags).toEqual(['moc', 'herbs', 'top']);
+  });
+
   it('other tags are kept in order, the new tag last, an earlier top or nest removed', () => {
     const before = note('#+title: M', '#+FILETAGS:   :nest:kitchen:moc:  ');
     expect(lines(setMocLevelTag(before, true))[4]).toBe('#+FILETAGS: :kitchen:moc:top:');

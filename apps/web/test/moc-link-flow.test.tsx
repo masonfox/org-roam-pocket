@@ -116,6 +116,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
       'Herb Garden (MOC)',
       'Kitchen Map (MOC)',
       'Pantry Staples (MOC)',
+      'Sauce Shelf (MOC)',
       'Seed Map (MOC)',
       'Spice Rack (MOC)',
     ]);

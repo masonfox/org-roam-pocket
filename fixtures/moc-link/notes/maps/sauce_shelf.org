@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000007
+:END:
+#+title: Sauce Shelf (MOC)
+#+created: [2026-10-07 Wed 10:00]
+#+filetags: :moc:
+#+filetags: :kitchen:nest:
+#+parent: [[id:ffffffff-1200-4000-8000-000000000003][Kitchen Map (MOC)]]
+
+Jars by the stove.
+
+* Notes

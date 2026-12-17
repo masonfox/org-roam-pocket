@@ -76,4 +76,11 @@ export const MOC_LINK_STEPS: readonly MocLinkStep[] = [
     shows: 'a CRLF note: the #+parent line ends in CRLF; the LF MOC gets an LF entry',
     changes: ['permanent/chive_flowers.org', 'maps/herb_garden.org'],
   },
+  {
+    note: 'maps/sauce_shelf.org',
+    moc: 'maps/kitchen_map.org',
+    shows:
+      'two #+filetags lines (:moc: then :top:kitchen:): top removed, nest once at the end of the last line, the first line kept byte for byte',
+    changes: ['maps/sauce_shelf.org', 'maps/kitchen_map.org'],
+  },
 ];

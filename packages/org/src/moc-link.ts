@@ -12,7 +12,7 @@
  *   gets that line break first; the inserted line then ends with one.
  * - Every byte not named here is kept.
  */
-import { indexFile } from './indexer';
+import { indexFile, parseTags } from './indexer';
 import { sourceLines, lineEndingOf } from './journal';
 import { orgIdLink } from './link-make';
 import { parseOrgDocument, type Inline } from './render';
@@ -131,24 +131,33 @@ export function setParentLine(text: string, moc: LinkTarget): string {
  * Spec "Top and nest tag": for a note tagged `moc`, `top` under the root note
  * and `nest` under any other MOC, any earlier `top` or `nest` removed, the
  * other tags kept in order and the new tag last. As org-roam's
- * `org-roam-set-keyword` does, the first `#+filetags` line's value is
- * rewritten as one space and `:a:b:` (its `#+filetags:` as written). A note
- * without the `moc` tag is returned unchanged.
+ * `org-roam-set-keyword` does, a rewritten `#+filetags` line's value is one
+ * space and `:a:b:` (its `#+filetags:` as written). Every `#+filetags` line is
+ * read, as the indexer reads them (round 1, KE): a level tag is removed from
+ * each line that has one, and the new tag goes once at the end of the last
+ * line; a line with no level tag that is not the last is kept byte for byte.
+ * A note without the `moc` tag is returned unchanged.
  */
 export function setMocLevelTag(text: string, parentIsRoot: boolean): string {
   if (!isMocText(text)) return text;
-  const tagLine = headerKeywords(text).find((k) => k.key === 'FILETAGS');
-  if (!tagLine) return text;
-  const src = sourceLines(text)[tagLine.line] as { text: string };
-  const m = /^([ \t]*#\+[^:\s]+:)(.*)$/u.exec(src.text);
-  if (!m) return text;
-  const tags = (m[2] as string)
-    .trim()
-    .split(/[:\s]+/u)
-    .filter((t) => t !== '' && t !== TOP_TAG && t !== NEST_TAG);
-  tags.push(parentIsRoot ? TOP_TAG : NEST_TAG);
-  const next = `${m[1] as string} :${tags.join(':')}:`;
-  return next === src.text ? text : replaceLine(text, tagLine.line, next);
+  const tagLines = headerKeywords(text).filter((k) => k.key === 'FILETAGS');
+  const lines = sourceLines(text);
+  let out = text;
+  // From the last line up, so earlier lines keep their offsets.
+  for (let n = tagLines.length - 1; n >= 0; n--) {
+    const line = (tagLines[n] as { line: number }).line;
+    const src = (lines[line] as { text: string }).text;
+    const m = /^([ \t]*#\+[^:\s]+:)(.*)$/u.exec(src);
+    if (!m) continue;
+    const all = parseTags(m[2] as string);
+    const tags = all.filter((t) => t !== TOP_TAG && t !== NEST_TAG);
+    const last = n === tagLines.length - 1;
+    if (!last && tags.length === all.length) continue;
+    if (last) tags.push(parentIsRoot ? TOP_TAG : NEST_TAG);
+    const next = tags.length > 0 ? `${m[1] as string} :${tags.join(':')}:` : (m[1] as string);
+    if (next !== src) out = replaceLine(out, line, next);
+  }
+  return out;
 }
 
 /** The note's side of a link: its `#+parent` line, and `top` or `nest` for a MOC. */
