@@ -1854,6 +1854,10 @@ export class NotesRepo {
       if (merged.code === 1) return null;
       if (merged.code !== 0) throw new GitError('merge-tree', merged);
       const tree = merged.stdout.split('\n')[0]?.trim() ?? '';
+      // merge-tree honours the notes repo's merge attributes (a `merge=union`
+      // joins overlapping lines and calls it clean): every path both sides
+      // changed must merge the same with no attributes at all (round 1, JB).
+      if (!(await this.plainMergeAgrees(parents[0] ?? '', commit, parent, tree))) return null;
       const parentTree = (await this.gitOk(['rev-parse', `${parent}^{tree}`])).trim();
       if (tree === parentTree) continue; // already on the remote: dropped
       const meta = await this.gitOk(['log', '-1', '--format=%an%x00%ae%x00%aI', commit]);
@@ -1868,6 +1872,53 @@ export class NotesRepo {
       ).trim();
     }
     return parent;
+  }
+
+  /**
+   * True when, for every path changed both from `base` to `mine` and from
+   * `base` to `other`, the blob merge-tree wrote in `tree` is exactly what a
+   * plain three-way merge of the bytes gives (`merge-file --object-id`, which
+   * reads no attributes and decodes nothing). Overlapping changes there, a
+   * different result, or a deletion on one side: false (the file-level path
+   * decides, and overlap is a Conflict).
+   */
+  private async plainMergeAgrees(
+    base: string,
+    mine: string,
+    other: string,
+    tree: string,
+  ): Promise<boolean> {
+    const changed = async (rev: string) =>
+      (await this.gitOk(['diff', '--name-only', '--no-renames', '-z', base, rev]))
+        .split('\0')
+        .filter(Boolean);
+    const theirs = new Set(await changed(other));
+    const blob = async (rev: string, path: string) => {
+      const r = await this.git(['rev-parse', '--verify', '--quiet', `${rev}:${path}`]);
+      return r.code === 0 ? r.stdout.trim() : null;
+    };
+    for (const path of await changed(mine)) {
+      if (!theirs.has(path)) continue;
+      const result = await blob(tree, path);
+      const m = await blob(mine, path);
+      const o = await blob(other, path);
+      if (m === null || o === null) {
+        if (m === o && result === null) continue; // both deleted it
+        return false;
+      }
+      const b =
+        (await blob(base, path)) ?? (await this.gitOk(['hash-object', '-w', '--stdin'], '')).trim();
+      const plain = await this.git([
+        'merge-file',
+        '--object-id',
+        '--diff-algorithm=histogram',
+        m,
+        b,
+        o,
+      ]);
+      if (plain.code !== 0 || plain.stdout.trim() !== result) return false;
+    }
+    return true;
   }
 
   /**

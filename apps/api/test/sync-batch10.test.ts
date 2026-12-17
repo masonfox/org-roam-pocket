@@ -398,3 +398,42 @@ describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
     expect(readFileSync(join(r.appDir, ...IDEA.split('/')), 'utf8')).toBe('changed in no commit\n');
   });
 });
+
+describe('round 1, JB: replay never joins overlapping edits through merge attributes', () => {
+  it('a notes repo with `*.org merge=union`: overlapping edits on both sides end in Conflict, both exact versions kept, nothing joined', async () => {
+    await r.emacs.commit('.gitattributes', '*.org merge=union\n', '#desktop: attributes');
+    const sink = new MemoryConflictSink();
+    const repo = newRepo({ conflicts: sink });
+    await repo.ensureClone();
+    const original = appText(IDEA);
+    const mine = original.replace('An idea that', 'A phone idea that');
+    const theirs = original.replace('An idea that', 'An Emacs idea that');
+    expect(mine).not.toBe(original);
+    await unpushedSave(repo, IDEA, mine);
+    const emacs = await r.emacs.commit(IDEA, theirs);
+    const res = await repo.sync();
+    expect(res.status).toBe('conflict');
+    // Nothing joined: the remote keeps Emacs's text, the clone holds no union of both.
+    expect(await remoteHead(r)).toBe(emacs);
+    expect(await blobAt(emacs, IDEA)).toBe(theirs.trimEnd());
+    expect(appText(IDEA)).toBe(theirs);
+    expect(sink.items).toHaveLength(1);
+    expect(sink.items[0]).toMatchObject({ path: IDEA, mine, theirs, base: original });
+  });
+
+  it('the conflict-side text merge (a save on an older base) reads no attributes either', async () => {
+    await r.emacs.commit('.gitattributes', '*.org merge=union\n', '#desktop: attributes');
+    const sink = new MemoryConflictSink();
+    const repo = newRepo({ conflicts: sink });
+    await repo.ensureClone();
+    const base = await git(r.appDir, ['rev-parse', 'HEAD']);
+    const original = appText(IDEA);
+    const theirs = original.replace('An idea that', 'An Emacs idea that');
+    const emacs = await r.emacs.commit(IDEA, theirs);
+    const mine = original.replace('An idea that', 'A phone idea that');
+    const res = await repo.save(IDEA, mine, { baseRev: base });
+    expect(res.status).toBe('conflict');
+    expect(await remoteHead(r)).toBe(emacs);
+    expect(sink.items[0]).toMatchObject({ mine, theirs });
+  });
+});
