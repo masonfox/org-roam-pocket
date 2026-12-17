@@ -1,6 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouteContext, useRouterState } from '@tanstack/react-router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { TemplateKind } from '@org-roam-pocket/org';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import type { Created } from '../create/useCreateNote';
@@ -36,8 +44,19 @@ import {
 } from './nav';
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
-import { systemClock, type Clock } from '../journal/clock';
-import { NO_TODAY_DRAFTS, TodayScreen, type TodayDraftsState } from '../journal/TodayScreen';
+import { systemClock, today, type Clock } from '../journal/clock';
+import {
+  newDraftGen,
+  NO_TODAY_DRAFTS,
+  TodayScreen,
+  type TodayDraftsState,
+} from '../journal/TodayScreen';
+import { JournalQueue, type FlushOutcome, type QueueState } from '../offline/queue';
+import { useQueueFlush, useQueueState } from '../offline/useQueue';
+import { QueueScreen } from '../offline/QueueScreen';
+import type { OfflineCache } from '../offline/cache';
+import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
+import { anyWriteOut } from '../editor/pending-saves';
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -78,8 +97,12 @@ interface Screens {
   clock: Clock;
   /** Shows a journal day; null is Today (batch 9). */
   openDay: (date: string | null) => void;
-  /** The New tab's journal shortcut: Today with the new-topic field open. */
-  addToToday: () => void;
+  /**
+   * The New tab's journal shortcut: Today with the new-topic field open.
+   * `prefill` (batch 11, "Add to today's journal instead"): text put in the
+   * field when it is empty, else added at its end.
+   */
+  addToToday: (prefill?: string) => void;
   /** Today opens its new-topic field once (set by addToToday). */
   todayAdd: boolean;
   todayAddOpened: () => void;
@@ -95,6 +118,14 @@ interface Screens {
   openConflict: (routeId: string) => void;
   /** The writers' own status (the conflict view resets it after a resolution). */
   setActivity: (s: StatusUpdate) => void;
+  /** The device's journal queue (batch 11), its state, and a flush (new entries, Retry). */
+  queue: JournalQueue;
+  queueState: QueueState;
+  flushQueue: (from?: 'add') => Promise<FlushOutcome>;
+  /** Retry everything owed: pull and push, then the queue. */
+  retryAll: () => Promise<void>;
+  /** The device's read caches (batch 11), for More. */
+  cache: OfflineCache | null;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -106,6 +137,12 @@ function useScreens(): Screens {
 }
 
 /** The location the router last resolved, read as the hand-written hash routing read it. */
+/** Reload into a new version waits while Today holds text not added yet (review round 1, PB). */
+export const RELOAD_HELD_TEXT =
+  'Reload waits: Today has text that is not added yet. Add it or clear it, then reload.';
+/** Reload waits while a save or another write is out. */
+export const RELOAD_HELD_WRITE = 'Reload waits for a save to finish. Try again in a moment.';
+
 export function useLegacyLocation(): AppLocation {
   const href = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).href });
   return useMemo(() => parseLocation(`#${href}`), [href]);
@@ -162,7 +199,15 @@ function go(href: string, push: () => void): void {
  * query). The index is a query (`['index']`); notes load in their screen.
  */
 export function AppFrame() {
-  const { api: baseApi, clock = systemClock, live = false } = useRouteContext({ from: '__root__' });
+  const {
+    api: baseApi,
+    clock = systemClock,
+    live = false,
+    queue: givenQueue,
+    cache = null,
+  } = useRouteContext({ from: '__root__' });
+  // One queue per app (createApp makes it; a router made without one gets its own).
+  const [queue] = useState(() => givenQueue ?? new JournalQueue(clock));
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const at = useAppLocation();
@@ -205,7 +250,30 @@ export function AppFrame() {
     },
     [owner],
   );
-  const sync = useSync({ api: baseApi, live, activity, onPushFailed, onPushConfirmed });
+  // The offline queue (batch 11): replayed on open, online and foreground.
+  const queueState = useQueueState(queue);
+  const flushQueue = useQueueFlush(queue, baseApi);
+  const queueReport = useMemo(
+    () => ({
+      queued: queueState.entries.length,
+      queueFailed: queueState.entries.filter((e) => e.failure).length,
+      queueSending: queueState.sending !== null,
+    }),
+    [queueState],
+  );
+  const sync = useSync({
+    api: baseApi,
+    live,
+    activity,
+    onPushFailed,
+    onPushConfirmed,
+    queue: queueReport,
+  });
+  const { syncNow } = sync;
+  const retryAll = useCallback(async () => {
+    await syncNow();
+    await flushQueue();
+  }, [syncNow, flushQueue]);
   const status = sync.status;
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
@@ -326,12 +394,54 @@ export function AppFrame() {
     [navigate],
   );
   const [todayAdd, setTodayAdd] = useState(false);
-  const addToToday = useCallback(() => {
-    setTodayAdd(true);
-    void navigate({ to: '/today', state: (prev) => prev });
-  }, [navigate]);
-  const todayAddOpened = useCallback(() => setTodayAdd(false), []);
   const todayDrafts = useState(NO_TODAY_DRAFTS);
+  const setTodayDrafts = todayDrafts[1];
+  // A new version's Reload never drops what this tab holds (review round 1, PB).
+  const shownDrafts = todayDrafts[0];
+  const heldDrafts = useRef(shownDrafts);
+  useEffect(() => {
+    heldDrafts.current = shownDrafts;
+  }, [shownDrafts]);
+  useEffect(
+    () =>
+      holdReload(() => {
+        const d = heldDrafts.current;
+        const text =
+          d.topic.text.trim() !== '' ||
+          Object.values(d.unders).some((u) => u.text.trim() !== '') ||
+          Object.keys(d.sections ?? {}).length > 0;
+        if (text) return RELOAD_HELD_TEXT;
+        return anyWriteOut() ? RELOAD_HELD_WRITE : null;
+      }),
+    [],
+  );
+  const addToToday = useCallback(
+    (prefill?: string) => {
+      if (prefill) {
+        // Batch 11, "Add to today's journal instead": the note's link in the
+        // field. Never over a send in flight; text already there is kept.
+        setTodayDrafts((d) => {
+          const t = d.topic;
+          if (t.sending !== null || t.text.includes(prefill)) return d;
+          const text = t.text === '' ? `${prefill} ` : `${t.text.replace(/\s+$/u, '')} ${prefill} `;
+          return {
+            ...d,
+            topic: {
+              ...t,
+              text,
+              // The day is captured now (D12), as when typing starts.
+              day: t.day ?? today(clock),
+              gen: t.text === '' ? newDraftGen() : t.gen,
+            },
+          };
+        });
+      }
+      setTodayAdd(true);
+      void navigate({ to: '/today', state: (prev) => prev });
+    },
+    [navigate, setTodayDrafts, clock],
+  );
+  const todayAddOpened = useCallback(() => setTodayAdd(false), []);
   // Find keeps its query, mode and chip while a note is open, so Back returns to the results.
   const [findState, setFindState] = useState<FindState>(FIND_START);
   // Retry starts over: no snapshot, Loading, then the answer.
@@ -377,6 +487,10 @@ export function AppFrame() {
           void navigate({ to: '/conflict/$id', params: { id: routeId }, state: (prev) => prev });
           return;
         }
+      }
+      if (s.kind === 'queued') {
+        void navigate({ to: '/queue', state: (prev) => prev });
+        return;
       }
       void navigate({ to: '/not-synced', state: (prev) => prev });
     },
@@ -497,6 +611,11 @@ export function AppFrame() {
     keepTheirs,
     openConflict,
     setActivity: owner.set,
+    queue,
+    queueState,
+    flushQueue,
+    retryAll,
+    cache,
   };
   const toastNode = toast ? (
     <Toast
@@ -509,7 +628,7 @@ export function AppFrame() {
               onAction: () => {
                 // Closed at once; a push failing again shows a new toast.
                 setToast((t) => (t === toast ? null : t));
-                void sync.syncNow();
+                void retryAll();
               },
             },
           }
@@ -522,7 +641,9 @@ export function AppFrame() {
       }}
     />
   ) : null;
-  const banner = sync.details?.blocked ? (
+  const updateReady = useUpdateReady();
+  const [updateHeld, setUpdateHeld] = useState<string | null>(null);
+  const blocked = sync.details?.blocked ? (
     <p
       role="note"
       data-banner="blocked"
@@ -531,6 +652,35 @@ export function AppFrame() {
       The server needs attention, so saving is paused. You can still read your notes.
     </p>
   ) : null;
+  // A new deploy's worker is waiting (batch 11): Reload takes it.
+  const update = updateReady ? (
+    <div
+      role="note"
+      data-banner="update"
+      className="type-ui m-0 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-sunken px-4 py-2 text-ink"
+    >
+      <span>A new version of the app is ready.</span>
+      <button
+        type="button"
+        onClick={() => setUpdateHeld(applyUpdate())}
+        className="type-ui min-h-11 cursor-pointer border-0 bg-transparent px-2 text-accent"
+      >
+        Reload
+      </button>
+      {updateHeld && (
+        <p role="alert" className="type-ui m-0 w-full text-status-error">
+          {updateHeld}
+        </p>
+      )}
+    </div>
+  ) : null;
+  const banner =
+    blocked || update ? (
+      <>
+        {update}
+        {blocked}
+      </>
+    ) : null;
   const shellExtras = {
     onOpenStatus: openStatus,
     ...(banner ? { banner } : {}),
@@ -604,9 +754,16 @@ export function AreaScreen({ route }: { route: Route }) {
         <MoreScreen
           status={s.status}
           details={s.sync.details}
-          onSyncNow={s.sync.syncNow}
+          onSyncNow={async () => {
+            const res = await s.sync.syncNow();
+            await s.flushQueue();
+            return res;
+          }}
           syncing={s.sync.syncing}
           onOpenStatus={s.openStatus}
+          queue={s.queue}
+          queueState={s.queueState}
+          cache={s.cache}
         />
       );
   }
@@ -632,6 +789,12 @@ export function TodayArea({ date }: { date: string | null }) {
       addOnOpen={s.todayAdd}
       onAddOpened={s.todayAddOpened}
       onStatus={s.onStatus}
+      queue={s.queue}
+      queueState={s.queueState}
+      // A failed head waits for Retry or a lifecycle trigger (review round 1, PH).
+      onQueued={() => {
+        if (!s.queue.snapshot().entries[0]?.failure) void s.flushQueue('add');
+      }}
     />
   );
 }
@@ -639,7 +802,12 @@ export function TodayArea({ date }: { date: string | null }) {
 /** New (`#/new?title=`): the cards; the title travels on to the title step. */
 export function NewArea({ title }: { title: string }) {
   const s = useScreens();
-  return <NewScreen onChoose={(kind) => s.chooseTemplate(kind, title)} onJournal={s.addToToday} />;
+  return (
+    <NewScreen
+      onChoose={(kind) => s.chooseTemplate(kind, title)}
+      onJournal={() => s.addToToday()}
+    />
+  );
 }
 
 /** New, title step (`#/new/<template>?title=`). */
@@ -696,9 +864,28 @@ export function NotSyncedRouteScreen() {
       details={s.sync.details}
       deviceDrafts={s.sync.device.notSynced}
       titleOf={titleOf}
-      onRetry={s.sync.syncNow}
+      onRetry={async () => {
+        const res = await s.sync.syncNow();
+        await s.flushQueue();
+        return res;
+      }}
       syncing={s.sync.syncing}
       onOpenNote={s.openNote}
+      queueFailed={s.queueState.entries.filter((e) => e.failure)}
+      onOpenQueue={() => s.openStatus({ kind: 'queued', count: s.queueState.entries.length })}
+    />
+  );
+}
+
+/** The queued journal text on this device (`#/queue`, batch 11). */
+export function QueueRouteScreen() {
+  const s = useScreens();
+  return (
+    <QueueScreen
+      state={s.queueState}
+      queue={s.queue}
+      onRetry={s.retryAll}
+      onOpenDay={(date) => s.openDay(date)}
     />
   );
 }
@@ -728,6 +915,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       onOpenedInEdit={s.createdOpened}
       onCreated={(note) => s.openCreated(note, false)}
       pullHead={s.sync.details?.head ?? null}
+      onAddToToday={(link) => s.addToToday(link)}
     />
   );
 }

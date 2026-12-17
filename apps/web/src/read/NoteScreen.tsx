@@ -1,6 +1,8 @@
 import {
+  linkIdOf,
   MOC_TAG,
   mocEntries,
+  orgIdLink,
   outlineOf,
   parseOrgDocument,
   roamLinkSites,
@@ -42,6 +44,8 @@ import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
+import { NotCachedError } from '../offline/cache';
+import { relativeTime } from '../search/relative-time';
 
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
 const EditorScreen = lazy(() => import('../editor/EditorScreen'));
@@ -55,6 +59,16 @@ export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted o
 export const NOTE_CREATED_RECONNECTING = 'Note created. Reconnecting to the server…';
 /** Any other read while the server restarts (Q92). */
 export const SERVER_RESTARTING = 'The server is restarting. Try again in a moment.';
+/** Offline, and this note is not on the device (offline-queue "Not yet cached"). */
+export const NOT_CACHED = 'This note is not available offline.';
+export const NOT_CACHED_DETAIL =
+  'It was added after this device last synced, so it is not on this device yet. It opens once you are online.';
+/** Offline (offline-queue "Edit disabled offline"). */
+export const EDIT_OFFLINE = 'Editing needs a connection';
+export const ADD_INSTEAD = "Add to today's journal instead";
+/** Offline, a draft on this device waits, shown but not editable (review round 1, PE). */
+export const DRAFT_WAITS_OFFLINE =
+  'This note has unsaved changes on this device. They open for editing when you are online.';
 
 interface NoteScreenProps {
   id: string;
@@ -104,6 +118,11 @@ interface NoteScreenProps {
    * than the note's reloads it (sync-and-conflict "Emacs edit appears").
    */
   pullHead?: string | null;
+  /**
+   * "Add to today's journal instead" (batch 11): Today's field opens with
+   * the note's link, `[[id:<ID>][<title>]]`.
+   */
+  onAddToToday?: (link: string) => void;
 }
 
 const NO_TAGS: readonly string[] = [];
@@ -137,6 +156,7 @@ export function NoteScreen({
   onOpenedInEdit,
   onCreated,
   pullHead = null,
+  onAddToToday,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   const noteLoad = useQuery(noteQuery(api, id));
@@ -213,7 +233,8 @@ export function NoteScreen({
   const fetched = noteLoad.data;
   if (fetched && !arrived) {
     setArrived(fetched);
-    setServerNote(fetched);
+    // The device's copy is shown, never verified: no editing base (PC).
+    setServerNote(fetched.fromCache ? null : fetched);
     const storage = defaultStorage();
     // A save of this note still out (another screen's field or editor): its
     // draft is that save's until it settles, so it does not open here (GC).
@@ -226,6 +247,20 @@ export function NoteScreen({
     } else if (justCreated && !cursorAtEnd) {
       setMode('edit');
       setCursorAtEnd(true);
+    }
+  } else if (fetched && arrived?.fromCache && !fetched.fromCache) {
+    // Back online: the server's note replaces the device's copy as the verified one (PC).
+    setArrived(fetched);
+    setServerNote(fetched);
+    // A draft equal to the device's copy was kept unclassified (round 2, QA):
+    // the server's text decides now, as on a first load.
+    const storage = defaultStorage();
+    if (storage && !restored && mode === 'read' && !isSaving(fetched.id)) {
+      const draft = classifyDraft(storage, fetched);
+      if (draft.kind === 'restore') {
+        setRestored(draft.draft);
+        setMode('edit');
+      }
     }
   } else if (!fetched && arrived) setArrived(null);
   const reported = useRef<NoteResponse | null>(null);
@@ -247,6 +282,11 @@ export function NoteScreen({
   // upstream changes in on its next save).
   const followed = useRef<string | null>(null);
   const { refetch } = noteLoad;
+  // Back online while the device's copy shows: read the server's (PE).
+  const shownFromCache = note?.fromCache;
+  useEffect(() => {
+    if (online && shownFromCache) void refetch();
+  }, [online, shownFromCache, refetch]);
   useEffect(() => {
     if (mode !== 'read' || !pullHead || !note || note.rev === pullHead) return;
     if (followed.current === pullHead) return;
@@ -385,6 +425,24 @@ export function NoteScreen({
     // proxy meanwhile), never an editor on missing text.
     const reconnecting =
       justCreated && !(err instanceof ApiError && err.status >= 400 && err.status < 500);
+    // Just created, the batch 8 sentence wins: the note exists, the server is coming back.
+    if (err instanceof NotCachedError && !reconnecting) {
+      return (
+        <EmptyState
+          message={NOT_CACHED}
+          detail={NOT_CACHED_DETAIL}
+          action={
+            <Button
+              onClick={() => {
+                void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+              }}
+            >
+              Retry
+            </Button>
+          }
+        />
+      );
+    }
     return (
       <EmptyState
         message={
@@ -502,17 +560,22 @@ export function NoteScreen({
       actions={actions}
     />
   );
-  // Entering Edit needs a connection (offline edits arrive with the queue,
-  // batch 11), except to look at a draft this device already holds. Once the
-  // editor is open it stays open through connectivity changes, so its text,
-  // focus, status and retry-on-online survive a dropped connection.
-  const editing = mode === 'edit' && (editorOpen || online || restored !== null);
+  // Entering Edit needs a connection and the server's note (offline edits
+  // arrive with the queue, batch 11); a draft this device holds waits, shown
+  // but not editable (review round 1, PE). Once the editor is open it stays
+  // open through connectivity changes, so its text, focus, status and
+  // retry-on-online survive a dropped connection (it starts no write offline).
+  const editing = mode === 'edit' && (editorOpen || (online && !note?.fromCache));
   if (editing !== editorOpen) setEditorOpen(editing);
 
   return (
     <OrgProvider
       lookup={lookup}
-      actions={{ onMissingRoam: openMissing, onMissingId: () => setToast(NOTE_NOT_FOUND) }}
+      actions={{
+        onMissingRoam: openMissing,
+        // Offline, a link to a note this device has not got yet (batch 11).
+        onMissingId: () => setToast(online ? NOTE_NOT_FOUND : `${NOT_CACHED} ${NOT_CACHED_DETAIL}`),
+      }}
     >
       {editing ? (
         <Suspense
@@ -561,6 +624,12 @@ export function NoteScreen({
                 <ReadEditToggle mode={mode} onChange={changeMode} />
               </div>,
             )}
+            {note.fromCache && (
+              <p data-from-cache className="type-ui m-0 mb-4 text-muted">
+                From cache · saved on this device{' '}
+                {relativeTime(new Date(note.fromCache), new Date())}
+              </p>
+            )}
             {mode === 'read' && mocLinking.noteActions}
             {mode === 'read' ? (
               <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
@@ -569,9 +638,27 @@ export function NoteScreen({
               </div>
             ) : (
               <EmptyState
-                message="Editing needs a connection"
-                detail="Adding to today's journal needs a connection too, until offline capture arrives."
-                action={<Button onClick={() => changeMode('read')}>Back to Read</Button>}
+                message={EDIT_OFFLINE}
+                detail={
+                  restored
+                    ? DRAFT_WAITS_OFFLINE
+                    : "New text for today's journal is queued on this device and added when you are online."
+                }
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {onAddToToday && (
+                      <Button
+                        variant="primary"
+                        onClick={() =>
+                          onAddToToday(orgIdLink({ id: linkIdOf(note), description: title }))
+                        }
+                      >
+                        {ADD_INSTEAD}
+                      </Button>
+                    )}
+                    <Button onClick={() => changeMode('read')}>Back to Read</Button>
+                  </div>
+                }
               />
             )}
           </article>

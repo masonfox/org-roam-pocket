@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "screenshots": "vite build && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts && tsx scripts/screenshots-picker.ts && tsx scripts/screenshots-create.ts && tsx scripts/screenshots-today.ts && tsx scripts/screenshots-moc.ts && tsx scripts/screenshots-sync.ts",
+    "e2e": "vite build && playwright test",
     "review": "node --import tsx scripts/review.ts"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
@@ -37,6 +39,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
     "playwright": "^1.66.0",
     "tailwindcss": "^4.3.5",

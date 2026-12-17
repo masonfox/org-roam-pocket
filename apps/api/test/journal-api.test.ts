@@ -771,3 +771,293 @@ describe('POST /api/journal: write safety (review round 1)', () => {
     await writtenThere('2026-12-08', 'archive/day.org', text);
   });
 });
+
+/**
+ * Batch 11 (offline-queue): a queued entry is replayed through this route
+ * with its entry id (`queueId`, written as `Pocket-Queue-Id`, design D5) and,
+ * for text under a topic, the topic's name as its fallback.
+ */
+describe('POST /api/journal: queued entries replayed (batch 11)', () => {
+  const ID = 'queued-entry-0001';
+
+  it('spec: Crash after push (the id is in the history: already applied, nothing appended again)', async () => {
+    await start();
+    const body = { date: '2026-12-13', topic: { heading: 'Queued topic' }, queueId: ID };
+    const first = await post(body);
+    expect(first.statusCode).toBe(200);
+    const written = await remoteHead(r);
+    const once = (await blobAt(written, DAY)) as string;
+    // The device never learnt of it (killed after the push): it sends the entry again.
+    const again = await post(body);
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual({ status: 'already-applied', rev: written });
+    await nothingWritten(written);
+    expect((await blobAt(written, DAY))?.split('* Queued topic').length).toBe(2);
+    expect(once.endsWith('* Queued topic\n')).toBe(true);
+  });
+
+  it('found further back too: Emacs committed on top since, still already applied', async () => {
+    await start();
+    await post({ date: '2026-12-13', topic: { heading: 'Queued topic' }, queueId: ID });
+    const mine = await remoteHead(r);
+    await r.emacs.commit('maps/sample_topic.org', '#+title: Later from Emacs\n');
+    const before = await remoteHead(r);
+    const again = await post({
+      date: '2026-12-13',
+      topic: { heading: 'Queued topic' },
+      queueId: ID,
+    });
+    expect(again.json()).toEqual({ status: 'already-applied', rev: mine });
+    await nothingWritten(before);
+  });
+
+  it('an id only mentioned elsewhere in a message (not its final trailer) is not a match', async () => {
+    await start();
+    await r.emacs.commit(
+      'maps/sample_topic.org',
+      '#+title: Mentions\n',
+      `#desktop: about\n\nPocket-Queue-Id: ${ID}\n\nsome other closing paragraph`,
+    );
+    const res = await post({ date: '2026-12-13', topic: { heading: 'Queued topic' }, queueId: ID });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'written' });
+  });
+
+  it('a different id is written (ids are compared whole, not as a prefix)', async () => {
+    await start();
+    await post({ date: '2026-12-13', topic: { heading: 'One' }, queueId: `${ID}0` });
+    const res = await post({ date: '2026-12-13', topic: { heading: 'Two' }, queueId: ID });
+    expect(res.json()).toMatchObject({ status: 'written' });
+  });
+
+  it('spec: Day file created by Emacs meanwhile (the queued topic is appended after the pull)', async () => {
+    await start();
+    const emacsText = newJournalText('2026-12-09', { heading: 'Written in Emacs', body: 'Hello.' });
+    await r.emacs.commit('journal/2026-12-09.org', emacsText);
+    const res = await post({
+      date: '2026-12-09',
+      topic: { heading: 'Queued offline', body: 'From the phone.' },
+      queueId: ID,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'written', created: false });
+    expect(await blobAt(await remoteHead(r), 'journal/2026-12-09.org')).toBe(
+      `${emacsText}* Queued offline\nFrom the phone.\n`,
+    );
+  });
+
+  it('spec: Under-topic target is gone (appended as a new topic named after the original topic)', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const theirs = old.replace('* Reading\n', '* Books\n');
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: {
+        ordinal: 2,
+        line: '* Reading',
+        baseRev: base,
+        text: 'Queued line\nIts text.',
+        fallback: 'Reading',
+      },
+      queueId: ID,
+    });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(await filesOf(head)).toEqual([DAY]);
+    // Every earlier byte, then the topic and the queued subtopic.
+    expect(await blobAt(head, DAY)).toBe(`${theirs}* Reading\n** Queued line\nIts text.\n`);
+  });
+
+  it('a queued subtopic whose topic changed at the same place: never joined, a new topic at the end', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const theirs = old.replace('the notes\n', 'the notes\nFrom Emacs too.\n');
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: {
+        ordinal: 0,
+        line: '* Sample topic',
+        baseRev: base,
+        text: 'Queued',
+        fallback: 'Sample topic',
+      },
+      queueId: ID,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Sample topic\n** Queued\n`);
+  });
+
+  it('the topic still takes it: written under it as an online add would be', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const res = await post({
+      date: '2026-12-13',
+      under: {
+        ordinal: 0,
+        line: '* Sample topic',
+        baseRev: base,
+        text: 'Q',
+        fallback: 'Sample topic',
+      },
+      queueId: ID,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      appendUnderTopic(old, { ordinal: 0, line: '* Sample topic' }, 'Q'),
+    );
+  });
+
+  it("topics added after the topic meanwhile (this device's own queued ones): the subtopic still goes under it, never a second topic", async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    // The last topic; the queue replays a topic first, which lands right after it.
+    const reading = { ordinal: 2, line: '* Reading' };
+    expect(old.endsWith('sample-novel.\n')).toBe(true);
+    const first = await post({
+      date: '2026-12-13',
+      topic: { heading: 'Queued first' },
+      queueId: 'q-first',
+    });
+    expect(first.statusCode).toBe(200);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ...reading, baseRev: base, text: 'Queued under', fallback: 'Reading' },
+      queueId: ID,
+    });
+    expect(res.statusCode).toBe(200);
+    const after = appendTopic(old, { heading: 'Queued first' });
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      appendUnderTopic(after, reading, 'Queued under'),
+    );
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${old}** Queued under\n* Queued first\n`);
+  });
+
+  it('two identical headings and the first one deleted: never the other one, the fallback topic (review round 1, PF)', async () => {
+    await start();
+    const old = (await blobAt(await remoteHead(r), DAY)) as string;
+    const head = old.slice(0, old.indexOf('* Sample topic'));
+    await r.emacs.commit(DAY, `${head}* Garden\n** Tasks\n* Kitchen\n** Tasks\n`);
+    const base = await remoteHead(r);
+    // The device read the day at base (the server has it).
+    await repo.sync({ push: false });
+    // Emacs deletes the Garden subtree; Kitchen's Tasks reads exactly as Garden's did.
+    const theirs = `${head}* Kitchen\n** Tasks\n`;
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 1, line: '** Tasks', baseRev: base, text: 'Queued', fallback: 'Tasks' },
+      queueId: ID,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+  });
+
+  it('two * Plot parents reordered (same counts, same ancestry): never the other Tasks, the fallback topic (review round 2, QB)', async () => {
+    await start();
+    const old = (await blobAt(await remoteHead(r), DAY)) as string;
+    const head = old.slice(0, old.indexOf('* Sample topic'));
+    const north = '* Plot\nnorth\n** Tasks\n';
+    const south = '* Plot\nsouth\n** Tasks\n';
+    await r.emacs.commit(DAY, `${head}${north}${south}`);
+    const base = await remoteHead(r);
+    await repo.sync({ push: false });
+    // Emacs swaps the Plot subtrees: the first Tasks is now south's.
+    const theirs = `${head}${south}${north}`;
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 1, line: '** Tasks', baseRev: base, text: 'Queued', fallback: 'Tasks' },
+      queueId: ID,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+  });
+
+  it('the first of two * Tasks deleted and a new one appended: never the survivor, the fallback topic (review round 2, QB)', async () => {
+    await start();
+    const old = (await blobAt(await remoteHead(r), DAY)) as string;
+    const head = old.slice(0, old.indexOf('* Sample topic'));
+    await r.emacs.commit(DAY, `${head}* Tasks\n* Garden\n* Tasks\n* Shed\n`);
+    const base = await remoteHead(r);
+    await repo.sync({ push: false });
+    const theirs = `${head}* Garden\n* Tasks\n* Shed\n* Tasks\n`;
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Tasks', baseRev: base, text: 'Queued', fallback: 'Tasks' },
+      queueId: ID,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+  });
+
+  it('the whole day was deleted meanwhile: the fallback topic creates the day', async () => {
+    await start();
+    const base = await remoteHead(r);
+    await r.emacs.remove(DAY);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 2, line: '* Reading', baseRev: base, text: 'Q', fallback: 'Reading' },
+      queueId: ID,
+    });
+    expect(res.statusCode).toBe(201);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      `${newJournalText('2026-12-13', { heading: 'Reading' })}** Q\n`,
+    );
+    // Creates the day: CREATE, as any write that adds the file (review decisions 9 to 12);
+    // the queue id in the body, never the subject.
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).subject).toMatch(/^#pocket: CREATE 2026-12-13\.org - /u);
+    const body = await git(r.bare, ['log', '-1', '--format=%B', head]);
+    expect(body).toMatch(new RegExp(`^Pocket-Queue-Id: ${ID}$`, 'mu'));
+    expect((await commitInfo(r, head)).subject).not.toContain(ID);
+  });
+
+  it('400 for a queue id with other characters or a fallback that is no topic', async () => {
+    await start();
+    const before = await remoteHead(r);
+    for (const queueId of ['', 'a b', 'x'.repeat(65), 'id\nPocket-Device: x', '../x']) {
+      const res = await post({ date: '2026-12-13', topic: { heading: 'x' }, queueId });
+      expect(res.statusCode, JSON.stringify(queueId)).toBe(400);
+    }
+    for (const fallback of ['', '  ', 'two\nlines']) {
+      const res = await post({
+        date: '2026-12-13',
+        under: { ordinal: 0, line: '* Sample topic', baseRev: before, text: 'Q', fallback },
+      });
+      expect(res.statusCode, JSON.stringify(fallback)).toBe(400);
+    }
+    await nothingWritten(before);
+  });
+});
+
+describe('GET /api/offline (batch 11: the device copy for reading offline)', () => {
+  it('every note file at the index commit, and backlinks by node', async () => {
+    await start();
+    const res = await app.inject({ method: 'GET', url: '/api/offline' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as {
+      rev: string;
+      files: Record<string, string>;
+      backlinks: Record<string, { sourceId: string }[]>;
+      nodes: { id: string; file: string }[];
+    };
+    expect(body.rev).toBe(index.rev);
+    // The IDs the copy's files had at that commit (review round 1, PD).
+    expect(body.nodes).toEqual(index.snapshot().nodes);
+    const fileNodes = index.snapshot().nodes.filter((n) => n.level === 0);
+    expect(Object.keys(body.files).sort()).toEqual(
+      [...new Set(fileNodes.map((n) => n.file))].sort(),
+    );
+    expect(body.files[DAY]).toBe(await blobAt(body.rev, DAY));
+    for (const n of index.snapshot().nodes) {
+      expect(body.backlinks[n.id] ?? []).toEqual(index.backlinksOf(n.id));
+    }
+  });
+});

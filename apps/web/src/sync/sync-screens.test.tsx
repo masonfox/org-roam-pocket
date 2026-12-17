@@ -31,7 +31,7 @@ import { anyWriteOut } from '../editor/pending-saves';
 import { MoreScreen } from '../shell/screens/MoreScreen';
 import { installMatchMedia, renderWithQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
-import { ConflictScreen, type KeptTheirs } from './ConflictScreen';
+import { CONFLICT_OFFLINE, ConflictScreen, type KeptTheirs } from './ConflictScreen';
 import { MARKERS_LEFT } from './MergeEditor';
 import { causeSentence, NOT_REACHED, NotSyncedScreen } from './NotSyncedScreen';
 
@@ -474,6 +474,105 @@ describe('conflict view (task 10.2)', () => {
         device: 'Browser',
       },
     ]);
+  });
+
+  /** Connectivity as the browser reports it (useOnline follows the events). */
+  const setOnline = (on: boolean) =>
+    act(() => {
+      Object.defineProperty(navigator, 'onLine', { value: on, configurable: true });
+      window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+    });
+
+  it('review round 1, PL: offline with Merge by hand open, Done is disabled with the reason; nothing sent; the merge survives reconnect', async () => {
+    const user = userEvent.setup();
+    const draft: Draft = {
+      v: 1,
+      noteId: 'n1',
+      file: RECORD.path,
+      baseRev: 'b',
+      baseText: 'Title\r\n',
+      text: MINE,
+      updatedAt: 1,
+      conflictId: 'c1',
+    };
+    writeDraft(localStorage, draft);
+    const stored = localStorage.getItem(draftKey('n1'));
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Merge by hand' }));
+    const region = await screen.findByRole('region', { name: 'Merge by hand: Sample Idea' });
+    const done = within(region).getByRole('button', { name: 'Done' });
+    const view = EditorView.findFromDOM(region.querySelector<HTMLElement>('.cm-content')!)!;
+    const merged = 'Title\r\nshared one\r\nshared two\r\nmy line\r\ntheir line\r\nshared three\r\n';
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: merged } });
+    await waitFor(() => expect(done).toHaveProperty('disabled', false));
+    try {
+      setOnline(false);
+      await waitFor(() => expect(done).toHaveProperty('disabled', true));
+      expect(within(region).getByText(CONFLICT_OFFLINE)).toBeTruthy();
+      fireEvent.click(done);
+      expect(sent).toEqual([]);
+      setOnline(true);
+      await waitFor(() => expect(done).toHaveProperty('disabled', false));
+      expect(view.state.doc.toString()).toBe(merged);
+      expect(localStorage.getItem(draftKey('n1'))).toBe(stored);
+      expect(sent).toEqual([]);
+    } finally {
+      setOnline(true);
+    }
+  });
+
+  it('review round 1, PL: offline with the deletion confirm open, Discard mine is disabled with the reason; the draft survives reconnect', async () => {
+    const user = userEvent.setup();
+    const draft: Draft = {
+      v: 1,
+      noteId: 'n1',
+      file: RECORD.path,
+      baseRev: 'b',
+      baseText: 'Title\r\n',
+      text: MINE,
+      updatedAt: 1,
+      conflictId: 'c1',
+    };
+    writeDraft(localStorage, draft);
+    const stored = localStorage.getItem(draftKey('n1'));
+    const discarded: unknown[] = [];
+    renderWithQuery(
+      <ConflictScreen
+        api={
+          {
+            ...api({ theirs: null, deleted: true }),
+            discardConflict: (id: string) => {
+              discarded.push(id);
+              return Promise.resolve({ kind: 'discarded' });
+            },
+            restoreConflict: () => Promise.resolve({ kind: 'resolved', rev: 'x', changed: true }),
+            restorePath: () => Promise.resolve({ kind: 'resolved', rev: 'x', changed: true }),
+          } as unknown as NotesApi
+        }
+        id="c1"
+        now={() => new Date(2026, 11, 14, 12, 0)}
+        onResolved={vi.fn()}
+        onConflictAgain={vi.fn()}
+        onKeepTheirs={vi.fn()}
+        onSettled={vi.fn()}
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Accept deletion' }));
+    const discard = screen.getByRole('button', { name: 'Discard mine' });
+    expect(discard).toHaveProperty('disabled', false);
+    try {
+      setOnline(false);
+      await waitFor(() => expect(discard).toHaveProperty('disabled', true));
+      expect(screen.getByText(CONFLICT_OFFLINE)).toBeTruthy();
+      fireEvent.click(discard);
+      expect(discarded).toEqual([]);
+      setOnline(true);
+      await waitFor(() => expect(discard).toHaveProperty('disabled', false));
+      expect(localStorage.getItem(draftKey('n1'))).toBe(stored);
+      expect(discarded).toEqual([]);
+    } finally {
+      setOnline(true);
+    }
   });
 
   it('a conflict that is gone shows an empty state with Retry', async () => {

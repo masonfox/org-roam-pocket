@@ -9,6 +9,9 @@
   "include": [
     "vite.config.ts",
     "vite.shared.ts",
+    "sw-plugin.ts",
+    "playwright.config.ts",
+    "e2e/**/*.ts",
     "scripts/**/*.ts",
     "test/**/*.ts",
     "test/**/*.tsx"

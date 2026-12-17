@@ -11,6 +11,7 @@ import type { CreateRequest, CreateResult, ExistingNote, NotesApi } from '../api
 import { queryKeys } from '../api/queries';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { currentDevice } from '../editor/device';
+import { beginWrite, queueSettled } from '../editor/pending-saves';
 import type { ClaimStatus } from '../sync/status-owner';
 
 export const CREATE_UNREACHABLE = 'Could not reach the notes repository. Nothing was created.';
@@ -85,6 +86,10 @@ export function useCreateNote(
       busy.current = true;
       setState({ kind: 'pending' });
       let res: CreateResult;
+      // One admission with every other write and the queue's replay (PK).
+      const end = beginWrite('create');
+      const settled = queueSettled();
+      if (settled) await settled;
       try {
         res = await api.createNote({
           kind: input.kind,
@@ -100,6 +105,8 @@ export function useCreateNote(
         else claim?.end();
         busy.current = false;
         throw err;
+      } finally {
+        end();
       }
       busy.current = false;
       if (claim) {

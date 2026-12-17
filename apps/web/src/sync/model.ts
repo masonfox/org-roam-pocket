@@ -32,11 +32,15 @@ export interface SyncInputs {
   deviceConflicts: number;
   /** Drafts on this device whose save is owed (C07). */
   deviceNotSynced: number;
-  /**
-   * Offline journal entries waiting (batch 11 builds the queue; this is its
-   * typed hook, always 0 until then).
-   */
+  /** Offline journal entries waiting on this device (batch 11's queue). */
   queued: number;
+  /**
+   * Queued entries whose last replay could not be written (batch 11,
+   * offline-queue "Failed replay surfaces"): Not synced until written or deleted.
+   */
+  queueFailed: number;
+  /** A queued entry is being sent right now (Saving). */
+  queueSending: boolean;
 }
 
 export const NO_INPUTS: SyncInputs = {
@@ -46,6 +50,8 @@ export const NO_INPUTS: SyncInputs = {
   deviceConflicts: 0,
   deviceNotSynced: 0,
   queued: 0,
+  queueFailed: 0,
+  queueSending: false,
 };
 
 /** The one status shown everywhere, from every pending thing. */
@@ -54,8 +60,8 @@ export function deriveStatus(i: SyncInputs): SyncStatus {
   if (a === 'conflict' || i.serverConflicts > 0 || i.deviceConflicts > 0) {
     return { kind: 'conflict' };
   }
-  if (a === 'saving') return { kind: 'saving' };
-  if (a === 'not-synced' || i.serverUnpushed > 0 || i.deviceNotSynced > 0) {
+  if (a === 'saving' || i.queueSending) return { kind: 'saving' };
+  if (a === 'not-synced' || i.serverUnpushed > 0 || i.deviceNotSynced > 0 || i.queueFailed > 0) {
     return { kind: 'not-synced' };
   }
   const queued = Math.max(i.queued, i.activity.kind === 'queued' ? i.activity.count : 0);
@@ -63,11 +69,14 @@ export function deriveStatus(i: SyncInputs): SyncStatus {
   return { kind: 'saved' };
 }
 
-/**
- * The batch 11 hook: the offline queue reports its length here. A typed
- * seam only; nothing calls it until the queue exists.
- */
-export type QueuedReporter = (count: number) => void;
+/** What the offline queue (batch 11) reports into the status. */
+export interface QueueReport {
+  queued: number;
+  queueFailed: number;
+  queueSending: boolean;
+}
+
+export const NO_QUEUE: QueueReport = { queued: 0, queueFailed: 0, queueSending: false };
 
 /**
  * Every draft kept on this device (`orp-draft:<noteId>`, and conflict drafts

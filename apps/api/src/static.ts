@@ -5,6 +5,8 @@
  *   GET /              index.html, Cache-Control: no-cache (a new image is picked up
  *                      on the next load)
  *   GET /assets/<file> Vite's hashed build output, cached for a year as immutable
+ *   GET /sw.js         the service worker (batch 11), no-cache: the browser checks it on every
+ *                      open, so a new deploy's worker (and its precache list) is found at once
  *
  * Nothing else: the app uses hash routing, so there is no catch-all that could
  * shadow /api or /healthz, and any other path keeps Fastify's 404. An asset name
@@ -64,6 +66,17 @@ export function registerStatic(app: FastifyInstance, dir: string): void {
       .header('x-content-type-options', 'nosniff')
       .type('text/html; charset=utf-8')
       .send(html);
+  });
+
+  // The service worker (batch 11): at the root so its scope is the whole app.
+  app.get('/sw.js', async (_req, reply) => {
+    const js = await readOrNull(join(dir, 'sw.js'));
+    if (!js) return notFound(reply);
+    return reply
+      .header('cache-control', INDEX_CACHE)
+      .header('x-content-type-options', 'nosniff')
+      .type(TYPES['.js'] as string)
+      .send(js);
   });
 
   app.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {

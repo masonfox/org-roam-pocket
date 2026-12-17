@@ -870,3 +870,21 @@ describe('a confirmed push (round 1, JD)', () => {
     expect(readDraft(storage, NOTE.id)?.text).toBe('alpha\nbeta (offline)\ngamma\n');
   });
 });
+
+describe('offline (review round 1, PE)', () => {
+  it('an open editor starts no write offline: the text is kept, Not synced', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      const storage = memoryStorage();
+      const e = editor(storage);
+      e.type('alpha\nbeta, typed offline\ngamma\n');
+      await e.ctl.saveNow();
+      expect(e.saves).toHaveLength(0);
+      expect(e.gets).toHaveLength(0);
+      expect(e.ctl.getState().status.kind).toBe('not-synced');
+      expect(readDraft(storage, NOTE.id)?.text).toBe('alpha\nbeta, typed offline\ngamma\n');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

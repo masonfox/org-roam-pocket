@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { httpApi, type NotesApi } from './api/client';
 import { createQueryClient } from './api/queries';
 import type { Clock } from './journal/clock';
+import { OfflineCache, withOfflineCache } from './offline/cache';
+import { JournalQueue } from './offline/queue';
 import { createAppRouter, type AppRouter } from './router';
 
 const DEFAULT_API = httpApi();
@@ -15,14 +17,28 @@ export function createApp(
   clock?: Clock,
   /** Live sync (batch 10, RouterContext.live): on in the app, off by default for tests. */
   live = false,
+  /** The device's queue and read caches (batch 11); tests inject their own. */
+  offline: { queue?: JournalQueue; cache?: OfflineCache } = {},
 ): {
   queryClient: QueryClient;
   router: AppRouter;
+  queue: JournalQueue;
 } {
   const queryClient = createQueryClient();
+  const cache = offline.cache ?? new OfflineCache();
+  const queue = offline.queue ?? new JournalQueue(clock);
   return {
     queryClient,
-    router: createAppRouter({ api, queryClient, live, ...(clock ? { clock } : {}) }),
+    queue,
+    router: createAppRouter({
+      // Reads are kept on the device and answered from it offline (11.1).
+      api: withOfflineCache(api, cache),
+      queryClient,
+      live,
+      queue,
+      cache,
+      ...(clock ? { clock } : {}),
+    }),
   };
 }
 

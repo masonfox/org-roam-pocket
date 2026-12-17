@@ -59,7 +59,7 @@ describe('StatusIndicator', () => {
     }
   });
 
-  it('Conflict and Not synced open their detail; other states are not buttons', async () => {
+  it('Conflict and Not synced open their detail, N queued its list (batch 11); Saved and Saving are not buttons', async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();
     const { rerender } = render(<StatusIndicator status={{ kind: 'conflict' }} onOpen={onOpen} />);
@@ -69,6 +69,13 @@ describe('StatusIndicator', () => {
     await user.click(screen.getByRole('button', { name: /Not synced/ }));
     expect(onOpen).toHaveBeenCalledTimes(2);
     rerender(<StatusIndicator status={{ kind: 'queued', count: 2 }} onOpen={onOpen} />);
+    await user.click(
+      screen.getByRole('button', { name: 'Sync status: 2 queued. Show queued items' }),
+    );
+    expect(onOpen).toHaveBeenLastCalledWith({ kind: 'queued', count: 2 });
+    rerender(<StatusIndicator status={{ kind: 'saving' }} onOpen={onOpen} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<StatusIndicator status={{ kind: 'saved' }} onOpen={onOpen} />);
     expect(screen.queryByRole('button')).toBeNull();
   });
 

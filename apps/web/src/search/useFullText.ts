@@ -25,8 +25,11 @@ export type FullText =
       groups: SearchGroup[];
       /** A "Show more" request is in flight, or the last one failed. */
       more: 'idle' | 'loading' | 'error';
+      /** Searched in this device's copy (batch 11): when it was saved. */
+      fromCache?: string;
     }
-  | { state: 'error'; query: string; unavailable: boolean };
+  /** `notCached`: offline with no copy of the notes on this device (batch 11). */
+  | { state: 'error'; query: string; unavailable: boolean; notCached?: boolean };
 
 /**
  * Server full-text search for the Find screen: debounced, the stale request
@@ -68,12 +71,14 @@ export function useFullText(
             total: res.total,
             groups: res.groups,
             more: 'idle',
+            ...(res.fromCache ? { fromCache: res.fromCache } : {}),
           });
         },
         (err: unknown) => {
           if (ctl.signal.aborted) return;
           const status = (err as { status?: unknown } | null)?.status;
-          setResult({ state: 'error', query: q, unavailable: status === 503 });
+          const notCached = err instanceof Error && err.name === 'NotCachedError';
+          setResult({ state: 'error', query: q, unavailable: status === 503, notCached });
         },
       );
     }, DEBOUNCE_MS);
