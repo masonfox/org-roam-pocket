@@ -45,11 +45,8 @@ it('publish runs only after every other job, and only for a push to main', () =>
   const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const jobs = [...ci.matchAll(/^ {2}([a-z0-9-]+):\n {4}name: /gmu)].map((m) => m[1]);
   const job = /^ {2}publish:\n([\s\S]*?)(?=^ {2}[a-z0-9-]+:\n|(?![\s\S]))/mu.exec(ci)?.[1] ?? '';
-  const needs =
-    /^ {4}needs: \[([^\]]*)\]$/mu
-      .exec(job)?.[1]
-      .split(',')
-      .map((s) => s.trim()) ?? [];
+  const list = /^ {4}needs: \[([^\]]*)\]$/mu.exec(job)?.[1] ?? '';
+  const needs = list.split(',').map((s) => s.trim());
   expect(jobs).toContain('publish');
   expect(new Set(needs)).toEqual(new Set(jobs.filter((j) => j !== 'publish')));
   expect(job).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'");
