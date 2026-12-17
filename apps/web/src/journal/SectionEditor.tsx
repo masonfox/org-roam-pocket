@@ -42,6 +42,21 @@ export interface SectionEditorProps {
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
   /** The field closes: see `SectionClose`. */
   onClose: (how: SectionClose) => void;
+  /**
+   * `restored` is only in the shell's memory (storage failed): kept again on
+   * opening, so a failing storage shows Save again and Discard (round 3, HC).
+   */
+  unkept?: boolean;
+  /**
+   * True while the field holds text this device could not keep, or its save
+   * is out: Today holds day navigation and leaving meanwhile (round 3, HC).
+   */
+  onHeld?: (held: boolean) => void;
+  /**
+   * The field's draft for the shell to hold when it goes away with text
+   * storage could not keep (null: nothing to hold), round 3, HC.
+   */
+  onFallback?: (draft: Draft | null) => void;
 }
 
 /**
@@ -64,6 +79,9 @@ export default function SectionEditor({
   name,
   onStatus,
   onClose,
+  unkept = false,
+  onHeld,
+  onFallback,
 }: SectionEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -120,12 +138,38 @@ export default function SectionEditor({
 
   // A restored draft is this flow's base (its own baseRev: the server's three-way merge decides).
   useEffect(() => {
-    if (restored) flowRef.current.adoptDraft(restored);
+    if (!restored) return;
+    flowRef.current.adoptDraft(restored);
+    // Only in memory: stored now, or Save again and Discard show (HC).
+    if (unkept) flowRef.current.keepDraft();
     // Once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  const fallbackRef = useRef(onFallback);
+  useLayoutEffect(() => {
+    fallbackRef.current = onFallback;
+  });
+  // The text this device could not keep goes to the shell when the field
+  // goes away (a route change, the tab bar): after the save flow's own
+  // unmount flush tried storage once more (round 3, HC).
+  useEffect(() => {
+    mounted.current = true;
+    // The field holds it again.
+    fallbackRef.current?.(null);
+    return () => {
+      mounted.current = false;
+      const f = flowRef.current;
+      fallbackRef.current?.(f.current().draftFailed ? f.snapshot() : null);
+    };
+  }, []);
+  const held = flow.draftFailed || busy;
+  useEffect(() => {
+    onHeld?.(held);
+    return () => onHeld?.(false);
+  }, [held, onHeld]);
   const save = useCallback(() => {
     const f = flowRef.current;
     if (f.current().status.kind === 'conflict') {
@@ -136,6 +180,13 @@ export default function SectionEditor({
     }
     setBusy(true);
     void f.saveNow().then(() => {
+      // Settled after the field went away: the shell holds what storage could not.
+      if (!mounted.current) {
+        const live = f.current();
+        fallbackRef.current?.(
+          live.draftFailed && live.status.kind !== 'saved' ? f.snapshot() : null,
+        );
+      }
       setBusy(false);
       // A conflict stays open, so it is seen. Saved closes with the text; a
       // draft that could not be sent closes kept (Today then points to it),

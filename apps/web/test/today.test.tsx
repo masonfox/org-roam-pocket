@@ -1266,6 +1266,84 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     expect(draft?.text).toContain('a bag of grit, typed.');
   });
 
+  it('storage failing: stepping, picking a day or opening the note is held while the field holds text it could not keep or its save is out (round 3, HC)', async () => {
+    storageFull();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const s = savesOf({
+      ...fx.api,
+      async saveNote() {
+        await gate;
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    await openApp('#/today/2026-11-21', s.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Shed”' }));
+    typeAtEnd(await sectionView('Shed'), '\nAnd the gutter.');
+    expect(await screen.findByText(DRAFT_NOT_KEPT, {}, WAIT)).toBeTruthy();
+    const stillHere = async () => {
+      expect(dayTitle()).toBe('November, 21 2026 (Sat)');
+      expect((await sectionView('Shed')).state.doc.toString()).toContain('And the gutter.');
+      expect(screen.getByText(DRAFT_NOT_KEPT)).toBeTruthy();
+    };
+    await user.click(screen.getByRole('button', { name: /^Previous day/u }));
+    await stillHere();
+    fireEvent.change(screen.getByLabelText('Pick a date'), { target: { value: '2026-11-20' } });
+    await stillHere();
+    await user.click(screen.getByRole('link', { name: 'Open as note' }));
+    await stillHere();
+    // A save out holds too.
+    await user.click(screen.getByRole('button', { name: 'Save again' }));
+    await user.click(screen.getByRole('button', { name: /^Next day/u }));
+    await stillHere();
+    release();
+    await s.saved();
+    await stillHere();
+    // Only Discard frees the day.
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    await user.click(screen.getByRole('button', { name: /^Previous day/u }));
+    await waitFor(() => expect(dayTitle()).toBe('November, 20 2026 (Fri)'));
+  });
+
+  it('storage failing: a step taken before the warning, or the tab bar, unmounts the field; back on the day it opens with its text, Save again and Discard (round 3, HC)', async () => {
+    storageFull();
+    await openApp('#/');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Kitchen”' }, WAIT));
+    typeAtEnd(await sectionView('Kitchen'), '\nFresh loaf.');
+    // At once, before the draft writer has tried storage.
+    fireEvent.click(screen.getByRole('button', { name: /^Previous day/u }));
+    await waitFor(() => expect(dayTitle()).toBe('December, 13 2026 (Sun)'));
+    const reopened = async () => {
+      expect((await sectionView('Kitchen')).state.doc.toString()).toContain('Fresh loaf.');
+      expect(await screen.findByText(DRAFT_NOT_KEPT, {}, WAIT)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Save again' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy();
+    };
+    await user.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(dayTitle()).toBe('December, 14 2026 (Mon)'));
+    await reopened();
+    // The tab bar unmounts Today altogether.
+    const tabBar = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .find((n) => n.closest('aside') === null)!;
+    await user.click(within(tabBar).getByRole('link', { name: 'Find' }));
+    await waitFor(() => expect(dayTitle()).toBeUndefined());
+    await user.click(within(tabBar).getByRole('link', { name: 'Today' }));
+    await waitFor(() => expect(dayTitle()).toBe('December, 14 2026 (Mon)'));
+    await reopened();
+    // Discard ends it; nothing comes back.
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Edit “Kitchen”' })).toBeNull(),
+    );
+    await user.click(within(tabBar).getByRole('link', { name: 'Find' }));
+    await user.click(within(tabBar).getByRole('link', { name: 'Today' }));
+    expect(await screen.findByRole('button', { name: 'Edit “Kitchen”' }, WAIT)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Edit “Kitchen”' })).toBeNull();
+  });
+
   /** Saves wait for `release()`, then come back as a conflict (a late 409). */
   function lateConflict() {
     let release: () => void = () => undefined;
@@ -1290,10 +1368,17 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     await user.click(await screen.findByRole('button', { name: 'Edit “Shed”' }));
     typeAtEnd(await sectionView('Shed'), '\nText A.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    // Step away and back while the save is out.
+    // The stepper waits while the save is out (round 3, HC).
     await user.click(screen.getByRole('button', { name: /^Previous day/u }));
+    expect(dayTitle()).toBe('November, 21 2026 (Sat)');
+    // Away by the route and back while the save is out.
+    act(() => {
+      window.location.hash = '#/today/2026-11-20';
+    });
     await waitFor(() => expect(dayTitle()).toBe('November, 20 2026 (Fri)'));
-    await user.click(screen.getByRole('button', { name: /^Next day/u }));
+    act(() => {
+      window.location.hash = '#/today/2026-11-21';
+    });
     await waitFor(() => expect(dayTitle()).toBe('November, 21 2026 (Sat)'));
     // Refused: the draft does not reopen, the pencils wait, and Today says why.
     expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();

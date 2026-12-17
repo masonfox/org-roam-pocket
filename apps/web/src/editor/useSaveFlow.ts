@@ -389,6 +389,14 @@ export class SaveController {
     return this.persistNow();
   }
 
+  /**
+   * The draft this flow would store now, or null when there is nothing to
+   * keep: the shell holds it when storage could not (round 3, HC).
+   */
+  snapshot(): Draft | null {
+    return this.buildDraft();
+  }
+
   private storageFailed(): void {
     // Every mode knows the copy is only in memory (the section field stays open on it).
     if (!this.state.draftFailed) this.set({ draftFailed: true });
@@ -718,6 +726,12 @@ export class SaveController {
   adoptDraft(draft: Draft): void {
     this.ownDraft = draft;
     this.observed.add(draftIdentity(draft));
+    // Taking over a writer's session: its older stored draft too (a draft the
+    // shell kept when storage failed is newer than what storage holds).
+    const stored = readDraft(this.storage, this.note.id);
+    if (stored && stored.writer !== undefined && stored.writer === draft.writer) {
+      this.observed.add(draftIdentity(stored));
+    }
     this.base = { rev: draft.baseRev, text: draft.baseText };
     this.savedText = draft.baseText;
     this.restoredIdle = true;
@@ -790,6 +804,7 @@ export interface SaveFlow extends SaveFlowState {
   adoptDraft(draft: Draft): void;
   discardDraft(server?: { rev: string; text: string }): boolean;
   keepDraft(): boolean;
+  snapshot(): Draft | null;
   /** The state right now (not the last rendered one). */
   current(): SaveFlowState;
 }
@@ -866,6 +881,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
       adoptDraft: (d: Draft) => controller.adoptDraft(d),
       discardDraft: (server?: { rev: string; text: string }) => controller.discardDraft(server),
       keepDraft: () => controller.keepDraft(),
+      snapshot: () => controller.snapshot(),
       current: () => controller.getState(),
     }),
     [state, controller],

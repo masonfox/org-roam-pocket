@@ -137,6 +137,8 @@ interface Editing {
   range: { from: number; end: number };
   initial: string;
   restored: Draft | null;
+  /** `restored` came from the shell's memory, not from storage (HC). */
+  unkept: boolean;
 }
 
 /**
@@ -184,6 +186,11 @@ export interface Under {
 export interface TodayDrafts {
   topic: TopicDraft;
   unders: Readonly<Record<string, Under>>;
+  /**
+   * A section field's draft by note, held here when this device could not
+   * store it and the field went away (round 3, HC): it opens again from it.
+   */
+  sections?: Readonly<Record<string, Draft>>;
 }
 export type TodayDraftsState = readonly [TodayDrafts, Dispatch<SetStateAction<TodayDrafts>>];
 const NO_TOPIC: TopicDraft = { text: '', day: null, gen: 0, sending: null };
@@ -261,6 +268,16 @@ export function TodayScreen(props: TodayScreenProps) {
       return { ...d, unders: Object.fromEntries(now ? [...others, [on, now]] : others) };
     });
   const [editing, setEditing] = useState<Editing | null>(null);
+  /** The section field holds text this device could not keep, or its save is out (HC). */
+  const [sectionHeld, setSectionHeld] = useState(false);
+  /** The shell's copy of a section field's draft storage could not keep (HC). */
+  const keepSection = (id: string, draft: Draft | null) =>
+    setDrafts((d) => {
+      const sections = d.sections ?? {};
+      if (draft === null && !(id in sections)) return d;
+      const rest = Object.fromEntries(Object.entries(sections).filter(([k]) => k !== id));
+      return { ...d, sections: draft === null ? rest : { ...rest, [id]: draft } };
+    });
   // On the live Today the shown day is pinned while a composer or a section
   // field holds text: midnight never clears what is being written (round 1).
   // Only the shown day's subtopic counts: another day's keeps its own day (HD).
@@ -352,7 +369,13 @@ export function TodayScreen(props: TodayScreenProps) {
   if (loaded && checkedFor !== loaded.id && !daySaving) {
     setCheckedFor(loaded.id);
     const storage = defaultStorage();
-    const found = storage ? classifyDraft(storage, loaded) : ({ kind: 'none' } as const);
+    // A draft the shell holds because storage could not is newer than storage's (HC).
+    const unkept = drafts.sections?.[loaded.id] ?? null;
+    const found = unkept
+      ? ({ kind: 'restore', draft: unkept } as const)
+      : storage
+        ? classifyDraft(storage, loaded)
+        : ({ kind: 'none' } as const);
     if (found.kind === 'restore') {
       const d = found.draft;
       const es = d.conflictId === undefined ? editedSection(d.baseText, d.text) : null;
@@ -365,6 +388,7 @@ export function TodayScreen(props: TodayScreenProps) {
           range: { from: es.section.from, end: es.section.end },
           initial: es.field,
           restored: d,
+          unkept: unkept !== null,
         });
       } else setDraftNotice({ kind: d.conflictId === undefined ? 'elsewhere' : 'conflict' });
     }
@@ -381,6 +405,7 @@ export function TodayScreen(props: TodayScreenProps) {
       range: { from: s.from, end: s.end },
       initial: sectionText(loaded.text, s),
       restored: null,
+      unkept: false,
     });
   };
   /**
@@ -409,6 +434,15 @@ export function TodayScreen(props: TodayScreenProps) {
     // Discarded: the server's text again (a restored draft may have been shown).
     void queryClient.invalidateQueries({ queryKey: queryKeys.note(id), exact: true });
   };
+  /**
+   * Day navigation and leaving Today wait while the section field holds text
+   * this device could not keep, or its save is out (round 3, HC): the field
+   * and its warning are brought into view instead.
+   */
+  const showHeld = () =>
+    document.querySelector('[data-section-editor]')?.scrollIntoView?.({ block: 'nearest' });
+  const goDay = (to: string | null) => (sectionHeld ? showHeld() : onDay(to));
+  const open = (id: string) => (sectionHeld ? showHeld() : onOpen(id));
   const sectionEditor = (s: Section | null) => {
     if (!editing) return null;
     if (s && !(s.ordinal === editing.target.ordinal && s.line === editing.target.line)) return null;
@@ -428,9 +462,12 @@ export function TodayScreen(props: TodayScreenProps) {
           range={editing.range}
           initial={editing.initial}
           restored={editing.restored}
+          unkept={editing.unkept}
           name={editing.name}
           onStatus={props.onStatus}
           onClose={(how) => closeSection(session, how)}
+          onHeld={setSectionHeld}
+          onFallback={(d) => keepSection(session.note.id, d)}
         />
       </Suspense>
     );
@@ -657,7 +694,7 @@ export function TodayScreen(props: TodayScreenProps) {
             <Button variant="primary" onClick={focusTopic} disabled={editing !== null}>
               Start a topic
             </Button>
-            <Button onClick={() => onDay(addDays(day, -1))}>Open yesterday</Button>
+            <Button onClick={() => goDay(addDays(day, -1))}>Open yesterday</Button>
           </div>
         }
       />
@@ -790,8 +827,8 @@ export function TodayScreen(props: TodayScreenProps) {
       lookup={lookup}
       // Links that need a sheet (a missing note) open the day as a note, where it works.
       actions={{
-        onMissingRoam: () => node && onOpen(node.id),
-        onMissingId: () => node && onOpen(node.id),
+        onMissingRoam: () => node && open(node.id),
+        onMissingId: () => node && open(node.id),
       }}
     >
       <div data-today={day}>
@@ -804,8 +841,10 @@ export function TodayScreen(props: TodayScreenProps) {
         <DayNav
           day={day}
           isToday={isToday}
-          onDay={onDay}
+          onDay={goDay}
           noteHref={node ? `#/note/${encodeURIComponent(node.id)}` : null}
+          held={sectionHeld}
+          onHeld={showHeld}
         />
         {composer}
         {!online && !editing && (
@@ -842,7 +881,7 @@ export function TodayScreen(props: TodayScreenProps) {
                   key={n.key}
                   title={n.title}
                   type={n.type}
-                  {...(n.href ? { onSelect: () => onOpen(n.key) } : {})}
+                  {...(n.href ? { onSelect: () => open(n.key) } : {})}
                 />
               ))}
             </RowList>
