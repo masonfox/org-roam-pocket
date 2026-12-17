@@ -27,7 +27,7 @@ import {
   type DraftStorage,
   type DraftWriter,
 } from './drafts';
-import { beginSave } from './pending-saves';
+import { beginSave, queueSettled } from './pending-saves';
 import { onPushConfirmed } from './push-confirmed';
 
 /** Idle time after the last change before a save starts. */
@@ -571,6 +571,9 @@ export class SaveController {
 
   private async loop(keepalive: boolean): Promise<void> {
     let ka = keepalive;
+    // Registered (`save`), then admitted once the queue's replay is not out (PK).
+    const settled = queueSettled();
+    if (settled) await settled;
     do {
       this.queued = false;
       await this.saveOnce(ka);

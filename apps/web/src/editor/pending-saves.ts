@@ -58,6 +58,29 @@ export function beginWrite(key: string): () => void {
   return beginSave(`\0${key}`);
 }
 
+/** The offline queue's replay (batch 11): `beginWrite('queue')`. */
+const QUEUE = '\0queue';
+
+/**
+ * While the queue's replay is out, a promise that resolves once it is not;
+ * else null (no wait, not even a tick). Review round 1, PK: every writer
+ * registers here first (`beginSave` / `beginWrite`), then awaits this (when
+ * not null) before sending: the queue never starts while any write is
+ * registered, and no write is sent while the queue's is out, so the two are
+ * never in flight together.
+ */
+export function queueSettled(): Promise<void> | null {
+  if (!saving.has(QUEUE)) return null;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (saving.has(QUEUE)) return;
+      listeners.delete(check);
+      resolve();
+    };
+    listeners.add(check);
+  });
+}
+
 /** True while any save or other write is in flight anywhere in the page. */
 export function anyWriteOut(): boolean {
   return saving.size > 0;

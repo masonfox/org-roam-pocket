@@ -21,7 +21,7 @@ import type { NotesApi, SyncDetails, SyncOutcome } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { defaultStorage, deleteDraftIf, onlyAwaitedPush } from '../editor/drafts';
 import { confirmPushed } from '../editor/push-confirmed';
-import { beginWrite, useAnyWriteOut } from '../editor/pending-saves';
+import { beginWrite, queueSettled, useAnyWriteOut } from '../editor/pending-saves';
 import {
   deriveStatus,
   deviceDrafts,
@@ -167,6 +167,8 @@ export function useSync({
     if (!api.sync) return null;
     setSyncing(true);
     const end = beginWrite('sync');
+    const settled = queueSettled();
+    if (settled) await settled;
     try {
       const res = await api.sync({ push: true });
       after(res);

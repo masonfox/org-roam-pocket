@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JournalRequest, JournalResult, NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
+import { beginWrite, queueSettled } from '../editor/pending-saves';
 import type { ClaimStatus } from '../sync/status-owner';
 
 /** Offline with no queue on the device (batch 11 queues the text where it can). */
@@ -75,6 +76,10 @@ export function useJournalWrite(api: NotesApi, claimStatus: ClaimStatus | undefi
       busy.current = true;
       setState({ kind: 'pending' });
       let res: JournalResult;
+      // One admission with every other write and the queue's replay (PK).
+      const end = beginWrite('journal');
+      const settled = queueSettled();
+      if (settled) await settled;
       try {
         res = api.addToJournal
           ? await api.addToJournal({ ...request, device: currentDevice() })
@@ -84,6 +89,8 @@ export function useJournalWrite(api: NotesApi, claimStatus: ClaimStatus | undefi
         else claim?.end();
         busy.current = false;
         throw err;
+      } finally {
+        end();
       }
       busy.current = false;
       if (claim) {

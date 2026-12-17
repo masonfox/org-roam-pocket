@@ -51,7 +51,7 @@ import {
   pushedLabel,
   yourSideLabel,
 } from './conflict-text';
-import { beginSave, beginWrite } from '../editor/pending-saves';
+import { beginSave, beginWrite, queueSettled } from '../editor/pending-saves';
 import { deviceDrafts } from './model';
 import { syncKeys } from './useSync';
 import { isNetworkError } from '../offline/cache';
@@ -368,6 +368,8 @@ function ConflictView({
     // Out like a save of the note (round 1, JH): no pull meanwhile.
     const end = beginSave(data.noteId);
     try {
+      const settled = queueSettled();
+      if (settled) await settled;
       const res = await api.resolveNote(data.noteId, {
         text,
         theirsRev: data.theirsRev,
@@ -582,6 +584,8 @@ function DeletedView({
     setError(null);
     const end = beginWrite(data.recordId ? `conflict:${data.recordId}` : `restore:${data.path}`);
     try {
+      const settled = queueSettled();
+      if (settled) await settled;
       const body = { text: data.mine, theirsRev: data.theirsRev, device };
       // A device draft's own deletion has no record (round 3, NA): by path.
       const res = data.recordId
@@ -622,6 +626,8 @@ function DeletedView({
     setError(null);
     const end = beginWrite(data.recordId ? `conflict:${data.recordId}` : `restore:${data.path}`);
     try {
+      const settled = queueSettled();
+      if (settled) await settled;
       // A device draft's own deletion (round 3, NA) has no record to drop:
       // only the draft goes, exactly as shown (`closed`).
       const res = data.recordId
