@@ -28,6 +28,7 @@ import {
   type DraftWriter,
 } from './drafts';
 import { beginSave } from './pending-saves';
+import { onPushConfirmed } from './push-confirmed';
 
 /** Idle time after the last change before a save starts. */
 export const IDLE_SAVE_MS = 5000;
@@ -139,6 +140,7 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.notSynced === b.notSynced &&
     a.unverified?.rev === b.unverified?.rev &&
     a.unverified?.sent === b.unverified?.sent &&
+    a.committed === b.committed &&
     a.gen === b.gen &&
     a.writer === b.writer
   );
@@ -239,6 +241,10 @@ export class SaveController {
   private unverified: { rev: string; sent: string } | null = null;
   /** The last save did not reach the remote: retry even with no new typing. */
   private needsRetry = false;
+  /** The commit a save answered 202 for, not yet known pushed (round 1, JD). */
+  private committedRev: string | null = null;
+  /** Unregisters from confirmed pushes (dispose). */
+  private readonly unlistenPush: () => void;
   /** A restored draft waits for typing or an explicit save. */
   private restoredIdle = false;
   /**
@@ -295,6 +301,65 @@ export class SaveController {
       },
       mayWrite: () => this.mayWrite(),
     });
+    this.unlistenPush = onPushConfirmed(() => this.pushConfirmed());
+  }
+
+  /**
+   * A push was confirmed (round 1, JD): the commit the last 202 made is on
+   * the remote. When this flow owes nothing else (its base is that commit,
+   * nothing typed since, no save out, no refresh owed) it is Saved and its
+   * draft goes; otherwise it stays as it is. Returns true while a save is
+   * still owed.
+   */
+  private pushConfirmed(): boolean {
+    if (!this.needsRetry) return false;
+    if (this.unverified !== null && this.inFlight === null && this.state.conflictId === null) {
+      // The 202's follow-up read failed (round 2, MD): read the note now.
+      void this.reconcileUnverified(this.unverified);
+      return true;
+    }
+    const awaited =
+      this.committedRev !== null &&
+      this.inFlight === null &&
+      this.unverified === null &&
+      this.state.conflictId === null &&
+      this.base.rev === this.committedRev &&
+      this.deps.getText() === this.base.text;
+    if (!awaited) return true;
+    this.committedRev = null;
+    this.savedText = this.base.text;
+    this.restoredPending = false;
+    this.markSaved();
+    return false;
+  }
+
+  /**
+   * After a confirmed push, a 202 commit no refresh served yet (round 2,
+   * MD): when the note is that commit with exactly the text sent, it becomes
+   * the base and nothing more is owed for it. Saved when nothing was typed
+   * since; newer typing (or a conflict, a save out) stays as it is.
+   */
+  private async reconcileUnverified(pending: { rev: string; sent: string }): Promise<void> {
+    let fresh: NoteResponse;
+    try {
+      fresh = await this.deps.api.getNote(this.note.id);
+    } catch {
+      return;
+    }
+    if (this.unverified !== pending || this.inFlight !== null || this.state.conflictId !== null) {
+      return;
+    }
+    if (fresh.rev !== pending.rev || fresh.text !== pending.sent) return;
+    this.base = { rev: fresh.rev, text: fresh.text };
+    this.unverified = null;
+    this.savedText = fresh.text;
+    if (this.deps.getText() !== fresh.text) {
+      this.persistOutcome();
+      return;
+    }
+    this.committedRev = null;
+    this.restoredPending = false;
+    this.markSaved();
   }
 
   /** Replaces the callbacks (the hook keeps them current every render). */
@@ -346,6 +411,7 @@ export class SaveController {
       ...(conflictId === null ? {} : { conflictId }),
       ...(this.needsRetry ? { notSynced: true as const } : {}),
       ...(this.unverified ? { unverified: { ...this.unverified } } : {}),
+      ...(this.needsRetry && this.committedRev !== null ? { committed: this.committedRev } : {}),
       gen: this.gen,
       writer: this.writerId,
     };
@@ -551,6 +617,7 @@ export class SaveController {
         // at once, so a reload meanwhile still owes it (C07).
         if (res.rev) {
           this.needsRetry = true;
+          this.committedRev = res.rev;
           this.unverified = { rev: res.rev, sent };
           this.persistOutcome();
           if ((await this.adopt(sent, res.rev)) === 'conflict') return;
@@ -576,6 +643,7 @@ export class SaveController {
    */
   private conflict(conflictId: string): void {
     this.clearIdle();
+    this.committedRev = null;
     this.unverified = null;
     this.set({ status: { kind: 'conflict' }, message: null, readOnly: true, conflictId });
     this.persistOutcome();
@@ -669,6 +737,7 @@ export class SaveController {
 
   private markSaved(): void {
     this.needsRetry = false;
+    this.committedRev = null;
     this.failedAt = null;
     this.set({ status: { kind: 'saved' }, message: null });
     if (this.deps.getText() === this.savedText) {
@@ -748,6 +817,7 @@ export class SaveController {
       // Not sent until Save, Done, typing (idle) or leaving.
       this.needsRetry = true;
       this.unverified = draft.unverified ? { ...draft.unverified } : null;
+      this.committedRev = draft.committed ?? null;
       this.restoredPending = true;
       this.set({ status: { kind: 'not-synced' }, message: PENDING_MESSAGE });
     }
@@ -773,6 +843,7 @@ export class SaveController {
     this.needsRetry = false;
     this.failedAt = null;
     this.unverified = null;
+    this.committedRev = null;
     this.restoredIdle = false;
     this.restoredPending = false;
     this.set(INITIAL);
@@ -782,6 +853,7 @@ export class SaveController {
   /** Stops the idle timer (unmount); a save in flight still completes. */
   dispose(): void {
     this.clearIdle();
+    this.unlistenPush();
   }
 }
 

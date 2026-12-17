@@ -93,6 +93,14 @@ const OPERATION_MARKERS = [
   'sequencer',
 ] as const;
 
+/**
+ * The commit a sync is moving the branch to while it moves it (batch 10,
+ * Q93): recorded before the work tree is switched and deleted once the
+ * branch has moved. Startup recovery accepts its bytes like HEAD's, so a
+ * checkout a kill left half switched is put back to HEAD.
+ */
+export const REPLAY_REF = 'refs/pocket/replay';
+
 /** One plain sentence per cause, safe to show and log (never raw git output). */
 export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
   rejected: 'The repository rejected the push.',
@@ -211,20 +219,71 @@ export interface ConflictInput {
   theirsSubject: string;
   theirsTime: string;
   device?: string | undefined;
+  /**
+   * The records this one replaces (a resolution overtaken, round 2 MB), newest
+   * first: a device still naming one of them is led here.
+   */
+  replaces?: string[] | undefined;
 }
 
-/** Where conflicting versions go (task 2.4 stores them on disk). */
+/** How a resolution is written (round 2). */
+export interface ResolveOptions {
+  /** Restore mine: written only where nothing is at the commit's parent (ME). */
+  restore?: boolean;
+  /** The records a replacement conflict replaces, newest first (MB). */
+  replaces?: string[];
+}
+
+/** A captured conflict as the conflict view reads it (batch 10). */
+export interface StoredConflict {
+  id: string;
+  path: string;
+  createdAt: string;
+  base: string | null;
+  mine: string;
+  theirs: string | null;
+  baseRev: string | null;
+  theirsRev: string;
+  theirsSubject: string;
+  theirsTime: string;
+  device?: string | undefined;
+  /**
+   * The records this one replaces (a resolution overtaken, round 2 MB), newest
+   * first: a device still naming one of them is led here.
+   */
+  replaces?: string[] | undefined;
+}
+
+/**
+ * Where conflicting versions go (task 2.4 stores them on disk), and where
+ * the conflict view reads and, once the user chose, removes them (batch 10).
+ */
 export interface ConflictSink {
   capture(input: ConflictInput): Promise<string>;
+  /** Ids of open conflicts, oldest first. */
+  list(): Promise<string[]>;
+  get(id: string): Promise<StoredConflict | null>;
+  remove(id: string): Promise<void>;
 }
 
 /** Keeps conflicts in memory only (tests and the read-only app). */
 export class MemoryConflictSink implements ConflictSink {
-  readonly items: (ConflictInput & { id: string })[] = [];
+  readonly items: (ConflictInput & { id: string; createdAt: string })[] = [];
+  private next = 0;
   async capture(input: ConflictInput): Promise<string> {
-    const id = `c${this.items.length + 1}`;
-    this.items.push({ ...input, id });
+    const id = `c${++this.next}`;
+    this.items.push({ ...input, id, createdAt: new Date().toISOString() });
     return id;
+  }
+  async list(): Promise<string[]> {
+    return this.items.map((c) => c.id);
+  }
+  async get(id: string): Promise<StoredConflict | null> {
+    return this.items.find((c) => c.id === id) ?? null;
+  }
+  async remove(id: string): Promise<void> {
+    const i = this.items.findIndex((c) => c.id === id);
+    if (i >= 0) this.items.splice(i, 1);
   }
 }
 
@@ -376,6 +435,24 @@ export type JournalResult =
   | Exclude<CreateResult, { status: 'created' } | { status: 'source-changed' }>;
 
 /**
+ * What a conflict resolution came to (batch 10). `resolved` is pushed (or
+ * wrote nothing because the note already holds the text); `conflict` is a new
+ * conflict against a newer remote change, nothing written; the rest as for a
+ * create (nothing written, or `uncertain`).
+ */
+export type ResolveResult =
+  | ({ status: 'resolved'; rev: string; changed: boolean } & OtherConflicts)
+  | ({ status: 'conflict'; conflictId: string; path: string } & OtherConflicts)
+  | ({ status: 'not-utf8'; path: string } & OtherConflicts)
+  | Exclude<
+      CreateResult,
+      | { status: 'created' }
+      | { status: 'source-changed' }
+      | { status: 'exists' }
+      | { status: 'ignored' }
+    >;
+
+/**
  * Both sides of a link to a MOC (task 12.2): the files (the note, then the
  * MOC) and `plan`, which turns their texts into the wanted texts, or
  * refuses with a reason (the note already has this parent, or a file is no
@@ -436,7 +513,15 @@ export interface NotesRepoOptions {
   pushRetries?: number;
   now?: () => Date;
   /** Test hooks. */
-  hooks?: { beforePush?: (attempt: number) => Promise<void> };
+  hooks?: {
+    beforePush?: (attempt: number) => Promise<void>;
+    /**
+     * Between the steps of moving the branch to a rebuilt commit (batch 10,
+     * Q93): after the rebuild (replay ref written), after the work tree was
+     * switched, after the branch ref moved. A test throws to stand for a kill.
+     */
+    syncStep?: (step: 'rebuilt' | 'worktree' | 'moved') => Promise<void>;
+  };
 }
 
 /** The conflicts a result carries, as a spreadable object. */
@@ -591,7 +676,8 @@ export class NotesRepo {
   private readonly remote: string;
   private readonly author: { name: string; email: string };
   private readonly sshCommand: string | undefined;
-  private readonly conflicts: ConflictSink;
+  /** Captured conflicts (read and removed by the conflict routes, batch 10). */
+  readonly conflicts: ConflictSink;
   readonly canPush: boolean;
   private readonly pushRetries: number;
   private readonly networkTimeoutMs: number;
@@ -821,6 +907,44 @@ export class NotesRepo {
     return (await this.gitOk(['rev-parse', '--verify', 'HEAD'])).trim();
   }
 
+  /** The remote-tracking commit (`origin/<branch>`), or null. Unqueued read. */
+  async remoteHead(): Promise<string | null> {
+    const r = await this.git(['rev-parse', '--verify', '--quiet', this.remoteRef]);
+    return r.code === 0 ? r.stdout.trim() : null;
+  }
+
+  /**
+   * The commits not yet pushed, oldest first, each with its subject, time and
+   * the files it changed (batch 10: the Not synced detail). Unqueued read;
+   * an error gives null.
+   */
+  async unpushedCommits(): Promise<
+    { rev: string; subject: string; time: string; files: string[] }[] | null
+  > {
+    try {
+      const list = await this.gitOk(['rev-list', '--reverse', `${this.remoteRef}..HEAD`]);
+      const out = [];
+      for (const rev of list.split('\n').filter(Boolean)) {
+        const meta = await this.gitOk(['log', '-1', '--format=%s%x00%cI', rev]);
+        const [subject = '', time = ''] = meta.trim().split('\0');
+        const names = await this.gitOk([
+          'diff-tree',
+          '--no-commit-id',
+          '--name-only',
+          '--no-renames',
+          '-r',
+          '-z',
+          '--root',
+          rev,
+        ]);
+        out.push({ rev, subject, time, files: names.split('\0').filter(Boolean) });
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
   /** Commits on the local branch not yet on the remote branch. */
   async unpushedCount(): Promise<number> {
     const r = await this.git(['rev-list', '--count', `${this.remoteRef}..HEAD`]);
@@ -862,6 +986,11 @@ export class NotesRepo {
       if (fileIdOf(heading ? text.slice(0, heading.index) : text) === id) found.push(f.path);
     }
     return found.sort();
+  }
+
+  /** True when `rev` has an entry at `path`; any git error throws. Unqueued read. */
+  async existsAt(rev: string, path: string): Promise<boolean> {
+    return (await this.gitOk(['ls-tree', '--name-only', rev, '--', path])).trim() !== '';
   }
 
   /** Text of `path` at `rev`, or null when it does not exist there. */
@@ -911,8 +1040,8 @@ export class NotesRepo {
    * unless `retryBlocked`: only an explicit POST /api/sync tries recovery
    * again in the same process (review round 9).
    */
-  sync(opts: { retryBlocked?: boolean } = {}): Promise<SyncResult> {
-    return this.run(() => this.syncLocked(opts.retryBlocked ?? false));
+  sync(opts: { retryBlocked?: boolean; push?: boolean } = {}): Promise<SyncResult> {
+    return this.run(() => this.syncLocked(opts.retryBlocked ?? false, opts.push ?? true));
   }
 
   /**
@@ -1056,6 +1185,87 @@ export class NotesRepo {
         ...(res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {}),
       };
     return res;
+  }
+
+  /**
+   * A conflict resolution (batch 10, task 10.2): commits `text` as the note
+   * at `path` on top of the latest remote, as one `#pocket:` commit built
+   * beside the branch and pushed fast-forward (the create path's
+   * machinery: never on the branch before the remote has it). `theirsRev` is
+   * the commit whose text the user resolved against. When the note changed
+   * again since then, or an unpushed save of it conflicted on this pull, the
+   * answer is a new conflict (captured; nothing written), never a merge, not
+   * even of a disjoint change. Text equal to the latest note writes nothing.
+   */
+  resolve(
+    path: string,
+    text: string,
+    theirsRev: string,
+    opts: CommitTrailers = {},
+    how: ResolveOptions = {},
+  ): Promise<ResolveResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    assertNotePath(path);
+    return this.run(async () => {
+      if (!this.cloned) throw new PathError('the notes clone is missing');
+      if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+      await notSent(() => this.assertKnownCommit(theirsRev));
+      const res = await this.commitBeside<ResolveResult>(async (pulled, others) => {
+        const current = await this.readUtf8At('HEAD', path);
+        const theirs = await this.readUtf8At(theirsRev, path);
+        if (current === 'not-utf8' || theirs === 'not-utf8') {
+          return { result: { status: 'not-utf8', path, ...others() } };
+        }
+        if (current === text && !pulled.some((c) => c.path === path)) {
+          return {
+            result: { status: 'resolved', rev: await this.head(), changed: false, ...others() },
+          };
+        }
+        // Restoring a note the other side deleted (round 1, JC): written only
+        // where nothing is now (no file in another case, no symlink or file
+        // on the way, not ignored); anything else is Conflict again. A
+        // restore checks this on every attempt against the commit's parent,
+        // whatever revision the caller named (round 2, ME): a note there now
+        // is Conflict, never overwritten.
+        const occupied =
+          (how.restore === true && current !== null) ||
+          (current === null &&
+            ((await this.existingAtHead(path)) !== null ||
+              (await this.blockedAt('HEAD', path)) ||
+              (await this.ignored(path))));
+        const changed = how.restore !== true && current !== theirs;
+        if (changed || occupied || pulled.some((c) => c.path === path)) {
+          const head = await this.head();
+          const last = await this.lastCommitTouching(head, path);
+          const conflictId = await this.conflicts.capture({
+            path,
+            base: theirs,
+            mine: text,
+            theirs: current,
+            baseRev: theirsRev,
+            theirsRev: head,
+            theirsSubject: last.subject,
+            theirsTime: last.time,
+            device: opts.device,
+            ...(how.replaces?.length ? { replaces: how.replaces } : {}),
+          });
+          return { result: { status: 'conflict', conflictId, path, ...others() } };
+        }
+        return { files: [{ path, text }] };
+      }, opts);
+      if (res.status === 'created') {
+        return {
+          status: 'resolved',
+          rev: res.rev,
+          changed: true,
+          ...(res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {}),
+        };
+      }
+      if (res.status === 'source-changed' || res.status === 'exists' || res.status === 'ignored') {
+        throw new Error(`unexpected resolve answer ${res.status}`);
+      }
+      return res;
+    });
   }
 
   /**
@@ -1732,8 +1942,14 @@ export class NotesRepo {
   ): Promise<boolean> {
     if (entries.size === 0) return true;
     const remote = await this.pathsIn(this.remoteRef, [...entries.keys()]);
+    // A branch move a kill cut short (batch 10, Q93): its bytes are in a commit too.
+    const replayRef = await this.git(['rev-parse', '--verify', '--quiet', REPLAY_REF]);
+    const replay =
+      replayRef.code === 0
+        ? await this.pathsIn(replayRef.stdout.trim(), [...entries.keys()])
+        : new Map<string, string>();
     for (const [path, e] of entries) {
-      const known = new Set([head.get(path), remote.get(path)]);
+      const known = new Set([head.get(path), remote.get(path), replay.get(path)]);
       known.delete(undefined);
       for (const bytes of [e.staged, e.work]) {
         if (bytes === 'unmerged' || bytes === 'other') return false;
@@ -1797,6 +2013,23 @@ export class NotesRepo {
     return null;
   }
 
+  /**
+   * The last commit touching `path` at `rev`: its id, subject and committer
+   * time (batch 10: the conflict view's label for a local conflict). Null
+   * when there is none or git fails. Unqueued read.
+   */
+  async lastChange(
+    rev: string,
+    path: string,
+  ): Promise<{ rev: string; subject: string; time: string } | null> {
+    try {
+      const last = await this.lastCommitTouching(rev, path);
+      return last.sha ? { rev: last.sha, subject: last.subject, time: last.time } : null;
+    } catch {
+      return null;
+    }
+  }
+
   private async lastCommitTouching(rev: string, path: string) {
     const out = await this.gitOk(['log', '-1', '--format=%H%x00%s%x00%cI', rev, '--', path]);
     const [sha = '', subject = '', time = ''] = out.trim().split('\0');
@@ -1804,13 +2037,32 @@ export class NotesRepo {
   }
 
   /**
-   * Puts the local branch on top of `origin/<branch>`: a fast-forward when there
-   * is nothing local, otherwise a rebase of the local commits. When the rebase
-   * stops on a conflict it is aborted; each file both sides changed goes to the
-   * conflict sink, files only the app changed are committed again on top of the
-   * remote, and the local branch ends on the remote commit, so nothing that
-   * conflicts is pushed. `checkedAhead`: a count the caller already checked
-   * (read-only sync, review round 12), so it is not read a second time.
+   * Puts the local branch on top of `origin/<branch>` (batch 10, Q93: beside
+   * the branch, never `git rebase`). A fast-forward when there is nothing
+   * local. Otherwise the unpushed commits are rebuilt beside the branch:
+   *
+   * 1. Each local commit, oldest first, is replayed onto the remote with
+   *    `merge-tree --write-tree` (blobs only: no work tree, no index, no
+   *    filters) and `commit-tree` (its message and author kept). A commit
+   *    that becomes empty is dropped, as a rebase drops it.
+   * 2. When one of them does not apply cleanly, the file-level fallback runs
+   *    instead (as before batch 10): each file both sides changed is merged
+   *    three-way or goes to the conflict sink, files only the app changed are
+   *    taken as they are, and one commit on top of the remote holds them (a
+   *    temporary index and `commit-tree`). Nothing that conflicts is in it.
+   * 3. Only then does the branch move (moveBranch): the rebuilt commit is
+   *    recorded as `refs/pocket/replay`, the work tree and index are switched
+   *    to it (`read-tree -m -u`), and the branch ref is moved last with the
+   *    old value checked (`update-ref`).
+   *
+   * A kill at any point leaves no git operation in progress: before step 3
+   * nothing visible changed; inside it the checkout may be partly switched
+   * while HEAD is still the old commit, and every byte there is in HEAD, the
+   * remote or the replay ref, so startup recovery puts it back to HEAD
+   * (settle) and the next sync rebuilds again. No save is lost: the local
+   * commits stay on the branch until the ref moves, and the old head is kept
+   * under `refs/pocket/backup/` whenever the fallback drops a commit's shape.
+   * `checkedAhead`: a count the caller already checked (read-only sync).
    */
   private async rebaseOntoRemote(checkedAhead?: number): Promise<{ conflicts: PulledConflict[] }> {
     const ahead =
@@ -1820,15 +2072,128 @@ export class NotesRepo {
       await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
       return { conflicts: [] };
     }
-    const rebase = await this.git(['rebase', '--quiet', this.remoteRef]);
-    if (rebase.code === 0) return { conflicts: [] };
-
-    // Abort first: while a rebase is stopped HEAD is detached on the remote
-    // commit, so a merge base taken then would be the remote commit itself and
-    // every conflicting file would look changed on this side only.
-    await this.gitOk(['rebase', '--abort']);
     const mineRev = (await this.gitOk(['rev-parse', '--verify', 'HEAD'])).trim();
     const theirsRev = (await this.gitOk(['rev-parse', '--verify', this.remoteRef])).trim();
+    // Already on top of the remote (the remote did not move): nothing to rebuild.
+    const onTop = await this.git(['merge-base', '--is-ancestor', theirsRev, mineRev]);
+    if (onTop.code === 0) return { conflicts: [] };
+    const replayed = await this.replayCommits(mineRev, theirsRev);
+    if (replayed !== null) {
+      await this.moveBranch(mineRev, replayed);
+      return { conflicts: [] };
+    }
+    const { target, conflicts } = await this.rebuildByFile(mineRev, theirsRev);
+    await this.moveBranch(mineRev, target);
+    return { conflicts };
+  }
+
+  /**
+   * Replays every commit of `theirs..mine` onto `theirs`, oldest first, as
+   * new commits beside the branch. Returns the last one (or `theirs` when
+   * every commit became empty), or null when one does not apply cleanly or
+   * the history is not a plain line of commits.
+   */
+  private async replayCommits(mineRev: string, theirsRev: string): Promise<string | null> {
+    const list = await this.gitOk([
+      'rev-list',
+      '--reverse',
+      '--topo-order',
+      '--parents',
+      `${theirsRev}..${mineRev}`,
+    ]);
+    let parent = theirsRev;
+    for (const line of list.split('\n').filter(Boolean)) {
+      const [commit = '', ...parents] = line.trim().split(' ');
+      if (parents.length !== 1) return null; // a merge or a root: the file-level path
+      const merged = await this.git([
+        'merge-tree',
+        '--write-tree',
+        '--no-messages',
+        `--merge-base=${parents[0]}`,
+        parent,
+        commit,
+      ]);
+      if (merged.code === 1) return null;
+      if (merged.code !== 0) throw new GitError('merge-tree', merged);
+      const tree = merged.stdout.split('\n')[0]?.trim() ?? '';
+      // merge-tree honours the notes repo's merge attributes (a `merge=union`
+      // joins overlapping lines and calls it clean): every path both sides
+      // changed must merge the same with no attributes at all (round 1, JB).
+      if (!(await this.plainMergeAgrees(parents[0] ?? '', commit, parent, tree))) return null;
+      const parentTree = (await this.gitOk(['rev-parse', `${parent}^{tree}`])).trim();
+      if (tree === parentTree) continue; // already on the remote: dropped
+      const meta = await this.gitOk(['log', '-1', '--format=%an%x00%ae%x00%aI', commit]);
+      const [name = '', email = '', date = ''] = meta.trim().split('\0');
+      const message = await this.gitOk(['log', '-1', '--format=%B', commit]);
+      parent = (
+        await this.gitOk(['commit-tree', tree, '-p', parent, '-F', '-'], message, {
+          GIT_AUTHOR_NAME: name,
+          GIT_AUTHOR_EMAIL: email,
+          GIT_AUTHOR_DATE: date,
+        })
+      ).trim();
+    }
+    return parent;
+  }
+
+  /**
+   * True when, for every path changed both from `base` to `mine` and from
+   * `base` to `other`, the blob merge-tree wrote in `tree` is exactly what a
+   * plain three-way merge of the bytes gives (`merge-file --object-id`, which
+   * reads no attributes and decodes nothing). Overlapping changes there, a
+   * different result, or a deletion on one side: false (the file-level path
+   * decides, and overlap is a Conflict).
+   */
+  private async plainMergeAgrees(
+    base: string,
+    mine: string,
+    other: string,
+    tree: string,
+  ): Promise<boolean> {
+    const changed = async (rev: string) =>
+      (await this.gitOk(['diff', '--name-only', '--no-renames', '-z', base, rev]))
+        .split('\0')
+        .filter(Boolean);
+    const theirs = new Set(await changed(other));
+    const blob = async (rev: string, path: string) => {
+      const r = await this.git(['rev-parse', '--verify', '--quiet', `${rev}:${path}`]);
+      return r.code === 0 ? r.stdout.trim() : null;
+    };
+    for (const path of await changed(mine)) {
+      if (!theirs.has(path)) continue;
+      const result = await blob(tree, path);
+      const m = await blob(mine, path);
+      const o = await blob(other, path);
+      if (m === null || o === null) {
+        if (m === o && result === null) continue; // both deleted it
+        return false;
+      }
+      const b =
+        (await blob(base, path)) ?? (await this.gitOk(['hash-object', '-w', '--stdin'], '')).trim();
+      const plain = await this.git([
+        'merge-file',
+        '--object-id',
+        '--diff-algorithm=histogram',
+        m,
+        b,
+        o,
+      ]);
+      if (plain.code !== 0 || plain.stdout.trim() !== result) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The file-level fallback of rebaseOntoRemote: each file both sides
+   * changed is merged three-way or captured as a conflict; the rest is
+   * committed once on top of `theirs`, beside the branch. Refuses before
+   * anything is captured when a file it would decode is not UTF-8 (round 3,
+   * HA): the local commits stay as they are.
+   */
+  private async rebuildByFile(
+    mineRev: string,
+    theirsRev: string,
+  ): Promise<{ target: string; conflicts: PulledConflict[] }> {
     const base = (await this.gitOk(['merge-base', mineRev, theirsRev])).trim();
     const changed = async (rev: string) =>
       new Set(
@@ -1839,8 +2204,8 @@ export class NotesRepo {
     const mineFiles = await changed(mineRev);
     const theirFiles = await changed(theirsRev);
     // Every text below is decoded, merged and committed again: bytes that do
-    // not round-trip as UTF-8 would come back as U+FFFD. Refused before any
-    // reset, so the local commits stay as they are (round 3, HA).
+    // not round-trip as UTF-8 would come back as U+FFFD. Refused before
+    // anything is captured or moved (round 3, HA).
     for (const path of mineFiles) {
       const revs = theirFiles.has(path) ? [mineRev, theirsRev, base] : [mineRev];
       for (const rev of revs) {
@@ -1881,9 +2246,8 @@ export class NotesRepo {
       conflicts.push({ id, path, base: baseText, baseRev: base });
     }
 
-    // A text cannot go back where the remote now has a symlink, a directory or
-    // a file in place of one of its directories: writeWorktree would refuse it
-    // after the reset below and drop the rest. Capture it as a conflict instead.
+    // A text cannot go where the remote now has a symlink, a directory or a
+    // file in place of one of its directories: captured as a conflict instead.
     for (const f of [...localOnly]) {
       if (f.text === null || !(await this.blockedAt(theirsRev, f.path))) continue;
       localOnly.splice(localOnly.indexOf(f), 1);
@@ -1902,9 +2266,8 @@ export class NotesRepo {
       conflicts.push({ id, path: f.path, base: baseText, baseRev: base });
     }
 
-    // The local commits leave the branch below, and the replayed texts are only
-    // in memory until the new commit is made: keep them under a durable local
-    // ref first (never pushed: pushes name an explicit refspec).
+    // The local commits leave the branch when it moves: keep them under a
+    // durable local ref first (never pushed: pushes name an explicit refspec).
     const stamp = this.now()
       .toISOString()
       .replace(/[-:]/g, '')
@@ -1914,15 +2277,59 @@ export class NotesRepo {
       `refs/pocket/backup/${stamp}-${mineRev.slice(0, 12)}`,
       mineRev,
     ]);
-    // Move the local branch back to the common ancestor (reset --keep refuses
-    // rather than drop uncommitted changes) and fast-forward it to the remote.
-    await this.gitOk(['reset', '--keep', base]);
-    await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
     const writable = localOnly.filter((f) => f.text !== null) as { path: string; text: string }[];
-    if (writable.length > 0) {
-      await this.writeAndCommit(writable, {}, false);
+    if (writable.length === 0) return { target: theirsRev, conflicts };
+    // One commit on top of the remote, built in a temporary index: the bytes
+    // of a commit already made are kept whatever the attributes say.
+    const indexFile = join(
+      this.dir,
+      '.git',
+      `pocket-create-${randomBytes(6).toString('hex')}.index`,
+    );
+    const env = { GIT_INDEX_FILE: indexFile };
+    try {
+      await this.gitOk(['read-tree', theirsRev], undefined, env);
+      for (const f of writable) {
+        const mode =
+          (await this.gitOk(['ls-tree', theirsRev, '--', f.path])).split(' ')[0] || '100644';
+        const blob = await this.exactBlob(f, false);
+        await this.gitOk(
+          ['update-index', '--add', '--cacheinfo', `${mode},${blob},${f.path}`],
+          undefined,
+          env,
+        );
+      }
+      const tree = (await this.gitOk(['write-tree'], undefined, env)).trim();
+      const target = (
+        await this.gitOk(
+          ['commit-tree', tree, '-p', theirsRev, '-F', '-'],
+          commitMessage(
+            writable.map((f) => f.path),
+            this.now(),
+            {},
+          ),
+        )
+      ).trim();
+      return { target, conflicts };
+    } finally {
+      await this.removeTempIndex(indexFile).catch(() => undefined);
     }
-    return { conflicts };
+  }
+
+  /**
+   * Moves the branch from `from` to the rebuilt commit `to`: the replay ref
+   * first, then the work tree and index (`read-tree -m -u`, which refuses
+   * rather than overwrite a change), then the branch ref with its old value
+   * checked. Test hooks run between the steps (the kill test).
+   */
+  private async moveBranch(from: string, to: string): Promise<void> {
+    await this.gitOk(['update-ref', REPLAY_REF, to]);
+    await this.hooks.syncStep?.('rebuilt');
+    await this.gitOk(['read-tree', '-m', '-u', from, to]);
+    await this.hooks.syncStep?.('worktree');
+    await this.gitOk(['update-ref', `refs/heads/${this.branch}`, to, from]);
+    await this.hooks.syncStep?.('moved');
+    await this.gitOk(['update-ref', '-d', REPLAY_REF]);
   }
 
   /**
@@ -2091,7 +2498,13 @@ export class NotesRepo {
     }
   }
 
-  private async syncLocked(retryBlocked: boolean): Promise<SyncResult> {
+  /**
+   * `push: false` (the app's periodic pull, batch 10) pulls and rebuilds
+   * unpushed commits on top of the remote but sends nothing: a commit that
+   * could not be pushed waits for Retry, Sync now or the next save (rule 7,
+   * no silent retry).
+   */
+  private async syncLocked(retryBlocked: boolean, push = true): Promise<SyncResult> {
     if (!this.cloned) {
       const cause = 'repository unavailable';
       return { status: 'not-synced', rev: null, cause, message: CAUSE_MESSAGES[cause] };
@@ -2146,7 +2559,7 @@ export class NotesRepo {
     }
     const conflicts = pulled.conflicts;
     this.pulledNow();
-    if ((await this.unpushedCount()) > 0) {
+    if (push && (await this.unpushedCount()) > 0) {
       const pushed = await this.pushWithRetries();
       conflicts.push(...pushed.conflicts);
       if (pushed.error) {
@@ -2162,7 +2575,9 @@ export class NotesRepo {
     if (conflicts.length > 0) {
       return { status: 'conflict', conflictIds: conflicts.map((c) => c.id), rev };
     }
-    this.lastError = null;
+    // A pull that sent nothing keeps the last push error while commits still
+    // wait for a push (the Not synced detail names its cause, batch 10).
+    if (push || (await this.unpushedCount()) === 0) this.lastError = null;
     return { status: 'synced', rev, changed: rev !== before };
   }
 

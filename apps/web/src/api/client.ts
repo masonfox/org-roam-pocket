@@ -213,6 +213,14 @@ export const RESTARTING_CREATE =
 export const RESTARTING_JOURNAL =
   'The server is restarting. Nothing was added. Try again in a moment.';
 
+/** A resolution whose outcome is unknown (the server's 504, or an unreadable answer). */
+export const RESOLVE_UNCERTAIN =
+  'Could not confirm whether your choice was saved. If it was, it appears after the next sync.';
+
+/** Keep <other side> could not drop the record (round 1, JE): both versions stay. */
+export const DISCARD_OFFLINE = 'No connection. The conflict is kept; both versions are kept.';
+export const DISCARD_REFUSED = 'The conflict could not be closed. Both versions are kept.';
+
 /** The text may or may not have been added (the server's 504, or an unreadable answer). */
 export const JOURNAL_UNCERTAIN =
   'Could not confirm whether the text was added. If it was, it appears after the next sync.';
@@ -232,6 +240,100 @@ export type JournalResult = (
   | { kind: 'refused'; status: number; message: string }
   | { kind: 'offline' }
 ) & { otherConflictIds?: string[] };
+
+/** What `GET /api/sync` reports (batch 10): the More tab and the Not synced detail. */
+export interface SyncDetails {
+  lastPullAt: string | null;
+  lastPushAt: string | null;
+  head: string | null;
+  remoteHead: string | null;
+  unpushed: number;
+  unpushedCommits: { rev: string; subject: string; time: string; files: string[] }[];
+  lastError: { cause: string; message: string; at: string } | null;
+  writes: { enabled: true } | { enabled: false; reason: string; message: string };
+  /** The checkout needs a person (Q94): notes are served read-only, writes refused. */
+  blocked: { error: 'blocked'; message: string } | null;
+  /** Open conflicts on the server. */
+  conflicts: number;
+}
+
+/** What `POST /api/sync` came to; `details` is the state after it. */
+export type SyncOutcome =
+  | { kind: 'synced'; changed: boolean; details: SyncDetails }
+  | { kind: 'conflict'; conflictIds: string[]; details: SyncDetails }
+  | { kind: 'not-synced'; cause?: string; message: string; details: SyncDetails | null }
+  | { kind: 'offline' };
+
+/** An open conflict as `GET /api/conflicts` lists it. */
+export interface ConflictSummary {
+  id: string;
+  path: string;
+  createdAt: string;
+  theirsSubject: string;
+  theirsTime: string;
+}
+
+/** One conflict with both versions (`GET /api/conflicts/:id`). */
+export interface ConflictRecord extends ConflictSummary {
+  noteId: string | null;
+  title: string | null;
+  base: string | null;
+  mine: string;
+  theirs: string | null;
+  theirsRev: string;
+  /**
+   * The other side deleted the note (round 2, MC): also when it was deleted
+   * after the capture, against the current revision (`theirsRev`).
+   */
+  deleted?: boolean;
+}
+
+/** The body of `POST /api/conflicts/:id/restore` (round 1, JC). */
+export interface RestoreRequest {
+  text: string;
+  theirsRev: string;
+  device?: string;
+}
+
+/** Restore mine for a device draft with no record (round 3, NA): by path. */
+export interface RestorePathRequest extends RestoreRequest {
+  path: string;
+}
+
+/** A note path's deletion at HEAD (round 3, NA): the deleting commit. */
+export interface Deletion {
+  rev: string;
+  subject: string;
+  time: string;
+}
+
+/** Which record a discard drops (round 1, JE). */
+export interface DiscardRequest {
+  path: string;
+  theirsRev: string;
+}
+
+export type DiscardResult = { ok: true } | { ok: false; message: string };
+
+/** The body of `POST /api/notes/:id/resolve` (Keep mine, Merge by hand). */
+export interface ResolveRequest {
+  text: string;
+  /** The commit whose text the user chose against. */
+  theirsRev: string;
+  kind: 'mine' | 'merged';
+  /** The server record it closes; absent for a conflict found on this device. */
+  conflictId?: string;
+  device: string;
+}
+
+/** What a resolution came back with; only `resolved` and `uncertain` may have written. */
+export type ResolveResult =
+  /** `noteId`: the note at the path after the commit (a restored note's address). */
+  | { kind: 'resolved'; rev: string; changed: boolean; noteId?: string }
+  | { kind: 'conflict'; conflictId: string; message: string }
+  | { kind: 'refused'; status: number; message: string }
+  | { kind: 'uncertain'; message: string }
+  | { kind: 'offline' };
 
 /** The body of `POST /api/link` (batch 12): link the note to its parent MOC. */
 export interface LinkRequest {
@@ -278,6 +380,40 @@ export interface NotesApi {
    * provide it; `httpApi` always does.
    */
   addToJournal?(body: JournalRequest): Promise<JournalResult>;
+  /** Sync details (batch 10). Throws ApiError or a network error. */
+  syncDetails?(signal?: AbortSignal): Promise<SyncDetails>;
+  /** Pull (and, unless `push: false`, push). Never throws for an HTTP or network failure. */
+  sync?(opts: { push: boolean }): Promise<SyncOutcome>;
+  listConflicts?(signal?: AbortSignal): Promise<ConflictSummary[]>;
+  getConflict?(id: string, signal?: AbortSignal): Promise<ConflictRecord>;
+  /**
+   * Drops a conflict record ("Keep <other side>" once its Undo passed), named
+   * with the note path and the revision it was shown against. Never throws:
+   * a refusal (blocked, writes disabled, offline) carries its message.
+   */
+  discardConflict?(id: string, shown: DiscardRequest): Promise<DiscardResult>;
+  /** Keep mine / Merge by hand. Never throws for an HTTP or network failure. */
+  resolveNote?(id: string, body: ResolveRequest): Promise<ResolveResult>;
+  /**
+   * Restore mine for a conflict whose note the other side deleted (round 1,
+   * JC): by record, at its stored path. Never throws, as resolveNote.
+   */
+  restoreConflict?(id: string, body: RestoreRequest): Promise<ResolveResult>;
+  /**
+   * A path's deletion at HEAD (round 3, NA). Throws ApiError (404 while the
+   * path exists) or a network error.
+   */
+  deletion?(path: string, signal?: AbortSignal): Promise<Deletion>;
+  /**
+   * Restore mine for a device draft whose note is deleted (round 3, NA): at
+   * its path, with no record. Never throws, as resolveNote.
+   */
+  restorePath?(body: RestorePathRequest): Promise<ResolveResult>;
+  /** The note's last commit (a local conflict's label). */
+  lastChange?(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<{ rev: string; subject: string; time: string }>;
   /** Links a note to its parent MOC (batch 12). Never throws for an HTTP or network failure. */
   linkToMoc?(body: LinkRequest): Promise<LinkResult>;
   /** Undoes the link commit `rev` (batch 12), as a new commit. */
@@ -297,6 +433,29 @@ async function jsonOrNull(res: Response): Promise<Record<string, unknown> | null
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const strings = (v: unknown): string[] | undefined =>
   Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : undefined;
+
+/** Maps a resolve or restore response (batch 10; round 1, JC) to a `ResolveResult`. */
+async function readResolveResponse(res: Response | null): Promise<ResolveResult> {
+  if (!res) return { kind: 'offline' };
+  const json = await jsonOrNull(res);
+  const rev = str(json?.rev);
+  if (res.status === 200 && rev) {
+    const noteId = str(json?.noteId);
+    return {
+      kind: 'resolved',
+      rev,
+      changed: json?.changed === true,
+      ...(noteId ? { noteId } : {}),
+    };
+  }
+  const message = str(json?.message) ?? str(json?.error) ?? `Failed with ${res.status}`;
+  const conflictId = str(json?.conflictId);
+  if (res.status === 409 && conflictId) return { kind: 'conflict', conflictId, message };
+  if (res.status === 200 || res.status === 504 || (res.status >= 500 && !json?.error)) {
+    return { kind: 'uncertain', message: str(json?.message) ?? RESOLVE_UNCERTAIN };
+  }
+  return { kind: 'refused', status: res.status, message };
+}
 
 /** Maps a save response to a `SaveResult`. */
 export async function readSaveResponse(res: Response): Promise<SaveResult> {
@@ -476,7 +635,61 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
     }
     return (await res.json()) as T;
   }
+  async function post(path: string, body: unknown): Promise<Response | null> {
+    try {
+      return await fetchImpl(`${base}${path}`, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      return null;
+    }
+  }
   return {
+    syncDetails: (signal) => get<SyncDetails>('/api/sync', signal),
+    async sync(opts) {
+      const res = await post('/api/sync', { push: opts.push });
+      if (!res) return { kind: 'offline' };
+      const body = await jsonOrNull(res);
+      const details = (body?.details as SyncDetails | undefined) ?? null;
+      if (res.status === 200 && details) {
+        return { kind: 'synced', changed: body?.changed === true, details };
+      }
+      if (res.status === 409 && details) {
+        return { kind: 'conflict', conflictIds: strings(body?.conflictIds) ?? [], details };
+      }
+      const cause = str(body?.cause);
+      return {
+        kind: 'not-synced',
+        ...(cause ? { cause } : {}),
+        message: str(body?.message) ?? `Sync failed with ${res.status}`,
+        details,
+      };
+    },
+    listConflicts: async (signal) =>
+      (await get<{ conflicts: ConflictSummary[] }>('/api/conflicts', signal)).conflicts,
+    getConflict: (id, signal) =>
+      get<ConflictRecord>(`/api/conflicts/${encodeURIComponent(id)}`, signal),
+    async discardConflict(id, shown) {
+      const res = await post(`/api/conflicts/${encodeURIComponent(id)}/discard`, shown);
+      if (!res) return { ok: false, message: DISCARD_OFFLINE };
+      if (res.status === 200 || res.status === 404) return { ok: true };
+      const json = await jsonOrNull(res);
+      return { ok: false, message: str(json?.message) ?? DISCARD_REFUSED };
+    },
+    resolveNote: (id, body) =>
+      post(`/api/notes/${encodeURIComponent(id)}/resolve`, body).then(readResolveResponse),
+    restoreConflict: (id, body) =>
+      post(`/api/conflicts/${encodeURIComponent(id)}/restore`, body).then(readResolveResponse),
+    deletion: (path, signal) =>
+      get<Deletion>(`/api/deletion?${new URLSearchParams({ path }).toString()}`, signal),
+    restorePath: (body) => post('/api/restore', body).then(readResolveResponse),
+    lastChange: (id, signal) =>
+      get<{ rev: string; subject: string; time: string }>(
+        `/api/notes/${encodeURIComponent(id)}/last-change`,
+        signal,
+      ),
     getIndex: (signal) => get<IndexSnapshot>('/api/index', signal),
     getNote: (id, signal) => get<NoteResponse>(`/api/notes/${encodeURIComponent(id)}`, signal),
     search: (q, offset, signal) =>

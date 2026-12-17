@@ -75,10 +75,10 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 10. Batch 10: sync status, conflict view and error states
 
-- [ ] 10.1 Status state machine (Saved, Saving, N queued, Conflict, Not synced) and the indicator everywhere. Verify: state tests and ARIA announcements.
-- [ ] 10.2 Conflict view with changed-section and whole-file modes, Keep mine, Keep other side with Undo, Merge by hand with marker guard. Verify: tests for each action; label tests for `#desktop:`, unknown tag and no tag.
-- [ ] 10.3 Not synced detail screen and error toast with Retry; periodic pull (open, foreground, 60 s). Verify: tests with a failing remote.
-- [ ] 10.4 More tab: sync details and Sync now. Verify: component test.
+- [x] 10.1 Status state machine (Saved, Saving, N queued, Conflict, Not synced) and the indicator everywhere. Verify: state tests and ARIA announcements.
+- [x] 10.2 Conflict view with changed-section and whole-file modes, Keep mine, Keep other side with Undo, Merge by hand with marker guard. Verify: tests for each action; label tests for `#desktop:`, unknown tag and no tag.
+- [x] 10.3 Not synced detail screen and error toast with Retry; periodic pull (open, foreground, 60 s). Verify: tests with a failing remote.
+- [x] 10.4 More tab: sync details and Sync now. Verify: component test.
 
 ## 11. Batch 11: offline cache and queue
 
@@ -92,7 +92,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 - [x] 12.1 Pure functions for parent line placement, filetags top/nest rule, entry insertion and target heading choice. Verify: unit tests for every scenario in `moc-linking`, including root.
 - [x] 12.2 Two-file atomic commit, self-link refusal, toast with Undo. Verify: API tests and an undo test.
 - [x] 12.3 UI entry points: "Link to MOC" on notes, "Add a note to this map" on MOCs, optional parent when creating. Verify: component tests; Mason compares outputs with his Emacs command on a throwaway copy (human check).
-  - [ ] 12.3 human check: Mason compares outputs with his Emacs command on a throwaway copy (still open; review doc 4f).
+  - [ ] 12.3 human check: Mason compares outputs with his Emacs command on a throwaway copy (still open; review doc 4g).
 
 ## 13. Batch 13: wide layouts and polish
 

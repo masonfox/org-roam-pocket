@@ -122,7 +122,7 @@ branch, moved forward only on a confirmed push, stop and restart, the draft guar
 ## Human check still open (task 12.3)
 
 Mason compares what Pocket writes with his own Emacs link-to-MOC command on a throwaway copy
-(review doc 4f, last item; the byte rules are questions 150 to 154). Task 12.3 stays open for
+(review doc 4g, last item; the byte rules are questions 150 to 154). Task 12.3 stays open for
 that part only.
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 150 to 162)

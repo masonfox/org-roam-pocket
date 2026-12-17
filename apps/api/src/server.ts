@@ -165,6 +165,7 @@ import Fastify, {
 } from 'fastify';
 import type { WriteAccess } from './config';
 import {
+  assertNotePath,
   CAUSE_MESSAGES,
   CreateNotSentError,
   GitError,
@@ -179,6 +180,7 @@ import {
   type JournalEntry,
   type JournalResult,
   type LinkResult,
+  type ResolveOptions,
 } from './git/repo';
 import { readNotesAt, ServedIndex } from './notes';
 import { registerSearch } from './search/route';
@@ -214,6 +216,97 @@ const SAVE_BODY = {
     device: { type: 'string', maxLength: 64 },
     queueId: { type: 'string', maxLength: 128 },
   },
+} as const;
+
+const RESOLVE_BODY = {
+  type: 'object',
+  required: ['text', 'theirsRev', 'kind'],
+  additionalProperties: false,
+  properties: {
+    text: { type: 'string', maxLength: 2_000_000 },
+    theirsRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+    kind: { type: 'string', enum: ['mine', 'merged'] },
+    conflictId: { type: 'string', minLength: 1, maxLength: 200 },
+    device: { type: 'string', maxLength: 64 },
+  },
+} as const;
+
+interface ResolveBody {
+  text: string;
+  theirsRev: string;
+  kind: 'mine' | 'merged';
+  conflictId?: string;
+  device?: string;
+}
+
+/** "Restore mine" for a note the other side deleted (round 1, JC). */
+const RESTORE_BODY = {
+  type: 'object',
+  required: ['text', 'theirsRev'],
+  additionalProperties: false,
+  properties: {
+    text: { type: 'string', maxLength: 2_000_000 },
+    theirsRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+    device: { type: 'string', maxLength: 64 },
+  },
+} as const;
+
+interface RestoreBody {
+  text: string;
+  theirsRev: string;
+  device?: string;
+}
+
+/** Which record a discard drops: its note's path and the revision it was shown against. */
+const DISCARD_BODY = {
+  type: 'object',
+  required: ['path', 'theirsRev'],
+  additionalProperties: false,
+  properties: {
+    path: { type: 'string', minLength: 1, maxLength: 1000 },
+    theirsRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+  },
+} as const;
+
+interface DiscardBody {
+  path: string;
+  theirsRev: string;
+}
+
+/**
+ * Restore mine for a device draft whose note is deleted at HEAD (round 3,
+ * NA): no server record, so the draft names its path and the deletion
+ * revision it was shown against.
+ */
+const RESTORE_PATH_BODY = {
+  type: 'object',
+  required: ['path', 'text', 'theirsRev'],
+  additionalProperties: false,
+  properties: {
+    path: { type: 'string', minLength: 1, maxLength: 1000 },
+    text: { type: 'string', maxLength: 2_000_000 },
+    theirsRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+    device: { type: 'string', maxLength: 64 },
+  },
+} as const;
+
+interface RestorePathBody {
+  path: string;
+  text: string;
+  theirsRev: string;
+  device?: string;
+}
+
+const PATH_QUERY = {
+  type: 'object',
+  required: ['path'],
+  properties: { path: { type: 'string', minLength: 1, maxLength: 1000 } },
+} as const;
+
+const SYNC_BODY = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  properties: { push: { type: 'boolean' } },
 } as const;
 
 interface SaveBody {
@@ -387,9 +480,11 @@ async function readableHead(repo: NotesRepo): Promise<string | null> {
 export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false): Promise<void> {
   return repo.exclusive(async () => {
     try {
-      if (!(await repo.settleWorktreeHeld())) {
-        throw new WorktreeBlockedError(repo.blockReason ?? 'changes');
-      }
+      const settled = await repo.settleWorktreeHeld();
+      // Blocked or not, the index is built from the files committed in HEAD,
+      // never the work tree (review round 8): a blocked server serves its
+      // notes read-only from HEAD (batch 8 Q94, decided 2026-12-16) while
+      // saves, creates and journal writes stay refused and /healthz stays 503.
       const head = await repo.head(); // unqueued read: we already hold the queue
       if (force || index.stale || head !== index.rev) {
         const t0 = performance.now();
@@ -399,10 +494,12 @@ export function refreshIndex(repo: NotesRepo, index: ServedIndex, force = false)
       // Ready only once the index describes HEAD after a pull (review round 9):
       // on the queue, so that pull came before this HEAD was read. A pull
       // since undone (proven divergence, review round 10) clears it.
-      index.pulledAndIndexed = repo.pulled;
+      index.pulledAndIndexed = settled && repo.pulled;
       index.divergenceGeneration = repo.divergenceGeneration;
+      if (!settled) throw new WorktreeBlockedError(repo.blockReason ?? 'changes');
     } catch (err) {
-      index.stale = true;
+      // A blocked checkout still has an index of HEAD: not stale.
+      if (!(err instanceof WorktreeBlockedError)) index.stale = true;
       throw err;
     }
   });
@@ -435,8 +532,8 @@ export async function startup(
       !(err instanceof WorktreeBlockedError)
         ? 'index build failed: the notes checkout is not readable'
         : err.reason === 'interrupted'
-          ? "index not built: a git operation was interrupted in the notes checkout; someone must finish or abort it by hand in the server's clone (kept as it is)"
-          : 'index not built: the notes checkout has changes in no commit (kept as they are)',
+          ? "writes refused, notes served read-only from HEAD: a git operation was interrupted in the notes checkout; someone must finish or abort it by hand in the server's clone (kept as it is)"
+          : 'writes refused, notes served read-only from HEAD: the notes checkout has changes in no commit (kept as they are)',
     );
   }
 }
@@ -533,6 +630,26 @@ export const journalNotUtf8 = (path: string) =>
 export const noteNotUtf8 = (path: string) =>
   `This note's file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was saved.`;
 
+/** Sentences for a conflict resolution (batch 10); none says "created". */
+export const RESOLVE_OVERTAKEN =
+  'This note changed again while you were choosing. Nothing was saved; choose again.';
+export const RESOLVE_MARKERS =
+  'Remove every conflict marker line (<<<<<<<, =======, >>>>>>>) before saving.';
+/** A resolution or discard naming a record of another note or version (round 1, JE). */
+export const CONFLICT_MISMATCH =
+  'This conflict belongs to another note or version. Nothing was changed.';
+export const RESOLVE_BUSY =
+  'The notes repository kept changing while saving. Nothing was saved. Try again.';
+export const RESOLVE_UNREACHABLE =
+  'Could not reach the notes repository. Nothing was saved; your text is kept.';
+export const RESOLVE_UNCERTAIN =
+  'Could not confirm whether your choice was saved. If it was, it appears after the next sync.';
+export const RESOLVE_NOT_SENT = 'Could not save your choice. Nothing was saved.';
+
+/** A line that is a conflict marker (`<<<<<<<`, `=======`, `>>>>>>>` at its start). */
+export function hasConflictMarkers(text: string): boolean {
+  return /^(?:<{7}|={7}|>{7})(?:[ \t\r]|$)/m.test(text);
+}
 /** Link-to-MOC answers (task 12.2). */
 export const LINK_SELF = "A note can't be its own MOC";
 export const linkAlready = (title: string) => `This note is already linked to “${title}”.`;
@@ -1109,28 +1226,394 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     },
   );
 
-  app.post('/api/sync', async (_req, reply) => {
-    if (!repo.cloned) {
-      // Retry a first clone that failed at startup.
-      try {
-        await repo.ensureClone();
-      } catch (err) {
-        if (err instanceof GitError) {
-          return reply.code(502).send({ error: 'could not clone the notes repository' });
-        }
-        throw err;
+  /** What the More tab and the Not synced detail show (batch 10). Never a path but note paths. */
+  const syncDetails = async () => {
+    const commits = await repo.unpushedCommits();
+    const ids = await repo.conflicts.list().catch(() => [] as string[]);
+    return {
+      lastPullAt: repo.lastPullAt?.toISOString() ?? null,
+      lastPushAt: repo.lastPushAt?.toISOString() ?? null,
+      head: await readableHead(repo),
+      remoteHead: repo.cloned ? await repo.remoteHead() : null,
+      unpushed: commits?.length ?? (repo.cloned ? await repo.unpushedCount() : 0),
+      unpushedCommits: commits ?? [],
+      lastError: repo.lastError
+        ? {
+            cause: repo.lastError.cause,
+            message: repo.lastError.message,
+            at: repo.lastError.at.toISOString(),
+          }
+        : null,
+      writes: writes.enabled
+        ? { enabled: true as const }
+        : { enabled: false as const, reason: writes.reason, message: writes.message },
+      blocked: repo.blockReason ? blockedBody(repo.blockReason) : null,
+      conflicts: ids.length,
+    };
+  };
+
+  app.get('/api/sync', async () => syncDetails());
+
+  // Open conflicts (batch 10, task 10.2), oldest first: what the status and the view read.
+  app.get('/api/conflicts', async () => {
+    const out = [];
+    for (const id of await repo.conflicts.list()) {
+      const c = await repo.conflicts.get(id);
+      if (c) {
+        out.push({
+          id: c.id,
+          path: c.path,
+          createdAt: c.createdAt,
+          theirsSubject: c.theirsSubject,
+          theirsTime: c.theirsTime,
+        });
       }
     }
-    // The one explicit retry of a blocked checkout (review round 9).
-    const res = await repo.sync({ retryBlocked: true });
-    // A blocked checkout: the sync result says so (not-synced), nothing indexed.
-    await refreshIndex(repo, index).catch((err: unknown) => {
-      if (!(err instanceof WorktreeBlockedError)) throw err;
-    });
-    if (res.status === 'conflict') return reply.code(409).send(res);
-    if (res.status === 'not-synced') return reply.code(502).send(res);
-    return res;
+    return { conflicts: out };
   });
+
+  /**
+   * A record captured while the other version existed whose path is gone at
+   * HEAD now (round 2, MC): the deletion against the current revision, so it
+   * is shown (and restored or accepted) as a deletion conflict. Null otherwise.
+   */
+  const deletedSince = async (c: { theirs: string | null; path: string }) => {
+    if (c.theirs === null || !repo.cloned) return null;
+    const rev = await repo.head();
+    if (await repo.existsAt(rev, c.path)) return null;
+    const last = await repo.lastChange(rev, c.path);
+    return { rev, subject: last?.subject ?? '', time: last?.time ?? '' };
+  };
+
+  /** The record ids a replacement of `c` replaces, newest first (round 2, MB). */
+  const chain = (c: { id: string; replaces?: string[] | undefined }) => [
+    c.id,
+    ...(c.replaces ?? []),
+  ];
+  /** The open record that replaced `id`, if any. */
+  const successorOf = async (id: string) => {
+    for (const open of await repo.conflicts.list()) {
+      const c = await repo.conflicts.get(open);
+      if (c?.replaces?.includes(id)) return c;
+    }
+    return null;
+  };
+
+  app.get<{ Params: { id: string } }>(
+    '/api/conflicts/:id',
+    { schema: { params: ID_PARAM } },
+    async (req, reply) => {
+      // A record replaced by an overtaken resolution leads to its successor
+      // (round 2, MB): a device that never saw the 409 still names the old id.
+      const c = (await repo.conflicts.get(req.params.id)) ?? (await successorOf(req.params.id));
+      if (!c) return reply.code(404).send({ error: 'not found' });
+      const node = index.snapshot().nodes.find((n) => n.level === 0 && n.file === c.path);
+      const gone = await deletedSince(c);
+      return {
+        id: c.id,
+        path: c.path,
+        noteId: node?.id ?? null,
+        title: node?.title ?? null,
+        createdAt: c.createdAt,
+        base: c.base,
+        mine: c.mine,
+        theirs: gone ? null : c.theirs,
+        theirsRev: gone?.rev ?? c.theirsRev,
+        theirsSubject: gone?.subject ?? c.theirsSubject,
+        theirsTime: gone?.time ?? c.theirsTime,
+        deleted: c.theirs === null || gone !== null,
+      };
+    },
+  );
+
+  /**
+   * The stored record `id`, checked against what the client resolved or
+   * discarded (round 1, JE): the same note path, and a revision at or after
+   * the one the record was captured against. 'missing' when there is none.
+   */
+  const verifiedRecord = async (id: string, path: string, theirsRev: string) => {
+    const c = await repo.conflicts.get(id);
+    if (!c) return 'missing' as const;
+    if (c.path !== path) return 'mismatch' as const;
+    if (c.theirsRev !== theirsRev && (await repo.ancestry(c.theirsRev, theirsRev)) !== 'present') {
+      return 'mismatch' as const;
+    }
+    return c;
+  };
+  const MISMATCH = { error: 'conflict mismatch', message: CONFLICT_MISMATCH };
+
+  // "Keep <other side>" once its Undo has passed: the record goes, nothing is
+  // written. A write like any other (Q94, round 1 JE): refused while writes
+  // are disabled or the checkout is blocked, and only for the record shown.
+  app.post<{ Params: { id: string }; Body: DiscardBody }>(
+    '/api/conflicts/:id/discard',
+    { schema: { params: ID_PARAM, body: DISCARD_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const c = await verifiedRecord(req.params.id, req.body.path, req.body.theirsRev);
+      if (c === 'missing') return reply.code(404).send({ error: 'not found' });
+      if (c === 'mismatch') return reply.code(400).send(MISMATCH);
+      await repo.conflicts.remove(c.id);
+      return { status: 'discarded' };
+    },
+  );
+
+  // The note's last commit (the conflict view labels a local conflict with it).
+  app.get<{ Params: { id: string } }>(
+    '/api/notes/:id/last-change',
+    { schema: { params: ID_PARAM } },
+    async (req, reply) => {
+      const node = index.node(req.params.id);
+      const rev = index.rev;
+      if (!node || rev === null) return reply.code(404).send({ error: 'not found' });
+      const last = await repo.lastChange(rev, node.file);
+      if (!last) return reply.code(404).send({ error: 'not found' });
+      return last;
+    },
+  );
+
+  /**
+   * Commits a resolution (NotesRepo.resolve) of the note at `path` and
+   * answers it; `recordId` is the verified record it closes (removed once
+   * resolved, retired once a replacement is stored).
+   */
+  const answerResolve = async (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    path: string,
+    text: string,
+    theirsRev: string,
+    device: string | undefined,
+    recordId: string | null,
+    how: ResolveOptions = {},
+  ) => {
+    try {
+      const res = await repo.resolve(path, text, theirsRev, { device }, how);
+      const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+      switch (res.status) {
+        case 'resolved':
+          if (recordId) await repo.conflicts.remove(recordId).catch(() => undefined);
+          await refreshQuietly(repo, index, req.log);
+          return {
+            status: 'resolved',
+            rev: res.rev,
+            changed: res.changed,
+            // The note as the refreshed index has it (a restored note's new address).
+            noteId:
+              index.snapshot().nodes.find((n) => n.level === 0 && n.file === path)?.id ?? null,
+            ...others,
+          };
+        case 'conflict':
+          // The replacement is stored (capture returned): the record it
+          // replaces is retired, so resolving the new one closes the note
+          // (round 1, JF). The pull before it may have moved HEAD.
+          if (recordId && recordId !== res.conflictId) {
+            await repo.conflicts.remove(recordId).catch(() => undefined);
+          }
+          await refreshQuietly(repo, index, req.log);
+          return reply.code(409).send({
+            error: 'conflict',
+            conflictId: res.conflictId,
+            path: res.path,
+            message: RESOLVE_OVERTAKEN,
+            ...others,
+          });
+        case 'not-utf8':
+          return reply.code(409).send({
+            error: 'not-utf8',
+            path: res.path,
+            message: noteNotUtf8(res.path),
+            ...others,
+          });
+        case 'busy':
+          return reply.code(503).send({ error: 'busy', message: RESOLVE_BUSY, ...others });
+        case 'unreachable':
+          return reply.code(502).send({
+            error: 'unreachable',
+            cause: res.cause,
+            message: RESOLVE_UNREACHABLE,
+            ...others,
+          });
+        case 'uncertain':
+          return reply.code(504).send({
+            error: 'uncertain',
+            cause: res.cause,
+            message: RESOLVE_UNCERTAIN,
+            ...others,
+          });
+      }
+    } catch (err) {
+      if (err instanceof SaveError || err instanceof PathError) {
+        return reply.code(400).send({ error: err.message });
+      }
+      if (err instanceof WorktreeBlockedError) {
+        return reply.code(503).send(blockedBody(err.reason));
+      }
+      if (err instanceof CreateNotSentError) {
+        req.log.error({ err: logSafe(err.cause) }, 'resolve not sent');
+        return reply.code(500).send({ error: 'not-created', message: RESOLVE_NOT_SENT });
+      }
+      throw err;
+    }
+  };
+
+  /**
+   * A conflict resolution (batch 10): Keep mine or Merge by hand. One
+   * `#pocket:` commit through the create path's machinery (NotesRepo.resolve),
+   * pushed fast-forward; never merged with a newer remote change (that is a
+   * new conflict, 409). `kind: 'merged'` refuses text that still holds
+   * conflict marker lines.
+   */
+  app.post<{ Params: { id: string }; Body: ResolveBody }>(
+    '/api/notes/:id/resolve',
+    { schema: { params: ID_PARAM, body: RESOLVE_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const { text, theirsRev, kind, conflictId, device } = req.body;
+      if (kind === 'merged' && hasConflictMarkers(text)) {
+        return reply.code(400).send({ error: 'markers', message: RESOLVE_MARKERS });
+      }
+      const node = index.node(req.params.id);
+      if (!node) return reply.code(404).send({ error: 'not found' });
+      // The record named is this note's, shown against this revision (round 1, JE).
+      const record = conflictId ? await verifiedRecord(conflictId, node.file, theirsRev) : null;
+      if (record === 'mismatch') return reply.code(400).send(MISMATCH);
+      const recordId = record && record !== 'missing' ? record.id : null;
+      const replaces = record && record !== 'missing' ? chain(record) : [];
+      return answerResolve(req, reply, node.file, text, theirsRev, device, recordId, { replaces });
+    },
+  );
+
+  /**
+   * "Restore mine" for a conflict whose note the other side deleted (round 1,
+   * JC): a create-style commit of `text` at the record's stored path, through
+   * the same write path as a resolution (NotesRepo.resolve), which rechecks
+   * that the path is still absent and safe to write; anything there now (or
+   * a path it may not write) is Conflict again. Works by record, with no
+   * index node.
+   */
+  app.post<{ Params: { id: string }; Body: RestoreBody }>(
+    '/api/conflicts/:id/restore',
+    { schema: { params: ID_PARAM, body: RESTORE_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const c = await repo.conflicts.get(req.params.id);
+      if (!c) return reply.code(404).send({ error: 'not found' });
+      const record = await verifiedRecord(c.id, c.path, req.body.theirsRev);
+      if (record === 'missing') return reply.code(404).send({ error: 'not found' });
+      if (record === 'mismatch') return reply.code(400).send(MISMATCH);
+      if (c.theirs !== null && !(await deletedSince(c))) return reply.code(400).send(MISMATCH);
+      // Bound to the stored deletion revision, never the caller's (round 2,
+      // ME); the queued write checks the path is still absent on each attempt.
+      return answerResolve(req, reply, c.path, req.body.text, c.theirsRev, req.body.device, c.id, {
+        restore: true,
+        replaces: chain(c),
+      });
+    },
+  );
+
+  /**
+   * A note path's deletion at HEAD (round 3, NA): the revision and the
+   * commit that deleted it, for a device draft whose note is gone (no record
+   * to read). 404 while the path exists, or when it never did.
+   */
+  app.get<{ Querystring: { path: string } }>(
+    '/api/deletion',
+    { schema: { querystring: PATH_QUERY } },
+    async (req, reply) => {
+      const { path } = req.query;
+      try {
+        assertNotePath(path);
+      } catch {
+        return reply.code(400).send({ error: 'invalid request' });
+      }
+      if (!repo.cloned) return reply.code(404).send({ error: 'not found' });
+      const rev = await repo.head();
+      if (await repo.existsAt(rev, path)) return reply.code(404).send({ error: 'not deleted' });
+      const last = await repo.lastChange(rev, path);
+      if (!last) return reply.code(404).send({ error: 'not found' });
+      return { rev, subject: last.subject, time: last.time };
+    },
+  );
+
+  /**
+   * "Restore mine" for a device draft whose note is deleted at HEAD (round 3,
+   * NA): the record restore's write with no record. Bound to the deletion
+   * revision shown (the path must be absent there), and the queued write
+   * checks the path is still absent on each attempt (ME): a note there now is
+   * Conflict, captured as a record, never overwritten.
+   */
+  app.post<{ Body: RestorePathBody }>(
+    '/api/restore',
+    { schema: { body: RESTORE_PATH_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const { path, text, theirsRev, device } = req.body;
+      try {
+        assertNotePath(path);
+      } catch {
+        return reply.code(400).send({ error: 'invalid request' });
+      }
+      const absent = await repo.existsAt(theirsRev, path).then(
+        (exists) => !exists,
+        () => false,
+      );
+      if (!absent) return reply.code(400).send(MISMATCH);
+      return answerResolve(req, reply, path, text, theirsRev, device, null, { restore: true });
+    },
+  );
+
+  app.post<{ Body: { push?: boolean } | undefined }>(
+    '/api/sync',
+    { schema: { body: SYNC_BODY } },
+    async (req, reply) => {
+      // The app's periodic pull (batch 10) sends `push: false`: it pulls,
+      // pushes nothing and does not retry a blocked checkout; Sync now, Retry
+      // and a bare POST (startup tools, tests) do both.
+      const push = req.body?.push ?? true;
+      if (!repo.cloned) {
+        // Retry a first clone that failed at startup.
+        try {
+          await repo.ensureClone();
+        } catch (err) {
+          if (err instanceof GitError) {
+            return reply.code(502).send({ error: 'could not clone the notes repository' });
+          }
+          throw err;
+        }
+      }
+      // The one explicit retry of a blocked checkout (review round 9).
+      const res = await repo.sync({ retryBlocked: push, push });
+      // A blocked checkout: the sync result says so (not-synced); HEAD is indexed (Q94).
+      await refreshIndex(repo, index).catch((err: unknown) => {
+        if (!(err instanceof WorktreeBlockedError)) throw err;
+      });
+      const details = await syncDetails();
+      if (res.status === 'conflict') return reply.code(409).send({ ...res, details });
+      if (res.status === 'not-synced') return reply.code(502).send({ ...res, details });
+      return { ...res, details };
+    },
+  );
 
   // Fixed text for unexpected errors: git or fs messages can carry paths.
   app.setErrorHandler((err: { statusCode?: number; validation?: unknown }, req, reply) => {

@@ -40,7 +40,13 @@ import { TagPrompt } from './TagPrompt';
 import { useSaveFlow } from './useSaveFlow';
 
 export const CONFLICT_PLACEHOLDER =
-  'This note changed elsewhere while you were editing. The conflict view arrives in a later build. Your text is kept on this device and on the server.';
+  'This note changed elsewhere while you were editing. Your text is kept on this device. Open the conflict to choose which version to keep.';
+
+/** The conflict view's address for a save flow's conflict (batch 10). */
+export function conflictHref(noteId: string, conflictId: string | null): string {
+  const routeId = conflictId && !conflictId.startsWith('local:') ? conflictId : `note:${noteId}`;
+  return `#/conflict/${encodeURIComponent(routeId)}`;
+}
 
 /** The open link picker: its initial query, where it sits, and its "Recent and related" rows. */
 interface PickerOpen {
@@ -518,7 +524,13 @@ export default function EditorScreen({
             <p id={`${conflictId}-message`} className="type-body m-0 text-ink">
               {CONFLICT_PLACEHOLDER}
             </p>
-            <div className="mt-1">
+            <div className="mt-1 flex flex-wrap justify-center gap-2">
+              <a
+                href={conflictHref(note.id, flow.conflictId)}
+                className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 type-ui text-on-accent no-underline"
+              >
+                Open the conflict
+              </a>
               <Button
                 id={`${conflictId}-back`}
                 onClick={() => onExit(getText(), Promise.resolve())}

@@ -36,6 +36,12 @@ export interface Draft {
    */
   unverified?: { rev: string; sent: string };
   /**
+   * The commit a save answered 202 for (committed, not pushed; review round
+   * 1, JD). Once a push is confirmed, a draft still at that commit's text
+   * (`baseRev` is it and `text` equals `baseText`) owes nothing more.
+   */
+  committed?: string;
+  /**
    * The session (save flow) that wrote it: a later session's is higher. A
    * save's late outcome never overwrites a draft of a newer session (round 2,
    * GC). Absent in drafts written before.
@@ -54,6 +60,15 @@ export type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export type StorageResult = { ok: true } | { ok: false; error: unknown };
 
 export const draftKey = (noteId: string): string => `${DRAFT_PREFIX}${noteId}`;
+
+/**
+ * Where "Keep <other side>" sets a conflict's draft aside while its Undo is
+ * up (round 2, MA): its own slot, keyed by the note and the conflict, never
+ * the note's draft slot, so typing in the editor meanwhile cannot replace it.
+ */
+export const KEPT_PREFIX = 'orp-kept:';
+export const keptKey = (d: Pick<Draft, 'noteId' | 'conflictId'>): string =>
+  `${KEPT_PREFIX}${d.noteId}:${d.conflictId ?? ''}`;
 
 /** `window.localStorage`, or null where it is missing or blocked. */
 export function defaultStorage(): DraftStorage | null {
@@ -84,9 +99,34 @@ function isDraft(v: unknown, noteId: string): v is Draft {
     (d.conflictId === undefined || typeof d.conflictId === 'string') &&
     (d.notSynced === undefined || d.notSynced === true) &&
     (d.unverified === undefined || isUnverified(d.unverified)) &&
+    (d.committed === undefined || typeof d.committed === 'string') &&
     (d.gen === undefined || typeof d.gen === 'number') &&
     (d.writer === undefined || typeof d.writer === 'string')
   );
+}
+
+/**
+ * Drafts hidden from the status while "Keep <other side>"'s Undo is up (round
+ * 1, JG): note id to the exact stored JSON. The draft itself is set aside in
+ * its own slot meanwhile (`setAside`, round 2 MA). In memory only, so a
+ * reload shows it again as a conflict: the only copy of a device-only
+ * conflict is never lost to a reload inside the window.
+ */
+const hiddenDrafts = new Map<string, string>();
+
+/** Hides `draft` (exactly as stored) from this page's readers. */
+export function hideDraft(draft: Draft): void {
+  hiddenDrafts.set(draft.noteId, JSON.stringify(draft));
+}
+
+/** Shows a hidden draft again (Undo, or once it was deleted). */
+export function unhideDraft(noteId: string): void {
+  hiddenDrafts.delete(noteId);
+}
+
+/** True when `raw` is the hidden draft of `noteId` (a newer draft is never hidden). */
+export function isHiddenDraft(noteId: string, raw: string): boolean {
+  return hiddenDrafts.get(noteId) === raw;
 }
 
 /** The stored draft for a note; null when there is none or it is unreadable. */
@@ -136,6 +176,97 @@ export function writeDraft(storage: DraftStorage | null, draft: Draft): StorageR
     return { ok: true };
   } catch (error) {
     return { ok: false, error };
+  }
+}
+
+/**
+ * True when storage holds exactly `expected` (every field, as written): the
+ * draft a screen showed is still the one stored (round 1, JA).
+ */
+export function isStoredDraft(storage: DraftStorage | null, expected: Draft): boolean {
+  return slotOf(storage, expected) !== null;
+}
+
+/** The slot holding exactly `d`: the note's draft slot or its set-aside slot (MA). */
+function slotOf(storage: DraftStorage | null, d: Draft): string | null {
+  if (!storage) return null;
+  try {
+    const raw = JSON.stringify(d);
+    if (storage.getItem(draftKey(d.noteId)) === raw) return draftKey(d.noteId);
+    if (d.conflictId !== undefined && storage.getItem(keptKey(d)) === raw) return keptKey(d);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Deletes the stored draft only when it is exactly `expected`; true when deleted. */
+export function deleteDraftIf(storage: DraftStorage | null, expected: Draft): boolean {
+  const slot = slotOf(storage, expected);
+  if (!storage || slot === null) return false;
+  try {
+    storage.removeItem(slot);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Replaces the stored draft with `next` only when it is exactly `expected`.
+ * A set-aside draft goes back to the note's slot when that is free, and
+ * otherwise stays aside under its new conflict (newer typing is never
+ * replaced).
+ */
+export function replaceDraftIf(
+  storage: DraftStorage | null,
+  expected: Draft,
+  next: Draft,
+): boolean {
+  const slot = slotOf(storage, expected);
+  if (!storage || slot === null) return false;
+  if (slot === draftKey(expected.noteId)) return writeDraft(storage, next).ok;
+  try {
+    const target =
+      storage.getItem(draftKey(next.noteId)) === null ? draftKey(next.noteId) : keptKey(next);
+    storage.setItem(target, JSON.stringify(next));
+    if (target !== slot) storage.removeItem(slot);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * "Keep <other side>" (round 2, MA): moves exactly `draft` out of the note's
+ * draft slot into its own slot (`keptKey`) until the Undo window ends. True
+ * when it is set aside afterwards (moved now, or already there).
+ */
+export function setAside(storage: DraftStorage | null, draft: Draft): boolean {
+  const slot = slotOf(storage, draft);
+  if (!storage || slot === null || draft.conflictId === undefined) return false;
+  if (slot === keptKey(draft)) return true;
+  try {
+    storage.setItem(keptKey(draft), JSON.stringify(draft));
+    storage.removeItem(slot);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Undo (round 2, MA): a set-aside draft goes back to the note's draft slot
+ * when nothing is stored there. When newer typing is there it stays where it
+ * is and is offered through its conflict, so both are kept.
+ */
+export function restoreSetAside(storage: DraftStorage | null, draft: Draft): void {
+  if (!storage || slotOf(storage, draft) !== keptKey(draft)) return;
+  try {
+    if (storage.getItem(draftKey(draft.noteId)) !== null) return;
+    if (writeDraft(storage, draft).ok) storage.removeItem(keptKey(draft));
+  } catch {
+    // Left aside: still offered through its conflict.
   }
 }
 
@@ -231,6 +362,22 @@ export function createDraftWriter(opts: DraftWriterOptions): DraftWriter {
       timer = null;
     },
   };
+}
+
+/**
+ * True when `d` only waited for its commit to be pushed (review round 1,
+ * JD): a 202's commit is its base, nothing was typed since, no refresh is
+ * owed and it is no conflict. After a confirmed push it owes nothing.
+ */
+export function onlyAwaitedPush(d: Draft): boolean {
+  return (
+    d.notSynced === true &&
+    d.committed !== undefined &&
+    d.unverified === undefined &&
+    d.conflictId === undefined &&
+    d.baseRev === d.committed &&
+    d.text === d.baseText
+  );
 }
 
 /** What `classifyDraft` found for a note being opened. */

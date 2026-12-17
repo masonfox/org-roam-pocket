@@ -80,17 +80,11 @@ The container must run with `restart: unless-stopped` (as in the compose file). 
 
 The app has no login. It must be reachable only through the Cloudflare tunnel, behind a Cloudflare Access application whose policy allows only the owner. The compose file publishes no host port: `cloudflared` reaches the app at `http://org-roam-pocket:8080` on the shared tunnel network. Never add `ports:` or expose it on the LAN.
 
-### Interrupted sync: manual abort (until batch 10)
+### Interrupted sync
 
-If the server is stopped while it rebases unpushed saves onto the remote (rare: a reboot, power loss or a container stop at that moment), it keeps the clone as it is, refuses saves, creates and syncs ("A git operation in the notes checkout on the server was interrupted. ..."), and `/healthz` answers 503. Until batch 10 removes this step, fix it by hand:
+Since batch 10 the server never leaves a git operation in progress: it rebuilds unpushed saves beside the branch and moves the branch only when that is done, so a reboot, power loss or container stop at any moment ends clean on the next start, and the restarted server sends the saves again. There is no manual abort.
 
-```sh
-docker exec org-roam-pocket git -C /data/notes status        # names the operation
-docker exec org-roam-pocket git -C /data/notes rebase --abort # or merge/cherry-pick/revert --abort
-docker restart org-roam-pocket
-```
-
-The abort puts back the branch with the unpushed saves; the restarted server pulls, rebases and pushes them again. The server never runs the abort itself.
+If someone runs git by hand in the server's clone and leaves an operation unfinished (a rebase, merge, cherry-pick or revert the server did not start), the server never aborts it: it refuses saves, creates and syncs ("A git operation in the notes checkout on the server was interrupted. ..."), still serves the notes read-only, and `/healthz` answers 503. Finish or abort that operation yourself (`docker exec org-roam-pocket git -C /data/notes status` names it), then `docker restart org-roam-pocket`.
 
 ### Hand-off to ops (task 14.3)
 

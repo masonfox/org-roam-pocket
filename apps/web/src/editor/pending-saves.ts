@@ -48,3 +48,22 @@ export function useNoteSaving(noteId: string | null): boolean {
   const get = useCallback(() => (noteId === null ? false : saving.has(noteId)), [noteId]);
   return useSyncExternalStore(subscribe, get, get);
 }
+
+/**
+ * A write that is not one note's save (a conflict resolution, Sync now,
+ * review round 1 JH) in the same in-flight state: the returned function ends
+ * it (once; call it in `finally`).
+ */
+export function beginWrite(key: string): () => void {
+  return beginSave(`\0${key}`);
+}
+
+/** True while any save or other write is in flight anywhere in the page. */
+export function anyWriteOut(): boolean {
+  return saving.size > 0;
+}
+
+/** `anyWriteOut()`, re-rendering when it changes (the periodic pull waits on it). */
+export function useAnyWriteOut(): boolean {
+  return useSyncExternalStore(subscribe, anyWriteOut, anyWriteOut);
+}

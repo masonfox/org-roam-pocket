@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SYNC_STATUS_KINDS, statusLabel, type SyncStatus } from './status';
-import { StatusAnnouncer, StatusIndicator } from './StatusIndicator';
+import { announcement, StatusAnnouncer, StatusIndicator } from './StatusIndicator';
 
 afterEach(cleanup);
 
@@ -92,5 +92,52 @@ describe('StatusAnnouncer', () => {
     expect(region.textContent).toBe('Saved');
     rerender(<StatusAnnouncer status={{ kind: 'queued', count: 1 }} />);
     expect(region.textContent).toBe('1 queued');
+  });
+});
+
+describe('StatusAnnouncer (task 10.1: Conflict and Not synced are assertive, once)', () => {
+  const assertive = () => document.querySelector('[data-announcer="assertive"]')!;
+
+  it('announces Conflict and Not synced assertively, once each time the status becomes one', () => {
+    const { rerender } = render(<StatusAnnouncer status={{ kind: 'saved' }} />);
+    const polite = screen.getByRole('status');
+    expect(assertive().getAttribute('aria-live')).toBe('assertive');
+    expect(assertive().getAttribute('role')).toBeNull();
+    rerender(<StatusAnnouncer status={{ kind: 'conflict' }} />);
+    expect(assertive().textContent).toBe(announcement({ kind: 'conflict' }));
+    expect(polite.textContent).toBe('');
+    // The same state again: nothing new is said.
+    const node = assertive().firstChild;
+    rerender(<StatusAnnouncer status={{ kind: 'conflict' }} />);
+    expect(assertive().firstChild).toBe(node);
+    // A polite change clears the assertive region, so the next Conflict is said again.
+    rerender(<StatusAnnouncer status={{ kind: 'saving' }} />);
+    expect(assertive().textContent).toBe('');
+    expect(polite.textContent).toBe('Saving');
+    rerender(<StatusAnnouncer status={{ kind: 'not-synced' }} />);
+    expect(assertive().textContent).toBe(announcement({ kind: 'not-synced' }));
+    expect(polite.textContent).toBe('');
+  });
+
+  it('the assertive sentences say what happened and where to go', () => {
+    expect(announcement({ kind: 'conflict' })).toMatch(/^Sync status: Conflict\./);
+    expect(announcement({ kind: 'not-synced' })).toMatch(/^Sync status: Not synced\./);
+    expect(announcement({ kind: 'saved' })).toBe('Saved');
+  });
+
+  it('spec: Saved is quiet: no text, only the dot (and no announcement on first render)', () => {
+    const { container } = render(
+      <>
+        <StatusIndicator status={{ kind: 'saved' }} />
+        <StatusAnnouncer status={{ kind: 'saved' }} />
+      </>,
+    );
+    expect(container.querySelector('[data-status="saved"]')!.textContent).toBe(
+      'Sync status: Saved',
+    );
+    for (const el of container.querySelectorAll('[data-status="saved"] span:not([aria-hidden])'))
+      expect(el.className).toContain('sr-only');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(assertive().textContent).toBe('');
   });
 });

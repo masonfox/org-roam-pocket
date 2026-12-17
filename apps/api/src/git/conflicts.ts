@@ -23,6 +23,8 @@ export interface ConflictMeta {
   theirsSubject: string;
   theirsTime: string;
   device?: string;
+  /** The records this one replaces (round 2, MB), newest first. */
+  replaces?: string[];
   hasBase: boolean;
   hasTheirs: boolean;
 }
@@ -50,6 +52,12 @@ export class FileConflictStore implements ConflictSink {
   }
 
   async capture(input: ConflictInput): Promise<string> {
+    // A rebuild interrupted after its capture runs again at startup: the same
+    // divergence is the same conflict, never a second record (round 1, JI).
+    for (const open of await this.list()) {
+      const c = await this.get(open);
+      if (c && sameCapture(c, input)) return c.id;
+    }
     const id = this.newId();
     const dir = join(this.dir, id);
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -67,6 +75,7 @@ export class FileConflictStore implements ConflictSink {
       theirsSubject: input.theirsSubject,
       theirsTime: input.theirsTime,
       ...(input.device ? { device: input.device } : {}),
+      ...(input.replaces?.length ? { replaces: input.replaces } : {}),
       hasBase: input.base !== null,
       hasTheirs: input.theirs !== null,
     };
@@ -101,4 +110,16 @@ export class FileConflictStore implements ConflictSink {
     if (!ID_RE.test(id)) return;
     await rm(join(this.dir, id), { recursive: true, force: true });
   }
+}
+
+/** True when `c` holds exactly the versions `input` would capture. */
+export function sameCapture(c: StoredConflict, input: ConflictInput): boolean {
+  return (
+    c.path === input.path &&
+    c.base === input.base &&
+    c.mine === input.mine &&
+    c.theirs === input.theirs &&
+    c.baseRev === input.baseRev &&
+    c.theirsRev === input.theirsRev
+  );
 }

@@ -13,6 +13,8 @@ export function createApp(
   api: NotesApi = DEFAULT_API,
   /** The device clock; tests inject one (task 9.3). */
   clock?: Clock,
+  /** Live sync (batch 10, RouterContext.live): on in the app, off by default for tests. */
+  live = false,
 ): {
   queryClient: QueryClient;
   router: AppRouter;
@@ -20,7 +22,7 @@ export function createApp(
   const queryClient = createQueryClient();
   return {
     queryClient,
-    router: createAppRouter({ api, queryClient, ...(clock ? { clock } : {}) }),
+    router: createAppRouter({ api, queryClient, live, ...(clock ? { clock } : {}) }),
   };
 }
 

@@ -71,6 +71,7 @@ import {
 } from '../../api/test/bare-remote.ts';
 import { WEB_ROOT, sharedPlugins } from '../vite.shared.ts';
 import { apiProxy } from './api-proxy.ts';
+import { desktopEdit } from './desktop-edit.ts';
 import { API_RELOADED_EVENT } from '../src/api/dev-reload.ts';
 
 /** The invented notes served by both modes. */
@@ -178,6 +179,131 @@ function restartingPlugin(isDown: () => boolean): Plugin {
     name: 'orp-api-restarting',
     configureServer(server) {
       server.middlewares.use(restartingGuard(isDown));
+    },
+  };
+}
+
+/** The fixture note the kit's "Make a conflict" control edits on both sides (batch 10). */
+export const KIT_CONFLICT_FILE = 'permanent/compost_basics.org';
+/** The line the kit's control adds as this device's side of the conflict. */
+export const KIT_DEVICE_LINE = '# edited on this device (review kit)';
+/** The message of the kit's refusing pre-receive hook. */
+export const KIT_PUSHES_REFUSED = 'review kit: pushes are refused';
+
+/** What the kit-only controls act on: this process's own API and temporary remote. */
+interface KitTarget {
+  api: () => FastifyInstance | null;
+  remote: Remote;
+  emptyConfig: string;
+}
+
+const KIT_PAGE = `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review kit controls</title>
+<style>body{font:16px system-ui,sans-serif;margin:24px;max-width:36rem}button{min-height:44px;padding:0 16px;font:inherit;margin:4px 0}form{margin:12px 0}</style>
+<h1>Review kit controls</h1>
+<p>These act on this kit's temporary fixture remote only.</p>
+<form method="post" action="/__kit/conflict"><button>Make a conflict</button>
+<br><small>"Emacs" appends a comment to ${KIT_CONFLICT_FILE} and pushes it; a save from an older base appends a different line. The note is then in Conflict.</small></form>
+<form method="post" action="/__kit/pushes-off"><button>Refuse pushes</button>
+<br><small>The temporary remote refuses every push until you accept them again: the next save is Not synced.</small></form>
+<form method="post" action="/__kit/pushes-on"><button>Accept pushes</button></form>
+<p><a href="/">Back to the app</a></p>
+`;
+
+/**
+ * The review kit's own controls (batch 10): a page at `/__kit` and three
+ * POST routes, served by this process's web server only (never the API, never
+ * `vite.config.ts`). `conflict` runs the "Emacs" clone's desktop edit on
+ * `KIT_CONFLICT_FILE` and then saves a different line at the end from the
+ * revision before it, through this API: a conflict record on the temporary
+ * remote. `pushes-off` installs a refusing pre-receive hook in the temporary
+ * bare remote; `pushes-on` removes it. Nothing here takes a path or a URL
+ * from the request.
+ */
+export function kitControls(target: KitTarget) {
+  const send = (res: ServerResponse, status: number, type: string, body: string) => {
+    res.statusCode = status;
+    res.setHeader('content-type', `${type}; charset=utf-8`);
+    res.setHeader('cache-control', 'no-store');
+    res.end(body);
+  };
+  const done = (res: ServerResponse, message: string) =>
+    send(
+      res,
+      200,
+      'text/html',
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Review kit</title><p>${message}</p><p><a href="/">Back to the app</a> · <a href="/__kit">Kit controls</a></p>`,
+    );
+  const hook = () => join(target.remote.bare, 'hooks', 'pre-receive');
+  return async (req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> => {
+    const url = req.url ?? '';
+    if (url !== '/__kit' && !url.startsWith('/__kit/')) return next();
+    if (url === '/__kit' || url === '/__kit/') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', '');
+      return send(res, 200, 'text/html', KIT_PAGE);
+    }
+    if (req.method !== 'POST') return send(res, 405, 'text/plain', 'POST only');
+    try {
+      if (url === '/__kit/pushes-off') {
+        writeFileSync(hook(), `#!/bin/sh\necho "${KIT_PUSHES_REFUSED}" >&2\nexit 1\n`, {
+          mode: 0o755,
+        });
+        return done(res, 'The temporary remote now refuses pushes. The next save is Not synced.');
+      }
+      if (url === '/__kit/pushes-on') {
+        rmSync(hook(), { force: true });
+        return done(res, 'The temporary remote accepts pushes again. Use Retry or Sync now.');
+      }
+      if (url === '/__kit/conflict') {
+        const conflictId = await kitConflict(target);
+        return done(
+          res,
+          `Conflict made (${conflictId}). The app shows Conflict after its next pull.`,
+        );
+      }
+      return send(res, 404, 'text/plain', 'no such kit control');
+    } catch (err) {
+      return send(res, 500, 'text/plain', `review kit: ${(err as Error).message}`);
+    }
+  };
+}
+
+/** "Make a conflict": see `kitControls`. Resolves with the conflict's id. */
+async function kitConflict(target: KitTarget): Promise<string> {
+  const api = target.api();
+  if (!api) throw new Error('the API is restarting; try again in a moment');
+  const index = (await api.inject({ method: 'GET', url: '/api/index' })).json() as {
+    nodes: { id: string; level: number; file: string }[];
+  };
+  const node = index.nodes.find((n) => n.level === 0 && n.file === KIT_CONFLICT_FILE);
+  if (!node) throw new Error(`${KIT_CONFLICT_FILE} is not in the index`);
+  const url = `/api/notes/${encodeURIComponent(node.id)}`;
+  const note = (await api.inject({ method: 'GET', url })).json() as { rev: string; text: string };
+  desktopEdit(
+    { clone: target.remote.emacs.dir, bare: target.remote.bare, emptyConfig: target.emptyConfig },
+    [KIT_CONFLICT_FILE],
+  );
+  const saved = await api.inject({
+    method: 'POST',
+    url: `${url}/save`,
+    payload: { text: `${note.text}\n${KIT_DEVICE_LINE}\n`, baseRev: note.rev, device: 'Browser' },
+  });
+  const body = saved.json() as { conflictId?: string; message?: string };
+  if (saved.statusCode !== 409 || !body.conflictId) {
+    throw new Error(`the save was not a conflict (${saved.statusCode} ${body.message ?? ''})`);
+  }
+  return body.conflictId;
+}
+
+/** The kit controls as a plugin: before Vite's own middleware and the /api proxy. */
+function kitPlugin(target: KitTarget): Plugin {
+  return {
+    name: 'orp-review-kit',
+    configureServer(server) {
+      const handle = kitControls(target);
+      server.middlewares.use((req, res, next) => void handle(req, res, next));
     },
   };
 }
@@ -589,7 +715,15 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     web = await createServer({
       configFile: false,
       root: WEB_ROOT,
-      plugins: [...sharedPlugins(), restartingPlugin(() => apiDown)],
+      plugins: [
+        ...sharedPlugins(),
+        restartingPlugin(() => apiDown),
+        kitPlugin({
+          api: () => (apiDown ? null : api),
+          remote,
+          emptyConfig: join(remote.root, 'empty.gitconfig'),
+        }),
+      ],
       logLevel,
       server: {
         ...listen,

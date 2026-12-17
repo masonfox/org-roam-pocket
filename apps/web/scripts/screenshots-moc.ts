@@ -31,6 +31,7 @@ import { APP_AUTHOR, BRANCH, makeRemote } from '../../api/test/bare-remote.ts';
 import { apiProxy } from './api-proxy.ts';
 import { publishDir } from './publish-dir.ts';
 import { auditTouchTargets } from './touch-audit.ts';
+import { isApiWrite } from './api-writes.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch12');
@@ -383,7 +384,7 @@ async function capture(
       );
       const page = await ctx.newPage();
       page.on('request', (req) => {
-        if (req.url().includes('/api/') && req.method() !== 'GET') {
+        if (isApiWrite(req)) {
           writes.push(`${shot.state.slug}: ${req.method()} ${new URL(req.url()).pathname}`);
         }
       });

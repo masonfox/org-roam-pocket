@@ -71,6 +71,9 @@ function banner(s: FixtureServer): string[] {
     '  (one tracked fixture file only: appends a comment line, commits "#desktop: UPDATE <file>"',
     '  and pushes to the temp bare remote, ignoring your git config)',
     '',
+    `Conflict and Not synced on demand (batch 10; this kit's temp remote only): ${s.webUrl}/__kit`,
+    '  Make a conflict, Refuse pushes (the next save is Not synced), Accept pushes',
+    '',
     'Ctrl+C to stop (the temporary root is deleted).',
     `A hard kill (closing the window, kill -9) can leave ${join(tmpdir(), `${ROOT_PREFIX}*`)} behind; delete it by hand.`,
   );
