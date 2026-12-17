@@ -179,6 +179,7 @@ import {
   type JournalEntry,
   type JournalResult,
   type LinkResult,
+  type ResolveOptions,
 } from './git/repo';
 import { readNotesAt, ServedIndex } from './notes';
 import { registerSearch } from './search/route';
@@ -1327,9 +1328,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     theirsRev: string,
     device: string | undefined,
     recordId: string | null,
+    how: ResolveOptions = {},
   ) => {
     try {
-      const res = await repo.resolve(path, text, theirsRev, { device });
+      const res = await repo.resolve(path, text, theirsRev, { device }, how);
       const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
       switch (res.status) {
         case 'resolved':
@@ -1452,15 +1454,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const record = await verifiedRecord(c.id, c.path, req.body.theirsRev);
       if (record === 'missing') return reply.code(404).send({ error: 'not found' });
       if (record === 'mismatch' || c.theirs !== null) return reply.code(400).send(MISMATCH);
-      return answerResolve(
-        req,
-        reply,
-        c.path,
-        req.body.text,
-        req.body.theirsRev,
-        req.body.device,
-        c.id,
-      );
+      // Bound to the stored deletion revision, never the caller's (round 2,
+      // ME); the queued write checks the path is still absent on each attempt.
+      return answerResolve(req, reply, c.path, req.body.text, c.theirsRev, req.body.device, c.id, {
+        restore: true,
+      });
     },
   );
 

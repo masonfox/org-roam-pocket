@@ -221,6 +221,12 @@ export interface ConflictInput {
   device?: string | undefined;
 }
 
+/** How a resolution is written (round 2). */
+export interface ResolveOptions {
+  /** Restore mine: written only where nothing is at the commit's parent (ME). */
+  restore?: boolean;
+}
+
 /** A captured conflict as the conflict view reads it (batch 10). */
 export interface StoredConflict {
   id: string;
@@ -1179,6 +1185,7 @@ export class NotesRepo {
     text: string,
     theirsRev: string,
     opts: CommitTrailers = {},
+    how: ResolveOptions = {},
   ): Promise<ResolveResult> {
     if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
     assertNotePath(path);
@@ -1199,13 +1206,18 @@ export class NotesRepo {
         }
         // Restoring a note the other side deleted (round 1, JC): written only
         // where nothing is now (no file in another case, no symlink or file
-        // on the way, not ignored); anything else is Conflict again.
+        // on the way, not ignored); anything else is Conflict again. A
+        // restore checks this on every attempt against the commit's parent,
+        // whatever revision the caller named (round 2, ME): a note there now
+        // is Conflict, never overwritten.
         const occupied =
-          current === null &&
-          ((await this.existingAtHead(path)) !== null ||
-            (await this.blockedAt('HEAD', path)) ||
-            (await this.ignored(path)));
-        if (current !== theirs || occupied || pulled.some((c) => c.path === path)) {
+          (how.restore === true && current !== null) ||
+          (current === null &&
+            ((await this.existingAtHead(path)) !== null ||
+              (await this.blockedAt('HEAD', path)) ||
+              (await this.ignored(path))));
+        const changed = how.restore !== true && current !== theirs;
+        if (changed || occupied || pulled.some((c) => c.path === path)) {
           const head = await this.head();
           const last = await this.lastCommitTouching(head, path);
           const conflictId = await this.conflicts.capture({

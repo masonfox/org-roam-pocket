@@ -774,6 +774,24 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     expect(list.map((c: { id: string }) => c.id)).toEqual([res.json().conflictId]);
   });
 
+  it('round 2, ME: Restore mine naming a newer revision that recreated the note is Conflict; the recreated bytes stay, locally and on the remote', async () => {
+    const { app, id, mine } = await deletedConflict();
+    const recreated = '#+title: Recreated in Emacs\n\nOther bytes.\n';
+    const back = await r.emacs.commit(IDEA, recreated);
+    const pulled = await app.inject({ method: 'POST', url: '/api/sync', payload: { push: false } });
+    expect(pulled.statusCode).toBeLessThan(500);
+    expect(appText(IDEA)).toBe(recreated);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${id}/restore`,
+      payload: { text: mine, theirsRev: back },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(await remoteHead(r)).toBe(back);
+    expect(await blobAt(back, IDEA)).toBe(recreated.trimEnd());
+    expect(appText(IDEA)).toBe(recreated);
+  });
+
   it('Accept deletion: the record is discarded, nothing written', async () => {
     const { app, id, deleted } = await deletedConflict();
     const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${id}` })).json();
