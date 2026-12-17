@@ -43,17 +43,21 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The whole string is checked in Node, so a version with a line break can never
+      # add or override a step output.
       - name: Read the version
         id: version
         run: |
-          version="$(node -p "require('./package.json').version")"
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::package.json version '$version' is not MAJOR.MINOR.PATCH"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
-          echo "version $version"
+          node -e '
+            const v = require("./package.json").version;
+            if (typeof v !== "string" || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(v)) {
+              console.log("::error::package.json version " + JSON.stringify(v) + " is not MAJOR.MINOR.PATCH");
+              process.exit(1);
+            }
+            const minor = v.slice(0, v.lastIndexOf("."));
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, "version=" + v + "\nminor=" + minor + "\n");
+            console.log("version " + v);
+          '
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Same Dockerfile and build context as docker-build; reads its layer cache
       # (no cache-to here, so the two workflows never write one scope at once).
@@ -99,33 +103,69 @@ jobs:
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:latest"
           echo "latest -> $GITHUB_SHA"
-      # A version is released once: by the first push to main that carries it. The
-      # tag check runs against the remote, so a re-run of a released commit (or a
-      # merge that did not bump the version) releases nothing.
-      - name: Release the version if it is new
+      # A version belongs to one commit: the first push to main that carries it claims
+      # the v<version> tag. Creating a ref through the API is atomic, so two runs can
+      # never both own a version. Any other failure stops the run before an image is
+      # pushed under the version.
+      - name: Claim the version tag if it is new
+        id: claim
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-          MINOR: ${{ steps.version.outputs.minor }}
         run: |
-          if [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
-            echo "v$VERSION is already released: nothing to release"
-            exit 0
+          if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA" >/dev/null; then
+            echo "claimed v$VERSION for $GITHUB_SHA"
+          else
+            echo "v$VERSION was not created by this run; reading its owner"
           fi
+          owner="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha')"
+          if [ -z "$owner" ]; then
+            echo "::error::could not read the owner of v$VERSION"
+            exit 1
+          fi
+          echo "owner=$owner" >> "$GITHUB_OUTPUT"
+          echo "v$VERSION -> $owner"
+      # Only the owner publishes the version image and the release. A re-run of the
+      # owner resumes a publication that stopped part way; any other commit carrying
+      # the same version publishes nothing here.
+      - name: Publish the release
+        if: steps.claim.outputs.owner == github.sha
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$VERSION"
           docker push "$IMAGE:$VERSION"
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "v$VERSION" --generate-notes
-          echo "released v$VERSION ($IMAGE:$VERSION)"
-          # <major>.<minor> moves like latest: only while this commit is the head of main.
-          head="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ "$head" = "$GITHUB_SHA" ]; then
-            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$MINOR"
-            docker push "$IMAGE:$MINOR"
-            echo "$MINOR -> $VERSION"
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release v$VERSION already exists"
           else
-            echo "main is now at $head: $MINOR not moved (the newer run publishes it)"
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "v$VERSION" --generate-notes
           fi
+          echo "released v$VERSION ($IMAGE:$VERSION)"
+      # <major>.<minor> moves like latest: only the run for the head of main sets it,
+      # always to the released version image (never to an unreleased merge). So a
+      # missing or stale alias is repaired by the next head run or a re-run.
+      - name: Point major.minor at the released version while this commit is the head of main
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MINOR: ${{ steps.version.outputs.minor }}
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -z "$head" ]; then
+            echo "::error::could not read the head of main; $MINOR not moved"
+            exit 1
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main is now at $head: $MINOR not moved (the newer run sets it)"
+            exit 0
+          fi
+          if ! docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::warning::$IMAGE:$VERSION is not published yet; $MINOR not moved (a re-run of this commit sets it)"
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:$MINOR" "$IMAGE:$VERSION"
+          echo "$MINOR -> $VERSION"
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
