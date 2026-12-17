@@ -387,10 +387,27 @@ export function findTopic(text: string, target: TopicTarget): TopicSite | null {
   return site && site.line === target.line ? site : null;
 }
 
+/** The lines of the headings `heads[i]` sits under, outermost first. */
+function ancestry(heads: readonly TopicSite[], i: number): string[] {
+  const out: string[] = [];
+  let level = (heads[i] as TopicSite).level;
+  for (let j = i - 1; j >= 0 && level > 1; j--) {
+    const h = heads[j] as TopicSite;
+    if (h.level < level) {
+      out.unshift(h.line);
+      level = h.level;
+    }
+  }
+  return out;
+}
+
 /**
  * Where `target` (read in `base`) is in `current`: the heading with the same
  * line that is the same occurrence of that line (the second `* Garden` stays
- * the second), or null when `current` has fewer.
+ * the second), or null when it cannot be told for certain (review round 1,
+ * PF): `current` has another number of headings with that line (one was
+ * added or deleted: which is which is a guess), or the occurrence sits under
+ * other headings than it did.
  */
 export function relocateTopic(
   base: string,
@@ -400,9 +417,16 @@ export function relocateTopic(
   const before = journalHeadings(base);
   const site = before[target.ordinal];
   if (!site || site.line !== target.line) return null;
-  const nth = before.slice(0, target.ordinal).filter((h) => h.line === target.line).length;
-  const found = journalHeadings(current).filter((h) => h.line === target.line)[nth];
-  return found ? { ordinal: found.ordinal, line: found.line } : null;
+  const now = journalHeadings(current);
+  const same = (h: TopicSite) => h.line === target.line;
+  if (before.filter(same).length !== now.filter(same).length) return null;
+  const nth = before.slice(0, target.ordinal).filter(same).length;
+  const found = now.filter(same)[nth];
+  if (!found) return null;
+  const was = ancestry(before, site.ordinal).join('\n');
+  return ancestry(now, found.ordinal).join('\n') === was
+    ? { ordinal: found.ordinal, line: found.line }
+    : null;
 }
 
 /**

@@ -209,6 +209,23 @@ describe('spec: Add under an existing topic (a subtopic: Mason, 2026-12-16)', ()
     });
     expect(relocateTopic(base, '* G\na\n', { ordinal: 1, line: '* G' })).toBeNull();
   });
+
+  it('never a guess between identical headings (review round 1, PF)', () => {
+    const base = '* Garden\n** Tasks\n* Kitchen\n** Tasks\n';
+    // The first Tasks's subtree deleted: the other one is not it.
+    expect(
+      relocateTopic(base, '* Kitchen\n** Tasks\n', { ordinal: 1, line: '** Tasks' }),
+    ).toBeNull();
+    // Moved under another heading: not the same place either.
+    expect(
+      relocateTopic('* Garden\n** Tasks\n', '* Shed\n** Tasks\n', { ordinal: 1, line: '** Tasks' }),
+    ).toBeNull();
+    // Unchanged around it: found.
+    expect(relocateTopic(base, `* New\n${base}`, { ordinal: 3, line: '** Tasks' })).toEqual({
+      ordinal: 4,
+      line: '** Tasks',
+    });
+  });
 });
 
 describe("a plus on every heading (Mason's decision, 2026-12-16): level+1 at the end of that subtree", () => {
