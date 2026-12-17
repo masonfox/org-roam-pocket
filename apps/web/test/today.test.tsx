@@ -1133,6 +1133,40 @@ describe('offline, and the New tab shortcut', () => {
     expect(t.sent[2]?.queueId).not.toBe(t.sent[0]?.queueId);
   });
 
+  it('a lost answer, then a character typed and undone: Add again sends the same id (review round 2, QG)', async () => {
+    now = new Date(2027, 0, 12, 8, 0);
+    const path = 'journal/2027-01-12.org';
+    let lose = true;
+    const t = tracked({
+      ...fx.api,
+      async addToJournal(body) {
+        const res = await (fx.api.addToJournal as NonNullable<NotesApi['addToJournal']>)(body);
+        if (!lose) return res;
+        lose = false;
+        return { kind: 'uncertain', message: 'The answer was lost. Try again.' };
+      },
+    });
+    await openApp('#/', t.api);
+    await screen.findByText(EMPTY_TODAY, {}, WAIT);
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    await user.click(field);
+    await user.keyboard('Bulb order');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    expect((await screen.findByRole('alert', {}, WAIT)).textContent).toBe(
+      'The answer was lost. Try again.',
+    );
+    await user.click(field);
+    await user.keyboard('s{Backspace}');
+    expect((field as HTMLTextAreaElement).value).toBe('Bulb order');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''), WAIT);
+    await t.written();
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[1]?.queueId).toBe(t.sent[0]?.queueId);
+    expect(blob(path)?.split('* Bulb order').length).toBe(2);
+  });
+
   it('too long for the journal route: never queued, the text stays with the reason (review round 1, PI)', async () => {
     idb = await installFakeIdb();
     const app = await openApp('#/');

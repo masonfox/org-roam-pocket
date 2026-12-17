@@ -964,17 +964,21 @@ export function TodayScreen(props: TodayScreenProps) {
               // The day is captured when it first holds text, kept until sent or emptied.
               const text = e.target.value;
               const at = captureTarget();
-              setTopic((t) =>
-                t.sending !== null
-                  ? t
-                  : {
-                      text,
-                      day: text === '' ? null : (t.day ?? at),
-                      // A new draft instance each time the composer starts holding text.
-                      gen: t.text === '' ? newDraftGen() : t.gen,
-                      sending: null,
-                    },
-              );
+              setTopic((t) => {
+                if (t.sending !== null) return t;
+                // A new draft instance each time the composer starts holding text.
+                const gen = t.text === '' ? newDraftGen() : t.gen;
+                return {
+                  text,
+                  day: text === '' ? null : (t.day ?? at),
+                  gen,
+                  sending: null,
+                  // The last attempt stays with its draft instance (round 2, QG):
+                  // edited and undone, the same day and text send the same id;
+                  // attemptFor compares the final key.
+                  ...(gen === t.gen && t.attempt ? { attempt: t.attempt } : {}),
+                };
+              });
             }}
             onFocus={onTopicFocus}
             onBlur={onTopicBlur}
