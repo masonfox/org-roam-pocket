@@ -117,7 +117,7 @@ export function QueueScreen({
                   >
                     {journalTitle(e.date)}
                   </button>
-                  <span className="type-ui text-[13px] text-status-queued">
+                  <span className="type-ui fs-13 text-status-queued">
                     {sending ? 'Sending…' : queuedMarker(e)}
                   </span>
                 </div>
@@ -125,7 +125,7 @@ export function QueueScreen({
                 {body.trim() !== '' && (
                   <p className="type-body m-0 whitespace-pre-wrap text-ink">{body}</p>
                 )}
-                <p className="type-ui m-0 text-[13px] text-muted">
+                <p className="type-ui m-0 fs-13 text-muted">
                   Captured {capturedLabel(e.capturedAt)}
                 </p>
                 {e.failure && (
