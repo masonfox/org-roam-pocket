@@ -5,15 +5,15 @@
  *
  * A link is a write, so hand-written (design D14 rule 4): one at a time with
  * creates (the shell's status claim); after it succeeds the index query is
- * invalidated and the note on screen is read again with a GET of its own,
- * handed to the screen (which sets the Query cache and its verified copy).
+ * invalidated and the screen reads its note again (its own reload, whose
+ * generation drops an older answer arriving after a newer one).
  * The draft guard: a link is sent only while the note on screen is the
  * server's copy (no save of it or of the other note in flight, no unsaved
  * text), else "This note is still saving…" and nothing is sent.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { IndexNode, IndexSnapshot, LinkResult, NoteResponse, NotesApi } from '../api/client';
+import type { IndexNode, IndexSnapshot, LinkResult, NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
 import { Toast } from '../components/Toast';
@@ -51,8 +51,12 @@ export interface MocLinkingInput {
   online: boolean;
   claimStatus?: ClaimStatus | undefined;
   onOpen: (id: string) => void;
-  /** The note on screen as the server serves it after a link or undo. */
-  onRefreshed: (fresh: NoteResponse) => void;
+  /**
+   * Reads the note on screen again after a link or undo: the screen's own
+   * reload, one generation shared with its editor exits, so only the latest
+   * reload applies.
+   */
+  reload: () => void;
 }
 
 interface ToastState {
@@ -120,17 +124,11 @@ export function useMocLinking(input: MocLinkingInput): {
       if (res.kind === 'done') {
         // The index changed (both notes' links): refetch it, a request of its own.
         void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
-        const id = latest.current.screenId;
-        void api.getNote(id).then(
-          (fresh) => {
-            if (alive.current && latest.current.screenId === id) latest.current.onRefreshed(fresh);
-          },
-          () => undefined,
-        );
+        if (alive.current) latest.current.reload();
       }
       return res;
     },
-    [api, claimStatus, queryClient],
+    [claimStatus, queryClient],
   );
 
   const say = (res: LinkResult, done: ToastState) => {

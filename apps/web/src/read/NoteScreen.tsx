@@ -234,30 +234,23 @@ export function NoteScreen({
   // (a failed reload leaves it, as a failed refetch never replaces the note).
   const note = arrived ? (fetched ?? null) : null;
 
-  // Back to Read with the editor's text; once the save on the way out settles,
-  // reload the note quietly so Read and a later Edit start from the server's rev.
-  // Counts exits from the editor; a reload applies only for the latest one.
-  const exits = useRef(0);
-  const exitEditor = useCallback(
-    (text: string, saved: Promise<void>) => {
-      // The editor's save can settle after this screen closed (and the note
-      // was opened again): nothing of this screen may reach that one.
-      if (!alive.current) return;
-      const exit = ++exits.current;
-      focusToggle.current = true;
-      setRestored(null);
-      setMode('read');
-      setServerNote(null);
-      queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
-      // Once the save settles, a GET of its own (never joined with an earlier
-      // request, which could predate the save) replaces the cached note and the
-      // verified one together, while this screen is open and no later exit
-      // has started its own reload.
-      void saved
+  /**
+   * One generation for every quiet reload of this note (an editor exit, a
+   * link, an Undo): a reload applies only if it is the latest one started,
+   * so an older answer arriving last never replaces a newer one (round 1, KF).
+   * Each is a GET of its own, sent once `after` settles (never joined with an
+   * earlier request, which could predate the write), and replaces the cached
+   * note and the verified one together while this screen is open.
+   */
+  const reloads = useRef(0);
+  const reload = useCallback(
+    (after: Promise<unknown> = Promise.resolve()) => {
+      const gen = ++reloads.current;
+      void after
         .then(() => api.getNote(id))
         .then(
           (fresh) => {
-            if (!alive.current || exit !== exits.current) return;
+            if (!alive.current || gen !== reloads.current) return;
             setServerNote(fresh);
             queryClient.setQueryData(queryKeys.note(id), fresh);
           },
@@ -265,6 +258,23 @@ export function NoteScreen({
         );
     },
     [api, id, queryClient],
+  );
+
+  // Back to Read with the editor's text; once the save on the way out settles,
+  // reload the note quietly so Read and a later Edit start from the server's rev.
+  const exitEditor = useCallback(
+    (text: string, saved: Promise<void>) => {
+      // The editor's save can settle after this screen closed (and the note
+      // was opened again): nothing of this screen may reach that one.
+      if (!alive.current) return;
+      focusToggle.current = true;
+      setRestored(null);
+      setMode('read');
+      setServerNote(null);
+      queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
+      reload(saved);
+    },
+    [id, queryClient, reload],
   );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
 
@@ -290,11 +300,7 @@ export function NoteScreen({
     online,
     claimStatus,
     onOpen,
-    onRefreshed: (fresh) => {
-      if (!alive.current) return;
-      setServerNote(fresh);
-      queryClient.setQueryData(queryKeys.note(id), fresh);
-    },
+    reload,
   });
 
   // Every entry into Edit (not only the first load) offers the stored draft:

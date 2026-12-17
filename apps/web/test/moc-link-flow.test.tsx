@@ -200,6 +200,63 @@ describe('Link to MOC on a note (moc-linking)', () => {
     expect(posts()).toEqual(['/api/link', '/api/link/undo']);
   });
 
+  it('an older reload arriving after the Undo reload never replaces the undone note (round 1, KF)', async () => {
+    const base = tracked();
+    // The GET after the link is held until the Undo's GET has landed.
+    let hold = false;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gets: Promise<unknown>[] = [];
+    const api: NotesApi = {
+      ...base.api,
+      getNote: (noteId) => {
+        const p = fx.api.getNote(noteId);
+        if (hold && noteId === BASIL) {
+          hold = false;
+          const late = p.then(async (fresh) => {
+            await held;
+            return fresh;
+          });
+          return late;
+        }
+        gets.push(p);
+        return p;
+      },
+    };
+    await openNote(BASIL, api);
+    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    const { dialog } = await pickerOptions();
+    hold = true;
+    await userEvent.click(within(dialog).getByRole('option', { name: /Herb Garden/u }));
+    await base.written();
+    const toast = await screen.findByText('Linked to Herb Garden (MOC)');
+    expect(hold).toBe(false);
+    gets.length = 0;
+    await userEvent.click(
+      within(toast.closest('[role="status"]') as HTMLElement).getByRole('button', {
+        name: 'Undo',
+      }),
+    );
+    await base.written();
+    expect(await screen.findByText(LINK_UNDONE)).toBeTruthy();
+    // The Undo's own GET lands first, then the older one after the link.
+    await waitFor(() => expect(gets.length).toBeGreaterThan(0));
+    await act(async () => {
+      await Promise.all(gets);
+    });
+    await act(async () => {
+      release();
+      await held;
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await flushQueued();
+    // The undone note stays: no parent, so no "Choose a different MOC".
+    expect(screen.queryByRole('button', { name: 'Choose a different MOC' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Link to MOC' })).toBeTruthy();
+  });
+
   it('the toast and its Undo go after 4 seconds', async () => {
     const t = tracked();
     await openNote(BASIL, t.api);
