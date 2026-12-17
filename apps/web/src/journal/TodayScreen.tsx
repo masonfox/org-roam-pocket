@@ -263,11 +263,12 @@ export function TodayScreen(props: TodayScreenProps) {
   const [editing, setEditing] = useState<Editing | null>(null);
   // On the live Today the shown day is pinned while a composer or a section
   // field holds text: midnight never clears what is being written (round 1).
+  // Only the shown day's subtopic counts: another day's keeps its own day (HD).
+  const [shownDay, setShownDay] = useState(date ?? deviceDay);
   const held =
     topicText.trim() !== '' ||
-    Object.values(drafts.unders).some((u) => u.text.trim() !== '') ||
+    (drafts.unders[shownDay]?.text.trim() ?? '') !== '' ||
     editing !== null;
-  const [shownDay, setShownDay] = useState(date ?? deviceDay);
   const day = date ?? (held ? shownDay : deviceDay);
   const under = drafts.unders[day] ?? null;
   const underText = under?.text ?? '';

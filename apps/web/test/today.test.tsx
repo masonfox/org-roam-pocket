@@ -838,6 +838,34 @@ describe('days, midnight and stepping (review round 1)', () => {
     await waitFor(() => expect(dayTitle()).toBe('December, 15 2026 (Tue)'));
   });
 
+  it("another day's subtopic draft never pins the live Today across midnight (round 3, HD)", async () => {
+    now = new Date(2026, 11, 14, 23, 59);
+    await openApp('#/today/2026-11-21');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add under Shed' }, WAIT));
+    await user.keyboard('Old thought');
+    act(() => {
+      window.location.hash = '#/';
+    });
+    await waitFor(() => expect(dayTitle()).toBe('December, 14 2026 (Mon)'), WAIT);
+    // Every field shown on the live Today is empty: midnight moves it on.
+    now = new Date(2026, 11, 15, 0, 1);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(dayTitle()).toBe('December, 15 2026 (Tue)'), WAIT);
+    // The other day's subtopic is still kept on its day.
+    act(() => {
+      window.location.hash = '#/today/2026-11-21';
+    });
+    const kept = (await screen.findByRole(
+      'textbox',
+      { name: subtopicLabel('Shed') },
+      WAIT,
+    )) as HTMLTextAreaElement;
+    expect(kept.value).toBe('Old thought');
+  });
+
   it('a second entry typed across midnight without refocusing goes to the day captured when typed', async () => {
     now = new Date(2026, 11, 26, 23, 57);
     const t = tracked();
