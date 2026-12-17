@@ -3,14 +3,16 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { indexCorpus } from '../src/indexer';
+import { indexCorpus, indexFile } from '../src/indexer';
 import {
   addMocEntry,
   isMocText,
   linkNoteText,
   linkTexts,
+  mocEntryLine,
   mocLinksTo,
   parentIdOf,
+  parentLine,
   setMocLevelTag,
   setParentLine,
   targetHeading,
@@ -242,6 +244,57 @@ describe('spec: Top and nest tag', () => {
     // Already right: unchanged byte for byte.
     const right = note('#+title: M', '#+filetags: :moc:nest:');
     expect(setMocLevelTag(right, false)).toBe(right);
+  });
+
+  it('a #+filetags line below the first heading is read and edited too, CRLF kept (round 2, LA)', () => {
+    const before = [
+      ':PROPERTIES:',
+      `:ID:       ${NOTE_ID}`,
+      ':END:',
+      '#+title: Herb Map (MOC)',
+      '#+filetags: :moc:',
+      '',
+      '* Notes',
+      '#+filetags: :top:kitchen:',
+      '- Basil',
+      '',
+    ].join('\r\n');
+    const after = linkTexts(
+      { noteText: before, mocText: '* Notes\r\n' },
+      { note: { id: NOTE_ID, title: 'Herb Map (MOC)' }, moc: OTHER, parentIsRoot: false },
+    ).noteText;
+    // No top anywhere; kitchen kept; nest once, at the end of the last line.
+    expect(after).not.toMatch(/:top:/u);
+    expect(indexFile(after, 'm.org').fileTags).toEqual(['moc', 'kitchen', 'nest']);
+    expect(after.split('\r\n')[8]).toBe('#+filetags: :kitchen:nest:');
+    // Every other byte kept, CRLF included.
+    expect(
+      after.replace(`${parentLine(OTHER)}\r\n`, '').replace(':kitchen:nest:', ':top:kitchen:'),
+    ).toBe(before);
+  });
+
+  it('root entry: a MOC whose moc tag sits below the first heading goes under Maps of Content (round 2, LA)', () => {
+    const mocBelow = [
+      ':PROPERTIES:',
+      `:ID:       ${NOTE_ID}`,
+      ':END:',
+      '#+title: Herb Map (MOC)',
+      '#+filetags: :herbs:',
+      '',
+      '* Notes',
+      '#+filetags: :moc:top:',
+      '',
+    ].join('\n');
+    expect(isMocText(mocBelow)).toBe(true);
+    const root = ['* Maps of Content', '', '* Other Higher-Order Notes', ''].join('\n');
+    const { mocText } = linkTexts(
+      { noteText: mocBelow, mocText: root },
+      { note: { id: NOTE_ID, title: 'Herb Map (MOC)' }, moc: ROOT, parentIsRoot: true },
+    );
+    expect(lines(mocText).slice(0, 2)).toEqual([
+      '* Maps of Content',
+      mocEntryLine({ id: NOTE_ID, title: 'Herb Map (MOC)' }),
+    ]);
   });
 
   it('isMocText reads #+filetags', () => {

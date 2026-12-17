@@ -44,9 +44,13 @@ export function targetHeading(parentIsRoot: boolean, noteIsMoc: boolean): string
   return noteIsMoc ? ROOT_MOC_HEADING : ROOT_OTHER_HEADING;
 }
 
-/** True when the file's `#+filetags` hold `moc`. */
+/**
+ * True when the file's `#+filetags` hold `moc`, read as the indexer reads them
+ * (every `#+filetags` line, below headings too; round 2, LA), so it agrees with
+ * the server's MOC list.
+ */
 export function isMocText(text: string): boolean {
-  return parseOrgDocument(text).fileTags.includes(MOC_TAG);
+  return indexFile(text, 'note.org').fileTags.includes(MOC_TAG);
 }
 
 /** The ID the file's `#+parent` line links to (its first id link), or null. */
@@ -133,19 +137,20 @@ export function setParentLine(text: string, moc: LinkTarget): string {
  * other tags kept in order and the new tag last. As org-roam's
  * `org-roam-set-keyword` does, a rewritten `#+filetags` line's value is one
  * space and `:a:b:` (its `#+filetags:` as written). Every `#+filetags` line is
- * read, as the indexer reads them (round 1, KE): a level tag is removed from
+ * read, as the indexer reads them (round 1, KE; below the first heading too,
+ * round 2, LA): a level tag is removed from
  * each line that has one, and the new tag goes once at the end of the last
  * line; a line with no level tag that is not the last is kept byte for byte.
  * A note without the `moc` tag is returned unchanged.
  */
 export function setMocLevelTag(text: string, parentIsRoot: boolean): string {
   if (!isMocText(text)) return text;
-  const tagLines = headerKeywords(text).filter((k) => k.key === 'FILETAGS');
+  const tagLines = indexFile(text, 'note.org').fileTagLines;
   const lines = sourceLines(text);
   let out = text;
   // From the last line up, so earlier lines keep their offsets.
   for (let n = tagLines.length - 1; n >= 0; n--) {
-    const line = (tagLines[n] as { line: number }).line;
+    const line = tagLines[n] as number;
     const src = (lines[line] as { text: string }).text;
     const m = /^([ \t]*#\+[^:\s]+:)(.*)$/u.exec(src);
     if (!m) continue;
