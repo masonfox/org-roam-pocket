@@ -12,8 +12,11 @@ on:
 permissions:
   contents: read
 
+# Pull requests: one run per branch, a newer push cancels the older run. Pushes
+# to main: one group per commit, so no push is ever dropped from a queue (a shared
+# group keeps only the newest pending run) and every commit reaches `publish`.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Actions are pinned to full commit SHAs; the comment names the release.
@@ -198,3 +201,149 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run screenshots
+
+  # Task 14.2 (deployment spec "Image build and publication"): on every push to main,
+  # once every other job in this run has passed, build the production image,
+  # smoke-test it, and publish it to GHCR tagged with the commit SHA and `latest`.
+  # Pull requests skip this job; they only build the image in `docker-build`.
+  #
+  # Versioned releases (pre-1.0.0 semver): each pull request bumps the root
+  # package.json version (minor for features or changed behaviour, patch for fixes,
+  # docs and CI). The push that changes the version (compared with the previous
+  # commit on main) releases it: the image is also tagged `<version>`, and the
+  # `v<version>` git tag and a GitHub release with notes from the merged pull
+  # requests are created. Any other push publishes the SHA and `latest` only, so
+  # overlapping runs never compete for a version.
+  publish:
+    name: publish
+    # Only after every other job in this run has passed, only for a push to main,
+    # and never from a fork (forks cannot push to this package).
+    needs: [lint, typecheck, unit, conformance, contrast, hygiene, docker-build, e2e, web-shell]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'masonfox/org-roam-pocket'
+    # Keyed per commit, so a re-run of the same commit waits; runs for different
+    # commits may overlap, and the `latest` guard keeps an older run from moving it back.
+    concurrency:
+      group: publish-${{ github.sha }}
+      cancel-in-progress: false
+    env:
+      IMAGE: ghcr.io/masonfox/org-roam-pocket
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      # write: the release step creates the version tag and the GitHub release.
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The previous commit on main, to tell whether this push changed the version.
+          fetch-depth: 2
+      # The whole string is checked in Node, so a version with a line break can never
+      # add or override a step output.
+      - name: Read the version
+        id: version
+        run: |
+          node -e '
+            const v = require("./package.json").version;
+            if (typeof v !== "string" || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(v)) {
+              console.log("::error::package.json version " + JSON.stringify(v) + " is not MAJOR.MINOR.PATCH");
+              process.exit(1);
+            }
+            // Squash merges: HEAD^ is the previous commit on main.
+            let prev = null;
+            try {
+              const out = require("child_process").execFileSync("git", ["show", "HEAD^:package.json"], { encoding: "utf8" });
+              prev = JSON.parse(out).version;
+            } catch {
+              prev = null;
+            }
+            const bumped = prev !== v;
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, "version=" + v + "\nbumped=" + bumped + "\n");
+            console.log("version " + v + (bumped ? " (changed from " + prev + ": released by this run)" : " (unchanged: no release)"));
+          '
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Same Dockerfile and build context as docker-build; reads its layer cache
+      # (no cache-to here, so the two workflows never write one scope at once).
+      - name: Build the production image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
+          cache-from: type=gha,scope=docker-build
+      # The image to be published passes the same smoke test as docker-build, including
+      # the scan for notes, .db files, keys and env files (spec "Image scan").
+      - name: Smoke-test the image
+        run: bash scripts/docker-smoke.sh "$IMAGE:$GITHUB_SHA"
+      - name: Log in to GHCR with the workflow token
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push the SHA tag
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker image inspect "$IMAGE:$GITHUB_SHA" --format 'published {{index .RepoDigests 0}}'
+      # `latest` moves only if this commit is still the head of main, checked just
+      # before the push: an older run (slow, or re-run) finishing after a newer
+      # commit landed leaves `latest` where the newer run puts it.
+      - name: Push latest if this commit is still the head of main
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ -z "$head" ]; then
+            echo "::error::could not read the head of main; latest not moved"
+            exit 1
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main is now at $head, not $GITHUB_SHA: latest not moved (the newer run publishes it)"
+            exit 0
+          fi
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          echo "latest -> $GITHUB_SHA"
+      # Only the push that changed the version claims its tag. Creating a ref through
+      # the API is atomic; if the tag exists already it must be this commit's (a
+      # re-run resuming), otherwise the run fails rather than publish over it.
+      - name: Claim the version tag
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA" >/dev/null; then
+            echo "claimed v$VERSION for $GITHUB_SHA"
+          fi
+          owner="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha')"
+          if [ "$owner" != "$GITHUB_SHA" ]; then
+            echo "::error::v$VERSION belongs to $owner, not $GITHUB_SHA: bump the version again"
+            exit 1
+          fi
+      # The version image is pushed once: a re-run never replaces bytes someone
+      # pinned. The release is created if it is missing.
+      - name: Publish the release
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE:$VERSION is already published: not pushed again"
+          else
+            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$VERSION"
+            docker push "$IMAGE:$VERSION"
+          fi
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release v$VERSION already exists"
+          else
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "v$VERSION" --generate-notes
+          fi
+          echo "released v$VERSION ($IMAGE:$VERSION)"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

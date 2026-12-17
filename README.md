@@ -33,7 +33,7 @@ Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conforma
 
 ## Deployment
 
-One container, published on every push to `main` as `ghcr.io/masonfox/org-roam-pocket`, tagged `latest` and with the commit SHA ([`.github/workflows/publish.yml`](.github/workflows/publish.yml)). Pull requests only build it.
+One container, published on every push to `main` as `ghcr.io/masonfox/org-roam-pocket`, tagged `latest` and with the commit SHA, by the `publish` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). That job runs only after every other check in the same run has passed. Pull requests only build it.
 
 **Versions.** Releases follow semver, pre-1.0.0 for now. Each pull request bumps the root `package.json` version: minor for new features or changed behaviour, patch for fixes, docs and CI. The push to `main` that changes the version also tags the image with the version (for example `0.2.0`) and creates the `v<version>` git tag and a GitHub release with notes from the merged pull requests. To pin a deployment, use a version tag instead of `latest`. The reference compose file is [`deploy/compose.yaml`](deploy/compose.yaml); the settings are in [`.env.example`](.env.example). Both hold placeholders only.
 
