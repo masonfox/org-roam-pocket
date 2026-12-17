@@ -1,0 +1,208 @@
+# Batch 10 decision record: sync status, conflict view, error states (tasks 10.1 to 10.4)
+
+Status: implemented, 2026-12-16. Branch `masonfox/batch10-sync-conflict` from freshly fetched
+`origin/main` **b185119e62902e86abe9d87bbcea69ea7f7096b5** (batch 9, journal and Today, #14).
+Classification: **user-facing** (the status everywhere, the conflict view, Not synced, More, the
+blocked banner) and **server** (resolve, sync details, read-only while blocked, the sync rebuild).
+
+Folded in: Mason's batch 8 decisions (`review-decisions-8.md`: Q92 wording, Q93 sync beside the
+branch, Q94 blocked read-only; Q76 goes to batch 12; Q67 and Q68 stay open).
+
+Sources read: `tasks.md` section 10, `specs/sync-and-conflict`, the status parts of
+`specs/app-shell`, `design.md` D6 (conflict view) and D14 (routes, Query refetch hooks, writes
+invalidate), `batch6-decision.md` (save flow, drafts, C07), `batch8-decision.md` (create machinery,
+rounds 7 to 9, open item 29), `batch9-decision.md` (`commitBeside`), `b8-decisions.md`,
+`c03-flake.md`, the worker rules, and the code: `apps/api/src/{server,git/repo,git/conflicts}.ts`,
+`apps/web/src/{shell,sync,editor,journal,read,api}/*`, the review kit scripts.
+
+## Plan per task
+
+### 10.1 One status (`apps/web/src/sync/model.ts`, `useSync.ts`, `StatusIndicator.tsx`)
+
+- One pure function, `deriveStatus`, from everything pending: the writers' own report (the
+  existing status owner: save flow, create, journal, conflict view), the server's unpushed count
+  and open conflicts (`GET /api/sync`, `GET /api/conflicts`), this device's drafts kept as a
+  conflict or with a save owed, and the queued count (always 0: `QueuedReporter` is the typed hook
+  for batch 11). Priority: Conflict > Saving > Not synced > N queued > Saved.
+- The indicator stays the shell's (header below 1024 px, sidebar above), which every writing
+  screen has; Saved is the dot only; plain saves never toast.
+- `StatusAnnouncer`: a polite `role=status` region and a separate assertive live region; Conflict
+  and Not synced are said assertively, once per entry into that state; the other changes politely.
+
+### 10.2 Conflict view (`ConflictScreen.tsx`, `MergeEditor.tsx`, `conflict-text.ts`, `POST /api/notes/:id/resolve`)
+
+- Routes `#/conflict/<id>` (a server record id, or `note:<noteId>` for a conflict found on this
+  device) as a detail screen; opened from the status, from "Open the conflict" in the editor and
+  in Today's section editor.
+- Changed section (each changed place with two shared lines around it) and Whole file, side by
+  side from 1024 px. Labels from the other commit's subject tag: `#desktop:` → "Emacs · desktop",
+  any other tag → "Emacs · <tag>", none → "Elsewhere", `#pocket:` → "Pocket"; "pushed 9:41".
+- Keep mine and Merge by hand go through a new route, `POST /api/notes/:id/resolve`, built on
+  batch 9's `commitBeside` (temporary index, push by sha, the branch fast-forwarded only after a
+  confirmed push): a normal `#pocket:` commit, fast-forward only, all or nothing. If the file at
+  the latest remote is not the text the user chose against (any newer change), or a pull found a
+  new conflict on it, the server stores a new conflict record (mine = the chosen text) and answers
+  409: the app shows Conflict again, never merges. Text holding a marker line is refused (400)
+  before any git runs.
+- Keep other side commits nothing. **Where Undo's bytes live:** the device draft object itself,
+  removed from storage at once and held in memory by the shell for the 4-second toast (Undo writes
+  that exact object back); for a server conflict the record's `mine` file also keeps the bytes
+  until the toast ends, when the record is discarded (`POST /api/conflicts/:id/discard`).
+- Merge by hand: the editor's own CodeMirror setup on the text with marker lines in the file's line
+  break; Done disabled while any marker line remains (lazy chunk).
+
+### 10.3 Not synced, error toast, periodic pull (`NotSyncedScreen.tsx`, `useSync.ts`, `GET/POST /api/sync`)
+
+- `GET /api/sync`: last pull, last push, heads, unpushed commits with their files, last error
+  (cause and `CAUSE_MESSAGES` text), writes, blocked, conflict count. Never key material or paths.
+- `#/not-synced`: one sentence (blocked, writes disabled, last error, or not reached), the files
+  not pushed, drafts kept only on this device with Open, Retry now.
+- Pull as a Query: `POST /api/sync {push:false}` with `refetchInterval` 60 s (not in the
+  background), `refetchOnWindowFocus: 'always'`, mount; disabled while Saving. It never pushes, so
+  unpushed saves survive a reload as Not synced with no silent retry; Retry, Sync now and the
+  next save push. A pull keeps the last push error while saves wait.
+- Error toast "Couldn't push to the repo." with Retry on a save answered 202 and on a Sync now or
+  Retry that leaves saves unpushed.
+- Read mode follows a pull: the open note refetches once when the branch head moves.
+
+### 10.4 More (`MoreScreen.tsx`)
+
+- Rows: Status, Last pull, Last push, Branch head, Remote head, Not pushed, Queued, Last error;
+  "Writes disabled: <reason>" from the server's `writes.message`; Sync now with its result.
+
+### Folded in: Q92, Q93, Q94
+
+See `review-decisions-8.md`. Q93: `rebaseOntoRemote` replays each unpushed commit with
+`merge-tree --write-tree --merge-base` and `commit-tree` (falling back to the per-file merge in a
+temporary index), then moves the branch: `refs/pocket/replay`, `read-tree -m -u`, `update-ref`
+(old → new), delete the replay ref, then push. No `git rebase` remains. Settle accepts bytes at the
+replay ref. Q94: the index, search and note reads come from HEAD while blocked; writes refused.
+
+## Acceptance criteria
+
+1. The status is exactly one of Saved, Saving, N queued, Conflict, Not synced everywhere; Saved
+   is the dot only; plain saves do not toast. (10.1)
+2. Changes are announced politely; Conflict and Not synced assertively, once. (10.1)
+3. Conflict view: both modes; Keep mine, Keep other side with Undo, Merge by hand with the marker
+   guard (client and server). (10.2)
+4. Side labels: `#desktop:`, an unknown tag, no tag. (10.2)
+5. Every resolution is a `#pocket:` commit through the fast-forward-only write path; an overtaken
+   resolution is Conflict again. (10.2)
+6. Undo of Keep other side returns the exact bytes of mine. (10.2)
+7. Byte preservation for Keep mine, Keep other side, Undo and Merge by hand, as stored, CRLF and
+   mixed. (10.2)
+8. Not synced detail with the cause and Retry; unpushed saves survive reload with no silent
+   retry; error toast with Retry; pull on open, foreground and every 60 s while visible, never
+   while a write is out. Failing remote: rejected, unreachable, read-only. (10.3)
+9. More: sync details, Sync now, "Writes disabled: …" from the server. (10.4)
+10. Q92 wording; Q93 no rebase left by a kill at any step, no save lost; Q94 read-only while
+    blocked, every write route refused, `/healthz` 503.
+11. Review kit: Conflict and Not synced on demand against its temp remote only; allow-list
+    extended narrowly; `review-mode.test.ts` updated.
+
+## Test plan (all named tests exist and pass)
+
+- 10.1: `apps/web/src/sync/model.test.ts`; `StatusIndicator.test.tsx` ("StatusAnnouncer (task
+  10.1: Conflict and Not synced are assertive, once)", "spec: Saved is quiet…");
+  `useSync.test.tsx` ("spec: Plain saves do not toast", pull tests, Not synced after reload).
+- 10.2: `conflict-text.test.ts` ("spec: Emacs commit…", "spec: Unknown tag…", "spec: No tag…",
+  diff and marker tests); `sync-screens.test.tsx` ("spec: Keep mine…", "spec: Keep the other
+  side…", "spec: Merge by hand…", overtaken, failed resolution); `apps/api/test/sync-batch10.test.ts`
+  "conflict resolution routes (task 10.2)"; `apps/web/test/byte-preservation.test.ts` "byte
+  preservation through conflict resolution (batch 10)" (3 variants); `apps/web/test/sync-flow.test.tsx`
+  "conflict view (task 10.2)"; `NoteScreen.edit.test.tsx` (Open the conflict in tab order).
+- 10.3: `sync-batch10.test.ts` "a failing local bare remote (task 10.3)" (rejected, unreachable,
+  read-only) and "sync details and the periodic pull"; `useSync.test.tsx` (pull on open, 60 s,
+  foreground, not in the background, never while a write is out, Sync now and the toast report);
+  `sync-screens.test.tsx` "spec: Error state on a screen…"; `sync-flow.test.tsx` "spec: Emacs edit
+  appears…" and "spec: Error toast with retry…".
+- 10.4: `sync-screens.test.tsx` "More: sync details (task 10.4)" and "spec: Key file too open…".
+- Routes: `src/router.test.tsx` (path table and "batch 10: #/conflict/<id> and #/not-synced open
+  on reload, on a hash change and on Back").
+- Q92: `create-flow.test.tsx` "Q92: a note read while the server restarts" and the round 7 cases.
+- Q93: `sync-batch10.test.ts` "Q93: unpushed saves are rebuilt beside the branch, never with git
+  rebase" (replay, already on top, kill tests ×3, manual-abort case gone).
+- Q94: `sync-batch10.test.ts` "Q94: a blocked server serves its notes read-only from HEAD";
+  `create-api.test.ts` (index at HEAD while blocked); `sync-flow.test.tsx` "blocked (Q94)".
+- Review kit: `review-mode.test.ts` "batch 10: Sync, a kit-made conflict resolved by Keep mine,
+  and Not synced on demand…" and the extended reject list; `api-proxy.test.ts` (default proxy
+  refuses the three new writes).
+- Spec scenarios of sync-and-conflict from earlier batches (Remote moved, Push is rejected,
+  Message format, Multi-file commit, Disjoint changes merge, Overlapping changes, Container
+  restart, Two quick saves) stay covered by `apps/api/test/{git-repo,git-merge,api}.test.ts` under
+  their batch 5 and 6 names.
+- No test waits a fixed time on real git: app-level tests await `fx.settled()`; the hook tests use
+  fake interval timers on a stub API.
+
+## What was built, and deviations
+
+- Server: `apps/api/src/git/repo.ts` (replay, `moveBranch`, `REPLAY_REF`, `resolve`, `sync({push})`,
+  `unpushedCommits`, `remoteHead`, `lastChange`, `ConflictSink.list/get/remove`, last error kept
+  through a pull), `apps/api/src/server.ts` (routes `GET/POST /api/sync`, `GET /api/conflicts`,
+  `GET /api/conflicts/:id`, `POST /api/conflicts/:id/discard`, `GET /api/notes/:id/last-change`,
+  `POST /api/notes/:id/resolve`; index from HEAD while blocked).
+- Web: `sync/{model,useSync,conflict-text,ConflictScreen,MergeEditor,NotSyncedScreen}`, the
+  announcer, `shell/AppFrame` (status from `useSync`, toast, banner, detail routes), router and
+  `nav.ts` routes, More, Q92 wording, "Open the conflict" in the editor and Today.
+- `createApp(api, clock, live)`: live sync only in `main.tsx`, so earlier tests make no new
+  requests.
+- Review kit: proxy allows exactly `POST /api/sync`, `POST /api/notes/<id>/resolve`,
+  `POST /api/conflicts/<id>/discard` (JSON); `/__kit` page with Make a conflict, Refuse pushes,
+  Accept pushes (temp remote only).
+- Screenshots: `docs/screenshots/batch10/` (66, harness captures) via
+  `apps/web/scripts/screenshots-sync.ts`, added to `npm run screenshots`.
+- **Deviation (kill points):** the brief says "after rebuild, after push, before ref update". The
+  branch moves before the push here (a push by sha before the move would leave the remote ahead of
+  a branch that never moved on a kill, which settle handles but is a second recovery path), so the
+  tested points are after the rebuild, after the worktree switch (before the ref update) and after
+  the ref update (before the push).
+- **Deviation (resolution failures):** a resolution that cannot be pushed leaves nothing
+  committed ("Nothing was saved; both versions are kept."), rather than Not synced.
+- **Deviation (N queued in screenshots):** captured from the story page, since nothing produces it
+  until batch 11.
+- Bundle: main chunk 225.71 kB → 250.92 kB (gzip 83.36 kB); `MergeEditor` is a 1.56 kB lazy chunk.
+
+## Known debt (out of scope by the threat model)
+
+- The `/__kit` controls have no CSRF guard; they act on the kit's temporary remote only.
+- A reload during Keep other side's 4-second Undo loses a conflict found only on this device
+  (server conflicts come back from their record).
+
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 123 to 148)
+
+123. Status priority Conflict > Saving > Not synced > N queued > Saved.
+124. A pull never pushes; startup still does.
+125. Keep the other side during the Undo window and reloads.
+126. Resolutions all or nothing (no Not synced).
+127. Overtaken resolutions are Conflict again even for disjoint changes.
+128. `#pocket:` labelled "Pocket".
+129. Pushed time 24-hour, with the date on another day.
+130. Merge by hand adds a line break after a last line without one.
+131. Marker line definition (7 characters, then space, tab or end).
+132. Two lines of context in Changed section.
+133. Only the shell's indicator.
+134. When the error toast shows (202, Sync now/Retry leaving saves unpushed; not offline saves).
+135. Retry closes the toast at once.
+136. Device-only drafts listed with Open, never resent by themselves.
+137. The Not synced sentence order.
+138. The last error kept through pulls.
+139. More's rows (Remote head added, Queued 0, device date format).
+140. Writes disabled shows the server's sentence.
+141. The blocked banner on every screen; status Not synced while blocked.
+142. Read mode follows a pull; Edit left to the save flow.
+143. Where Undo's bytes live.
+144. `/__kit` over `--lan`.
+145. The editor stays read-only after a conflict, with "Open the conflict".
+146. Kill points order (Q93).
+147. Bundle size.
+148. `#/conflict/note:<id>` for conflicts found on this device.
+
+Still open from batch 8: Q67 (goldens against Emacs templates), Q68 (`permanent/`).
+Batch 8 open item 29 (manual abort) is closed.
+
+## Decision log
+
+| Date       | Who    | Verdict     | Notes                                                    |
+| ---------- | ------ | ----------- | -------------------------------------------------------- |
+| 2026-12-16 | Mason  | Decided     | Batch 8 questions (review-decisions-8.md), via the brief |
+| 2026-12-16 | Worker | Implemented | Tasks 10.1 to 10.4, Q92, Q93, Q94                        |
