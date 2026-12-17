@@ -512,19 +512,19 @@ link is one `#pocket: UPDATE <note>.org, <moc>.org - …` commit in the temporar
 
 - [ ] **Link to MOC** (spec "No parent yet"): open **Basil cuttings**. Under the tags, **Link to
       MOC** opens a picker titled "Link to MOC" that lists only maps: Sample Index first, then
-      the MOCs A–Z (questions 158, 159). Choose **Herb Garden (MOC)**: the toast "Linked to Herb
+      the MOCs A–Z (question 157). Choose **Herb Garden (MOC)**: the toast "Linked to Herb
       Garden (MOC)" with **Undo**; the header reads "in Herb Garden (MOC)" and Herb Garden lists
       "Basil cuttings" after Thyme drying, before "To sort". In the clone, `basil_cuttings.org`
       has `#+parent: [[id:…][Herb Garden (MOC)]]` after `#+filetags:`; nothing else changed in
       either file (questions 150, 153).
 - [ ] **Undo**: link **Seed saving** to **Seed Map (MOC)** and tap **Undo** within 4 seconds:
       "Link undone." and a second commit; `git -C <temp root>/notes.git diff HEAD~2 HEAD` is empty
-      (question 161). Change one of the two files in the Emacs clone between the link and the Undo:
+      (question 159). Change one of the two files in the Emacs clone between the link and the Undo:
       "The note or its MOC changed since it was linked. Nothing was undone."
 - [ ] **Change the parent** (spec "Change the parent"): open **Mint runners**. **Link to MOC**
       opens its parent (Herb Garden); **Choose a different MOC** → **Seed Map (MOC)**: its
       `#+parent:` line is replaced, Seed Map gets the entry (the file ends with a line break now)
-      and Herb Garden is **not** edited (it still lists Mint runners; question 156).
+      and Herb Garden is **not** edited (it still lists Mint runners).
 - [ ] **Missing heading** (spec "Missing heading"): link **Chive flowers** to **Kitchen Map
       (MOC)**: Kitchen Map gets a blank line, `* Notes` and the entry at the end, in CRLF like the
       rest of the file (`git show` and look for `^M`, or `file`).
@@ -542,18 +542,18 @@ link is one `#pocket: UPDATE <note>.org, <moc>.org - …` commit in the temporar
       "Notes" tap **Add a note to this map**: a picker of every note (notes opened recently first,
       type chips). Choose **Soup stock**: same commit and toast as Link to MOC. On a note that is
       not tagged `moc` the button is disabled with "Only notes tagged moc can list notes."
-      (question 160).
+      (question 158).
 - [ ] **Parent when creating** (spec "Create a person under a MOC"): **New** → **Person**, a
       title, **Choose a parent MOC** → Herb Garden: the field shows it with **Change** and
       **Remove**, the preview has the `#+parent:` line; **Create**: one commit with the new file
-      and Herb Garden's entry. From a missing `roam:` link there is no parent field (question 162).
+      and Herb Garden's entry. From a missing `roam:` link there is no parent field (question 160).
 - [ ] **Link to “X” from the picker** (question 76): in a note's editor, Insert link, type
       `Mint runners!`, **Create note “Mint runners!”**, **Note**, **Create**: the file name is
       taken, so the sheet offers **Link to “Mint runners”**; it inserts
       `[[id:…][Mint runners]]` at the cursor and stays in the editor. Nothing is created.
 - [ ] **Offline and one at a time**: DevTools offline: **Link to MOC** with no parent, **Choose a
       different MOC** and **Add a note to this map** are disabled with "Linking notes needs a
-      connection" (an existing parent still opens; question 163).
+      connection" (an existing parent still opens; question 161).
 - [ ] **Unsaved draft**: in Edit change Basil cuttings without saving (go offline, type, Done),
       back online before the draft is sent: **Link to MOC** waits for the save (the link is never
       sent over a draft).
@@ -934,7 +934,7 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     repository. Nothing was created.", "The note with this link changed elsewhere. Nothing was
     created. Open it again and retry.", "This note is still saving. Try again in a moment.". OK?
 78. **Parent MOC on create** waits for task 12.3. OK? _Now (batch 12):_ the title step has an
-    optional "Parent MOC" (question 162).
+    optional "Parent MOC" (question 160).
 79. **Commit message** for a missing-link create: `#pocket: UPDATE <new>.org, <source>.org - <time>`
     (one commit). Or a `CREATE` verb?
 80. **Preview ID** shows `(new ID on create)`. OK?
@@ -1120,30 +1120,24 @@ uses 123 to 149).
 155. **Already linked** (the note's parent is already this MOC) is refused with "This note is
      already linked to “X”." even when the MOC does not list the note. Or should it add the
      missing entry instead?
-156. **Already listed** (the MOC lists the note, the parent is another MOC or none): the note's
-     parent changes, the MOC is not edited (spec "Already listed"); the previous MOC is never
-     edited. OK?
-157. **Push rejected.** The spec's scenario says the link stays local as "Not synced". It is
+156. **Push rejected.** The spec's scenario says the link stays local as "Not synced". It is
      built like note creation (your brief): nothing is written, the commit is built beside the
      branch and dropped, and the answer is "The notes repository kept changing while linking.
      Nothing was linked. Try again." OK, or queue it (batch 11)?
-158. **The root note** is `ROOT_NOTE_PATH`; it is offered as a parent even without the `moc` tag.
+157. **The root note** is `ROOT_NOTE_PATH`; it is offered as a parent even without the `moc` tag.
      Without `ROOT_NOTE_PATH` there is no root: an untagged index note is not a MOC. OK?
-159. **Button labels.** "Link to MOC" opens the note's parent when it has one, and picks a MOC
-     when it has none; "Choose a different MOC" shows only when it has one. OK, or one button
-     that always opens the picker?
-160. **Untagged maps.** "Add a note to this map" is enabled on notes tagged `moc` and on the
+158. **Untagged maps.** "Add a note to this map" is enabled on notes tagged `moc` and on the
      root; any other note shows it disabled with "Only notes tagged moc can list notes.". OK?
-161. **Undo** is only offered in the toast (4 seconds), only undoes a Pocket link commit
+159. **Undo** is only offered in the toast (4 seconds), only undoes a Pocket link commit
      (`Pocket-Action: link` trailer) and is refused if either file changed since. After that,
      edit by hand. OK, or a longer window / an undo in the note's menu?
-162. **Parent on create** is offered for every template but not when creating from a missing
+160. **Parent on create** is offered for every template but not when creating from a missing
      `roam:` link (that already writes two files). If the MOC changed where the entry goes since
      the index was loaded: "The MOC changed elsewhere where the new note would be listed.
      Nothing was created. Try again." OK?
-163. **Offline** until batch 11: picking a MOC is disabled with "Linking notes needs a
+161. **Offline** until batch 11: picking a MOC is disabled with "Linking notes needs a
      connection"; an existing parent still opens. OK?
-164. **Wording:** "Linked to X" / "Link undone." and the refusals "This note or its MOC changed
+162. **Wording:** "Linked to X" / "Link undone." and the refusals "This note or its MOC changed
      elsewhere. Nothing was linked. Open the note again and retry.", "Another note is still being
      created or linked. Nothing was sent. Try again when it is done.", "A note can't be its own
      MOC". OK?
