@@ -25,7 +25,11 @@ The system SHALL show offline state as "Offline" text in the Today header, with 
 - **THEN** the status chip reads "2 queued" and the Today header notes "Offline. Reading from cache; new journal text is queued."
 
 ### Requirement: Queue new journal text
-The system SHALL accept new journal text offline as a new topic or as text under an existing topic, store it durably on the device, and show it in Today marked "queued".
+The system SHALL accept new journal text offline as a new topic or as text under an existing topic, store it durably on the device, and show it in Today marked "queued". Each queued entry on Today SHALL be a card with a dashed 1px `--status-queued` border, and a queued topic's title SHALL use the display serif like other titles. (C16, Mason's decision on 2026-12-17; code in conformance batch B4.)
+
+#### Scenario: Queued entry card (C16)
+- **WHEN** a topic and a subtopic are queued while offline
+- **THEN** each is shown on Today in its own card with a dashed 1px `--status-queued` border, and the queued topic's title is set in the same serif as the day's other topic titles
 
 #### Scenario: Queue a topic
 - **WHEN** the user adds the topic "Sample topic" while offline
@@ -87,3 +91,11 @@ The system SHALL show Conflict or Not synced if a replayed entry cannot be pushe
 #### Scenario: Push fails on flush
 - **WHEN** the queue flush cannot push
 - **THEN** the entries remain queued and the status shows Not synced
+
+### Requirement: Departures from the design when offline
+The system SHALL keep the shipped offline behaviour in each scenario below where it departs from the design document. Each scenario names the finding (see `conformance-decisions.md`), the design page it supersedes, the reason and the decision that records it.
+
+#### Scenario: Offline notice without a box (C15, supersedes design p03)
+- **WHEN** Today is shown offline
+- **THEN** the offline notice is plain muted text with no box or icon, followed, when the day has a journal file, by "Editing needs a connection."
+- **AND** the reason is that offline is shown without a banner (see "Offline indication") and that editing is disabled offline; decision `batch11-decision.md:71-74`

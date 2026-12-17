@@ -59,11 +59,15 @@ The system SHALL keep every text token above WCAG AA over every background token
 - **THEN** the check exits non-zero and names the theme and pair
 
 ### Requirement: Type scale
-The system SHALL provide display, title-sm, body, ui, label and code tokens: Literata 600 26/1.2 and 40/1.15 (display), Literata 600 20/1.3 and 22/1.3 (title-sm), Literata 400 17/1.6 and 18/1.65 (body), Inter 500 15/1.4 and 14/1.4 (ui), Inter 500 caps 11 with +0.1em tracking (label), IBM Plex Mono 15.5/26 and 14/22 (code), as phone and desktop values.
+The system SHALL provide display, title-sm, body, ui, label and code tokens: Literata 600 26/1.2 and 40/1.15 (display), Literata 600 20/1.3 and 22/1.3 (title-sm), Literata 400 17/1.6 and 18/1.65 (body), Inter 500 15/1.4 and 14/1.4 (ui), Inter 500 caps 11 with +0.1em tracking (label), IBM Plex Mono 15.5/26 and 14/22 (code), as phone and desktop values. The label stays at 11. (C38, Mason's decision on 2026-12-17.)
 
 #### Scenario: Breakpoint switch
 - **WHEN** the viewport reaches 1024px
 - **THEN** body text becomes 18px with 1.65 line height
+
+#### Scenario: Label size kept (C38)
+- **WHEN** an eyebrow or type label is shown
+- **THEN** it uses the label token at 11px, and no other label size is introduced
 
 ### Requirement: Space, radius, elevation, touch, focus
 The system SHALL provide spacing steps 4, 8, 12, 16, 20, 24, 32 and 48, radii sm 4 (chips), md 10 (fields), lg 12 to 16 (cards, sheets) and pill, one sheet elevation `0 -8px 30px` ink at 25%, a 44px minimum touch target, a 56px tab bar plus the safe-area inset, and a 2px accent focus ring with 2px offset for keyboard focus only.

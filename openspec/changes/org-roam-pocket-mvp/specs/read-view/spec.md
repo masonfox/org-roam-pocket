@@ -7,7 +7,11 @@ Defines the rendered, read-only view of a note: header, body, tags, outline, par
 ## ADDED Requirements
 
 ### Requirement: Note header
-The system SHALL show, above the title, the note type label and, when the note has a parent MOC, "in" plus the parent's title, and below the title the aliases ("aka"), the created date and the backlink count, never the ID.
+The system SHALL show, above the title, the note type label and, when the note has a parent MOC, "in" plus the parent's title, and below the title the aliases ("aka"), the created date and the backlink count, never the ID. "Link to MOC" and "Choose a different MOC" SHALL sit in a "…" overflow menu in the note header rather than inline. (C28, Mason's decision on 2026-12-17; code in conformance batch B3.)
+
+#### Scenario: MOC actions in the overflow menu (C28)
+- **WHEN** a note is open in Read mode
+- **THEN** "Link to MOC" and, when the note has a parent, "Choose a different MOC" are in the header's "…" menu, and no MOC action button sits between the header and the body
 
 #### Scenario: Person note with a parent
 - **WHEN** a person note with `#+parent` pointing at a MOC is opened
@@ -62,7 +66,7 @@ The system SHALL show a "Linked from · N" section listing each source note as a
 - **THEN** the section is hidden rather than shown empty
 
 ### Requirement: MOC read view
-The system SHALL render a MOC's `* Notes` entries as a counted list of rows with type labels and an "Add a note to this map" action. A note listed more than once SHALL be shown once, at its first place; the file is not changed.
+The system SHALL render a MOC's `* Notes` entries as a counted list of rows with type labels and an "Add a note to this map" action. A note listed more than once SHALL be shown once, at its first place; the file is not changed. "Add a note to this map" SHALL stay inline with the list as a quiet accent action, not in the "…" menu. (C28 and C30, Mason's decision on 2026-12-17; code in conformance batch B3.)
 
 #### Scenario: MOC with five notes
 - **WHEN** a MOC has five entries under `* Notes`
@@ -89,3 +93,16 @@ The system SHALL provide a Read/Edit toggle in the note header, with Read as the
 #### Scenario: Open a note
 - **WHEN** the user opens any existing note
 - **THEN** it opens in Read mode
+
+### Requirement: Departures from the design in the read view
+The system SHALL keep the shipped read view behaviour in each scenario below where it departs from the design document. Each scenario names the finding (see `conformance-decisions.md`), the design page it supersedes, the reason and the decision that records it.
+
+#### Scenario: Backlink count in the meta line (C27, supersedes design p07)
+- **WHEN** a note with backlinks is opened
+- **THEN** the meta line under the title ends with the backlink count (`linked from N`), which the design does not show
+- **AND** the reason is that the count was chosen in batch 4 and kept in review; decisions `decision.md:117` and `review-decisions-4-7.md:21-22`
+
+#### Scenario: Body indented for margin stars (C29, supersedes design p07 and p08)
+- **WHEN** a note is read on a phone
+- **THEN** the body sits 20px to the right of the title (`.org-body` padding), where the design sets the body flush with the title
+- **AND** the reason is that level-1 heading stars sit in the margin and must not be clipped; those pages predate the heading hierarchy; decision `batch9-decision.md:227-229`

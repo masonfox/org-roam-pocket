@@ -62,7 +62,11 @@ The system SHALL save an edit made against an older revision by applying it as a
 - **THEN** nothing is pushed and the conflict view opens
 
 ### Requirement: Conflict view
-The system SHALL show a full-screen conflict view titled with the note, headed "This note changed in <other side> while you were editing", offering "Changed section" and "Whole file" views and the actions "Merge by hand", "Keep mine" and "Keep <other side>".
+The system SHALL show a full-screen conflict view titled with the note, headed "This note changed in <other side> while you were editing", offering "Changed section" and "Whole file" views and the actions "Merge by hand", "Keep mine" and "Keep <other side>". "Keep mine" SHALL be the primary action. (C36, Mason's decision on 2026-12-17: a recorded exception to the design, which makes "Merge by hand" primary.)
+
+#### Scenario: Keep mine is the primary action (C36)
+- **WHEN** the conflict view is open
+- **THEN** "Keep mine" is styled as the primary action and "Merge by hand" and "Keep <other side>" as secondary actions
 
 #### Scenario: Both versions kept
 - **WHEN** the conflict view is open
