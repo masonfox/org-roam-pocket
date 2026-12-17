@@ -346,7 +346,7 @@ describe('spec: Create from a missing link (task 8.4)', () => {
       encoding: 'utf8',
     });
     expect(log.trim().split('\n')).toEqual([
-      expect.stringMatching(/^#pocket: UPDATE worm_bin\.org, compost_basics\.org - /u),
+      expect.stringMatching(/^#pocket: CREATE worm_bin\.org, compost_basics\.org - /u),
     ]);
     // Back: the source note shows the link as a real one now.
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));

@@ -29,7 +29,8 @@
  * Batch 12: a link to a MOC changes
  * only the note's parent and filetags lines and the MOC's entry (or appended
  * heading), at bytes computed here, and every other blob stays the same; Undo
- * restores the whole tree, for the fixture set as stored, CRLF and mixed.
+ * restores the whole tree, for the fixture set as stored, CRLF and mixed. Q155:
+ * repairing a missing MOC entry changes only that entry in the MOC.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1094,13 +1095,14 @@ describe('byte preservation through link to MOC and Undo (batch 12)', () => {
     kitchen: 'maps/kitchen_map.org',
     seed: 'maps/seed_map.org',
     spice: 'maps/spice_rack.org',
+    sauce: 'maps/sauce_shelf.org',
     basil: 'permanent/basil_cuttings.org',
     chive: 'permanent/chive_flowers.org',
     mint: 'permanent/mint_runners.org',
   };
 
   it.for(API_VARIANTS.map((v) => ({ variant: v.name })))(
-    'moc-link ($variant): each link changes only its two files, at the computed bytes, and Undo restores every blob',
+    'moc-link ($variant): each link changes only its two files (a repair only the MOC, Q155), at the computed bytes, and Undo restores every blob',
     { timeout: 120_000 },
     async (c) => {
       const run = runs.find((r) => r.variant === c.variant);
@@ -1222,6 +1224,17 @@ describe('byte preservation through link to MOC and Undo (batch 12)', () => {
           m,
           `- [[id:${ID('05')}][Pantry Staples (MOC)]]`,
           `- [[id:${ID('06')}][Spice Rack (MOC)]]${eolOf(m)}`,
+        ),
+      ]);
+      // Q155: the parent is already the root, the root does not list it: only
+      // the entry is added (the note's bytes untouched, out of the commit);
+      // Undo removes only that entry.
+      await link('Sauce Shelf entry repaired under root', F.sauce, F.root, (n, m) => [
+        n,
+        after(
+          m,
+          `- [[id:${ID('06')}][Spice Rack (MOC)]]`,
+          `- [[id:${ID('07')}][Sauce Shelf (MOC)]]${eolOf(m)}`,
         ),
       ]);
     },

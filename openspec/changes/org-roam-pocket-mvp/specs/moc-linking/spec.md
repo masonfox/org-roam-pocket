@@ -50,6 +50,14 @@ The system SHALL add `- [[id:<note ID>][<note title>]]` under the MOC's target h
 - **WHEN** the MOC already links to the note's ID
 - **THEN** the MOC file is not modified
 
+#### Scenario: Missing entry repaired
+- **WHEN** the user links a note whose `#+parent` is already this MOC, and the MOC does not link to the note's ID
+- **THEN** the missing entry is added to the MOC as for any link, the note is not modified (a one-file commit), the toast "Linked to <MOC title>" with Undo is shown, and Undo removes only that entry
+
+#### Scenario: Both sides already in place
+- **WHEN** the user links a note whose `#+parent` is already this MOC, and the MOC already links to the note's ID
+- **THEN** nothing is written and the message "This note is already linked to “<MOC title>”." is shown
+
 ### Requirement: Target heading
 The system SHALL use the heading `Notes` for every parent except the root note, and for the root note SHALL use `Maps of Content` when the linked note is tagged `moc` and `Other Higher-Order Notes` otherwise.
 
@@ -88,7 +96,7 @@ The system SHALL write both files in one commit, and if either side fails, SHALL
 
 #### Scenario: Push rejected
 - **WHEN** the combined commit cannot be pushed
-- **THEN** both files stay in the local pending state together and show Not synced, never one side only
+- **THEN** nothing is written, both files stay as they were, a refusal ending "Nothing was linked. Try again." is shown and the user can try again (never one side only, and never left pending as Not synced)
 
 ### Requirement: Link confirmation with undo
 The system SHALL confirm with the toast "Linked to <MOC title>" with an Undo action for 4 seconds.

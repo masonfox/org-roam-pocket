@@ -8,6 +8,7 @@ import {
   addMocEntry,
   isMocText,
   linkNoteText,
+  linkPlan,
   linkTexts,
   mocEntryLine,
   mocLinksTo,
@@ -303,6 +304,43 @@ describe('spec: Top and nest tag', () => {
   });
 });
 
+describe('spec: Missing entry repaired (Q155)', () => {
+  const linked = note('#+title: Sample', `#+parent: [[id:${MOC.id}][Sample Map (MOC)]]`);
+  const ids = { note: { id: NOTE_ID, title: 'Sample' }, moc: MOC, parentIsRoot: false };
+  const moc = (...entries: string[]) =>
+    [
+      ':PROPERTIES:',
+      `:ID:       ${MOC.id}`,
+      ':END:',
+      '#+title: Sample Map (MOC)',
+      '',
+      '* Notes',
+      ...entries,
+      '',
+    ].join('\n');
+
+  it('spec: Missing entry repaired: the parent is this MOC, the entry is missing: only the entry is added, the note unchanged', () => {
+    const out = linkPlan({ noteText: linked, mocText: moc() }, ids);
+    expect(out).not.toBe('already-linked');
+    if (out === 'already-linked') return;
+    expect(out.noteText).toBe(linked);
+    expect(out.mocText).toBe(moc(mocEntryLine(ids.note)));
+  });
+
+  it('both sides in place: already-linked (nothing to write)', () => {
+    expect(linkPlan({ noteText: linked, mocText: moc(mocEntryLine(ids.note)) }, ids)).toBe(
+      'already-linked',
+    );
+  });
+
+  it('a note with another parent (or none) is linked as linkTexts links it', () => {
+    const plain = note('#+title: Sample');
+    expect(linkPlan({ noteText: plain, mocText: moc() }, ids)).toEqual(
+      linkTexts({ noteText: plain, mocText: moc() }, ids),
+    );
+  });
+});
+
 describe('golden files (fixtures/moc-link)', () => {
   const corpus = () => {
     const files = new Map<string, string>();
@@ -348,13 +386,15 @@ describe('golden files (fixtures/moc-link)', () => {
     const files = [...corpus().keys()].map((path) => ({ path, text: read(`notes/${path}`) }));
     const index = indexCorpus(files);
     const idOf = (file: string) => index.nodes.find((n) => n.file === file && n.level === 0)?.id;
-    for (const step of MOC_LINK_STEPS) {
+    for (const [i, step] of MOC_LINK_STEPS.entries()) {
       const n = idOf(step.note);
       const m = idOf(step.moc);
+      // A note linked again by a later step has that later parent (Q155's repair step).
+      const relinked = MOC_LINK_STEPS.slice(i + 1).some((s) => s.note === step.note);
       expect(
         index.links.some((l) => l.source === n && l.dest === m && l.type === 'id'),
         step.shows,
-      ).toBe(true);
+      ).toBe(!relinked);
       expect(
         index.links.some((l) => l.source === m && l.dest === n && l.type === 'id'),
         step.shows,

@@ -78,6 +78,13 @@ export const MOC_LINK_STEPS: readonly MocLinkStep[] = [
   },
   {
     note: 'maps/sauce_shelf.org',
+    moc: MOC_LINK_ROOT,
+    shows:
+      'Q155, missing entry repaired: the parent is already the root but the root does not list it; only the entry is added (under * Maps of Content), the note is unchanged',
+    changes: [MOC_LINK_ROOT],
+  },
+  {
+    note: 'maps/sauce_shelf.org',
     moc: 'maps/kitchen_map.org',
     shows:
       'two #+filetags lines (:moc: then :top:kitchen:): top removed, nest once at the end of the last line, the first line kept byte for byte',

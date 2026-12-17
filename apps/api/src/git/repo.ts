@@ -43,7 +43,7 @@ import {
   type TopicTarget,
 } from '@org-roam-pocket/org';
 import { runGit, type GitResult } from './exec';
-import { commitMessage, finalTrailers, type CommitTrailers } from './message';
+import { commitMessage, finalTrailers, type CommitTrailers, type CommitVerb } from './message';
 import { SerialQueue } from './queue';
 
 /** Lossy decoding, as the indexer reads committed files (readNotesAt). */
@@ -1642,9 +1642,9 @@ export class NotesRepo {
       return (
         await this.gitOk(
           ['commit-tree', tree, '-p', head, '-F', '-'],
-          commitMessage(
+          await this.messageFor(
+            head,
             files.map((f) => f.path),
-            this.now(),
             trailers,
           ),
         )
@@ -2303,9 +2303,9 @@ export class NotesRepo {
       const target = (
         await this.gitOk(
           ['commit-tree', tree, '-p', theirsRev, '-F', '-'],
-          commitMessage(
+          await this.messageFor(
+            theirsRev,
             writable.map((f) => f.path),
-            this.now(),
             {},
           ),
         )
@@ -2442,12 +2442,31 @@ export class NotesRepo {
       for (const [i, f] of files.entries()) await this.stageBlob(f.path, blobs[i] as string);
       await this.gitOk(
         ['commit', '--quiet', '--no-verify', '--file=-'],
-        commitMessage(paths, this.now(), trailers),
+        await this.messageFor('HEAD', paths, trailers),
       );
     } catch (err) {
       await this.git(['reset', '-q', '--', ...paths]).catch(() => undefined);
       throw err;
     }
+  }
+
+  /**
+   * The one place a commit's verb is decided (Q113): `CREATE` when any of
+   * `paths` (every one written by the commit) is absent at `parent`, else
+   * `UPDATE`. A commit that creates one file and edits others is `CREATE`.
+   */
+  private async verbFor(parent: string, paths: readonly string[]): Promise<CommitVerb> {
+    for (const p of paths) if (!(await this.existsAt(parent, p))) return 'CREATE';
+    return 'UPDATE';
+  }
+
+  /** The commit message for writing `paths` on top of `parent` (verb from verbFor). */
+  private async messageFor(
+    parent: string,
+    paths: readonly string[],
+    trailers: CommitTrailers,
+  ): Promise<string> {
+    return commitMessage(paths, this.now(), trailers, await this.verbFor(parent, paths));
   }
 
   /** Pushes `src` (the local branch, or a create commit's ID) to the remote branch. */

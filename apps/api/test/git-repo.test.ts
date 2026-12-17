@@ -109,6 +109,20 @@ describe('commit message format', () => {
       /^#pocket: UPDATE a\.org, b\.org - /,
     );
   });
+  it('spec: Message format: CREATE for a commit that creates a file (Q113), the same names and time', () => {
+    expect(
+      commitMessage(
+        ['permanent/new.org', 'maps/m.org'],
+        new Date(2026, 11, 13, 9, 41),
+        {},
+        'CREATE',
+      ),
+    ).toBe('#pocket: CREATE new.org, m.org - 2026-12-13 09:41 AM\n');
+    // Queue ids stay in the body, whatever the verb (batch 11's replay reads them there).
+    expect(commitMessage(['j.org'], NOW, { queueId: 'q1' }, 'CREATE')).toMatch(
+      /^#pocket: CREATE j\.org - [^\n]+\n\nPocket-Queue-Id: q1\n$/u,
+    );
+  });
   it('adds one-line trailers', () => {
     expect(commitMessage(['a.org'], NOW, { device: 'iPhone\nX', queueId: 'q1' })).toBe(
       `${SUBJECT('a.org')}\n\nPocket-Queue-Id: q1\nPocket-Device: iPhone X\n`,
