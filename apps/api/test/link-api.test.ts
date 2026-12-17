@@ -557,3 +557,39 @@ describe('review round 1 (batch 12)', () => {
     expect(rawAt(await remoteHead(r), P.herb).equals(bytes)).toBe(true);
   });
 });
+
+describe('review round 1 (batch 12): the overlap guard (KB)', () => {
+  it('the parent moved to B in Emacs, then a stale view picks A again: 409 changed, B kept', async () => {
+    await start();
+    const base = await repo.head();
+    const mint = (await blobAt(base, P.mint)) as string;
+    const moved = mint.replace(
+      `#+parent: [[id:${HERB}][Herb Garden (MOC)]]`,
+      `#+parent: [[id:${KITCHEN}][Kitchen Map (MOC)]]`,
+    );
+    expect(moved).not.toBe(mint);
+    await r.emacs.commit(P.mint, moved);
+    const emacsHead = await remoteHead(r);
+    const res = await link({ noteId: MINT, mocId: HERB, baseRev: base });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: LINK_CHANGED });
+    await nothingWritten(emacsHead);
+    expect(await blobAt(emacsHead, P.mint)).toBe(moved);
+  });
+
+  it('the MOC entry removed in Emacs, then a stale link: 409 changed, the deletion kept', async () => {
+    await start();
+    const base = await repo.head();
+    const herb = (await blobAt(base, P.herb)) as string;
+    const entry = `- [[id:${THYME}][Thyme drying]]\n`;
+    expect(herb).toContain(entry);
+    const removed = herb.replace(entry, '');
+    await r.emacs.commit(P.herb, removed);
+    const emacsHead = await remoteHead(r);
+    const res = await link({ noteId: THYME, mocId: HERB, baseRev: base });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: LINK_CHANGED });
+    await nothingWritten(emacsHead);
+    expect(await blobAt(emacsHead, P.herb)).toBe(removed);
+  });
+});

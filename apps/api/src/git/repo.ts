@@ -1096,14 +1096,24 @@ export class NotesRepo {
       const direct = write.plan([current[0], current[1]] as [string, string]);
       if ('refuse' in direct) return fail({ status: direct.refuse, ...others() });
       const mine = write.plan([base[0], base[1]] as [string, string]);
+      const writes = direct.some((want, i) => want !== current[i]);
+      // Refused on the text the client read (it already had this parent) but
+      // a write now: the file changed elsewhere since (round 1, KB).
+      if ('refuse' in mine) {
+        return fail({ status: writes ? 'changed' : mine.refuse, ...others() });
+      }
       const files: { path: string; text: string }[] = [];
       for (let i = 0; i < 2; i++) {
         const now = current[i] as string;
         const then = base[i] as string;
         const want = direct[i] as string;
-        const planned = 'refuse' in mine ? then : (mine[i] as string);
-        if (then !== now && planned !== then) {
-          const merged = await this.mergeText(then, planned, now);
+        const planned = mine[i] as string;
+        // A file changed since the read that this write changes: the plan on
+        // the read text, merged into the latest, must come to the same text,
+        // also when that plan left the file alone (an entry removed in Emacs
+        // is never put back silently).
+        if (then !== now && want !== now) {
+          const merged = planned === then ? now : await this.mergeText(then, planned, now);
           if (merged !== want) return fail({ status: 'changed', ...others() });
         }
         if (want !== now) files.push({ path: write.paths[i] as string, text: want });
