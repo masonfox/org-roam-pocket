@@ -27,7 +27,7 @@
  */
 import { useOnline } from '../api/useOnline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from 'react';
 import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
@@ -54,6 +54,11 @@ import {
 import { beginSave, beginWrite } from '../editor/pending-saves';
 import { deviceDrafts } from './model';
 import { syncKeys } from './useSync';
+import { isNetworkError } from '../offline/cache';
+
+/** A conflict's sides are read from the server only (review round 1, PC). */
+export const CONFLICT_NEEDS_CONNECTION =
+  'Comparing needs a connection. This conflict opens again when you are online.';
 
 const MergeEditor = lazy(() => import('./MergeEditor'));
 
@@ -297,11 +302,25 @@ function Side({ label, detail, lines }: { label: string; detail?: string; lines:
 export function ConflictScreen(props: ConflictScreenProps) {
   const { api, id } = props;
   const load = useConflict(api, id);
+  const online = useOnline();
+  const { refetch, status } = load;
+  // Read again from the server when the connection returns (PC).
+  useEffect(() => {
+    if (online && status === 'error') void refetch();
+  }, [online, status, refetch]);
   if (load.status === 'pending') {
     return (
       <p role="status" className="type-ui text-muted">
         Loading conflict…
       </p>
+    );
+  }
+  if (load.status === 'error' && isNetworkError(load.error)) {
+    return (
+      <EmptyState
+        message={CONFLICT_NEEDS_CONNECTION}
+        action={<Button onClick={() => void load.refetch()}>Retry</Button>}
+      />
     );
   }
   if (load.status === 'error' || !load.data) {

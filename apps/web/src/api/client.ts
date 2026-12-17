@@ -395,7 +395,13 @@ export type LinkResult = (
 
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
+  /** One note from the server (never from the device: an editing base, a check, a comparison). */
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
+  /**
+   * One note to show (batch 11 round 1, PC): the server's, or the device's
+   * copy (marked `fromCache`) when the network gives no answer. Display only.
+   */
+  readNote?(id: string, signal?: AbortSignal): Promise<NoteResponse>;
   /** The device's copy of every note (batch 11). Throws ApiError or a network error. */
   offlineCopy?(signal?: AbortSignal): Promise<OfflineCopy>;
   /** Full-text search: up to 50 notes from `offset` (counted in notes). */

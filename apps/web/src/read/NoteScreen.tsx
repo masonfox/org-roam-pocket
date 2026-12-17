@@ -230,7 +230,8 @@ export function NoteScreen({
   const fetched = noteLoad.data;
   if (fetched && !arrived) {
     setArrived(fetched);
-    setServerNote(fetched);
+    // The device's copy is shown, never verified: no editing base (PC).
+    setServerNote(fetched.fromCache ? null : fetched);
     const storage = defaultStorage();
     // A save of this note still out (another screen's field or editor): its
     // draft is that save's until it settles, so it does not open here (GC).

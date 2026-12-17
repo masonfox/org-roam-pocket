@@ -222,6 +222,11 @@ export class OfflineCache {
  * `api` with its reads kept on the device and answered from it when the
  * network gives no answer. Writes are untouched (the queue handles journal
  * text; every other write needs a connection).
+ *
+ * The device's copy is for display only (review round 1, PC): `getNote`
+ * stays network-only (a save's check, a reconciliation, a conflict's other
+ * side never see a cached note); `readNote`, the read screens' query, falls
+ * back to the device.
  */
 export function withOfflineCache(api: NotesApi, cache: OfflineCache): NotesApi {
   return {
@@ -239,6 +244,11 @@ export function withOfflineCache(api: NotesApi, cache: OfflineCache): NotesApi {
       }
     },
     async getNote(id, signal) {
+      const note = await api.getNote(id, signal);
+      void cache.putNote(note);
+      return note;
+    },
+    async readNote(id, signal) {
       try {
         const note = await api.getNote(id, signal);
         void cache.putNote(note);

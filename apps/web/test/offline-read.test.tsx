@@ -16,6 +16,8 @@ import { App, createApp } from '../src/App';
 import { NotCachedError, OfflineCache, withOfflineCache } from '../src/offline/cache';
 import { NOT_CACHED, NOT_CACHED_DETAIL } from '../src/read/NoteScreen';
 import { TODAY_OFFLINE } from '../src/journal/TodayScreen';
+import { CONFLICT_NEEDS_CONNECTION } from '../src/sync/ConflictScreen';
+import { writeDraft } from '../src/editor/drafts';
 import {
   appReady,
   installDialogPolyfill,
@@ -145,6 +147,46 @@ describe('spec: Offline read cache', () => {
   });
 });
 
+describe('the device copy is for display only (review round 1, PC)', () => {
+  it('getNote (save checks, reconciliation, conflicts) never answers from the device', async () => {
+    const cache = new OfflineCache(() => now);
+    const id = fx.idOf('Pat Sample');
+    await cache.putNote(await fx.api.getNote(id));
+    const offline = withOfflineCache(
+      { ...fx.api, getNote: () => Promise.reject(new TypeError('Failed to fetch')) } as NotesApi,
+      cache,
+    );
+    await expect(offline.getNote(id)).rejects.toBeInstanceOf(TypeError);
+    expect((await offline.readNote!(id)).fromCache).toBeTruthy();
+  });
+
+  it('a device-only conflict opened offline waits for the server; Keep shows only after a network read', async () => {
+    await syncCopy();
+    const id = fx.idOf('Pat Sample');
+    const note = await fx.api.getNote(id);
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: `${note.text}Only on this device.\n`,
+      updatedAt: 1,
+      conflictId: `local:${note.rev}`,
+      gen: 1,
+      writer: 'this-writer',
+    });
+    goOffline();
+    await mount(`#/conflict/note:${id}`);
+    expect(await screen.findByText(CONFLICT_NEEDS_CONNECTION, {}, WAIT)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Keep / })).toBeNull();
+    fx.setOffline(false);
+    act(() => setOnline(true));
+    const keep = await screen.findByRole('button', { name: /^Keep (?!mine)/ }, WAIT);
+    expect((keep as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe('the device caches (11.1)', () => {
   it('only a request with no answer is answered from the device: HTTP errors are not', async () => {
     const cache = new OfflineCache(() => now);
@@ -159,14 +201,12 @@ describe('the device caches (11.1)', () => {
     await expect(
       withOfflineCache(failing(new ApiError(404, 'x')), cache).getNote(id),
     ).rejects.toBeInstanceOf(ApiError);
-    const fromDevice = await withOfflineCache(
-      failing(new TypeError('Failed to fetch')),
-      cache,
-    ).getNote(id);
+    const fromDevice = await withOfflineCache(failing(new TypeError('Failed to fetch')), cache)
+      .readNote!(id);
     expect(fromDevice.title).toBe('Pat Sample');
     expect(fromDevice.fromCache).toBeTruthy();
     await expect(
-      withOfflineCache(failing(new TypeError('Failed to fetch')), cache).getNote('missing-id'),
+      withOfflineCache(failing(new TypeError('Failed to fetch')), cache).readNote!('missing-id'),
     ).rejects.toBeInstanceOf(NotCachedError);
     // No copy on the device: full text needs a connection.
     await expect(
