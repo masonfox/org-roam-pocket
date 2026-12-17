@@ -222,6 +222,30 @@ describe('spec: Failed replay surfaces', () => {
   });
 });
 
+describe('adding text never retries a failed head (review round 1, PH)', () => {
+  it('new text queues behind it; nothing is sent until Retry or a lifecycle trigger', async () => {
+    now = new Date(2027, 0, 9, 7, 0);
+    writeFileSync(hook(), '#!/bin/sh\necho "pushes are closed" >&2\nexit 1\n', { mode: 0o755 });
+    const q = new JournalQueue(clock);
+    await q.add({ date: '2027-01-09', text: 'Held back' });
+    const t = tracked();
+    const app = await mount('#/', t.api, q);
+    await waitFor(() => expect(app.queue.snapshot().entries[0]?.failure).toBeTruthy(), WAIT);
+    await t.results();
+    expect(t.sent).toHaveLength(1);
+    const user = userEvent.setup();
+    const field = await screen.findByRole('textbox', { name: 'New topic for today' }, WAIT);
+    await user.click(field);
+    await user.keyboard('Added later');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    await waitFor(() => expect(app.queue.snapshot().entries).toHaveLength(2), WAIT);
+    await new Promise<void>((r) => setTimeout(r, 50));
+    await t.results();
+    expect(t.sent).toHaveLength(1);
+    rmSync(hook(), { force: true });
+  });
+});
+
 describe('spec: Queue durability and visibility', () => {
   it('spec: Delete a queued item (the list shows its text; deleted, the count goes down; never sent)', async () => {
     const q = await queued('Sample one', 'Sample two');
