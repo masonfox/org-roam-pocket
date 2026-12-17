@@ -30,7 +30,9 @@ Running against a real notes repository: see [Deployment](#deployment).
 
 ## Deployment
 
-One container, published on every push to `main` as `ghcr.io/masonfox/org-roam-pocket`, tagged `latest` and with the commit SHA ([`.github/workflows/publish.yml`](.github/workflows/publish.yml)). Pull requests only build it. The reference compose file is [`deploy/compose.yaml`](deploy/compose.yaml); the settings are in [`.env.example`](.env.example). Both hold placeholders only.
+One container, published on every push to `main` as `ghcr.io/masonfox/org-roam-pocket`, tagged `latest` and with the commit SHA ([`.github/workflows/publish.yml`](.github/workflows/publish.yml)). Pull requests only build it.
+
+**Versions.** Releases follow semver, pre-1.0.0 for now. Each pull request bumps the root `package.json` version: minor for new features or changed behaviour, patch for fixes, docs and CI. The first push to `main` that carries a new version also tags the image with the version (for example `0.2.0`) and with `<major>.<minor>` (`0.2`), and creates the `v<version>` git tag and a GitHub release with notes from the merged pull requests. To pin a deployment, use a version tag instead of `latest`. The reference compose file is [`deploy/compose.yaml`](deploy/compose.yaml); the settings are in [`.env.example`](.env.example). Both hold placeholders only.
 
 The container serves the PWA and the API on one port (8080): `/` is the app (built into the image at `/app/public`, sent with `Cache-Control: no-cache` so a new image is picked up on the next load), `/assets/*` are its hashed files (cached as immutable), and `/api/*` and `/healthz` are the API. The app uses hash routes (`/#/note/…`), so no other path is served. `npm run dev` does not use this: it runs Vite.
 

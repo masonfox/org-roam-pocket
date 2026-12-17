@@ -75,11 +75,19 @@ The system SHALL start in read-only mode when the key is missing or unusable, se
 - **THEN** reading works, editing and creation are disabled, and More shows "Writes disabled: no deploy key"
 
 ### Requirement: Image build and publication
-The system SHALL build the image in CI on every pull request and publish it on pushes to `main` to a public registry, tagged with the commit SHA and `latest`.
+The system SHALL build the image in CI on every pull request and publish it on pushes to `main` to a public registry, tagged with the commit SHA and `latest`. When the root `package.json` version (semver) has no `v<version>` git tag yet, the push SHALL also tag the image with the version and `<major>.<minor>`, and create the `v<version>` git tag and a GitHub release.
 
 #### Scenario: PR build
 - **WHEN** a pull request changes the Dockerfile
 - **THEN** CI builds the image and fails the check if the build fails
+
+#### Scenario: New version merged
+- **WHEN** a pull request that bumps the version to 0.2.0 is merged to `main`
+- **THEN** the image is published as `0.2.0` and `0.2` as well as the SHA and `latest`, and the `v0.2.0` tag and release exist
+
+#### Scenario: Version unchanged
+- **WHEN** a merge to `main` keeps an already released version
+- **THEN** only the SHA and `latest` are published and no release is created
 
 ### Requirement: Time zone
 The system SHALL use the `TZ` value only for server-side timestamps, and the device's local time for journal dates and `#+created` of device-initiated actions.

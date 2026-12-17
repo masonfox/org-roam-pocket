@@ -4,6 +4,13 @@ name: publish
 # build the production image, smoke-test it, and publish that same image to GHCR
 # tagged with the commit SHA and `latest`. Pull requests never run this workflow:
 # they only build the image, in ci.yml's required `docker-build` job.
+#
+# Versioned releases (pre-1.0.0 semver): each pull request bumps the root
+# package.json version (minor for features or changed behaviour, patch for fixes,
+# docs and CI). When main reaches a version with no `v<version>` tag yet, this run
+# also tags the image `<version>` and `<major>.<minor>`, and creates the git tag
+# and a GitHub release with notes generated from the merged pull requests. A merge
+# that does not bump the version publishes the SHA and `latest` only.
 on:
   push:
     branches: [main]
@@ -31,10 +38,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: read
+      # write: the release step creates the version tag and the GitHub release.
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the version
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::package.json version '$version' is not MAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+          echo "version $version"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Same Dockerfile and build context as docker-build; reads its layer cache
       # (no cache-to here, so the two workflows never write one scope at once).
@@ -48,6 +67,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
           cache-from: type=gha,scope=docker-build
       # The image to be published passes the same smoke test as docker-build, including
@@ -79,6 +99,33 @@ jobs:
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:latest"
           echo "latest -> $GITHUB_SHA"
+      # A version is released once: by the first push to main that carries it. The
+      # tag check runs against the remote, so a re-run of a released commit (or a
+      # merge that did not bump the version) releases nothing.
+      - name: Release the version if it is new
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          MINOR: ${{ steps.version.outputs.minor }}
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
+            echo "v$VERSION is already released: nothing to release"
+            exit 0
+          fi
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$VERSION"
+          docker push "$IMAGE:$VERSION"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --generate-notes
+          echo "released v$VERSION ($IMAGE:$VERSION)"
+          # <major>.<minor> moves like latest: only while this commit is the head of main.
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$MINOR"
+            docker push "$IMAGE:$MINOR"
+            echo "$MINOR -> $VERSION"
+          else
+            echo "main is now at $head: $MINOR not moved (the newer run publishes it)"
+          fi
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
