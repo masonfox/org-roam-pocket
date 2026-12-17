@@ -12,6 +12,7 @@ import type { WriteAccess } from '../src/config';
 import { FileConflictStore } from '../src/git/conflicts';
 import { MemoryConflictSink, NotesRepo, REPLAY_REF } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
+import { FtsStore } from '../src/search/store';
 import { buildApp, refreshIndex, startup } from '../src/server';
 import { APP_AUTHOR, BRANCH, git, makeRemote, remoteHead, type Remote } from './bare-remote';
 
@@ -42,8 +43,7 @@ function newRepo(extra: Partial<ConstructorParameters<typeof NotesRepo>[0]> = {}
   });
 }
 
-async function serve(repo: NotesRepo, writes: WriteAccess = WRITES_ON) {
-  const index = new ServedIndex();
+async function serve(repo: NotesRepo, writes: WriteAccess = WRITES_ON, index = new ServedIndex()) {
   await repo.ensureClone();
   await refreshIndex(repo, index).catch(() => undefined);
   const app = buildApp({ repo, index, writes });
@@ -525,10 +525,15 @@ describe('a failing local bare remote (task 10.3)', () => {
 describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
   it('index, note reads and search work; saves, creates, journal writes, resolutions and discards refuse; /healthz 503', async () => {
     const repo = newRepo();
-    const { app } = await serve(repo);
+    // With full-text search, as the server runs (round 1, JJ).
+    const { app } = await serve(
+      repo,
+      WRITES_ON,
+      new ServedIndex(FtsStore.open(null, () => undefined)),
+    );
     // A change in no commit blocks the checkout (review round 7).
     writeFileSync(join(r.appDir, 'permanent', 'stray.org'), '#+title: Stray draft words\n');
-    await writeFileSync(join(r.appDir, ...IDEA.split('/')), 'changed in no commit\n');
+    await writeFileSync(join(r.appDir, ...IDEA.split('/')), 'changed in no commit quinceblossom\n');
     await app.inject({ method: 'POST', url: '/api/sync' });
     expect(repo.worktreeBlocked).toBe(true);
     expect((await app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(503);
@@ -538,6 +543,15 @@ describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
     const note = await app.inject({ method: 'GET', url: `/api/notes/${node.id}` });
     expect(note.statusCode).toBe(200);
     expect(note.json().text).not.toContain('changed in no commit');
+    // Search answers from HEAD too (round 1, JJ): a committed term is found,
+    // a term only the dirty file holds is not.
+    const search = async (q: string) => {
+      const res = await app.inject({ method: 'GET', url: `/api/search?q=${q}` });
+      expect(res.statusCode, q).toBe(200);
+      return (res.json() as { groups: { file: string }[] }).groups.map((g) => g.file);
+    };
+    expect(await search('Zettelkasten')).toContain(IDEA);
+    expect(await search('quinceblossom')).toEqual([]);
     const d = (await app.inject({ method: 'GET', url: '/api/sync' })).json();
     expect(d.blocked.error).toBe('blocked');
     const rev = index.json().rev as string;
@@ -563,7 +577,9 @@ describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
       expect(res.statusCode, w.url).toBe(503);
       expect(res.json().error, w.url).toBe('blocked');
     }
-    expect(readFileSync(join(r.appDir, ...IDEA.split('/')), 'utf8')).toBe('changed in no commit\n');
+    expect(readFileSync(join(r.appDir, ...IDEA.split('/')), 'utf8')).toBe(
+      'changed in no commit quinceblossom\n',
+    );
   });
 });
 
