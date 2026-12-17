@@ -165,6 +165,7 @@ import Fastify, {
 } from 'fastify';
 import type { WriteAccess } from './config';
 import {
+  assertNotePath,
   CAUSE_MESSAGES,
   CreateNotSentError,
   GitError,
@@ -271,6 +272,36 @@ interface DiscardBody {
   path: string;
   theirsRev: string;
 }
+
+/**
+ * Restore mine for a device draft whose note is deleted at HEAD (round 3,
+ * NA): no server record, so the draft names its path and the deletion
+ * revision it was shown against.
+ */
+const RESTORE_PATH_BODY = {
+  type: 'object',
+  required: ['path', 'text', 'theirsRev'],
+  additionalProperties: false,
+  properties: {
+    path: { type: 'string', minLength: 1, maxLength: 1000 },
+    text: { type: 'string', maxLength: 2_000_000 },
+    theirsRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+    device: { type: 'string', maxLength: 64 },
+  },
+} as const;
+
+interface RestorePathBody {
+  path: string;
+  text: string;
+  theirsRev: string;
+  device?: string;
+}
+
+const PATH_QUERY = {
+  type: 'object',
+  required: ['path'],
+  properties: { path: { type: 'string', minLength: 1, maxLength: 1000 } },
+} as const;
 
 const SYNC_BODY = {
   type: ['object', 'null'],
@@ -1493,6 +1524,62 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         restore: true,
         replaces: chain(c),
       });
+    },
+  );
+
+  /**
+   * A note path's deletion at HEAD (round 3, NA): the revision and the
+   * commit that deleted it, for a device draft whose note is gone (no record
+   * to read). 404 while the path exists, or when it never did.
+   */
+  app.get<{ Querystring: { path: string } }>(
+    '/api/deletion',
+    { schema: { querystring: PATH_QUERY } },
+    async (req, reply) => {
+      const { path } = req.query;
+      try {
+        assertNotePath(path);
+      } catch {
+        return reply.code(400).send({ error: 'invalid request' });
+      }
+      if (!repo.cloned) return reply.code(404).send({ error: 'not found' });
+      const rev = await repo.head();
+      if (await repo.existsAt(rev, path)) return reply.code(404).send({ error: 'not deleted' });
+      const last = await repo.lastChange(rev, path);
+      if (!last) return reply.code(404).send({ error: 'not found' });
+      return { rev, subject: last.subject, time: last.time };
+    },
+  );
+
+  /**
+   * "Restore mine" for a device draft whose note is deleted at HEAD (round 3,
+   * NA): the record restore's write with no record. Bound to the deletion
+   * revision shown (the path must be absent there), and the queued write
+   * checks the path is still absent on each attempt (ME): a note there now is
+   * Conflict, captured as a record, never overwritten.
+   */
+  app.post<{ Body: RestorePathBody }>(
+    '/api/restore',
+    { schema: { body: RESTORE_PATH_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const { path, text, theirsRev, device } = req.body;
+      try {
+        assertNotePath(path);
+      } catch {
+        return reply.code(400).send({ error: 'invalid request' });
+      }
+      const absent = await repo.existsAt(theirsRev, path).then(
+        (exists) => !exists,
+        () => false,
+      );
+      if (!absent) return reply.code(400).send(MISMATCH);
+      return answerResolve(req, reply, path, text, theirsRev, device, null, { restore: true });
     },
   );
 

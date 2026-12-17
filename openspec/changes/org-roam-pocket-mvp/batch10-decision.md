@@ -219,9 +219,32 @@ One commit per item, each with a regression test (`#pocket: fix(review): … (ba
   that the path is absent at the commit's parent (else Conflict, nothing overwritten). Test:
   sync-batch10 "round 2, ME".
 
+## Review round 3 fix (final, 2026-12-17)
+
+- **NA** A device draft whose note is deleted at HEAD is never stranded. One path covers every such
+  draft (`deviceConflict` in `ConflictScreen.tsx`): when the note's id is not served (getNote 404)
+  the view asks `GET /api/deletion?path=` for the draft's path; absent at HEAD, it shows the
+  deletion view for that draft's version with no record. **Restore mine** posts `POST /api/restore`
+  (path, text, the deletion revision shown): the server refuses a revision where the path exists
+  (400) and writes through the same queued `resolve(..., { restore: true })` as ME, so absence is
+  checked on every attempt and a note there now is Conflict (captured as a record; the draft moves
+  to it). **Accept deletion** asks first, then deletes only the draft shown, exactly as stored
+  (`deleteDraftIf`, the HB guard); nothing is written. A record route whose record and successor are
+  both gone (404) falls back to the device draft that names it, so it works after the successor
+  was closed elsewhere. MB is unchanged: a different text still becomes the device's `local:`
+  conflict, which now opens through this path once the successor is closed. Once the draft is
+  restored or discarded the status moves to the next conflict. The review proxy forwards exactly
+  `POST /api/restore`. Tests: sync-flow "round 3, NA" (the reviewers' sequence with Restore mine
+  and with Accept deletion, the successor closed elsewhere, a plain device draft deleted in Emacs),
+  sync-batch10 "round 3, NA" (deletion lookup, exact bytes on restore, Conflict when the note is
+  back, refusal of a revision holding the path, blocked refusal), review-mode and api-proxy.
+
 ## Known debt (out of scope by the threat model)
 
 - The `/__kit` controls have no CSRF guard; they act on the kit's temporary remote only.
+- A device draft whose note id is gone but whose path still exists at HEAD (the id changed in
+  Emacs) still shows "This conflict is no longer open"; the note cannot be read by path. Rare, and
+  the draft stays in storage (round 3, NA).
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 123 to 149)
 

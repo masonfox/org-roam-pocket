@@ -615,6 +615,8 @@ describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
         url: '/api/conflicts/20261216T090000Z-0123abcd/restore',
         payload: { text: 'x\n', theirsRev: rev },
       },
+      // The recordless Restore mine (round 3, NA).
+      { url: '/api/restore', payload: { path: IDEA, text: 'x\n', theirsRev: rev } },
       // Batch 12's link writes refuse like every other write (merge of 13aea13).
       { url: '/api/link', payload: { noteId: node.id, mocId: node.id, baseRev: rev } },
       { url: '/api/link/undo', payload: { rev } },
@@ -844,5 +846,79 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     expect((await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts).toEqual(
       [],
     );
+  });
+
+  /** Emacs deletes IDEA and the server pulls it: no record (a device draft's note). */
+  async function deletedNote() {
+    const repo = newRepo({ conflicts: new MemoryConflictSink() });
+    const { app } = await serve(repo);
+    const mine = `${appText(IDEA)}- kept on a device\r\n`;
+    const deleted = await emacsDeletes(IDEA);
+    await app.inject({ method: 'POST', url: '/api/sync', payload: { push: false } });
+    return { app, mine, deleted };
+  }
+
+  it('round 3, NA: a path deleted at HEAD answers its deletion; a present or invalid path does not', async () => {
+    const { app, deleted } = await deletedNote();
+    const one = await app.inject({
+      method: 'GET',
+      url: `/api/deletion?path=${encodeURIComponent(IDEA)}`,
+    });
+    expect(one.statusCode).toBe(200);
+    expect(one.json()).toMatchObject({ rev: deleted, subject: `#desktop: DELETE ${IDEA}` });
+    const back = await r.emacs.commit(IDEA, '#+title: Written again in Emacs\n');
+    await app.inject({ method: 'POST', url: '/api/sync', payload: { push: false } });
+    expect(
+      (await app.inject({ method: 'GET', url: `/api/deletion?path=${encodeURIComponent(IDEA)}` }))
+        .statusCode,
+    ).toBe(404);
+    expect(back).toBeTruthy();
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/deletion?path=..%2Fescape.org' })).statusCode,
+    ).toBe(400);
+  });
+
+  it('round 3, NA: Restore mine by path writes exactly mine, one #pocket: commit on the deletion, no record', async () => {
+    const { app, mine, deleted } = await deletedNote();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/restore',
+      payload: { path: IDEA, text: mine, theirsRev: deleted, device: 'Browser' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().noteId).toBeTruthy();
+    const head = await remoteHead(r);
+    expect(await git(r.bare, ['rev-parse', `${head}^`])).toBe(deleted);
+    expect(await git(r.bare, ['log', '-1', '--format=%s', head])).toMatch(/^#pocket: /);
+    expect(
+      execFileSync('git', ['-C', r.bare, 'cat-file', 'blob', `${head}:${IDEA}`]).equals(
+        Buffer.from(mine),
+      ),
+    ).toBe(true);
+    expect((await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts).toEqual(
+      [],
+    );
+  });
+
+  it('round 3, NA: Restore mine by path when the note is back is Conflict; a revision holding the path is refused; nothing written', async () => {
+    const { app, mine, deleted } = await deletedNote();
+    const recreated = '#+title: Recreated in Emacs\n\nOther bytes.\n';
+    const back = await r.emacs.commit(IDEA, recreated);
+    const again = await app.inject({
+      method: 'POST',
+      url: '/api/restore',
+      payload: { path: IDEA, text: mine, theirsRev: deleted },
+    });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error).toBe('conflict');
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/api/restore',
+      payload: { path: IDEA, text: mine, theirsRev: back },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(await remoteHead(r)).toBe(back);
+    expect(await blobAt(back, IDEA)).toBe(recreated.trimEnd());
+    expect(appText(IDEA)).toBe(recreated);
   });
 });

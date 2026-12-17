@@ -224,6 +224,11 @@ describe('review mode', () => {
       '/api/conflicts/abc/restore?x=1',
       '/api/conflicts/../restore',
       '/api/conflicts/a.b/restore',
+      '/api/restore/',
+      '/api/restore?x=1',
+      '/api//restore',
+      '/api/restore%2F',
+      '/api/restore/x',
       '/api/conflicts/abc',
       '/api/conflicts',
       '/api/index',
@@ -269,6 +274,7 @@ describe('review mode', () => {
       cases.push({ method, path: `/api/notes/${id}/resolve`, headers: json });
       cases.push({ method, path: '/api/conflicts/abc/discard', headers: json });
       cases.push({ method, path: '/api/conflicts/abc/restore', headers: json });
+      cases.push({ method, path: '/api/restore', headers: json });
       cases.push({ method, path: '/api/link', headers: json });
       cases.push({ method, path: '/api/link/undo', headers: json });
     }
@@ -306,6 +312,8 @@ describe('review mode', () => {
         path: '/api/conflicts/abc/restore',
         headers: { 'content-type': 'text/plain' },
       },
+      { method: 'POST', path: '/api/restore', headers: { 'content-type': 'text/plain' } },
+      { method: 'POST', path: '/api/restore', headers: {} },
       { method: 'POST', path: '/api/link', headers: { 'content-type': 'text/plain' } },
       { method: 'POST', path: '/api/link', headers: {} },
       { method: 'POST', path: '/api/link/undo', headers: { 'content-type': 'text/plain' } },
@@ -411,6 +419,14 @@ describe('review mode', () => {
       theirsRev: shown.theirsRev,
     });
     expect(restore.status).toBe(404);
+    // So does the recordless Restore mine (round 3, NA): the API refuses a
+    // path that exists at the revision named, nothing written.
+    const restorePath = await post('/api/restore', {
+      path: note.file,
+      text: 'x\n',
+      theirsRev: shown.theirsRev,
+    });
+    expect(restorePath.status).toBe(400);
 
     // Not synced on demand: the temp remote refuses pushes, a save is kept unpushed.
     expect((await fetch(`${server.webUrl}/__kit/pushes-off`, { method: 'POST' })).status).toBe(200);

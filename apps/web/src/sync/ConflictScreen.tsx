@@ -11,6 +11,12 @@
  * - `note:<noteId>`: a conflict found on this device (C03, `local:<rev>`):
  *   mine is the draft, the other side the note as the server has it now.
  *
+ * A device draft whose note is gone at HEAD (round 3, NA: the note's id is
+ * not served and its path is absent) is shown as a deletion of that draft's
+ * version, with no record: Restore mine at its path, or Accept deletion
+ * (the draft discarded). The same holds for a draft naming a record the
+ * server no longer has, so no draft is ever left on a route that cannot open.
+ *
  * Every resolution is one `#pocket:` commit through `POST
  * /api/notes/:id/resolve` (the create path's machinery: fast-forward only,
  * never on the branch before the remote has it), against the other side's
@@ -21,7 +27,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
-import type { ConflictRecord, NotesApi } from '../api/client';
+import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
@@ -68,12 +74,14 @@ export interface ConflictData {
 }
 
 /**
- * A server record whose note the other side deleted (round 1, JC): reached by
- * record id and stored path, with no index node.
+ * A conflict whose note the other side deleted: a server record (round 1, JC),
+ * reached by record id and stored path with no index node, or a device draft
+ * whose note is gone at HEAD (round 3, NA; no record).
  */
 export interface DeletedConflict {
   deleted: true;
-  recordId: string;
+  /** The server record, or null for a device draft's own deletion (NA). */
+  recordId: string | null;
   path: string;
   title: string;
   mine: string;
@@ -124,6 +132,56 @@ export interface KeptTheirs {
   draft: Draft | null;
 }
 
+const notFound = (err: unknown) => err instanceof ApiError && err.status === 404;
+
+/**
+ * A conflict held only by a device draft: the draft against the note as the
+ * server has it now, or, when the note is gone at HEAD, a deletion of the
+ * draft's version at its path (round 3, NA). Null when neither can be read.
+ */
+async function deviceConflict(
+  api: NotesApi,
+  draft: Draft,
+  recordId: string | null,
+  signal: AbortSignal,
+): Promise<ConflictData | DeletedConflict | null> {
+  let note;
+  try {
+    note = await api.getNote(draft.noteId, signal);
+  } catch (err) {
+    if (!notFound(err) || !api.deletion) throw err;
+    const gone = await api.deletion(draft.file, signal).catch((e: unknown) => {
+      if (notFound(e)) return null;
+      throw e;
+    });
+    if (!gone) return null;
+    return {
+      deleted: true,
+      recordId: null,
+      path: draft.file,
+      title: titleIn(draft.text) ?? draft.file,
+      mine: draft.text,
+      theirsRev: gone.rev,
+      theirsSubject: gone.subject,
+      theirsTime: gone.time,
+      draft,
+    };
+  }
+  const last = api.lastChange ? await api.lastChange(draft.noteId, signal).catch(() => null) : null;
+  return {
+    recordId,
+    noteId: draft.noteId,
+    path: draft.file,
+    title: note.title || draft.noteId,
+    mine: draft.text,
+    theirs: note.text,
+    theirsRev: note.rev,
+    theirsSubject: last?.subject ?? '',
+    theirsTime: last?.time ?? '',
+    draft,
+  };
+}
+
 /** Loads a conflict by route id (see the module comment). */
 function useConflict(api: NotesApi, id: string) {
   return useQuery({
@@ -142,36 +200,28 @@ function useConflict(api: NotesApi, id: string) {
               (d) => d.noteId === noteId && d.conflictId?.startsWith('local:'),
             ) ?? null);
         if (!draft?.conflictId) return null;
-        const note = await api.getNote(noteId, signal);
-        const last = api.lastChange ? await api.lastChange(noteId, signal).catch(() => null) : null;
-        return {
-          recordId: draft.conflictId.startsWith('local:') ? null : draft.conflictId,
-          noteId,
-          path: draft.file,
-          title: note.title || noteId,
-          mine: draft.text,
-          theirs: note.text,
-          theirsRev: note.rev,
-          theirsSubject: last?.subject ?? '',
-          theirsTime: last?.time ?? '',
-          draft,
-        };
+        const recordId = draft.conflictId.startsWith('local:') ? null : draft.conflictId;
+        return deviceConflict(api, draft, recordId, signal);
       }
       if (!api.getConflict) return null;
+      const drafts = deviceDrafts(storage as Storage | null);
       let record: ConflictRecord;
       try {
         record = await api.getConflict(id, signal);
-      } catch {
-        return null;
+      } catch (err) {
+        // No record and no replacement (closed elsewhere, NA): a draft naming
+        // it is still this device's own conflict, never a dead route.
+        const named = notFound(err) ? drafts.find((d) => d.conflictId === id) : undefined;
+        return named ? deviceConflict(api, named, null, signal) : null;
       }
-      const drafts = deviceDrafts(storage as Storage | null);
       let draft = drafts.find((d) => d.conflictId === record.id) ?? null;
       const earlier = record.id !== id ? drafts.find((d) => d.conflictId === id) : undefined;
       if (!draft && earlier) {
         // The server led from the record this device names to the one that
         // replaced it (an overtaken resolution whose 409 never arrived, round
         // 2 MB). The same text moves to it; a different text is kept as this
-        // device's own conflict with the note, so both versions stay.
+        // device's own conflict with the note, so both versions stay; when the
+        // note is deleted that conflict opens as its own deletion (round 3, NA).
         const same = earlier.text === record.mine;
         const next: Draft = {
           ...earlier,
@@ -492,16 +542,16 @@ function DeletedView({
   };
 
   const restore = async () => {
-    if (!api.restoreConflict || busy) return;
+    if (!api.restoreConflict || !api.restorePath || busy) return;
     setBusy(true);
     setError(null);
-    const end = beginWrite(`conflict:${data.recordId}`);
+    const end = beginWrite(data.recordId ? `conflict:${data.recordId}` : `restore:${data.path}`);
     try {
-      const res = await api.restoreConflict(data.recordId, {
-        text: data.mine,
-        theirsRev: data.theirsRev,
-        device,
-      });
+      const body = { text: data.mine, theirsRev: data.theirsRev, device };
+      // A device draft's own deletion has no record (round 3, NA): by path.
+      const res = data.recordId
+        ? await api.restoreConflict(data.recordId, body)
+        : await api.restorePath({ ...body, path: data.path });
       if (res.kind === 'resolved') {
         await closed();
         onResolved(res.noteId ?? null);
@@ -535,12 +585,16 @@ function DeletedView({
     if (!api.discardConflict || busy) return;
     setBusy(true);
     setError(null);
-    const end = beginWrite(`conflict:${data.recordId}`);
+    const end = beginWrite(data.recordId ? `conflict:${data.recordId}` : `restore:${data.path}`);
     try {
-      const res = await api.discardConflict(data.recordId, {
-        path: data.path,
-        theirsRev: data.theirsRev,
-      });
+      // A device draft's own deletion (round 3, NA) has no record to drop:
+      // only the draft goes, exactly as shown (`closed`).
+      const res = data.recordId
+        ? await api.discardConflict(data.recordId, {
+            path: data.path,
+            theirsRev: data.theirsRev,
+          })
+        : { ok: true as const };
       if (!res.ok) {
         setError(res.message);
         return;

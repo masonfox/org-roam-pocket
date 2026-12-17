@@ -1267,7 +1267,9 @@ Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 us
      there now; otherwise Conflict again) and **Accept deletion**, which asks "Your version will
      be discarded and the note stays deleted." with **Discard mine** / **Cancel**. Accept
      deletion goes to Home. Is that wording and pair right? Look at
-     `apps/web/src/sync/ConflictScreen.tsx` (`DeletedView`).
+     `apps/web/src/sync/ConflictScreen.tsx` (`DeletedView`). The same view opens for a
+     conflict kept only on this device whose note is deleted (review round 3, NA): Restore mine
+     commits it at its path, Accept deletion discards only this device's version.
 
 ### From batch 12 (link to MOC)
 

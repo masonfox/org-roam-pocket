@@ -608,3 +608,197 @@ describe('round 1, JD: a confirmed Retry clears Not synced on this device', () =
     expect(localStorage.getItem(draftKey(id))).toBeNull();
   });
 });
+
+describe('round 3, NA: a device draft whose note is deleted at HEAD is never stranded', () => {
+  const hook = () => join(fx.remote.bare, 'hooks', 'pre-receive');
+  const head = () =>
+    execFileSync('git', ['-C', fx.remote.bare, 'rev-parse', 'main'], { encoding: 'utf8' });
+  const present = (file: string) => {
+    try {
+      execFileSync('git', ['-C', fx.remote.bare, 'cat-file', '-e', `main:${file}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const originals = new Map<string, string>();
+  beforeEach(() => {
+    for (const f of [BEDS, SEEDS]) originals.set(f, blob(f));
+  });
+  afterEach(async () => {
+    rmSync(hook(), { force: true });
+    for (const c of (await fx.api.listConflicts!()) ?? []) {
+      const r = await fx.api.getConflict!(c.id);
+      await fx.api.discardConflict!(c.id, { path: r.path, theirsRev: r.theirsRev });
+    }
+    // Put a note back for later tests when the test left it deleted or changed.
+    for (const [f, text] of originals) {
+      if (!present(f) || blob(f) !== text) await fx.remote.emacs.commit(f, text);
+    }
+    await fx.api.sync!({ push: true });
+  });
+
+  const openStatus = async (user: ReturnType<typeof userEvent.setup>) => {
+    await waitFor(() => expect(statusShown()).toBe('conflict'));
+    await user.click(screen.getAllByRole('button', { name: /Sync status: Conflict/ })[0]!);
+  };
+
+  it.each(['Restore mine', 'Accept deletion'] as const)(
+    'the reviewers’ sequence: A is followed to a deleted B with different text, B is accepted, then A opens through the status as a deletion; %s works',
+    async (action) => {
+      // Draft A on this device names server record A.
+      const c = await serverConflict(BEDS, 'na1');
+      const recordA = await fx.api.getConflict!(c.conflictId);
+      const draftA: Draft = {
+        v: 1,
+        noteId: c.id,
+        file: BEDS,
+        baseRev: c.note.rev,
+        baseText: c.note.text,
+        text: c.mine,
+        updatedAt: 1,
+        conflictId: c.conflictId,
+      };
+      writeDraft(localStorage, draftA);
+      // Another device merges A by hand; Emacs deleted the note before the
+      // resolution pulled, so the server captures deletion conflict B and
+      // retires A. This device never sees that 409.
+      await fx.remote.emacs.remove(BEDS);
+      const merged = `${c.theirs}Merged on another device.\n`;
+      const other = await fx.api.resolveNote!(c.id, {
+        text: merged,
+        theirsRev: recordA.theirsRev,
+        kind: 'merged',
+        conflictId: c.conflictId,
+        device: 'Tablet',
+      });
+      expect(other.kind).toBe('conflict');
+
+      await openLive('#/');
+      await settled();
+      const user = userEvent.setup();
+      // The status opens A, which leads to B (a deletion, the merged text).
+      await openStatus(user);
+      expect(
+        await screen.findByText(/This note was deleted in .* while you were editing/),
+      ).toBeTruthy();
+      expect(screen.getByText(/Merged on another device\./)).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Accept deletion' }));
+      await user.click(screen.getByRole('button', { name: 'Discard mine' }));
+      await settled();
+      await waitFor(() => expect(window.location.hash).toBe('#/'));
+
+      // A is still this device's conflict: the status opens it as a deletion.
+      await openStatus(user);
+      expect(
+        await screen.findByText(/This note was deleted in .* while you were editing/),
+      ).toBeTruthy();
+      expect(screen.getByText(/na1-mine/, { selector: 'pre' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Restore mine' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Accept deletion' })).toBeTruthy();
+
+      const before = head();
+      if (action === 'Restore mine') {
+        await user.click(screen.getByRole('button', { name: 'Restore mine' }));
+        await settled();
+        await waitFor(() => expect(window.location.hash).toMatch(/^#\/note\//));
+        expect(blob(BEDS)).toBe(c.mine);
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Accept deletion' }));
+        expect(
+          screen.getByText('Your version will be discarded and the note stays deleted.'),
+        ).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: 'Discard mine' }));
+        await settled();
+        await waitFor(() => expect(window.location.hash).toBe('#/'));
+        expect(head()).toBe(before);
+        expect(present(BEDS)).toBe(false);
+      }
+      expect(localStorage.getItem(draftKey(c.id))).toBeNull();
+      expect(await fx.api.listConflicts!()).toEqual([]);
+      await waitFor(() => expect(statusShown()).not.toBe('conflict'));
+    },
+  );
+
+  it('the successor already closed elsewhere: draft A naming a record the server no longer has opens as a deletion; Accept deletion discards it', async () => {
+    const c = await serverConflict(BEDS, 'na2');
+    const recordA = await fx.api.getConflict!(c.conflictId);
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: c.id,
+      file: BEDS,
+      baseRev: c.note.rev,
+      baseText: c.note.text,
+      text: c.mine,
+      updatedAt: 1,
+      conflictId: c.conflictId,
+    });
+    await fx.remote.emacs.remove(BEDS);
+    const other = await fx.api.resolveNote!(c.id, {
+      text: `${c.theirs}Merged on another device.\n`,
+      theirsRev: recordA.theirsRev,
+      kind: 'merged',
+      conflictId: c.conflictId,
+      device: 'Tablet',
+    });
+    expect(other.kind).toBe('conflict');
+    // The other device accepts the deletion of B before this one opens A.
+    const b = await fx.api.getConflict!(other.kind === 'conflict' ? other.conflictId : '');
+    expect((await fx.api.discardConflict!(b.id, { path: b.path, theirsRev: b.theirsRev })).ok).toBe(
+      true,
+    );
+    expect(await fx.api.listConflicts!()).toEqual([]);
+
+    await openLive('#/');
+    await settled();
+    const user = userEvent.setup();
+    await openStatus(user);
+    expect(
+      await screen.findByText(/This note was deleted in .* while you were editing/),
+    ).toBeTruthy();
+    expect(screen.getByText(/na2-mine/, { selector: 'pre' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Restore mine' })).toBeTruthy();
+    const before = head();
+    await user.click(screen.getByRole('button', { name: 'Accept deletion' }));
+    await user.click(screen.getByRole('button', { name: 'Discard mine' }));
+    await settled();
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    expect(head()).toBe(before);
+    expect(localStorage.getItem(draftKey(c.id))).toBeNull();
+    await waitFor(() => expect(statusShown()).not.toBe('conflict'));
+  });
+
+  it('a plain device draft whose note was deleted in Emacs opens through the status as a deletion; Restore mine commits it', async () => {
+    const id = await idOf(SEEDS);
+    const note = await fx.api.getNote(id);
+    const mine = `${note.text}A line kept on this device.\n`;
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: id,
+      file: SEEDS,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: mine,
+      updatedAt: 1,
+      conflictId: `local:${note.rev}`,
+    });
+    await fx.remote.emacs.remove(SEEDS);
+    await fx.api.sync!({ push: false });
+
+    await openLive('#/');
+    await settled();
+    const user = userEvent.setup();
+    await openStatus(user);
+    expect(
+      await screen.findByText(/This note was deleted in Emacs · desktop while you were editing/),
+    ).toBeTruthy();
+    expect(screen.getByText(/A line kept on this device\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Accept deletion' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Restore mine' }));
+    await settled();
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/note\//));
+    expect(blob(SEEDS)).toBe(mine);
+    expect(localStorage.getItem(draftKey(id))).toBeNull();
+    await waitFor(() => expect(statusShown()).toBe('saved'));
+  });
+});

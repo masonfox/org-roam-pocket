@@ -295,6 +295,18 @@ export interface RestoreRequest {
   device?: string;
 }
 
+/** Restore mine for a device draft with no record (round 3, NA): by path. */
+export interface RestorePathRequest extends RestoreRequest {
+  path: string;
+}
+
+/** A note path's deletion at HEAD (round 3, NA): the deleting commit. */
+export interface Deletion {
+  rev: string;
+  subject: string;
+  time: string;
+}
+
 /** Which record a discard drops (round 1, JE). */
 export interface DiscardRequest {
   path: string;
@@ -387,6 +399,16 @@ export interface NotesApi {
    * JC): by record, at its stored path. Never throws, as resolveNote.
    */
   restoreConflict?(id: string, body: RestoreRequest): Promise<ResolveResult>;
+  /**
+   * A path's deletion at HEAD (round 3, NA). Throws ApiError (404 while the
+   * path exists) or a network error.
+   */
+  deletion?(path: string, signal?: AbortSignal): Promise<Deletion>;
+  /**
+   * Restore mine for a device draft whose note is deleted (round 3, NA): at
+   * its path, with no record. Never throws, as resolveNote.
+   */
+  restorePath?(body: RestorePathRequest): Promise<ResolveResult>;
   /** The note's last commit (a local conflict's label). */
   lastChange?(
     id: string,
@@ -660,6 +682,9 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
       post(`/api/notes/${encodeURIComponent(id)}/resolve`, body).then(readResolveResponse),
     restoreConflict: (id, body) =>
       post(`/api/conflicts/${encodeURIComponent(id)}/restore`, body).then(readResolveResponse),
+    deletion: (path, signal) =>
+      get<Deletion>(`/api/deletion?${new URLSearchParams({ path }).toString()}`, signal),
+    restorePath: (body) => post('/api/restore', body).then(readResolveResponse),
     lastChange: (id, signal) =>
       get<{ rev: string; subject: string; time: string }>(
         `/api/notes/${encodeURIComponent(id)}/last-change`,
