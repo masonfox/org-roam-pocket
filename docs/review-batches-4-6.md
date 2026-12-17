@@ -1203,10 +1203,11 @@ Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 us
      unpushed saves wait for Retry, Sync now or the next save (rule 7). Startup still pushes
      (spec "Container restart"). OK?
 125. **Keep the other side and reloads.** The choice commits nothing. For the 4-second Undo
-     toast your text stays in this device's storage, only hidden from the page, and the server's
+     toast your text is set aside in its own slot in this device's storage (not the note's draft
+     slot, so typing in the note meanwhile cannot replace it), and the server's
      conflict record keeps its copy too. A reload during those 4 seconds shows the conflict again
      (a server conflict and one found only on this device alike); nothing is lost. When the toast
-     ends the draft is deleted, only if it is still exactly the one the view showed, and the
+     ends the set-aside text is deleted, only if it is still exactly the one the view showed, and the
      server record is discarded (a write: refused while blocked or with writes disabled, and then
      the conflict shows again). OK?
 126. **Resolutions are all or nothing.** Keep mine and Merge by hand use their own route and never
@@ -1244,9 +1245,10 @@ Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 us
      OK?
 142. **An open note follows a pull** in Read mode (refetched once when the branch head moves);
      Edit mode is left to the save flow. OK?
-143. **Where Undo's bytes live.** In the device draft itself, kept in storage and hidden from the
-     page during the toast (not a copy held in memory); Undo shows it again, never over a newer
-     draft. For a server conflict the record's `mine` also keeps the bytes until the toast ends.
+143. **Where Undo's bytes live.** In the device draft itself, set aside in its own storage slot
+     keyed by the conflict during the toast (not a copy held in memory); Undo puts it back when
+     the note has no newer draft, and otherwise keeps both: the newer typing stays, and your
+     version is offered through its conflict. For a server conflict the record's `mine` also keeps the bytes until the toast ends.
      OK?
 144. **The kit's `/__kit` page** is reachable over `--lan` like the app; it acts on the temporary
      remote only. OK?

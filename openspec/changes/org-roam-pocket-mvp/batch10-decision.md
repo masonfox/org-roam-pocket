@@ -44,8 +44,8 @@ rounds 7 to 9, open item 29), `batch9-decision.md` (`commitBeside`), `b8-decisio
   new conflict on it, the server stores a new conflict record (mine = the chosen text) and answers
   409: the app shows Conflict again, never merges. Text holding a marker line is refused (400)
   before any git runs.
-- Keep other side commits nothing. **Where Undo's bytes live:** the device draft itself, kept in
-  storage and only hidden from the page for the 4-second toast (review round 1, JG: a reload
+- Keep other side commits nothing. **Where Undo's bytes live:** the device draft itself, set
+  aside in its own storage slot keyed by the conflict for the 4-second toast (round 2, MA; round 1, JG: a reload
   inside the window shows the conflict again); when the toast ends the draft is deleted, only if
   it is still exactly the one shown (round 1, JA), and Undo shows it again, never writing over a
   newer draft. For a server conflict the record's `mine` file also keeps the bytes until the toast
@@ -199,6 +199,26 @@ One commit per item, each with a regression test (`#pocket: fix(review): … (ba
   own byte-level merge, which keeps the bytes exactly; round 3 HA refuses only the path that decodes
   text, and HA's third test ("without another conflict too") asserts the clean byte-level case.
 
+## Review round 2 fixes (2026-12-17)
+
+- **MA** Keep other side moves the shown draft to `orp-kept:<noteId>:<conflictId>` (not the note's
+  draft slot) until the Undo window ends: typing in the note meanwhile cannot replace it; a reload
+  offers it again through its conflict; Undo moves it back only when the note's slot is free,
+  otherwise both stay. Test: sync-flow "round 2, MA".
+- **MB** A replacement record stores the ids it replaces; `GET /api/conflicts/:id` for a replaced
+  id answers the successor. The view moves a device draft with the same text to it, and keeps a
+  different one as the device's own (`local:`) conflict. Tests: sync-batch10 and sync-screens
+  "round 2, MB".
+- **MC** `GET /api/conflicts/:id` checks the stored path at current HEAD; a record whose note is
+  gone there is a deletion conflict against the current revision (`deleted: true`), with
+  Restore mine and Accept deletion. Test: sync-batch10 "round 2, MC".
+- **MD** A confirmed push reads the note for a 202 draft whose follow-up read failed; when it is
+  that commit with exactly the text sent, nothing more is owed (Saved). Newer typing or a conflict
+  stays. Tests: save-controller and useSync "round 2, MD".
+- **ME** Restore mine is bound to the stored revision; the queued write checks on every attempt
+  that the path is absent at the commit's parent (else Conflict, nothing overwritten). Test:
+  sync-batch10 "round 2, ME".
+
 ## Known debt (out of scope by the threat model)
 
 - The `/__kit` controls have no CSRF guard; they act on the kit's temporary remote only.
@@ -207,8 +227,8 @@ One commit per item, each with a regression test (`#pocket: fix(review): … (ba
 
 123. Status priority Conflict > Saving > Not synced > N queued > Saved.
 124. A pull never pushes; startup still does.
-125. Keep the other side during the Undo window and reloads: the draft stays in storage, hidden
-     from the page, so a reload inside the 4 seconds shows the conflict again (round 1, JG); after
+125. Keep the other side during the Undo window and reloads: the draft is set aside in its own
+     storage slot, so a reload inside the 4 seconds shows the conflict again (round 1, JG; round 2, MA); after
      the toast it is deleted only if still exactly the one shown, and the server record discarded.
 126. Resolutions all or nothing (no Not synced).
 127. Overtaken resolutions are Conflict again even for disjoint changes.
