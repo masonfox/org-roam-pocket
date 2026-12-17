@@ -720,3 +720,25 @@ describe('review round 1 (batch 12): identities on the pulled text (KC)', () => 
     await nothingWritten(head);
   });
 });
+
+describe('review round 1 (batch 12): tests (KH)', () => {
+  it('an Emacs item at the same MOC append point after the read: 409 changed, clone and remote at the saved head', async () => {
+    await start();
+    const base = await repo.head();
+    const herb = (await blobAt(base, P.herb)) as string;
+    const thyme = `- [[id:${THYME}][Thyme drying]]\n`;
+    // Emacs lists another note right where the link's entry would go.
+    const competing = herb.replace(thyme, `${thyme}- [[id:${SOUP}][Soup stock]]\n`);
+    expect(competing).not.toBe(herb);
+    await r.emacs.commit(P.herb, competing);
+    // The Emacs head, saved before the link: nothing may move it.
+    const emacsHead = await remoteHead(r);
+    const res = await link({ noteId: BASIL, mocId: HERB, baseRev: base });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: LINK_CHANGED });
+    await nothingWritten(emacsHead);
+    // The note side, planned first, was not published either.
+    expect(await blobAt(emacsHead, P.basil)).toBe(await blobAt(base, P.basil));
+    expect(await blobAt(emacsHead, P.herb)).toBe(competing);
+  });
+});
