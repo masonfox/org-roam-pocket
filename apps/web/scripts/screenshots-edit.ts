@@ -41,6 +41,7 @@ import {
 import { apiProxy } from './api-proxy.ts';
 import { publishDir } from './publish-dir.ts';
 import { auditTouchTargets } from './touch-audit.ts';
+import { isApiWrite } from './api-writes.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch6');
@@ -258,7 +259,7 @@ async function main(): Promise<void> {
       if (view.phone) await ctx.addInitScript(EMULATE_KEYBOARD);
       const page = await ctx.newPage();
       page.on('request', (req) => {
-        if (req.url().includes('/api/') && req.method() !== 'GET') {
+        if (isApiWrite(req)) {
           nonGet.push(`${req.method()} ${new URL(req.url()).pathname}`);
         }
       });
@@ -294,7 +295,7 @@ async function main(): Promise<void> {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
     page.on('request', (req) => {
-      if (req.url().includes('/api/') && req.method() !== 'GET') {
+      if (isApiWrite(req)) {
         nonGet.push(`${req.method()} ${new URL(req.url()).pathname}`);
       }
     });

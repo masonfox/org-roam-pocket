@@ -29,6 +29,7 @@ import { APP_AUTHOR, BRANCH, makeRemote } from '../../api/test/bare-remote.ts';
 import { apiProxy } from './api-proxy.ts';
 import { publishDir } from './publish-dir.ts';
 import { auditTouchTargets } from './touch-audit.ts';
+import { isApiWrite } from './api-writes.ts';
 
 const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT_DIR = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'batch5');
@@ -240,7 +241,7 @@ async function main(): Promise<void> {
       const searches: string[] = [];
       page.on('request', (req) => {
         if (!req.url().includes('/api/')) return;
-        if (req.method() !== 'GET') nonGet.push(`${req.method()} ${req.url()}`);
+        if (isApiWrite(req)) nonGet.push(`${req.method()} ${req.url()}`);
         if (req.url().includes('/api/search')) searches.push(req.url());
       });
       await page.clock.setFixedTime(FIXED_NOW);
