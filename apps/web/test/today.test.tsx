@@ -42,6 +42,9 @@ import {
   finishAddingFirst,
   finishEditingFirst,
   headingChanged,
+  settleSend,
+  type Sending,
+  type TopicDraft,
 } from '../src/journal/TodayScreen';
 import { useJournalWrite } from '../src/journal/useJournalWrite';
 import { writeDraft } from '../src/editor/drafts';
@@ -637,6 +640,90 @@ describe('composers while a send is pending (review round 1)', () => {
       expect(screen.queryByRole('textbox', { name: subtopicLabel('Kitchen') })).toBeNull(),
     );
     expect(h.sent[0]?.under?.text).toBe('Sent subtopic');
+  });
+
+  it('"Add to today…": a send out across a remount keeps the field read-only, and settles only its own draft (round 2, GE)', async () => {
+    now = new Date(2026, 11, 14, 18, 0);
+    const g = gated();
+    await openApp('#/', g.api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
+    await user.keyboard('Recurring{Enter}');
+    await waitFor(() => expect(g.sent).toHaveLength(1));
+    // Another tab, then a dated route: Today is mounted afresh.
+    act(() => {
+      window.location.hash = '#/new';
+    });
+    await waitFor(() => expect(document.querySelector('[data-today]')).toBeNull());
+    act(() => {
+      window.location.hash = '#/today/2026-12-13';
+    });
+    const field = (await screen.findByRole(
+      'textbox',
+      { name: 'New topic for December, 13 2026 (Sun)' },
+      WAIT,
+    )) as HTMLTextAreaElement;
+    // Still the pending send's: read-only, never emptied or retyped meanwhile.
+    expect(field.value).toBe('Recurring');
+    expect(field.readOnly).toBe(true);
+    await user.type(field, '{Backspace}{Backspace}x{Escape}');
+    expect(field.value).toBe('Recurring');
+    g.release();
+    await g.written();
+    await waitFor(() => expect(field.value).toBe(''));
+    expect(field.readOnly).toBe(false);
+    expect(g.sent[0]?.date).toBe('2026-12-14');
+    // A new entry of the same heading for this day is its own draft.
+    await user.type(field, 'Recurring');
+    await fx.settled();
+    expect(field.value).toBe('Recurring');
+  });
+
+  it('the subtopic composer: Escape does nothing while its send is out, and a remount keeps it read-only (round 2, GE)', async () => {
+    now = new Date(2026, 11, 14, 18, 0);
+    const g = gated();
+    await openApp('#/today/2026-12-14', g.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await user.keyboard('Late subtopic{Enter}');
+    await waitFor(() => expect(g.sent).toHaveLength(1));
+    await user.keyboard('{Escape}');
+    const under = () =>
+      screen.queryByRole('textbox', { name: subtopicLabel('Kitchen') }) as HTMLTextAreaElement;
+    expect(under()?.value).toBe('Late subtopic');
+    // Another tab and back: Today is mounted afresh, the composer still waits.
+    act(() => {
+      window.location.hash = '#/new';
+    });
+    await waitFor(() => expect(document.querySelector('[data-today]')).toBeNull());
+    act(() => {
+      window.location.hash = '#/today/2026-12-14';
+    });
+    await waitFor(() => expect(under()).toBeTruthy(), WAIT);
+    expect(under().readOnly).toBe(true);
+    const form = under().closest('form') as HTMLFormElement;
+    expect(
+      (within(form).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    act(() => under().focus());
+    await user.keyboard('{Escape}');
+    expect(under()?.value).toBe('Late subtopic');
+    g.release();
+    await g.written();
+    await waitFor(() => expect(under()).toBeNull());
+    expect(g.sent[0]?.under?.text).toBe('Late subtopic');
+  });
+
+  it('a settled send clears only the draft instance it was sent from (round 2, GE)', () => {
+    const sent: Sending = { gen: 1, text: 'A', day: '2026-12-14', target: 'topic' };
+    const sending: TopicDraft = { text: 'A', day: '2026-12-14', gen: 1, sending: sent };
+    const empty: TopicDraft = { text: '', day: null, gen: 0, sending: null };
+    expect(settleSend(sending, sent, true, empty)).toBe(empty);
+    expect(settleSend(sending, sent, false, empty)).toEqual({ ...sending, sending: null });
+    // A newer draft of the same text and day (another instance) is never cleared.
+    const newer: TopicDraft = { text: 'A', day: '2026-12-14', gen: 2, sending: null };
+    expect(settleSend(newer, sent, true, empty)).toBe(newer);
+    expect(settleSend(null, sent, true, empty)).toBeNull();
   });
 });
 

@@ -139,10 +139,29 @@ interface Editing {
   restored: Draft | null;
 }
 
+/**
+ * A composer's send that has not settled, kept with its draft by the shell
+ * (round 2, GE): a remounted composer stays read-only until it settles, and
+ * the outcome clears only the draft instance it was sent from.
+ */
+export interface Sending {
+  /** The draft instance sent (`gen` of the composer's draft). */
+  gen: number;
+  /** The text as submitted. */
+  text: string;
+  /** The day written to. */
+  day: string;
+  /** Where on that day: `topic` (a new topic), or the heading's ordinal and line. */
+  target: string;
+}
+
 /** The "Add to today…" composer: its text, and the day captured when it first held text. */
 export interface TopicDraft {
   text: string;
   day: string | null;
+  /** This draft instance (a new one each time the composer starts holding text). */
+  gen: number;
+  sending: Sending | null;
 }
 
 /** The open subtopic composer: under which heading, on which day and rev, and its text. */
@@ -152,6 +171,9 @@ export interface Under {
   rev: string;
   name: string;
   text: string;
+  /** This composer instance (each plus opens a new one). */
+  gen: number;
+  sending: Sending | null;
 }
 
 /**
@@ -164,11 +186,30 @@ export interface TodayDrafts {
   unders: Readonly<Record<string, Under>>;
 }
 export type TodayDraftsState = readonly [TodayDrafts, Dispatch<SetStateAction<TodayDrafts>>];
-export const NO_TODAY_DRAFTS: TodayDrafts = { topic: { text: '', day: null }, unders: {} };
+const NO_TOPIC: TopicDraft = { text: '', day: null, gen: 0, sending: null };
+export const NO_TODAY_DRAFTS: TodayDrafts = { topic: NO_TOPIC, unders: {} };
 
 /** A new section-field session number (unique for the page's life). */
 let sessionCount = 0;
 const newSession = () => ++sessionCount;
+/** A new composer draft instance number (unique for the page's life). */
+let draftCount = 0;
+const newDraftGen = () => ++draftCount;
+
+/**
+ * The draft after its send `sent` settled (`written` or not): cleared when it
+ * was written, back to editable when not, and left alone when it is no longer
+ * the instance that was sent (round 2, GE).
+ */
+export function settleSend<D extends { gen: number; sending: Sending | null }>(
+  draft: D | null,
+  sent: Sending,
+  written: boolean,
+  cleared: D | null,
+): D | null {
+  if (draft?.gen !== sent.gen) return draft;
+  return written ? cleared : { ...draft, sending: null };
+}
 
 const FIELD =
   'min-h-11 w-full resize-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] leading-[1.4] text-ink';
@@ -177,11 +218,13 @@ const FIELD =
  * Enter sends, Shift+Enter is a new line, Escape leaves (not while composing
  * text). On touch (Mason's decision on Q119: a coarse pointer or an on-screen
  * keyboard, as the editor decides) Return is a new line and the Add button sends.
+ * While the field's send is out (`submitting`) Escape does nothing (GE).
  */
 function composerKeys(
   send: () => void,
   leave: (field: HTMLTextAreaElement) => void,
   touch: boolean,
+  submitting: boolean,
 ) {
   return (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -190,7 +233,7 @@ function composerKeys(
       send();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      leave(e.currentTarget);
+      if (!submitting) leave(e.currentTarget);
     }
   };
 }
@@ -230,7 +273,8 @@ export function TodayScreen(props: TodayScreenProps) {
   const underText = under?.text ?? '';
   const setUnder = (next: Under | null | ((u: Under | null) => Under | null)) =>
     setUnderOn(day, typeof next === 'function' ? next : () => next);
-  const setUnderText = (text: string) => setUnder((u) => (u ? { ...u, text } : u));
+  const setUnderText = (text: string) =>
+    setUnder((u) => (u && u.sending === null ? { ...u, text } : u));
   const isToday = day === deviceDay;
   /** The live Today held on a day that is no longer the device's. */
   const pinned = date === null && !isToday;
@@ -246,7 +290,14 @@ export function TodayScreen(props: TodayScreenProps) {
   const daySaving = useNoteSaving(node?.id ?? null);
   const write = useJournalWrite(api, props.claimStatus);
   const whyId = useId();
-  const pending = write.state.kind === 'pending';
+  // A send out from either composer, this screen's or one before a remount
+  // (the shell keeps it): every send waits for it (round 2, GE).
+  const topicSending = topic.sending !== null;
+  const underSending = under?.sending != null;
+  const pending =
+    write.state.kind === 'pending' ||
+    topicSending ||
+    Object.values(drafts.unders).some((u) => u.sending !== null);
   const queryClient = useQueryClient();
   const [topicFocused, setTopicFocused] = useState(false);
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
@@ -399,11 +450,17 @@ export function TodayScreen(props: TodayScreenProps) {
   const submitTopic = async () => {
     if (!canSendTopic) return;
     const target = topicDay ?? captureTarget();
-    const sent = topicText;
+    const sent: Sending = { gen: topic.gen, text: topicText, day: target, target: 'topic' };
+    const request = topicRequest(target, topicEntry.heading, topicEntry.body ?? '');
+    // The field is read-only meanwhile (kept with the shell's draft); it
+    // empties only if it is still the instance that was sent.
+    setTopic((t) => (t.gen === sent.gen ? { ...t, sending: sent } : t));
     setSentFrom('topic');
-    // The field is read-only meanwhile; it empties only if it still holds what was sent.
-    if (await write.send(topicRequest(target, topicEntry.heading, topicEntry.body ?? ''))) {
-      setTopic((t) => (t.text === sent ? { text: '', day: null } : t));
+    let written = false;
+    try {
+      written = await write.send(request);
+    } finally {
+      setTopic((t) => settleSend(t, sent, written, NO_TOPIC) ?? NO_TOPIC);
     }
   };
   /** Focuses the composer in the same tap (iOS opens the keyboard only inside the gesture). */
@@ -424,6 +481,8 @@ export function TodayScreen(props: TodayScreenProps) {
 
   // The subtopic composer.
   const closeUnder = () => {
+    // Never while its send is out: the text and the form for its answer stay.
+    if (under?.sending) return;
     setUnder(null);
     if (sentFrom === 'under') write.reset();
   };
@@ -431,7 +490,7 @@ export function TodayScreen(props: TodayScreenProps) {
     if (underHeld || draftNotice !== null) return;
     flushSync(() => {
       if (sentFrom === 'under') write.reset();
-      setUnder({ day, site, rev, name, text: '' });
+      setUnder({ day, site, rev, name, text: '', gen: newDraftGen(), sending: null });
     });
     const field = underRef.current;
     field?.focus();
@@ -440,13 +499,23 @@ export function TodayScreen(props: TodayScreenProps) {
   const underProblemNow = under ? underProblem(underText) : null;
   const submitUnder = async () => {
     if (!under || !online || pending || underProblemNow !== null) return;
-    const sent = under;
+    const from = under;
+    const sent: Sending = {
+      gen: from.gen,
+      text: from.text,
+      day: from.day,
+      target: `${from.site.ordinal}:${from.site.line}`,
+    };
+    const request = underRequest(from.day, from.site, from.rev, from.text);
+    // The field is read-only meanwhile (kept with the shell's draft); it
+    // closes only if it is still the instance that was sent.
+    setUnderOn(sent.day, (u) => (u?.gen === sent.gen ? { ...u, sending: sent } : u));
     setSentFrom('under');
-    // The field is read-only meanwhile; it closes only if it still holds what was sent.
-    if (await write.send(underRequest(sent.day, sent.site, sent.rev, sent.text))) {
-      setUnderOn(sent.day, (u) =>
-        u?.text === sent.text && u.site.ordinal === sent.site.ordinal ? null : u,
-      );
+    let written = false;
+    try {
+      written = await write.send(request);
+    } finally {
+      setUnderOn(sent.day, (u) => settleSend(u, sent, written, null));
     }
   };
   // An empty field needs no message: Add is disabled until something is typed.
@@ -495,11 +564,11 @@ export function TodayScreen(props: TodayScreenProps) {
             aria-describedby={`${whyId}-under`}
             placeholder={label}
             enterKeyHint={touch ? 'enter' : 'send'}
-            readOnly={pending && sentFrom === 'under'}
-            aria-busy={pending && sentFrom === 'under'}
+            readOnly={underSending}
+            aria-busy={underSending}
             value={underText}
             onChange={(e) => setUnderText(e.target.value)}
-            onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch)}
+            onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
             className={FIELD}
           />
         </div>
@@ -513,7 +582,7 @@ export function TodayScreen(props: TodayScreenProps) {
             variant="primary"
             disabled={!online || pending || underProblemNow !== null}
           >
-            {pending && sentFrom === 'under' ? 'Adding…' : 'Add'}
+            {underSending ? 'Adding…' : 'Add'}
           </Button>
           <Button variant="quiet" onClick={closeUnder} disabled={pending}>
             Cancel
@@ -671,14 +740,24 @@ export function TodayScreen(props: TodayScreenProps) {
             placeholder={topicPlaceholder}
             enterKeyHint={touch ? 'enter' : 'send'}
             disabled={editing !== null}
-            readOnly={pending && sentFrom === 'topic'}
-            aria-busy={pending && sentFrom === 'topic'}
+            readOnly={topicSending}
+            aria-busy={topicSending}
             value={topicText}
             onChange={(e) => {
               // The day is captured when it first holds text, kept until sent or emptied.
               const text = e.target.value;
               const at = captureTarget();
-              setTopic((t) => ({ text, day: text === '' ? null : (t.day ?? at) }));
+              setTopic((t) =>
+                t.sending !== null
+                  ? t
+                  : {
+                      text,
+                      day: text === '' ? null : (t.day ?? at),
+                      // A new draft instance each time the composer starts holding text.
+                      gen: t.text === '' ? newDraftGen() : t.gen,
+                      sending: null,
+                    },
+              );
             }}
             onFocus={() => setTopicFocused(true)}
             onBlur={() => setTopicFocused(false)}
@@ -686,6 +765,7 @@ export function TodayScreen(props: TodayScreenProps) {
               () => void submitTopic(),
               (field) => field.blur(),
               touch,
+              topicSending,
             )}
             className={FIELD}
           />
@@ -693,11 +773,7 @@ export function TodayScreen(props: TodayScreenProps) {
             type="submit"
             variant="primary"
             aria-label={
-              pending && sentFrom === 'topic'
-                ? 'Adding…'
-                : isToday
-                  ? 'Add to today'
-                  : `Add to ${shortDay(day)}`
+              topicSending ? 'Adding…' : isToday ? 'Add to today' : `Add to ${shortDay(day)}`
             }
             icon={<Icon name="new" size={20} />}
             disabled={!canSendTopic}
