@@ -75,7 +75,7 @@ The system SHALL start in read-only mode when the key is missing or unusable, se
 - **THEN** reading works, editing and creation are disabled, and More shows "Writes disabled: no deploy key"
 
 ### Requirement: Image build and publication
-The system SHALL build the image in CI on every pull request and publish it on pushes to `main` to a public registry, tagged with the commit SHA and `latest`. When a push changes the root `package.json` version (semver), that push SHALL also tag the image with the version and `<major>.<minor>`, and create the `v<version>` git tag and a GitHub release.
+The system SHALL build the image in CI on every pull request and publish it on pushes to `main` to a public registry, tagged with the commit SHA and `latest`. When a push changes the root `package.json` version (semver), that push SHALL also tag the image with the version, and create the `v<version>` git tag and a GitHub release.
 
 #### Scenario: PR build
 - **WHEN** a pull request changes the Dockerfile
@@ -83,7 +83,7 @@ The system SHALL build the image in CI on every pull request and publish it on p
 
 #### Scenario: New version merged
 - **WHEN** a pull request that bumps the version to 0.2.0 is merged to `main`
-- **THEN** the image is published as `0.2.0` and `0.2` as well as the SHA and `latest`, and the `v0.2.0` tag and release exist
+- **THEN** the image is published as `0.2.0` as well as the SHA and `latest`, and the `v0.2.0` tag and release exist
 
 #### Scenario: Version unchanged
 - **WHEN** a merge to `main` keeps an already released version
