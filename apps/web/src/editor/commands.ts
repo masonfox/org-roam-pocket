@@ -443,8 +443,8 @@ export interface ActionMeta {
 /** The seven actions, in bar order: link, H−, H+, `*`, `-`, TODO, `:#:`. */
 export const ACTIONS: readonly ActionMeta[] = [
   { id: 'link', label: '[[ ]]', name: 'Insert link', key: 'Mod-k' },
-  { id: 'headingDown', label: 'H−', name: 'Heading level down', key: 'Alt-ArrowRight' },
-  { id: 'headingUp', label: 'H+', name: 'Heading level up', key: 'Alt-ArrowLeft' },
+  { id: 'headingDown', label: 'H−', name: 'H−, heading level down', key: 'Alt-ArrowRight' },
+  { id: 'headingUp', label: 'H+', name: 'H+, heading level up', key: 'Alt-ArrowLeft' },
   { id: 'sibling', label: '*', name: 'New sibling heading', key: 'Mod-Enter' },
   { id: 'list', label: '-', name: 'List item' },
   { id: 'todo', label: 'TODO', name: 'Toggle TODO', key: 'Mod-Alt-t' },

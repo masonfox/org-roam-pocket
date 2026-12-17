@@ -664,7 +664,7 @@ function TextResults({
               className="flex min-h-11 w-full cursor-pointer flex-col items-start gap-0.5 rounded-md border-0 bg-transparent px-1 py-1.5 text-left hover:bg-sunken"
             >
               <TypeLabel type={g.type} />
-              <span className="font-reading text-[17px] leading-snug text-ink">
+              <span className="font-reading fs-17 leading-snug text-ink">
                 {g.title || 'Untitled'}
               </span>
             </button>

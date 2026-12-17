@@ -156,7 +156,7 @@ const STATES: State[] = [
     hash: (api) => `#/conflict/${api.conflictId()}`,
     run: async (page) => {
       await page.getByRole('radio', { name: 'Whole file' }).click();
-      await page.getByRole('heading', { level: 3 }).first().waitFor();
+      await page.getByRole('heading', { level: 2 }).first().waitFor();
     },
   },
   {

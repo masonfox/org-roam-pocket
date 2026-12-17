@@ -219,7 +219,7 @@ export function settleSend<D extends { gen: number; sending: Sending | null }>(
 }
 
 const FIELD =
-  'min-h-11 w-full resize-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading text-[17px] leading-[1.4] text-ink';
+  'min-h-11 w-full resize-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 leading-[1.4] text-ink';
 
 /**
  * Enter sends, Shift+Enter is a new line, Escape leaves (not while composing
@@ -610,7 +610,7 @@ export function TodayScreen(props: TodayScreenProps) {
             className={FIELD}
           />
         </div>
-        <p id={`${whyId}-under`} className="type-ui m-0 text-[13px] text-muted">
+        <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
           {pinned ? `Adds to ${journalTitle(under.day)}.` : hint}
         </p>
         {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
@@ -764,7 +764,7 @@ export function TodayScreen(props: TodayScreenProps) {
         className="mx-auto flex max-w-2xl flex-col gap-1.5 lg:max-w-none"
       >
         {(topicShown || topicHint || (topicFocused && topicText !== '')) && (
-          <p className="type-ui m-0 text-[13px] text-muted">{topicShown ?? topicHint ?? hint}</p>
+          <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint ?? hint}</p>
         )}
         {writeError('topic')}
         <div className="flex items-end gap-2">

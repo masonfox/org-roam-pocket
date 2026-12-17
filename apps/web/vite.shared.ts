@@ -28,3 +28,19 @@ function prepaintTheme(): PluginOption {
 export function sharedPlugins(): PluginOption[] {
   return [prepaintTheme(), react(), tailwindcss()];
 }
+
+/** The build mode that also bundles the component story page (`vite build --mode stories`). */
+export const STORIES_MODE = 'stories';
+
+/**
+ * The HTML entries `vite build` bundles. The production build (any mode but
+ * `stories`: the image, `npm run build`, `npm run e2e`) has the app page only,
+ * so no story page or its chunk ships (batch 13). The screenshot harness builds
+ * with `--mode stories` to capture the story page.
+ */
+export function buildInputs(mode: string): Record<string, string> {
+  const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+  return mode === STORIES_MODE
+    ? { main: page('index.html'), stories: page('stories.html') }
+    : { main: page('index.html') };
+}

@@ -27,3 +27,7 @@ docs/screenshots/.batch4-*/
 
 # Local multi-agent review scratch (findings, repros, reports); never commit
 .multi-review/
+
+# Playwright output (npm run e2e); never commit
+test-results/
+playwright-report/

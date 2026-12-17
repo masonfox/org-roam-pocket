@@ -101,12 +101,18 @@
   --font-ui: "Inter", system-ui, sans-serif;
   --font-code: "IBM Plex Mono", ui-monospace, monospace;
 
-  --text-display: 600 26px/1.2 var(--font-reading);
-  --text-title-sm: 600 20px/1.3 var(--font-reading);
-  --text-body: 400 17px/1.6 var(--font-reading);
-  --text-ui: 500 15px/1.4 var(--font-ui);
-  --text-label: 500 11px/1.4 var(--font-ui);   /* caps, letter-spacing .1em */
-  --text-code: 400 15.5px/26px var(--font-code);
+  /* Text follows the user's text size (dynamic type, app-shell "Accessibility
+   * baseline"; batch 13): one unit is 1px at the default size (a 16px root),
+   * 2px at 200%. Sizes below read "N * unit" for the N px of the spec. On iOS
+   * the root takes the Dynamic Type body size (17px at the default), see app.css. */
+  --type-unit: 0.0625rem;
+
+  --text-display: 600 calc(26 * var(--type-unit))/1.2 var(--font-reading);
+  --text-title-sm: 600 calc(20 * var(--type-unit))/1.3 var(--font-reading);
+  --text-body: 400 calc(17 * var(--type-unit))/1.6 var(--font-reading);
+  --text-ui: 500 calc(15 * var(--type-unit))/1.4 var(--font-ui);
+  --text-label: 500 calc(11 * var(--type-unit))/1.4 var(--font-ui);   /* caps, letter-spacing .1em */
+  --text-code: 400 calc(15.5 * var(--type-unit))/calc(26 * var(--type-unit)) var(--font-code);
 
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 48px;
@@ -121,9 +127,9 @@
 
   /* Org heading hierarchy (batch 9, Mason 2026-12-16): sizes of the * / ** /
    * *** levels (h2 / h3 / h4), the space above each, and the indent per level. */
-  --org-h1-size: 22px;
-  --org-h2-size: 18px;
-  --org-h3-size: 17px;
+  --org-h1-size: calc(22 * var(--type-unit));
+  --org-h2-size: calc(18 * var(--type-unit));
+  --org-h3-size: calc(17 * var(--type-unit));
   --org-space-h1: 32px;
   --org-space-h2: 20px;
   --org-space-h3: 14px;
@@ -135,19 +141,19 @@
 
 @media (min-width: 1024px) {
   :root {
-    --text-display: 600 40px/1.15 var(--font-reading);
-    --text-title-sm: 600 22px/1.3 var(--font-reading);
-    --text-body: 400 18px/1.65 var(--font-reading);
-    --text-ui: 500 14px/1.4 var(--font-ui);
-    --text-code: 400 14px/22px var(--font-code);
+    --text-display: 600 calc(40 * var(--type-unit))/1.15 var(--font-reading);
+    --text-title-sm: 600 calc(22 * var(--type-unit))/1.3 var(--font-reading);
+    --text-body: 400 calc(18 * var(--type-unit))/1.65 var(--font-reading);
+    --text-ui: 500 calc(14 * var(--type-unit))/1.4 var(--font-ui);
+    --text-code: 400 calc(14 * var(--type-unit))/calc(22 * var(--type-unit)) var(--font-code);
   }
 }
 
 /* Phones: smaller headings, less space above them, a narrower indent. */
 @media (max-width: 479.98px) {
   :root {
-    --org-h1-size: 20px;
-    --org-h2-size: 17px;
+    --org-h1-size: calc(20 * var(--type-unit));
+    --org-h2-size: calc(17 * var(--type-unit));
     --org-space-h1: 28px;
     --org-space-h2: 18px;
     --org-space-h3: 12px;

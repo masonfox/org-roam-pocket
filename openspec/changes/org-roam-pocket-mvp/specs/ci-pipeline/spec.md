@@ -7,11 +7,11 @@ Defines the continuous-integration baseline and the exact required status check 
 ## ADDED Requirements
 
 ### Requirement: Required checks
-The system SHALL run these jobs on every pull request and push to `main`, named exactly: `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene` and `docker-build`, and SHALL be configured as required status checks on `main`.
+The system SHALL run these jobs on every pull request and push to `main`, named exactly: `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`, and SHALL be configured as required status checks on `main`.
 
 #### Scenario: Check names
 - **WHEN** a pull request is opened
-- **THEN** the check list contains `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene` and `docker-build`
+- **THEN** the check list contains `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`
 
 #### Scenario: Merge blocked on red
 - **WHEN** any required check fails

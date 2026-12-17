@@ -30,6 +30,12 @@
   font: var(--text-code);
 }
 
+/* A text size in px at the default text size that follows the user's text size:
+ * `fs-17` is 17px at 100% and 34px at 200% (dynamic type, batch 13). */
+@utility fs-* {
+  font-size: calc(--value(integer) * var(--type-unit));
+}
+
 /* Safe-area helpers (app-shell spec, "Notch and home indicator"). */
 @utility pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
@@ -53,10 +59,11 @@
     color-scheme: dark;
   }
 
+  /* The root keeps the user's text size (1rem), which every type token
+   * follows through --type-unit; the UI face is set on body (batch 13). */
   html {
     background: var(--surface);
     color: var(--ink);
-    font: var(--text-ui);
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
   }
@@ -65,6 +72,19 @@
     margin: 0;
     min-height: 100dvh;
     background: var(--surface);
+    font: var(--text-ui);
+  }
+
+  /* iPhone and iPad (WebKit on iOS only): the root takes the Dynamic Type body
+   * size, 17px at the default setting, so one type unit stays 1px there and
+   * grows with Settings > Accessibility > Larger Text. */
+  @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+    html {
+      font: -apple-system-body;
+    }
+    :root {
+      --type-unit: calc(1rem / 17);
+    }
   }
 
   /* Focus ring for keyboard focus only (theming spec, "Focus ring by keyboard only"). */
@@ -77,14 +97,15 @@
   }
 }
 
-/* Reduced motion: remove non-essential transitions and animations everywhere. */
+/* Reduced motion (theming spec, "Reduced motion on"): no animation, no
+ * transition and no smooth scrolling anywhere; sheets appear in place. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  *::after,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
@@ -154,7 +175,7 @@ h4.org-heading {
   height: var(--org-line);
   display: flex;
   align-items: center;
-  font: 400 13px/1 var(--font-code);
+  font: 400 calc(13 * var(--type-unit)) / 1 var(--font-code);
   font-style: normal;
   letter-spacing: 0;
   color: var(--org-star);

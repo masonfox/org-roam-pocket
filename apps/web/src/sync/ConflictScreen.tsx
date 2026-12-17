@@ -267,7 +267,7 @@ function useConflict(api: NotesApi, id: string) {
 function Lines({ lines, className = '' }: { lines: readonly string[]; className?: string }) {
   return (
     <pre
-      className={`m-0 font-code text-[15px] leading-relaxed whitespace-pre-wrap break-words ${className}`}
+      className={`m-0 font-code fs-15 leading-relaxed whitespace-pre-wrap break-words ${className}`}
     >
       {lines.map((l) => l.replace(/\r?\n$/, '')).join('\n')}
     </pre>
@@ -277,10 +277,10 @@ function Lines({ lines, className = '' }: { lines: readonly string[]; className?
 function Side({ label, detail, lines }: { label: string; detail?: string; lines: string[] }) {
   return (
     <section className="min-w-0 flex-1 rounded-md border border-solid border-border bg-raised p-3">
-      <h3 className="type-label m-0 mb-2 text-muted uppercase">
+      <h2 className="type-label m-0 mb-2 text-muted uppercase">
         {label}
         {detail ? <span className="normal-case"> · {detail}</span> : null}
-      </h3>
+      </h2>
       {lines.length > 0 ? (
         <Lines lines={lines} className="text-ink" />
       ) : (

@@ -36,13 +36,13 @@ export function SegmentedControl<T extends string>({
       <legend className={showLabel ? 'type-label mb-2 text-muted uppercase' : 'sr-only'}>
         {label}
       </legend>
-      <div className="flex rounded-md bg-sunken p-1">
+      <div className="flex flex-wrap rounded-md bg-sunken p-1">
         {options.map((opt) => {
           const checked = opt.value === value;
           return (
             <label
               key={opt.value}
-              className={`relative flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-[8px] px-3 type-ui motion-safe:transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
+              className={`relative flex min-h-11 flex-1 basis-[5.5em] cursor-pointer items-center justify-center rounded-[8px] px-3 type-ui whitespace-nowrap motion-safe:transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
                 checked ? 'bg-raised text-ink shadow-[0_1px_2px_var(--border)]' : 'text-muted'
               }`}
             >

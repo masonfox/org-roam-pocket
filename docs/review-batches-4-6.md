@@ -629,6 +629,45 @@ link is one `#pocket: UPDATE <note>.org, <moc>.org - …` commit in the temporar
       compare with what your own link-to-MOC command writes for the same note and MOC (the
       byte rules are questions 150 to 154). Only you can tick this.
 
+## 4i. Batch 13: wide layouts and polish
+
+Same start as section 1. Nothing new to write: this batch is layout, accessibility and CI. The
+screens are the ones you know; the captures of every screen at 390, 820 and 1280 px in Light and
+Dark are in `docs/screenshots/batch13/` (harness captures; the table in its README says what each
+shows). The earlier batches' captures were regenerated too (several 1280 px ones were out of date
+since batch 9's wider columns).
+
+- [ ] **Screenshots**: page through `docs/screenshots/batch13/`. At 1280 px the content column is
+      now 896 px (the note view with its rail 1152 px), as batch 9 intended: it was 784 / 1008 px
+      because the page's root text size was the UI size, not 16 px (question 199).
+- [ ] **Larger text on the iPhone** (human): Settings → Accessibility → Display & Text Size →
+      Larger Text, drag to the largest non-accessibility size, then turn on Larger Accessibility
+      Sizes and go up two steps (about 200%). Open the installed app: Today, a note, Find, Edit,
+      New, More. Text grows; nothing is cut off or overlaps; the day stepper and the theme control
+      wrap onto two rows (questions 190 to 192). Set it back afterwards.
+- [ ] **Larger text on a desktop browser**: Chrome → Settings → Appearance → Font size → Very large
+      (or Firefox's default font size 32). Text grows with it; at 1280 px the sidebar and the note's
+      rail keep their width and wrap their text.
+- [ ] **Keyboard** (human, desktop): reload, press Tab: "Skip to content" appears first; Enter moves
+      to the screen. Tab on: Today, Find, New note, More in the sidebar, then the screen. Every stop
+      has the 2 px accent ring; a click draws none. On a note, Tab to **Link to MOC**, Enter: the
+      picker opens; Escape closes it and focus is back on **Link to MOC**. In Edit, Ctrl+K opens the
+      link picker; Escape closes it and the caret is back in the text (question 193).
+- [ ] **VoiceOver** (human, iPhone or Mac): walk Today, a note, Find and More. Every control has a
+      name; the editor's toolbar reads "H minus, heading level down" and "H plus, heading level up"
+      (question 195); saving announces Saved once.
+- [ ] **Reduced motion**: macOS System Settings → Accessibility → Display → Reduce motion (or iOS
+      Settings → Accessibility → Motion → Reduce Motion): sheets appear in place with no slide or
+      fade, and nothing animates (question 194).
+- [ ] **The `e2e` check** (human, GitHub): the PR shows a green `e2e` check. Add `e2e` to the
+      required status checks of the "main protection" ruleset (Settings → Rules → Rulesets), so the
+      list is the eight in the ci-pipeline spec and the README (question 197).
+- [ ] Optional: `npm run e2e` locally (`npx playwright install chromium` once): builds the app and
+      runs the Playwright suite against a temporary git remote, about four minutes.
+- [ ] Optional: the published image no longer carries the component story page:
+      `docker build -t orp-local . && bash scripts/docker-smoke.sh orp-local` prints
+      "image listing: no component story page in /app/public" (question 196). Remove the image after.
+
 ## 4z. Batch 14: deployment (reference compose file, image publication)
 
 Nothing in the app's screens changed. The image now also serves the PWA at `/` (follow-up for
@@ -1412,3 +1451,49 @@ package settings (14.3 checklist in the README). Was: The spec says a public reg
 first push; someone with admin rights must set it to public once (Package settings). Until
 then the NAS needs a GHCR login to pull. Make it public? _Look:_ the 14.3 checklist in the
 README.
+
+### From batch 13 (wide layouts and polish)
+
+190. **Text follows the device's text size.** Every type token and fixed text size is now "N px
+     at the default size" and grows with the user's setting: the browser's font size on desktop,
+     and on iPhone and iPad the Dynamic Type size (the page's root takes the system body size, 17 px
+     at the default setting, so nothing changes until you change Larger Text). The layout (space,
+     columns, touch targets) stays in px. OK? _Look:_ `--type-unit` in
+     `apps/web/src/styles/tokens.css`, the `@supports (font: -apple-system-body)` block and the
+     `fs-*` utility in `apps/web/src/app.css`.
+191. **Icons do not grow with text.** At 200% text the icons (16 to 22 px: Today's pencil and plus,
+     the day stepper's chevrons, the tab bar) keep their size; their tap areas stay 44 px. OK, or
+     should icons grow too? _Look:_ the `-text200` captures in `docs/screenshots/batch13/`; the e2e test
+     "dynamic type: nothing clipped or overlapping at 200% text" checks the layout.
+192. **Wrapping at large text.** When they no longer fit on one line, the day stepper ("‹ Sun 13 |
+     Today | Tue 15 ›") wraps onto a second row inside its box, the calendar and "Open as note" go
+     under it, and segmented controls (the theme setting, Read/Edit, Titles/Full text) wrap two by
+     two. At the default size nothing changed. OK? _Look:_ `DayNav.tsx`, `SegmentedControl.tsx`.
+193. **The editor's focus.** The note text in Edit shows its caret, not the 2 px ring (a ring
+     around the whole editor would also show on a tap, which the spec rules out). Today's section
+     field and every other field show the ring. OK? _Look:_ `apps/web/src/editor/setup.ts`
+     (`&.cm-focused`).
+194. **Reduced motion is now "none".** With the OS asking for reduced motion, every animation and
+     transition is removed (before, they ran in 0.01 ms). Sheets appear in place. OK? _Look:_ the
+     `prefers-reduced-motion` block in `apps/web/src/app.css`.
+195. **Toolbar names.** axe flagged H− and H+ (the name did not contain the visible text, which
+     voice control needs). They are now "H−, heading level down" and "H+, heading level up"
+     (tooltips too). OK, or other words? _Look:_ `ACTIONS` in `apps/web/src/editor/commands.ts`.
+196. **No story page in production.** `npm run build`, the image and `npm run e2e` build the app page
+     only; the component story page stays in `npm run dev` and in `npm run screenshots` (built
+     with `--mode stories`). The image's `/app/public/assets` lost the `stories-*.js` chunk. OK?
+     _Look:_ `buildInputs` in `apps/web/vite.shared.ts`, `apps/web/test/dev-reload-build.test.ts`.
+197. **The `e2e` check** runs the Playwright suite (axe, layout, 200% text, reduced motion,
+     keyboard, the smoke path, and batch 11's offline tests) in about five minutes on CI. It is in
+     the spec and README as the eighth required check; making it required in the ruleset is your
+     step. OK? _Look:_ the `e2e` job in `.github/workflows/ci.yml`, `apps/web/e2e/`.
+198. **Heading order.** Two screens skipped a heading level (New's title step: "Preview" was an h3
+     under the h1; the conflict view: "Your edit" and "Emacs · desktop" were h3). Both are now h2,
+     with the same look. Nothing to decide unless you see a difference. _Look:_ `CreateFlow.tsx`,
+     `ConflictScreen.tsx`.
+199. **Wider columns at 1024 px and up.** The page's root text size was the UI size (15 px on
+     phones, 14 px from 1024 px), so the rem-based column widths were smaller than batch 9's
+     comment says: 784 px (896 meant) and 1008 px for the note view (1152 meant); at 820 px the
+     column was 630 px (672 meant). With the root at the device's text size (16 px) they are now as
+     written. Keep the wider columns, or go back to the narrower ones? _Look:_ `AppShell.tsx`
+     (`max-w-2xl lg:max-w-4xl`), the 1280 px captures in `docs/screenshots/batch13/`.
