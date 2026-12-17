@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  appendFallbackTopic,
   addDays,
   appendTopic,
   appendUnderTopic,
@@ -528,5 +529,39 @@ describe('linkIdOf (Q108: a journal day is linked by its date)', () => {
     );
     expect(linkIdOf({ id: uuid, file: 'journal/notes.org', level: 0 })).toBe(uuid);
     expect(linkIdOf({ id: uuid, file: 'permanent/2026-12-11.org', level: 0 })).toBe(uuid);
+  });
+});
+
+describe('appendFallbackTopic (batch 11: a queued subtopic whose topic is gone)', () => {
+  const day = newJournalText('2026-12-13', { heading: 'Garden', body: 'Watered.' });
+
+  it('a new topic named after the original, the text as its subtopic, every earlier byte kept', () => {
+    const out = appendFallbackTopic(day, '2026-12-13', 'Market', 'Bought chard\nTwo bunches.');
+    expect(out).toBe(`${day}* Market\n** Bought chard\nTwo bunches.\n`);
+    expect(out?.startsWith(day)).toBe(true);
+  });
+
+  it('no final newline and CRLF are kept as the other appends keep them', () => {
+    expect(appendFallbackTopic('* A\nx', '2026-12-13', 'B', 'c')).toBe('* A\nx\n* B\n** c\n');
+    expect(appendFallbackTopic('* A\r\nx\r\n', '2026-12-13', 'B', 'c')).toBe(
+      '* A\r\nx\r\n* B\r\n** c\r\n',
+    );
+  });
+
+  it('no day yet: the standard header, then the topic and its subtopic', () => {
+    expect(appendFallbackTopic(null, '2026-12-05', 'Market', 'Bought chard')).toBe(
+      `${newJournalText('2026-12-05', { heading: 'Market' })}** Bought chard\n`,
+    );
+  });
+
+  it('a day ending in an unclosed block (not a block to org): the topic is still the last heading', () => {
+    const out = appendFallbackTopic('* A\n#+begin_src sh\necho\n', '2026-12-13', 'B', 'c') ?? '';
+    expect(out).toBe('* A\n#+begin_src sh\necho\n* B\n** c\n');
+    expect(journalHeadings(out).map((h) => h.line)).toEqual(['* A', '* B', '** c']);
+  });
+
+  it('refuses text that would change the outline, or an empty name', () => {
+    expect(() => appendFallbackTopic(day, '2026-12-13', 'B', 'x\n* y')).toThrow();
+    expect(() => appendFallbackTopic(day, '2026-12-13', ' ', 'x')).toThrow();
   });
 });

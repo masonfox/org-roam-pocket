@@ -250,6 +250,41 @@ export function appendTopic(text: string, entry: TopicEntry): string {
   return joinAfter(text, topicLines(entry), lineEndingOf(text));
 }
 
+/**
+ * Batch 11 (offline-queue "Under-topic target is gone"): a queued subtopic
+ * whose topic can no longer take it is appended as a new topic named after
+ * the original topic, with the queued text as its subtopic: `* <name>` at the
+ * end of the day (or a new day, `dayId`, when `text` is null), then the
+ * subtopic one level below it. Built from `appendTopic` / `newJournalText`
+ * and `appendUnderTopic`, so every earlier byte is kept exactly as they keep
+ * it. Null when the parser does not read the appended line as the day's last
+ * heading (the day ends inside an open block): nothing is guessed. Throws
+ * when the name or the text is invalid.
+ */
+export function appendFallbackTopic(
+  text: string | null,
+  dayId: string,
+  name: string,
+  add: string,
+): string | null {
+  const problem = underProblem(add);
+  if (problem) throw new Error(`invalid entry: ${problem}`);
+  const topic: TopicEntry = { heading: name };
+  const withTopic = text === null ? newJournalText(dayId, topic) : appendTopic(text, topic);
+  const heads = journalHeadings(withTopic);
+  const last = heads[heads.length - 1];
+  const lines = sourceLines(withTopic);
+  if (
+    !last ||
+    last.level !== 1 ||
+    last.line !== `* ${cleanHeading(name)}` ||
+    last.lineNo !== lines.length - 1
+  ) {
+    return null;
+  }
+  return appendUnderTopic(withTopic, { ordinal: last.ordinal, line: last.line }, add);
+}
+
 /** A line of the file with its byte range (the line break excluded from `text`). */
 export interface SourceLine {
   text: string;

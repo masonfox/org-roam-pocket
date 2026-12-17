@@ -97,7 +97,12 @@
  *   topic   { heading, body? }: a new `* heading` at the end of the day.
  *   under   { ordinal, line, baseRev, text }: text under the heading number `ordinal` (0-based,
  *           among all headings) whose line is exactly `line` in the day's text at `baseRev`.
- *   queueId an offline-queue entry id (batch 11), written as `Pocket-Queue-Id` (design D5).
+ *   queueId an offline-queue entry id (batch 11), written as `Pocket-Queue-Id` (design D5):
+ *           letters, digits and hyphens. Before writing, the pulled history is searched for it.
+ *   under.fallback  a queued subtopic's topic name (batch 11): when the topic cannot take the
+ *           text (gone, renamed, or its last lines changed elsewhere), a new topic `* fallback`
+ *           with the text as its subtopic goes at the end of the day instead of a 409.
+ *   200 { status: 'already-applied', rev }: the history has queueId already; nothing appended.
  *   201 { status: 'written', created: true, id, path, rev }: the day was created.
  *   200 { status: 'written', created: false, id, path, rev }: appended. Both pushed.
  *   409 { error: 'topic-changed', message }: the topic is not as the client saw it, or the
@@ -420,17 +425,20 @@ const JOURNAL_BODY = {
         line: { type: 'string', minLength: 1, maxLength: 4000 },
         baseRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
         text: { type: 'string', maxLength: 200_000 },
+        /** A queued entry's topic name: its fallback topic (batch 11). */
+        fallback: { type: 'string', minLength: 1, maxLength: 1000 },
       },
     },
     device: { type: 'string', maxLength: 64 },
-    queueId: { type: 'string', maxLength: 128 },
+    /** An offline-queue entry id (batch 11): checked against the history before writing. */
+    queueId: { type: 'string', pattern: '^[A-Za-z0-9-]{1,64}$' },
   },
 } as const;
 
 interface JournalBody {
   date: string;
   topic?: { heading: string; body?: string };
-  under?: { ordinal: number; line: string; baseRev: string; text: string };
+  under?: { ordinal: number; line: string; baseRev: string; text: string; fallback?: string };
   device?: string;
   queueId?: string;
 }
@@ -453,6 +461,7 @@ function journalEntry(body: JournalBody): JournalEntry | null {
       target: { ordinal: under.ordinal, line: under.line },
       baseRev: under.baseRev,
       text: under.text,
+      ...(under.fallback !== undefined ? { fallback: under.fallback } : {}),
     };
   }
   return null;
@@ -789,6 +798,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { ...snap, root: root?.id ?? null };
   });
 
+  // The device's offline copy (batch 11, offline-queue "Offline read cache"):
+  // the text of every note file the index has, at the index's commit, and
+  // each node's backlinks, so the app can read, follow and search with no
+  // connection. Read-only, like every GET.
+  app.get('/api/offline', async (req, reply) => {
+    if (index.stale) await refreshQuietly(repo, index, req.log);
+    // Take rev, nodes and backlinks before awaiting, so a rebuild cannot mix commits.
+    const rev = index.rev;
+    if (rev === null) return reply.code(503).send({ error: 'stale', message: NOTE_STALE });
+    const nodes = index.snapshot().nodes;
+    const wanted = new Set(nodes.filter((n) => n.level === 0).map((n) => n.file));
+    const backlinks: Record<string, ReturnType<ServedIndex['backlinksOf']>> = {};
+    for (const n of nodes) {
+      const b = index.backlinksOf(n.id);
+      if (b.length > 0) backlinks[n.id] = b;
+    }
+    const files: Record<string, string> = {};
+    for (const f of await readNotesAt(repo, rev)) if (wanted.has(f.path)) files[f.path] = f.text;
+    return { rev, files, backlinks };
+  });
+
   registerSearch(app, index);
 
   app.get<{ Params: { id: string } }>(
@@ -1004,7 +1034,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (!isDayId(date)) return reply.code(400).send({ error: 'invalid date' });
       const entry = journalEntry(req.body);
       if (!entry) return reply.code(400).send({ error: 'send either topic or under' });
-      const problem = entry.kind === 'topic' ? topicProblem(entry.entry) : underProblem(entry.text);
+      const problem =
+        entry.kind === 'topic'
+          ? topicProblem(entry.entry)
+          : (underProblem(entry.text) ??
+            (entry.fallback !== undefined ? topicProblem({ heading: entry.fallback }) : null));
       if (problem) {
         return reply.code(400).send({ error: 'invalid entry', message: JOURNAL_PROBLEMS[problem] });
       }
@@ -1031,6 +1065,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               rev: res.rev,
               ...others,
             });
+          case 'already-applied':
+            // A queued entry replayed after its commit was pushed (batch 11).
+            return reply.code(200).send({ status: 'already-applied', rev: res.rev, ...others });
           case 'topic-changed':
             return reply
               .code(409)
