@@ -157,8 +157,9 @@ test('C21: the link picker’s filter chips are 8 px apart', async ({ browser })
     }),
   );
   expect(rects.length).toBeGreaterThan(1);
-  for (let i = 1; i < rects.length; i++) {
-    expect(rects[i]!.left - rects[i - 1]!.right).toBeCloseTo(8, 0);
+  for (const [i, r] of rects.entries()) {
+    const before = rects[i - 1];
+    if (before) expect(r.left - before.right).toBeCloseTo(8, 0);
   }
   for (const r of rects) expect(r.height).toBeGreaterThanOrEqual(44);
   await page.context().close();
