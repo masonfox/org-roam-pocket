@@ -40,6 +40,12 @@ the temporary remote and everything written to it, and the terminal prints one l
 `API reloaded (server code changed)`. Changes within 300 ms are one reload. If that line never
 appears after pulling server changes, stop and start `npm run dev` again.
 
+Open pages follow without a reload (batch 9 round 2): while the API restarts, its requests
+answer 503 restarting and the app shows its usual "The server is restarting" text; once the API is
+back, the kit tells every open page (also over `--lan`) and the app fetches the index and the open
+notes again, keeping open fields, composers and drafts. The browser console prints one line per
+reload, `Pocket (dev): the API reloaded; refreshing data.` Production builds hold none of this.
+
 Press **Ctrl+C** to stop. The temporary folder is deleted; check that the printed folder is gone.
 On Windows npm then asks `Terminate batch job (Y/N)?`: answer `Y` (the servers have already
 stopped and the folder is already gone).

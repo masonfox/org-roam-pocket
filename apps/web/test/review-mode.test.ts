@@ -34,12 +34,15 @@ import {
   liveRootsSnapshot,
   makeRegisteredRemote,
   RELOAD_DEBOUNCE_MS,
+  restartingGuard,
   SERVER_CODE,
   startFixtureServer,
   watchServerCode,
   type FixtureServer,
 } from '../scripts/fixture-server';
 import { EventEmitter } from 'node:events';
+import { API_RELOADED_EVENT } from '../src/api/dev-reload';
+import { RESTARTING } from '../../api/src/server';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
 const SCRIPTS = join(import.meta.dirname, '..', 'scripts');
@@ -462,16 +465,50 @@ describe('server code changes reload the API in place (batch 9 round 1)', () => 
     }
   });
 
+  it('while the API restarts, the web server answers /api itself with 503 restarting (round 2 live reload)', () => {
+    let down = true;
+    const guard = restartingGuard(() => down);
+    const answer = (url: string) => {
+      const res = {
+        statusCode: 200,
+        headers: {} as Record<string, string>,
+        body: '',
+        setHeader(k: string, v: string) {
+          this.headers[k] = v;
+        },
+        end(b: string) {
+          this.body = b;
+        },
+      };
+      const next = vi.fn();
+      guard({ url } as never, res as never, next);
+      return { res, passed: next.mock.calls.length === 1 };
+    };
+    const api = answer('/api/notes/2026-12-14');
+    expect(api.passed).toBe(false);
+    expect(api.res.statusCode).toBe(503);
+    expect(JSON.parse(api.res.body)).toEqual({ error: 'restarting', message: RESTARTING });
+    expect(answer('/api').passed).toBe(false);
+    // The app itself, and paths that only start like /api, still load.
+    expect(answer('/').passed).toBe(true);
+    expect(answer('/src/main.tsx').passed).toBe(true);
+    expect(answer('/apix').passed).toBe(true);
+    down = false;
+    expect(answer('/api/notes/2026-12-14').passed).toBe(true);
+  });
+
   it('a change restarts the API on the same port with freshly loaded code, the temp remote and its contents kept', async () => {
     const repos: NotesRepo[] = [];
     const w = fakeWatcher();
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const notified: string[] = [];
     const s = await startFixtureServer({
       lan: false,
       webPort: 0,
       logLevel: 'silent',
       onRepo: (repo) => repos.push(repo),
       serverCodeWatcher: w as never,
+      onPagesNotified: (event) => notified.push(event),
     });
     try {
       // A write before the reload.
@@ -489,6 +526,8 @@ describe('server code changes reload the API in place (batch 9 round 1)', () => 
       // The server code was loaded afresh: another class than the one the kit started with.
       expect(repos[1]!.constructor).not.toBe(repos[0]!.constructor);
       expect(log.mock.calls.filter((c) => c[0] === API_RELOADED)).toHaveLength(1);
+      // The open pages are told once, after the reloaded API listens (round 2 live reload).
+      expect(notified).toEqual([API_RELOADED_EVENT]);
       // The same port, the same temporary remote with the earlier write.
       expect((await fetch(`${s.apiUrl}/healthz`)).status).toBe(200);
       const day = await fetch(`${s.webUrl}/api/notes/2026-12-20`);

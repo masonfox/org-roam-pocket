@@ -38,13 +38,21 @@
  * remote and its contents), with the server modules loaded afresh through
  * Vite's SSR loader, and one line is printed: "API reloaded (server code
  * changed)". Changes within 300 ms are one restart.
+ *
+ * Live reload (Mason's request, batch 9 round 2): while the API restarts, the
+ * web server answers /api requests itself with 503 { error: 'restarting' }
+ * (the app shows its usual restarting text), and once the reloaded API is
+ * listening it sends the custom event `API_RELOADED_EVENT` to every open page
+ * over Vite's dev websocket (also with --lan): the app, in dev builds only,
+ * fetches its data again without a page reload (src/api/dev-reload.ts).
  */
 import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { createServer, type FSWatcher, type ViteDevServer } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, type FSWatcher, type Plugin, type ViteDevServer } from 'vite';
 import { runGit } from '../../api/src/git/exec.ts';
 import * as conflictsModule from '../../api/src/git/conflicts.ts';
 import * as repoModule from '../../api/src/git/repo.ts';
@@ -62,6 +70,7 @@ import {
 } from '../../api/test/bare-remote.ts';
 import { WEB_ROOT, sharedPlugins } from '../vite.shared.ts';
 import { apiProxy } from './api-proxy.ts';
+import { API_RELOADED_EVENT } from '../src/api/dev-reload.ts';
 
 /** The invented notes served by both modes. */
 export const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures', 'read-view');
@@ -140,6 +149,31 @@ const modulesOf = (
   startup: server.startup,
 });
 
+/**
+ * While `isDown()` (the API restarting in place), every /api request is
+ * answered here with the API's own 503 `restarting`, never proxied to a
+ * closed port; other requests pass.
+ */
+export function restartingGuard(isDown: () => boolean) {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    const url = req.url ?? '';
+    if (!isDown() || !(url === '/api' || url.startsWith('/api/'))) return next();
+    res.statusCode = 503;
+    res.setHeader('content-type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ error: 'restarting', message: serverModule.RESTARTING }));
+  };
+}
+
+/** The guard as a plugin: its middleware runs before Vite's own, the /api proxy included. */
+function restartingPlugin(isDown: () => boolean): Plugin {
+  return {
+    name: 'orp-api-restarting',
+    configureServer(server) {
+      server.middlewares.use(restartingGuard(isDown));
+    },
+  };
+}
+
 /** Prefix of the temporary root's folder name under the OS temp directory. */
 export const ROOT_PREFIX = 'orp-remote-';
 /** Name of the git alias review mode installs in the "Emacs" clone. */
@@ -168,6 +202,8 @@ export interface FixtureServerOptions {
   onRepo?: (repo: NotesRepo) => void;
   /** Test hook: the watcher of server code (default: the dev server's file watcher). */
   serverCodeWatcher?: Pick<FSWatcher, 'add' | 'on' | 'off'>;
+  /** Test hook: told of each custom event sent to the open pages. */
+  onPagesNotified?: (event: string) => void;
 }
 
 export interface FixtureNote {
@@ -436,6 +472,8 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
   let web: ViteDevServer | null = null;
   let fts: storeModule.FtsStore | null = null;
   let restarting: Promise<void> = Promise.resolve();
+  /** The API is restarting in place: the web server answers /api with 503 restarting. */
+  let apiDown = false;
   let closed = false;
   let stopWatching = (): void => undefined;
   /** The server modules: those imported at start until server code changes. */
@@ -497,6 +535,14 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
    * clone or remote fails closed: the API stays down.
    */
   const restartApi = async (): Promise<void> => {
+    apiDown = true;
+    try {
+      await restartApiNow();
+    } finally {
+      apiDown = false;
+    }
+  };
+  const restartApiNow = async (): Promise<void> => {
     const port = (api?.server.address() as AddressInfo | null)?.port;
     await api?.close();
     if (closed || port === undefined) return;
@@ -534,7 +580,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     web = await createServer({
       configFile: false,
       root: WEB_ROOT,
-      plugins: sharedPlugins(),
+      plugins: [...sharedPlugins(), restartingPlugin(() => apiDown)],
       logLevel,
       server: {
         ...listen,
@@ -566,6 +612,9 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
           );
           await restartApi();
           console.log(API_RELOADED);
+          // Every open page fetches its data again (dev builds only).
+          dev.environments.client.hot.send({ type: 'custom', event: API_RELOADED_EVENT });
+          options.onPagesNotified?.(API_RELOADED_EVENT);
         })
         .catch((err: unknown) => {
           console.error(`review mode: the API could not reload (${(err as Error).name})`);
