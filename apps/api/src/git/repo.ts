@@ -2262,7 +2262,9 @@ export class NotesRepo {
     if (conflicts.length > 0) {
       return { status: 'conflict', conflictIds: conflicts.map((c) => c.id), rev };
     }
-    this.lastError = null;
+    // A pull that sent nothing keeps the last push error while commits still
+    // wait for a push (the Not synced detail names its cause, batch 10).
+    if (push || (await this.unpushedCount()) === 0) this.lastError = null;
     return { status: 'synced', rev, changed: rev !== before };
   }
 

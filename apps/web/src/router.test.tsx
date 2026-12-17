@@ -334,6 +334,11 @@ describe('the history adapter (routerPath)', () => {
     ['#/today/2026-12-15/x', '/today'],
     ['#/today/2026-12-15?x=1', '/today'],
     ['#/today/yesterday', '/today'],
+    // Batch 10: the conflict view and the Not synced detail.
+    ['#/conflict/c12', '/conflict/c12'],
+    ['#/conflict/note%3Aabc', '/conflict/note%3Aabc'],
+    ['#/conflict/c1/x', '/today'],
+    ['#/not-synced', '/not-synced'],
     ['#/more?x=1&x=2', '/more'],
     ['#/find?q=a b', '/find'],
     ['#/find?', '/find'],
@@ -442,6 +447,29 @@ describe('the history adapter (routerPath)', () => {
     });
     await waitFor(() => expect(app.router.state.location.pathname).toBe('/today'));
     expect(currentTab()).toBe('Today');
+  });
+
+  it('batch 10: #/conflict/<id> and #/not-synced open on reload, on a hash change and on Back', async () => {
+    window.history.replaceState(null, '', '#/not-synced');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.pathname).toBe('/not-synced');
+    // Not live: no server details, so the device could not reach it.
+    expect(screen.getByRole('heading', { name: 'Not synced' })).toBeTruthy();
+    act(() => {
+      window.location.hash = '#/conflict/c9';
+    });
+    await waitFor(() => expect(app.router.state.location.pathname).toBe('/conflict/c9'));
+    expect(await screen.findByText('This conflict is no longer open.')).toBeTruthy();
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/not-synced'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Not synced' })).toBeTruthy());
   });
 
   it('the index route takes its search as typed too: #/?q=abc opens Today, on reload and Back', async () => {

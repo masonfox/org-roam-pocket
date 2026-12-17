@@ -1,0 +1,247 @@
+/** @vitest-environment jsdom */
+/**
+ * Batch 10 through the whole app with live sync on, against a real fixture
+ * API and a local bare remote: an Emacs edit appears after a pull (10.3), a
+ * failing push shows the error toast with Retry and Not synced survives a
+ * reload without a silent retry (10.3), the conflict view opens from the
+ * status and its routes reload (10.2), Keep the other side offers Undo, and
+ * the blocked banner (Q94). Every wait is on a signal (a request settling),
+ * never on a time limit for real git.
+ */
+import { execFileSync } from 'node:child_process';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { focusManager } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { NotesApi, SyncOutcome } from '../src/api/client';
+import { App, createApp } from '../src/App';
+import { markOpenedEntry } from '../src/shell/history';
+import { PUSH_FAILED } from '../src/sync/useSync';
+import { appReady, installMatchMedia, type FakeDarkQuery } from '../src/test-utils';
+import { ThemeProvider } from '../src/theme/ThemeProvider';
+import { READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
+
+let mq: FakeDarkQuery;
+let fx: FixtureApi;
+
+beforeAll(async () => {
+  fx = await startFixtureApi(READ_VIEW);
+});
+afterAll(async () => {
+  await fx.close();
+});
+beforeEach(() => {
+  window.localStorage.clear();
+  mq = installMatchMedia(false);
+  focusManager.setFocused(true);
+});
+afterEach(async () => {
+  cleanup();
+  await fx.settled();
+  mq.restore();
+  focusManager.setFocused(undefined);
+  window.location.hash = '';
+});
+
+const COMPOST = 'permanent/compost_basics.org';
+const BEDS = 'permanent/raised_beds.org';
+const SEEDS = 'permanent/seed_starting.org';
+
+/** The live app (`createApp(api, clock, live = true)`), as `main.tsx` makes it. */
+async function openLive(hash: string, api: NotesApi = fx.api) {
+  act(() => {
+    window.location.hash = hash;
+    markOpenedEntry();
+  });
+  render(
+    <ThemeProvider>
+      <App app={createApp(api, undefined, true)} />
+    </ThemeProvider>,
+  );
+  await appReady();
+}
+
+/** Waits until every request the app started has been answered. */
+const settled = () =>
+  act(async () => {
+    await fx.settled();
+  });
+
+/** The status every indicator on the screen shows (header and sidebar agree). */
+function statusShown(): string {
+  const kinds = new Set(
+    [...document.querySelectorAll('[data-status]')].map((e) => e.getAttribute('data-status')),
+  );
+  expect(kinds.size).toBe(1);
+  return [...kinds][0]!;
+}
+
+const idOf = async (file: string) =>
+  (await fx.api.getIndex()).nodes.find((n) => n.level === 0 && n.file === file)!.id;
+const blob = (file: string) =>
+  execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${file}`], { encoding: 'utf8' });
+
+/** Bodies of the app's `POST /api/sync` requests so far. */
+const syncBodies = () =>
+  fx.calls
+    .filter((c) => c.method === 'POST' && c.url.endsWith('/api/sync'))
+    .map((c) => JSON.parse(String(c.body ?? 'null')) as { push?: boolean } | null);
+
+describe('pull (task 10.3)', () => {
+  it('spec: Emacs edit appears: a note open in Read mode shows the upstream change after a pull', async () => {
+    const id = await idOf(COMPOST);
+    await openLive(`#/note/${id}`);
+    expect(await screen.findByRole('heading', { name: 'Compost basics' })).toBeTruthy();
+    await settled();
+    expect(screen.queryByText(/patient/)).toBeNull();
+    const text = blob(COMPOST).replace('Compost is /slow/ cooking', 'Compost is /patient/ cooking');
+    await fx.remote.emacs.commit(COMPOST, text);
+    // Back to the foreground: the pull runs (Query's focus refetch), then the note follows.
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await settled();
+    await waitFor(() => expect(screen.getByText(/patient/)).toBeTruthy());
+    // Pulls never push.
+    expect(syncBodies().every((b) => b?.push === false)).toBe(true);
+    expect(statusShown()).toBe('saved');
+  });
+});
+
+describe('push failure (task 10.3)', () => {
+  const hook = () => join(fx.remote.bare, 'hooks', 'pre-receive');
+  afterEach(() => rmSync(hook(), { force: true }));
+
+  it('spec: Error toast with retry: Not synced survives a reload without a silent retry; Retry now and the toast Retry push', async () => {
+    // The remote refuses pushes (a local bare remote with a failing hook).
+    writeFileSync(hook(), '#!/bin/sh\necho "pushes are closed" >&2\nexit 1\n', { mode: 0o755 });
+    const id = await idOf(SEEDS);
+    const note = await fx.api.getNote(id);
+    const mine = `${note.text}A line saved while the remote refused pushes.\n`;
+    // Saved before the "reload": committed on the server, not pushed.
+    expect(
+      await fx.api.saveNote(id, { text: mine, baseRev: note.rev, device: 'Browser' }),
+    ).toMatchObject({ kind: 'not-synced' });
+    const syncsBefore = syncBodies().length;
+
+    await openLive('#/more');
+    await settled();
+    expect(statusShown()).toBe('not-synced');
+    const row = (term: string) =>
+      screen.getByText(term, { selector: 'dt' }).nextElementSibling!.textContent;
+    expect(row('Not pushed')).toBe('1');
+    // Opening pulled but sent nothing (rule 7: no silent retry).
+    expect(
+      syncBodies()
+        .slice(syncsBefore)
+        .every((b) => b?.push === false),
+    ).toBe(true);
+    expect(blob(SEEDS)).toBe(note.text);
+
+    // The Not synced detail, from the status.
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole('button', { name: /Sync status: Not synced/ })[0]!);
+    expect(await screen.findByRole('heading', { name: 'Not synced' })).toBeTruthy();
+    expect(screen.getByText(SEEDS)).toBeTruthy();
+    expect(screen.getByText('The repository rejected the push.')).toBeTruthy();
+
+    // Retry now with the remote still refusing: the toast with Retry appears.
+    await user.click(screen.getByRole('button', { name: 'Retry now' }));
+    await settled();
+    expect(await screen.findByText(PUSH_FAILED)).toBeTruthy();
+    expect(statusShown()).toBe('not-synced');
+    expect(blob(SEEDS)).toBe(note.text);
+
+    // The remote accepts again: the toast's Retry pushes, and the status returns to Saved.
+    rmSync(hook(), { force: true });
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await settled();
+    await waitFor(() => expect(statusShown()).toBe('saved'));
+    expect(blob(SEEDS)).toBe(mine);
+    expect(screen.queryByText(PUSH_FAILED)).toBeNull();
+    expect(await screen.findByText('Everything is synced.')).toBeTruthy();
+  });
+});
+
+describe('conflict view (task 10.2)', () => {
+  /** Emacs and this device change the same line of `file`: a server conflict record. */
+  async function makeConflict(file: string, word: string) {
+    const id = await idOf(file);
+    const note = await fx.api.getNote(id);
+    const line = note.text.split('\n').findIndex((l) => l.startsWith('#+title:'));
+    const edit = (tag: string) =>
+      note.text
+        .split('\n')
+        .map((l, i) => (i === line ? `${l} ${tag}` : l))
+        .join('\n');
+    const theirs = edit(`${word}-theirs`);
+    const mine = edit(`${word}-mine`);
+    await fx.remote.emacs.commit(file, theirs);
+    const res = await fx.api.saveNote(id, { text: mine, baseRev: note.rev, device: 'Browser' });
+    expect(res.kind).toBe('conflict');
+    return { id, mine, theirs, conflictId: res.kind === 'conflict' ? res.conflictId : '' };
+  }
+
+  it('opens from the status; Keep the other side offers Undo; Keep mine commits mine; the route reloads', async () => {
+    const c = await makeConflict(BEDS, 'one');
+    await openLive('#/');
+    await settled();
+    expect(statusShown()).toBe('conflict');
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole('button', { name: /Sync status: Conflict/ })[0]!);
+    expect(
+      await screen.findByText(/This note changed in Emacs · desktop while you were editing/),
+    ).toBeTruthy();
+    expect(window.location.hash).toBe(`#/conflict/${c.conflictId}`);
+
+    // Keep the other side: the note shows, with a 4 s toast offering Undo.
+    await user.click(screen.getByRole('button', { name: 'Keep Emacs · desktop' }));
+    expect(await screen.findByText('Kept Emacs · desktop.')).toBeTruthy();
+    expect(window.location.hash).toMatch(new RegExp(`^#/note/${c.id}`));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('button', { name: 'Keep mine' })).toBeTruthy();
+    expect(blob(BEDS)).toBe(c.theirs);
+
+    // A reload on the conflict's address opens the view again.
+    cleanup();
+    await openLive(`#/conflict/${c.conflictId}`);
+    await user.click(await screen.findByRole('button', { name: 'Keep mine' }));
+    await settled();
+    await waitFor(() => expect(window.location.hash).toMatch(new RegExp(`^#/note/${c.id}`)));
+    expect(blob(BEDS)).toBe(c.mine);
+    await waitFor(() => expect(statusShown()).toBe('saved'));
+    expect(await fx.api.listConflicts!()).toEqual([]);
+  });
+
+  it('an unknown conflict address shows that it is no longer open', async () => {
+    await openLive('#/conflict/c-none');
+    expect(await screen.findByText('This conflict is no longer open.')).toBeTruthy();
+  });
+});
+
+describe('blocked (Q94)', () => {
+  it('shows the banner and still serves notes read-only', async () => {
+    const api: NotesApi = {
+      ...fx.api,
+      syncDetails: async (signal) => ({
+        ...(await fx.api.syncDetails!(signal)),
+        blocked: { error: 'blocked', message: 'The notes checkout needs attention.' },
+      }),
+      sync: async (): Promise<SyncOutcome> => ({
+        kind: 'not-synced',
+        message: 'The notes checkout needs attention.',
+        details: null,
+      }),
+    };
+    const id = await idOf(COMPOST);
+    await openLive(`#/note/${id}`, api);
+    expect(await screen.findByRole('heading', { name: 'Compost basics' })).toBeTruthy();
+    await settled();
+    const banner = await screen.findByRole('note');
+    expect(banner.getAttribute('data-banner')).toBe('blocked');
+    expect(banner.textContent).toBe(
+      'The server needs attention, so saving is paused. You can still read your notes.',
+    );
+  });
+});

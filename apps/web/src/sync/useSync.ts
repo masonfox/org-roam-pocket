@@ -179,3 +179,19 @@ export function useSync({
     hideConflict,
   };
 }
+
+/**
+ * `api` with every save reported: a save the server committed but could not
+ * push (202, Not synced) calls `onPushFailed` (the error toast with Retry);
+ * a plain save says nothing (sync-and-conflict "Plain saves do not toast").
+ */
+export function withPushToast(api: NotesApi, onPushFailed: () => void): NotesApi {
+  return {
+    ...api,
+    saveNote: async (...a) => {
+      const res = await api.saveNote(...a);
+      if (res.kind === 'not-synced') onPushFailed();
+      return res;
+    },
+  };
+}

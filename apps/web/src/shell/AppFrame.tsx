@@ -23,7 +23,7 @@ import { defaultStorage, writeDraft } from '../editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
 import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
-import { PUSH_FAILED, syncKeys, useSync, type SyncState } from '../sync/useSync';
+import { PUSH_FAILED, syncKeys, useSync, withPushToast, type SyncState } from '../sync/useSync';
 import { AppShell } from './AppShell';
 import { goBack, hasInAppBack } from './history';
 import {
@@ -194,17 +194,7 @@ export function AppFrame() {
   // Every save goes through this api: a 202 (committed, push failed) shows the
   // error toast (sync-and-conflict "Error toast with retry"). Live sync only.
   const api = useMemo<NotesApi>(
-    () =>
-      live
-        ? {
-            ...baseApi,
-            saveNote: async (...a) => {
-              const res = await baseApi.saveNote(...a);
-              if (res.kind === 'not-synced') onPushFailed();
-              return res;
-            },
-          }
-        : baseApi,
+    () => (live ? withPushToast(baseApi, onPushFailed) : baseApi),
     [baseApi, live, onPushFailed],
   );
   const sync = useSync({ api: baseApi, live, activity, onPushFailed });
@@ -476,7 +466,16 @@ export function AppFrame() {
       key={toast.message}
       message={toast.message}
       {...(toast.retry
-        ? { action: { label: 'Retry', onAction: () => void sync.syncNow() } }
+        ? {
+            action: {
+              label: 'Retry',
+              onAction: () => {
+                // Closed at once; a push failing again shows a new toast.
+                setToast((t) => (t === toast ? null : t));
+                void sync.syncNow();
+              },
+            },
+          }
         : toast.action
           ? { action: toast.action }
           : {})}

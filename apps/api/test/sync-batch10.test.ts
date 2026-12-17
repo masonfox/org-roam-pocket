@@ -321,6 +321,11 @@ describe('a failing local bare remote (task 10.3)', () => {
     const d = (await app.inject({ method: 'GET', url: '/api/sync' })).json();
     expect(d.unpushed).toBe(1);
     expect(d.lastError.cause).toBe('rejected');
+    // A pull (sends nothing) keeps the cause while the commit still waits.
+    const pull = await app.inject({ method: 'POST', url: '/api/sync', payload: { push: false } });
+    expect(pull.statusCode).toBe(200);
+    expect(pull.json().details.lastError.cause).toBe('rejected');
+    expect(pull.json().details.unpushed).toBe(1);
     const sync = await app.inject({ method: 'POST', url: '/api/sync' });
     expect(sync.statusCode).toBe(502);
     expect(sync.json().cause).toBe('rejected');

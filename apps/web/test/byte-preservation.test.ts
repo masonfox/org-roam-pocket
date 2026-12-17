@@ -22,7 +22,10 @@
  * a topic appended to a day, and a subtopic added under one of its topics, change
  * only the added bytes of that day (in its own line breaks) and no other file;
  * a heading edited in place on Today (the note save with one section spliced
- * in) changes only that section's bytes.
+ * in) changes only that section's bytes. Batch 10: every conflict resolution
+ * path, as stored, CRLF and mixed: Keep mine commits mine byte for byte; Keep
+ * other side commits nothing and its Undo returns the exact bytes of mine;
+ * Merge by hand commits exactly the text left once the marker lines are gone.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,6 +48,12 @@ import { insertLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
 import { EditorState } from '@codemirror/state';
 import { EDGE_NOTES, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { deleteDraft, readDraft, writeDraft, type Draft } from '../src/editor/drafts';
+import { ConflictScreen, type KeptTheirs } from '../src/sync/ConflictScreen';
+import { linesOf, markerText } from '../src/sync/conflict-text';
+import { renderWithQuery } from '../src/test-utils';
+import { createElement } from 'react';
 
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', 'fixtures');
 const TYPED = 'Z';
@@ -890,6 +899,152 @@ describe('byte preservation through journal writes (batch 9)', () => {
           'main:journal/2026-12-21.org',
         ]),
       ).toEqual(latin1);
+    },
+  );
+});
+
+describe('byte preservation through conflict resolution (batch 10)', () => {
+  const FILE = 'permanent/sample_idea.org';
+  const runs: { variant: string; fx: FixtureApi }[] = [];
+  const cleanups: (() => void)[] = [];
+  beforeAll(async () => {
+    for (const v of API_VARIANTS) {
+      const copy = variantCopy(EDGE_NOTES, v.make);
+      cleanups.push(copy.cleanup);
+      runs.push({ variant: v.name, fx: await startFixtureApi(copy.dir) });
+    }
+  }, 120_000);
+  afterAll(async () => {
+    for (const r of runs) await r.fx.close();
+    for (const c of cleanups) c();
+    cleanup();
+    localStorage.clear();
+  });
+
+  it.for(API_VARIANTS.map((v) => ({ variant: v.name })))(
+    '$variant: Keep mine commits mine byte for byte; Keep other side commits nothing and Undo returns the exact bytes of mine; Merge by hand commits exactly the merged text',
+    { timeout: 120_000 },
+    async (c) => {
+      const run = runs.find((r) => r.variant === c.variant);
+      expect(run).toBeDefined();
+      if (!run) return;
+      const { fx } = run;
+      const id = (await fx.api.getIndex()).nodes.find((n) => n.level === 0 && n.file === FILE)!.id;
+      const blob = () => execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${FILE}`]);
+      /** `text` with `word` typed at the end of the first editable line. */
+      const typed = (text: string, word: string) => {
+        const t = target(text)!;
+        return `${text.slice(0, t.pos)}${word}${text.slice(t.pos)}`;
+      };
+      /** Emacs and this device change the same line: the save comes back as a conflict. */
+      const conflict = async (k: number) => {
+        const note = await fx.api.getNote(id);
+        const theirs = typed(note.text, ` theirs${k}`);
+        const mine = typed(note.text, ` mine${k}`);
+        await fx.remote.emacs.commit(FILE, theirs);
+        const res = await fx.app.inject({
+          method: 'POST',
+          url: `/api/notes/${encodeURIComponent(id)}/save`,
+          payload: { text: mine, baseRev: note.rev, device: 'Browser' },
+        });
+        expect(res.statusCode, res.body).toBe(409);
+        const conflictId = String((res.json() as { conflictId: string }).conflictId);
+        const record = await fx.api.getConflict!(conflictId);
+        // The record holds both versions exactly (sync-and-conflict: Both versions kept).
+        expect(record.mine).toBe(mine);
+        expect(record.theirs).toBe(theirs);
+        expect(blob().toString('utf8')).toBe(theirs);
+        return { conflictId, mine, theirs, theirsRev: record.theirsRev, base: note.text };
+      };
+      const resolve = (
+        text: string,
+        theirsRev: string,
+        kind: 'mine' | 'merged',
+        conflictId: string,
+      ) => fx.api.resolveNote!(id, { text, theirsRev, kind, conflictId, device: 'Browser' });
+
+      // Keep mine: the committed blob is mine, byte for byte, and nothing else changed.
+      const one = await conflict(1);
+      let before = treeOf(fx.remote.bare);
+      const kept = await resolve(one.mine, one.theirsRev, 'mine', one.conflictId);
+      expect(kept).toMatchObject({ kind: 'resolved', changed: true });
+      expect(blob().equals(Buffer.from(one.mine, 'utf8'))).toBe(true);
+      let after = treeOf(fx.remote.bare);
+      for (const [path, b] of before) if (path !== FILE) expect(after.get(path), path).toBe(b);
+
+      // Keep other side, through the conflict view: nothing is committed, and
+      // Undo (the shell writes the kept draft back) returns mine exactly.
+      const two = await conflict(2);
+      const draft: Draft = {
+        v: 1,
+        noteId: id,
+        file: FILE,
+        baseRev: two.theirsRev,
+        baseText: two.base,
+        text: two.mine,
+        updatedAt: 1,
+        conflictId: two.conflictId,
+      };
+      writeDraft(localStorage, draft);
+      before = treeOf(fx.remote.bare);
+      let keptTheirs: KeptTheirs | null = null;
+      renderWithQuery(
+        createElement(ConflictScreen, {
+          api: fx.api,
+          id: two.conflictId,
+          now: () => new Date(),
+          onResolved: () => undefined,
+          onConflictAgain: () => undefined,
+          onKeepTheirs: (k) => (keptTheirs = k),
+          onSettled: () => undefined,
+        }),
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Keep Emacs · desktop' }));
+      expect(keptTheirs).not.toBeNull();
+      expect(readDraft(localStorage, id)).toBeNull();
+      expect(treeOf(fx.remote.bare)).toEqual(before);
+      writeDraft(localStorage, keptTheirs!.draft!);
+      expect(readDraft(localStorage, id)?.text).toBe(two.mine);
+      expect(
+        Buffer.from(readDraft(localStorage, id)!.text, 'utf8').equals(
+          Buffer.from(two.mine, 'utf8'),
+        ),
+      ).toBe(true);
+      // The server record keeps mine too, until the Undo window has passed.
+      expect((await fx.api.getConflict!(two.conflictId)).mine).toBe(two.mine);
+      cleanup();
+      deleteDraft(localStorage, id);
+      expect(await fx.api.discardConflict!(two.conflictId)).toBe(true);
+      expect(blob().toString('utf8')).toBe(two.theirs);
+
+      // Merge by hand: marker lines in the file's own line breaks; the user
+      // deletes only the marker lines (keeping both lines); exactly that is committed.
+      const three = await conflict(3);
+      const marked = markerText(three.mine, three.theirs, 'Your edit · Browser', 'Emacs · desktop');
+      const refused = await resolve(marked, three.theirsRev, 'merged', three.conflictId);
+      expect(refused).toMatchObject({ kind: 'refused', status: 400 });
+      expect(blob().toString('utf8')).toBe(three.theirs);
+      const merged = linesOf(marked)
+        .filter((l) => !/^(?:<{7}|={7}|>{7})(?:[ \t\r\n]|$)/.test(l))
+        .join('');
+      // Independently: the base with the mine line, then the theirs line, each in its own break.
+      const t = target(three.base)!;
+      const ls = three.base.split('\n');
+      const eol = ls[t.index]!.endsWith('\r') ? '\r\n' : '\n';
+      const bodyOf = (s: string) => s.split('\n')[t.index]!.replace(/\r$/, '');
+      ls.splice(
+        t.index,
+        1,
+        `${bodyOf(three.mine)}${eol}${bodyOf(three.theirs)}${eol === '\r\n' ? '\r' : ''}`,
+      );
+      expect(merged).toBe(ls.join('\n'));
+      before = treeOf(fx.remote.bare);
+      const done = await resolve(merged, three.theirsRev, 'merged', three.conflictId);
+      expect(done).toMatchObject({ kind: 'resolved', changed: true });
+      expect(blob().equals(Buffer.from(merged, 'utf8'))).toBe(true);
+      after = treeOf(fx.remote.bare);
+      for (const [path, b] of before) if (path !== FILE) expect(after.get(path), path).toBe(b);
+      expect(await fx.api.listConflicts!()).toEqual([]);
     },
   );
 });

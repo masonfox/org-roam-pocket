@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ApiError, type NotesApi } from '../src/api/client';
 import { App } from '../src/App';
 import { PREVIEW_ID } from '../src/create/CreateFlow';
-import { NOTE_CREATED_RECONNECTING } from '../src/read/NoteScreen';
+import { NOTE_CREATED_RECONNECTING, SERVER_RESTARTING } from '../src/read/NoteScreen';
 import { markOpenedEntry } from '../src/shell/history';
 import {
   appReady,
@@ -390,6 +390,22 @@ describe('the index rebuild after a create fails once (review W, round 6)', () =
   });
 });
 
+describe('Q92: a note read while the server restarts', () => {
+  it('says "The server is restarting. Try again in a moment." with Retry, and no detail line', async () => {
+    const id = (await fx.api.getIndex()).nodes.find((n) => n.level === 0)!.id;
+    const api: NotesApi = {
+      ...fx.api,
+      getNote: () => Promise.reject(new ApiError(503, 'GET failed with 503', 'restarting')),
+    };
+    await openApp(`#/note/${id}`, api);
+    expect(await screen.findByText(SERVER_RESTARTING)).toBeTruthy();
+    expect(SERVER_RESTARTING).toBe('The server is restarting. Try again in a moment.');
+    expect(NOTE_CREATED_RECONNECTING).toBe('Note created. Reconnecting to the server…');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.queryByText('Check the connection and try again.')).toBeNull();
+  });
+});
+
 describe('the server restarts right after a create (review round 7)', () => {
   // The server answers 201, then every request 503 restarting until it is
   // back (or, through a proxy, no answer at all): stood in for on the client.
@@ -409,6 +425,9 @@ describe('the server restarts right after a create (review round 7)', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Create' }));
         await base.created();
         expect(await screen.findByText(NOTE_CREATED_RECONNECTING)).toBeTruthy();
+        // Q92 (Mason, 2026-12-16): that one sentence and Retry, no detail line.
+        expect(screen.queryByText('Check the connection and try again.')).toBeNull();
+        expect(screen.queryByText('You are offline.')).toBeNull();
         expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
         down = false;
         await userEvent.click(screen.getByRole('button', { name: 'Retry' }));

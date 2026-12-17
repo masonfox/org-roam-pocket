@@ -979,14 +979,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               ...others,
             });
           case 'not-utf8':
-            return reply
-              .code(409)
-              .send({
-                error: 'not-utf8',
-                path: res.path,
-                message: noteNotUtf8(res.path),
-                ...others,
-              });
+            return reply.code(409).send({
+              error: 'not-utf8',
+              path: res.path,
+              message: noteNotUtf8(res.path),
+              ...others,
+            });
           case 'busy':
             return reply.code(503).send({ error: 'busy', message: RESOLVE_BUSY, ...others });
           case 'unreachable':
