@@ -17,7 +17,7 @@ import { NotCachedError, OfflineCache, withOfflineCache } from '../src/offline/c
 import { DRAFT_WAITS_OFFLINE, NOT_CACHED, NOT_CACHED_DETAIL } from '../src/read/NoteScreen';
 import { sectionUnsaved, TODAY_OFFLINE } from '../src/journal/TodayScreen';
 import { CONFLICT_NEEDS_CONNECTION } from '../src/sync/ConflictScreen';
-import { writeDraft } from '../src/editor/drafts';
+import { readDraft, writeDraft } from '../src/editor/drafts';
 import {
   appReady,
   installDialogPolyfill,
@@ -240,6 +240,69 @@ describe('a restored draft offline (review round 1, PE)', () => {
     await waitFor(() => {
       if (!document.querySelector('[data-section-editor]')) throw new Error('no field yet');
     }, WAIT);
+  });
+});
+
+describe('a cached copy never deletes a draft (review round 2, QA)', () => {
+  it('Read: a draft equal to the device copy (but not the server) survives offline and opens online', async () => {
+    await syncCopy(noteHash('Raised bed layout'));
+    const id = fx.idOf('Raised bed layout');
+    const before = await fx.api.getNote(id);
+    // The server moves on (an edit elsewhere); the device copy keeps the old text.
+    const saved = await fx.api.saveNote(id, {
+      text: `${before.text}Edited elsewhere.\n`,
+      baseRev: before.rev,
+      device: 'Browser',
+    });
+    expect(saved.kind).toBe('saved');
+    await fx.settled();
+    const after = await fx.api.getNote(id);
+    // The draft reverses that edit: its text is the device copy's.
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: id,
+      file: after.file,
+      baseRev: after.rev,
+      baseText: after.text,
+      text: before.text,
+      updatedAt: 1,
+      gen: 1,
+      writer: 'this-writer',
+    });
+    goOffline();
+    await mount(noteHash('Raised bed layout'));
+    await waitFor(() => {
+      if (!document.querySelector('[data-from-cache]')) throw new Error('no copy shown yet');
+    }, WAIT);
+    expect(readDraft(localStorage, id)?.text).toBe(before.text);
+    fx.setOffline(false);
+    act(() => setOnline(true));
+    await waitFor(() => {
+      if (!document.querySelector('.cm-editor')) throw new Error('no editor yet');
+    }, WAIT);
+    expect(readDraft(localStorage, id)?.text).toBe(before.text);
+  }, 30_000);
+
+  it('Today: a day draft equal to the device copy is kept offline', async () => {
+    await syncCopy('#/');
+    const note = await fx.api.getNote('2026-12-14');
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: note.id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text.replace('Leek and potato soup', 'Leek soup'),
+      text: note.text,
+      updatedAt: 1,
+      gen: 1,
+      writer: 'this-writer',
+    });
+    goOffline();
+    await mount('#/');
+    expect(await screen.findByText(TODAY_OFFLINE, {}, WAIT)).toBeTruthy();
+    // The day itself has rendered from the device copy (the draft check ran).
+    expect(await screen.findByText(/Leek and potato soup/u, {}, WAIT)).toBeTruthy();
+    expect(readDraft(localStorage, note.id)?.text).toBe(note.text);
   });
 });
 

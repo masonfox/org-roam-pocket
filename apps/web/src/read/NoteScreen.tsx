@@ -252,6 +252,16 @@ export function NoteScreen({
     // Back online: the server's note replaces the device's copy as the verified one (PC).
     setArrived(fetched);
     setServerNote(fetched);
+    // A draft equal to the device's copy was kept unclassified (round 2, QA):
+    // the server's text decides now, as on a first load.
+    const storage = defaultStorage();
+    if (storage && !restored && mode === 'read' && !isSaving(fetched.id)) {
+      const draft = classifyDraft(storage, fetched);
+      if (draft.kind === 'restore') {
+        setRestored(draft.draft);
+        setMode('edit');
+      }
+    }
   } else if (!fetched && arrived) setArrived(null);
   const reported = useRef<NoteResponse | null>(null);
   useLayoutEffect(() => {

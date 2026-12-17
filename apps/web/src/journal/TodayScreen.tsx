@@ -417,6 +417,8 @@ export function TodayScreen(props: TodayScreenProps) {
   // composer closes; one holding text keeps its day and heading, and shows
   // again on its day.
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  // The check ran on the device's copy: it runs again on the server's day (round 2, QA).
+  const [checkedCache, setCheckedCache] = useState(false);
   if (shownDay !== day) {
     setShownDay(day);
     setEditing(null);
@@ -459,8 +461,9 @@ export function TodayScreen(props: TodayScreenProps) {
     setDraftNotice(null);
     setCheckedFor(null);
   }
-  if (loaded && checkedFor !== loaded.id && !daySaving) {
+  if (loaded && (checkedFor !== loaded.id || (checkedCache && !loaded.fromCache)) && !daySaving) {
     setCheckedFor(loaded.id);
+    setCheckedCache(loaded.fromCache !== undefined);
     const storage = defaultStorage();
     // A draft the shell holds because storage could not is newer than storage's (HC).
     const unkept = drafts.sections?.[loaded.id] ?? null;
