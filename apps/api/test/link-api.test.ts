@@ -289,11 +289,14 @@ describe('POST /api/link: refusals (nothing written)', () => {
     expect((await link({ noteId: BASIL, mocId: HERB, baseRev: 'nope' })).statusCode).toBe(400);
     await nothingWritten(base);
     await app.close();
-    await start({}, {
-      enabled: false,
-      reason: 'no-key',
-      message: 'Writes are off.',
-    } as WriteAccess);
+    await start(
+      {},
+      {
+        enabled: false,
+        reason: 'no deploy key',
+        message: 'Writes are off.',
+      },
+    );
     expect((await link({ noteId: BASIL, mocId: HERB, baseRev: base })).statusCode).toBe(403);
   });
 

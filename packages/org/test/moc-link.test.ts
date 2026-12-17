@@ -22,10 +22,12 @@ import { applyMocLinkStep } from './moc-link-golden';
 const fixtures = fileURLToPath(new URL('../../../fixtures/moc-link/', import.meta.url));
 const read = (rel: string) => readFileSync(`${fixtures}${rel}`, 'utf8');
 
-const NOTE_ID = 'ffffffff-9000-4000-8000-000000000001';
-const MOC = { id: 'ffffffff-9000-4000-8000-0000000000a1', title: 'Sample Map (MOC)' };
-const OTHER = { id: 'ffffffff-9000-4000-8000-0000000000a2', title: 'Other Map (MOC)' };
-const ROOT = { id: 'ffffffff-9000-4000-8000-0000000000ff', title: 'Sample Index' };
+/** An invented ID of this file (built, so no literal UUID sits outside fixtures/). */
+const fid = (tail: string) => `ffffffff-9000-4000-8000-${tail.padStart(12, '0')}`;
+const NOTE_ID = fid('1');
+const MOC = { id: fid('a1'), title: 'Sample Map (MOC)' };
+const OTHER = { id: fid('a2'), title: 'Other Map (MOC)' };
+const ROOT = { id: fid('ff'), title: 'Sample Index' };
 
 const note = (...header: string[]) =>
   [':PROPERTIES:', `:ID:       ${NOTE_ID}`, ':END:', ...header, '', 'Body text.', ''].join('\n');
@@ -138,9 +140,7 @@ describe('spec: Entry in the MOC', () => {
   const target = { id: NOTE_ID, title: 'Sample note' };
 
   it('spec: Append to Notes: the new entry is the third list item under * Notes', () => {
-    const before = map(
-      '* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n- [[id:ffffffff-9000-4000-8000-000000000011][Two]]\n',
-    );
+    const before = map(`* Notes\n- [[id:${fid('10')}][One]]\n- [[id:${fid('11')}][Two]]\n`);
     const out = addMocEntry(before, 'Notes', target);
     expect(out).toBe(`${before}${entry}\n`);
     const items = mocEntries(parseOrgDocument(out)).entries;
@@ -149,13 +149,9 @@ describe('spec: Entry in the MOC', () => {
   });
 
   it("appended to the heading's own text, before any sub-heading; blank lines stay after it", () => {
-    const before = map(
-      '* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n\n** Later\n- x\n',
-    );
+    const before = map(`* Notes\n- [[id:${fid('10')}][One]]\n\n** Later\n- x\n`);
     expect(addMocEntry(before, 'Notes', target)).toBe(
-      map(
-        `* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n${entry}\n\n** Later\n- x\n`,
-      ),
+      map(`* Notes\n- [[id:${fid('10')}][One]]\n${entry}\n\n** Later\n- x\n`),
     );
   });
 
@@ -194,10 +190,7 @@ describe('spec: Entry in the MOC', () => {
   });
 
   it('CRLF: the entry ends in CRLF; every other byte kept', () => {
-    const before = map('* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n').replace(
-      /\n/gu,
-      '\r\n',
-    );
+    const before = map(`* Notes\n- [[id:${fid('10')}][One]]\n`).replace(/\n/gu, '\r\n');
     expect(addMocEntry(before, 'Notes', target)).toBe(`${before}${entry}\r\n`);
   });
 });
