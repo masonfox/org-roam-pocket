@@ -1,0 +1,12 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000003
+:END:
+#+title: Kitchen Map (MOC)
+#+created: [2026-10-04 Sun 18:00]
+#+filetags: :moc:
+
+What the invented kitchen keeps and cooks.
+
+* Notes
+- [[id:ffffffff-1200-4000-8000-000000000012][Mint runners]]
+- [[id:ffffffff-1200-4000-8000-000000000005][Pantry Staples (MOC)]]

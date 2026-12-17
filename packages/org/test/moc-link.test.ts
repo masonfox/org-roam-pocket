@@ -1,0 +1,297 @@
+// Link to MOC (task 12.1): the pure functions, spec `moc-linking`, and the
+// goldens under fixtures/moc-link (invented text only).
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { indexCorpus } from '../src/indexer';
+import {
+  addMocEntry,
+  isMocText,
+  linkNoteText,
+  linkTexts,
+  mocLinksTo,
+  parentIdOf,
+  setMocLevelTag,
+  setParentLine,
+  targetHeading,
+} from '../src/moc-link';
+import { mocEntries, parseOrgDocument } from '../src/render';
+import { MOC_LINK_STEPS } from './moc-link-cases';
+import { applyMocLinkStep } from './moc-link-golden';
+
+const fixtures = fileURLToPath(new URL('../../../fixtures/moc-link/', import.meta.url));
+const read = (rel: string) => readFileSync(`${fixtures}${rel}`, 'utf8');
+
+const NOTE_ID = 'ffffffff-9000-4000-8000-000000000001';
+const MOC = { id: 'ffffffff-9000-4000-8000-0000000000a1', title: 'Sample Map (MOC)' };
+const OTHER = { id: 'ffffffff-9000-4000-8000-0000000000a2', title: 'Other Map (MOC)' };
+const ROOT = { id: 'ffffffff-9000-4000-8000-0000000000ff', title: 'Sample Index' };
+
+const note = (...header: string[]) =>
+  [':PROPERTIES:', `:ID:       ${NOTE_ID}`, ':END:', ...header, '', 'Body text.', ''].join('\n');
+
+const lines = (text: string) => text.split('\n');
+
+describe('spec: Parent line', () => {
+  it('spec: No parent yet: the #+parent line is the line directly after #+filetags', () => {
+    const before = note('#+title: Sample', '#+created: [2026-11-01 Sun 10:00]', '#+filetags: :a:');
+    const out = setParentLine(before, MOC);
+    const l = lines(out);
+    expect(l[l.indexOf('#+filetags: :a:') + 1]).toBe(
+      `#+parent: [[id:${MOC.id}][Sample Map (MOC)]]`,
+    );
+    // Only that line was added.
+    expect(out.replace(`#+parent: [[id:${MOC.id}][Sample Map (MOC)]]\n`, '')).toBe(before);
+  });
+
+  it('after the last of #+title, #+created and #+filetags, whatever their order', () => {
+    const before = note('#+filetags: :a:', '#+title: Sample', '#+created: [2026-11-01 Sun 10:00]');
+    const l = lines(setParentLine(before, MOC));
+    expect(l[l.indexOf('#+created: [2026-11-01 Sun 10:00]') + 1]).toMatch(/^#\+parent: /u);
+  });
+
+  it('only #+title: right after it; no keywords: right after the property drawer', () => {
+    const titled = lines(setParentLine(note('#+title: Sample'), MOC));
+    expect(titled[4]).toMatch(/^#\+parent: /u);
+    const bare = lines(setParentLine(note(), MOC));
+    expect(bare[2]).toBe(':END:');
+    expect(bare[3]).toMatch(/^#\+parent: /u);
+  });
+
+  it('spec: Change the parent: that line is replaced and no second #+parent line exists', () => {
+    const before = note(
+      '#+title: Sample',
+      `#+parent: [[id:${OTHER.id}][Other Map (MOC)]]`,
+      '#+filetags: :a:',
+    );
+    const out = setParentLine(before, MOC);
+    expect(out).toBe(
+      before.replace(
+        `#+parent: [[id:${OTHER.id}][Other Map (MOC)]]`,
+        `#+parent: [[id:${MOC.id}][Sample Map (MOC)]]`,
+      ),
+    );
+    expect(out.match(/^#\+parent:/gmu)).toHaveLength(1);
+    expect(parentIdOf(out)).toBe(MOC.id);
+  });
+
+  it('a #+parent line in the body (after a heading) is not the header one', () => {
+    const before = note('#+title: Sample') + '* Heading\n#+parent: not a header\n';
+    const out = setParentLine(before, MOC);
+    expect(out.match(/^#\+parent:/gmu)).toHaveLength(2);
+    expect(lines(out)[4]).toMatch(/^#\+parent: \[\[id:/u);
+  });
+
+  it('CRLF: the new line ends in CRLF; a last line without a line break gets one', () => {
+    const crlf = note('#+title: Sample').replace(/\n/gu, '\r\n');
+    const out = setParentLine(crlf, MOC);
+    expect(out).toBe(
+      crlf.replace(
+        '#+title: Sample\r\n',
+        `#+title: Sample\r\n#+parent: [[id:${MOC.id}][Sample Map (MOC)]]\r\n`,
+      ),
+    );
+    const cut = `:PROPERTIES:\n:ID:       ${NOTE_ID}\n:END:\n#+title: Sample`;
+    expect(setParentLine(cut, MOC)).toBe(`${cut}\n#+parent: [[id:${MOC.id}][Sample Map (MOC)]]\n`);
+  });
+
+  it('brackets in a title are guarded as the link picker writes them', () => {
+    const out = setParentLine(note('#+title: x'), { id: MOC.id, title: 'Odd [x]' });
+    expect(out).toContain(`#+parent: [[id:${MOC.id}][Odd [x]\u200b]]`);
+  });
+});
+
+describe('spec: Target heading', () => {
+  it('Notes for every parent but the root note', () => {
+    expect(targetHeading(false, false)).toBe('Notes');
+    expect(targetHeading(false, true)).toBe('Notes');
+  });
+
+  it('spec: Link a MOC under root: the entry goes under * Maps of Content in root.org', () => {
+    expect(targetHeading(true, true)).toBe('Maps of Content');
+    const root = '#+title: Sample Index\n\n* Maps of Content\n\n* Other Higher-Order Notes\n';
+    const moc = note('#+title: Spice Map (MOC)', '#+filetags: :moc:');
+    const out = linkTexts(
+      { noteText: moc, mocText: root },
+      { note: { id: NOTE_ID, title: 'Spice Map (MOC)' }, moc: ROOT, parentIsRoot: true },
+    );
+    expect(out.mocText).toBe(
+      `#+title: Sample Index\n\n* Maps of Content\n- [[id:${NOTE_ID}][Spice Map (MOC)]]\n\n* Other Higher-Order Notes\n`,
+    );
+  });
+
+  it('spec: Link a plain note under root: the entry goes under * Other Higher-Order Notes', () => {
+    expect(targetHeading(true, false)).toBe('Other Higher-Order Notes');
+    const root = '#+title: Sample Index\n\n* Maps of Content\n\n* Other Higher-Order Notes\n';
+    const out = linkTexts(
+      { noteText: note('#+title: Soup', '#+filetags: :cooking:'), mocText: root },
+      { note: { id: NOTE_ID, title: 'Soup' }, moc: ROOT, parentIsRoot: true },
+    );
+    expect(out.mocText).toBe(`${root}- [[id:${NOTE_ID}][Soup]]\n`);
+  });
+});
+
+describe('spec: Entry in the MOC', () => {
+  const map = (body: string) =>
+    `:PROPERTIES:\n:ID:       ${MOC.id}\n:END:\n#+title: Sample Map (MOC)\n#+filetags: :moc:\n\n${body}`;
+  const entry = `- [[id:${NOTE_ID}][Sample note]]`;
+  const target = { id: NOTE_ID, title: 'Sample note' };
+
+  it('spec: Append to Notes: the new entry is the third list item under * Notes', () => {
+    const before = map(
+      '* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n- [[id:ffffffff-9000-4000-8000-000000000011][Two]]\n',
+    );
+    const out = addMocEntry(before, 'Notes', target);
+    expect(out).toBe(`${before}${entry}\n`);
+    const items = mocEntries(parseOrgDocument(out)).entries;
+    expect(items).toHaveLength(3);
+    expect(items[2]?.id).toBe(NOTE_ID);
+  });
+
+  it("appended to the heading's own text, before any sub-heading; blank lines stay after it", () => {
+    const before = map(
+      '* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n\n** Later\n- x\n',
+    );
+    expect(addMocEntry(before, 'Notes', target)).toBe(
+      map(
+        `* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n${entry}\n\n** Later\n- x\n`,
+      ),
+    );
+  });
+
+  it('an empty * Notes: the entry is the line after the heading', () => {
+    expect(addMocEntry(map('* Notes\n* Other\n'), 'Notes', target)).toBe(
+      map(`* Notes\n${entry}\n* Other\n`),
+    );
+  });
+
+  it('spec: Missing heading: a blank line and * <heading> are appended at the end, the entry under it', () => {
+    const before = map('Some intro.\n');
+    expect(addMocEntry(before, 'Notes', target)).toBe(`${before}\n* Notes\n${entry}\n`);
+    // A file already ending in a blank line gets no second one.
+    expect(addMocEntry(`${before}\n`, 'Notes', target)).toBe(`${before}\n* Notes\n${entry}\n`);
+    // No final line break: one first, then the blank line.
+    expect(addMocEntry(map('Some intro.'), 'Notes', target)).toBe(
+      `${map('Some intro.')}\n\n* Notes\n${entry}\n`,
+    );
+  });
+
+  it('a heading named differently (Notes with a TODO keyword, or a deeper match first) counts by text', () => {
+    const before = map('* TODO Notes\n* Archive\n** Notes\n- y\n');
+    // The first heading whose text is exactly Notes and has no TODO keyword.
+    expect(addMocEntry(before, 'Notes', target)).toBe(
+      map(`* TODO Notes\n* Archive\n** Notes\n- y\n${entry}\n`),
+    );
+  });
+
+  it('spec: Already listed: when the MOC already links to the note ID the text is returned unchanged', () => {
+    const before = map(`Intro mentions [[id:${NOTE_ID}][it]].\n\n* Notes\n`);
+    expect(mocLinksTo(before, NOTE_ID)).toBe(true);
+    expect(addMocEntry(before, 'Notes', target)).toBe(before);
+    // A link only inside a src block is no link (as org-roam reads links).
+    const code = map(`#+begin_src text\n[[id:${NOTE_ID}]]\n#+end_src\n* Notes\n`);
+    expect(mocLinksTo(code, NOTE_ID)).toBe(false);
+  });
+
+  it('CRLF: the entry ends in CRLF; every other byte kept', () => {
+    const before = map('* Notes\n- [[id:ffffffff-9000-4000-8000-000000000010][One]]\n').replace(
+      /\n/gu,
+      '\r\n',
+    );
+    expect(addMocEntry(before, 'Notes', target)).toBe(`${before}${entry}\r\n`);
+  });
+});
+
+describe('spec: Top and nest tag', () => {
+  it('spec: MOC under root becomes top: #+filetags becomes :moc:top:', () => {
+    const before = note('#+title: M (MOC)', '#+filetags: :moc:');
+    expect(setMocLevelTag(before, true)).toBe(
+      before.replace('#+filetags: :moc:', '#+filetags: :moc:top:'),
+    );
+  });
+
+  it('spec: Relink top MOC under another MOC: #+filetags becomes :moc:nest:', () => {
+    const before = note('#+title: M (MOC)', '#+filetags: :moc:top:');
+    expect(setMocLevelTag(before, false)).toBe(before.replace(':moc:top:', ':moc:nest:'));
+  });
+
+  it('spec: Non-MOC tags are left alone: a note without moc keeps its #+filetags', () => {
+    const before = note('#+title: N', '#+filetags: :top:herbs:');
+    expect(setMocLevelTag(before, true)).toBe(before);
+    expect(setMocLevelTag(before, false)).toBe(before);
+    expect(linkNoteText(before, MOC, true)).toBe(setParentLine(before, MOC));
+  });
+
+  it('other tags are kept in order, the new tag last, an earlier top or nest removed', () => {
+    const before = note('#+title: M', '#+FILETAGS:   :nest:kitchen:moc:  ');
+    expect(lines(setMocLevelTag(before, true))[4]).toBe('#+FILETAGS: :kitchen:moc:top:');
+    // Already right: unchanged byte for byte.
+    const right = note('#+title: M', '#+filetags: :moc:nest:');
+    expect(setMocLevelTag(right, false)).toBe(right);
+  });
+
+  it('isMocText reads #+filetags', () => {
+    expect(isMocText(note('#+filetags: :moc:'))).toBe(true);
+    expect(isMocText(note('#+filetags: :mocha:'))).toBe(false);
+  });
+});
+
+describe('golden files (fixtures/moc-link)', () => {
+  const corpus = () => {
+    const files = new Map<string, string>();
+    for (const dir of ['maps', 'permanent']) {
+      for (const name of readdirSync(`${fixtures}before/${dir}`)) {
+        files.set(`${dir}/${name}`, read(`before/${dir}/${name}`));
+      }
+    }
+    return files;
+  };
+
+  it('each step changes exactly the files it names (the previous MOC is never edited)', () => {
+    const files = corpus();
+    for (const step of MOC_LINK_STEPS) {
+      const before = new Map(files);
+      applyMocLinkStep(files, step);
+      const changed = [...files].filter(([p, t]) => before.get(p) !== t).map(([p]) => p);
+      expect(changed.sort(), step.shows).toEqual([...step.changes].sort());
+    }
+  });
+
+  it('spec: Previous MOC is not edited (golden): the old parent of a relinked note is byte-identical', () => {
+    expect(read('notes/maps/herb_garden.org')).toContain('Mint runners');
+    expect(read('notes/maps/sample_root.org')).toContain('Pantry Staples (MOC)');
+  });
+
+  it('the steps over before/ give notes/ byte for byte', () => {
+    const files = corpus();
+    for (const step of MOC_LINK_STEPS) applyMocLinkStep(files, step);
+    for (const [path, text] of files) expect(text, path).toBe(read(`notes/${path}`));
+  });
+
+  it('the CRLF goldens really are CRLF (git keeps them: .gitattributes)', () => {
+    for (const f of ['maps/kitchen_map.org', 'permanent/chive_flowers.org']) {
+      for (const set of ['before', 'notes']) {
+        const text = read(`${set}/${f}`);
+        expect(text.split('\r\n').length, `${set}/${f}`).toBe(text.split('\n').length);
+      }
+    }
+  });
+
+  it('every link written shows as an edge both ways in the index (note -> MOC, MOC -> note)', () => {
+    const files = [...corpus().keys()].map((path) => ({ path, text: read(`notes/${path}`) }));
+    const index = indexCorpus(files);
+    const idOf = (file: string) => index.nodes.find((n) => n.file === file && n.level === 0)?.id;
+    for (const step of MOC_LINK_STEPS) {
+      const n = idOf(step.note);
+      const m = idOf(step.moc);
+      expect(
+        index.links.some((l) => l.source === n && l.dest === m && l.type === 'id'),
+        step.shows,
+      ).toBe(true);
+      expect(
+        index.links.some((l) => l.source === m && l.dest === n && l.type === 'id'),
+        step.shows,
+      ).toBe(true);
+    }
+  });
+});

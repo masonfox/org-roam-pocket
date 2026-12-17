@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000006
+:END:
+#+title: Spice Rack (MOC)
+#+created: [2026-10-07 Wed 16:20]
+#+filetags: :moc:kitchen:top:
+#+parent: [[id:ffffffff-1200-4000-8000-000000000001][Sample Index]]
+
+* Notes

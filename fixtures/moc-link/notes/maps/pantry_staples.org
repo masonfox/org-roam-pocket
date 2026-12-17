@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000005
+:END:
+#+title: Pantry Staples (MOC)
+#+created: [2026-10-06 Tue 12:10]
+#+filetags: :moc:nest:
+#+parent: [[id:ffffffff-1200-4000-8000-000000000003][Kitchen Map (MOC)]]
+
+* Notes

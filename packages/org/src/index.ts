@@ -11,3 +11,4 @@ export * from './link-make';
 export * from './templates';
 export * from './roam-rewrite';
 export * from './journal';
+export * from './moc-link';

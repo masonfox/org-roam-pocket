@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000016
+:END:
+#+title: Chive flowers
+#+created: [2026-11-06 Fri 13:05]
+#+filetags: :herbs:
+
+The purple heads go in a salad.

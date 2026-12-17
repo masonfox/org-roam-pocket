@@ -87,6 +87,9 @@ jobs:
       # Batch 9: the journal goldens (new day, appends, CRLF, a UUID-ID day) index in org-roam as in the app.
       - name: Compare the indexer with the oracle over the journal goldens
         run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --image org-roam-pocket-oracle:ci --notes-dir fixtures/journal/notes
+      # Batch 12: the link-to-MOC goldens (parent lines, entries, top/nest, CRLF) index in org-roam as in the app.
+      - name: Compare the indexer with the oracle over the link-to-MOC goldens
+        run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --image org-roam-pocket-oracle:ci --notes-dir fixtures/moc-link/notes
       # Batch 8: the app's file slug against org-roam's own org-roam-node-slug.
       - name: Compare file slugs with org-roam-node-slug
         run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/slug.ts --no-build --image org-roam-pocket-oracle:ci
