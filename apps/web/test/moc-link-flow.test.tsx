@@ -8,6 +8,9 @@
  * fixed time limit (c03-flake.md).
  */
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -347,6 +350,44 @@ describe('Add a note to this map (read-view)', () => {
     expect(fileOnRemote(MOC_LINK_ROOT)).toContain(`- [[id:${id('06')}][Spice Rack (MOC)]]\n`);
     expect(fileOnRemote('maps/spice_rack.org')).toContain('#+filetags: :moc:kitchen:top:');
     expect(ROOT).toBe(id('01'));
+  });
+});
+
+describe('the configured root outside maps/ (round 1, KG)', () => {
+  it('an untagged root.org offers "Add a note to this map" and links a note under it', async () => {
+    // The root note at the top level, with no moc tag: a plain note by type.
+    const ROOT_FILE = 'root.org';
+    const TOP_ROOT = id('09');
+    const layer = mkdtempSync(join(tmpdir(), 'orp-root-'));
+    try {
+      writeFileSync(
+        join(layer, ROOT_FILE),
+        [
+          ':PROPERTIES:',
+          `:ID:       ${TOP_ROOT}`,
+          ':END:',
+          '#+title: Top Index',
+          '',
+          '* Other Higher-Order Notes',
+          '',
+        ].join('\n'),
+      );
+      await fx.close();
+      fx = await startFixtureApi([MOC_LINK, layer], { rootNotePath: ROOT_FILE });
+    } finally {
+      rmSync(layer, { recursive: true, force: true });
+    }
+    const t = tracked();
+    await openNote(TOP_ROOT, t.api);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a note to this map' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('combobox'), 'soup');
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Soup stock/u }));
+    await t.written();
+    expect(await screen.findByText('Linked to Top Index')).toBeTruthy();
+    expect(fileOnRemote(ROOT_FILE)).toContain(
+      `* Other Higher-Order Notes\n- [[id:${SOUP}][Soup stock]]\n`,
+    );
   });
 });
 

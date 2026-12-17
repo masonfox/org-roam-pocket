@@ -40,7 +40,7 @@ import type { Viewed } from './recent';
 import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
-import { Backlinks, MocEntries, Outline } from './Sections';
+import { AddToMapAction, Backlinks, MocEntries, Outline } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
 
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
@@ -461,6 +461,10 @@ export function NoteScreen({
         />
       );
     }
+  } else if (mocLinking.addToMap) {
+    // A parent that is no map by type (the root note outside maps/, untagged)
+    // still takes entries: the action alone, after the body (round 1, KG).
+    mocEmpty = <AddToMapAction onAdd={mocLinking.addToMap} why={mocLinking.addWhy} />;
   }
   const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();
   // The tapped missing roam link, by its place among the links the body renders.

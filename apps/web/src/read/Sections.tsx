@@ -97,6 +97,19 @@ export function MocEntries({
   );
 }
 
+/**
+ * "Add a note to this map" on its own, for a parent that is no map by type
+ * (the configured root note outside `maps/`, without the `moc` tag): shown
+ * after the body (round 1, KG).
+ */
+export function AddToMapAction({ onAdd, why }: { onAdd: () => void; why: string | null }) {
+  return (
+    <div data-moc-add className="mt-6">
+      <AddToMap onAdd={onAdd} why={why} />
+    </div>
+  );
+}
+
 /** A map the app cannot add to: its file has no `moc` tag (only the folder makes it a map). */
 export const MOC_ADD_UNTAGGED = 'Only notes tagged moc can list notes.';
 
