@@ -4,6 +4,7 @@
  * pull (10.3, 10.4), a failing remote, and the blocked server serving its
  * notes read-only (Q94). Real git against local bare remotes only.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -619,5 +620,79 @@ describe('round 1, JB: replay never joins overlapping edits through merge attrib
     expect(res.status).toBe('conflict');
     expect(await remoteHead(r)).toBe(emacs);
     expect(sink.items[0]).toMatchObject({ mine, theirs });
+  });
+});
+
+describe('round 1, JI: interruptions', () => {
+  const MIXED = 'permanent/mixed_endings.org';
+  const BASE =
+    '#+title: Mixed endings\r\nfirst line\r\nmiddle one\nmiddle two\r\nmiddle three\nlast line\r\n';
+  const rawAt = (dir: string, rev: string, path: string): Buffer =>
+    execFileSync('git', ['-C', dir, 'cat-file', 'blob', `${rev}:${path}`]);
+
+  it('a blob known only through the replay ref (disjoint edits in one mixed-ending note): recovered after a kill at the work tree switch, exact bytes', async () => {
+    await r.emacs.commit(MIXED, BASE);
+    const first = newRepo();
+    await first.ensureClone();
+    expect(rawAt(r.bare, await remoteHead(r), MIXED).equals(Buffer.from(BASE))).toBe(true);
+    await unpushedSave(first, MIXED, BASE.replace('first line\r\n', 'first line, phone\r\n'));
+    await r.emacs.commit(MIXED, BASE.replace('last line\r\n', 'last line, desktop\r\n'));
+    const killed = newRepo({
+      hooks: {
+        syncStep: async (s) => {
+          if (s === 'worktree') throw new Error('killed at worktree');
+        },
+      },
+    });
+    await expect(killed.sync()).rejects.toThrow('killed at worktree');
+    // The checkout holds the merged blob, which only the replay commit has.
+    const merged = BASE.replace('first line\r\n', 'first line, phone\r\n').replace(
+      'last line\r\n',
+      'last line, desktop\r\n',
+    );
+    expect(readFileSync(join(r.appDir, ...MIXED.split('/'))).equals(Buffer.from(merged))).toBe(
+      true,
+    );
+    const restarted = newRepo();
+    await startup(restarted, new ServedIndex(), () => undefined);
+    expect(restarted.worktreeBlocked).toBe(false);
+    expect(await restarted.unpushedCount()).toBe(0);
+    const head = await remoteHead(r);
+    expect(rawAt(r.bare, head, MIXED).equals(Buffer.from(merged))).toBe(true);
+    expect(rawAt(r.appDir, 'HEAD', MIXED).equals(Buffer.from(merged))).toBe(true);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('an interrupted file-level rebuild repeated at startup with a persistent store: exactly one actionable conflict, exact bytes', async () => {
+    await r.emacs.commit(MIXED, BASE);
+    const store = join(r.root, 'conflicts');
+    const first = newRepo({ conflicts: new FileConflictStore(store) });
+    await first.ensureClone();
+    const mine = BASE.replace('middle two\r\n', 'middle two, phone\r\n');
+    const theirs = BASE.replace('middle two\r\n', 'middle two, desktop\r\n');
+    await unpushedSave(first, MIXED, mine);
+    const emacs = await r.emacs.commit(MIXED, theirs);
+    for (let kill = 0; kill < 2; kill++) {
+      const killed = newRepo({
+        conflicts: new FileConflictStore(store),
+        hooks: {
+          syncStep: async (s) => {
+            if (s === 'rebuilt') throw new Error('killed at rebuilt');
+          },
+        },
+      });
+      await expect(killed.sync()).rejects.toThrow('killed at rebuilt');
+    }
+    const restarted = newRepo({ conflicts: new FileConflictStore(store) });
+    await startup(restarted, new ServedIndex(), () => undefined);
+    expect(restarted.worktreeBlocked).toBe(false);
+    const ids = await restarted.conflicts.list();
+    expect(ids).toHaveLength(1);
+    const c = await restarted.conflicts.get(ids[0]!);
+    expect(Buffer.from(c!.mine).equals(Buffer.from(mine))).toBe(true);
+    expect(Buffer.from(c!.theirs!).equals(Buffer.from(theirs))).toBe(true);
+    expect(Buffer.from(c!.base!).equals(Buffer.from(BASE))).toBe(true);
+    // Nothing joined: the remote keeps Emacs's commit.
+    expect(await remoteHead(r)).toBe(emacs);
   });
 });
