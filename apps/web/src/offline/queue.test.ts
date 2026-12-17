@@ -285,10 +285,71 @@ describe('delete before sync (11.4)', () => {
     const run = q.flush(s.api);
     const first = await s.next();
     expect(await q.remove(a.id)).toBe('sending');
-    expect(await q.remove(b.id)).toBe('removed');
+    // A delete waits for the send out to settle (PA), then goes before the next pick.
+    const removing = q.remove(b.id);
     first.answer(written());
+    expect(await removing).toBe('removed');
     (await s.next()).answer(written());
     expect((await run).sent).toBe(2);
     expect(s.sent.map((r) => r.queueId)).toEqual([a.id, c.id]);
+  });
+});
+
+/** A journal route that writes every request at once. */
+function writesAll() {
+  const sent: JournalRequest[] = [];
+  const api = {
+    addToJournal: (body: JournalRequest) => {
+      sent.push(body);
+      return Promise.resolve(written());
+    },
+  } as NotesApi;
+  return { api, sent };
+}
+
+describe('two tabs on one device (review round 1, PA)', () => {
+  it('deleted in one tab, never sent by another', async () => {
+    const a = new JournalQueue(clock, storage(true).manager);
+    const b = new JournalQueue(clock, storage(true).manager);
+    const e = await a.add({ date: '2026-12-14', text: 'Deleted' });
+    await b.load();
+    expect(b.snapshot().entries.map((x) => x.id)).toEqual([e.id]);
+    expect(await a.remove(e.id)).toBe('removed');
+    const s = writesAll();
+    expect(await b.flush(s.api)).toMatchObject({ sent: 0, failed: null });
+    expect(s.sent).toEqual([]);
+    expect(await idbAllStrict('queue')).toEqual([]);
+  });
+
+  it('a delete in another tab waits for the send out to settle', async () => {
+    const a = new JournalQueue(clock, storage(true).manager);
+    const b = new JournalQueue(clock, storage(true).manager);
+    const e = await a.add({ date: '2026-12-14', text: 'Out' });
+    await b.load();
+    const s = scripted();
+    const run = b.flush(s.api);
+    const held = await s.next();
+    let removed: string | null = null;
+    const removing = a.remove(e.id).then((r) => (removed = r));
+    await new Promise<void>((r) => setTimeout(r, 0));
+    expect(removed).toBeNull();
+    held.answer({ kind: 'unreachable', message: 'x' });
+    await run;
+    await removing;
+    // It was still there when the send settled: kept with its reason, then deleted.
+    expect(removed).toBe('removed');
+    expect(await idbAllStrict('queue')).toEqual([]);
+  });
+
+  it('captured order across tabs: the older entry goes first', async () => {
+    const a = new JournalQueue(clock, storage(true).manager);
+    const b = new JournalQueue(clock, storage(true).manager);
+    await a.load();
+    await b.load();
+    await a.add({ date: '2026-12-14', text: 'First' });
+    await b.add({ date: '2026-12-14', text: 'Second' });
+    const s = writesAll();
+    expect((await b.flush(s.api)).sent).toBe(2);
+    expect(s.sent.map((r) => r.topic?.heading)).toEqual(['First', 'Second']);
   });
 });

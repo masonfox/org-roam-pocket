@@ -123,6 +123,29 @@ export async function idbPut(store: StoreName, value: unknown, key?: string): Pr
   await done(tx);
 }
 
+/**
+ * Replaces the value under `key` only while one is there (a store with a key
+ * path): a deleted record is never written back. True when it was replaced.
+ */
+export async function idbReplaceIfPresent(
+  store: StoreName,
+  key: string,
+  value: unknown,
+): Promise<boolean> {
+  const db = await openDb();
+  const tx = db.transaction(store, 'readwrite', { durability: 'strict' });
+  const os = tx.objectStore(store);
+  let replaced = false;
+  const get = os.get(key);
+  get.onsuccess = () => {
+    if (get.result === undefined) return;
+    replaced = true;
+    os.put(value);
+  };
+  await done(tx);
+  return replaced;
+}
+
 /** Deletes `key`; throws when the device refuses. */
 export async function idbDelete(store: StoreName, key: string): Promise<void> {
   const db = await openDb();

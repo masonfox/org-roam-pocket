@@ -28,7 +28,8 @@ import type { JournalRequest, JournalResult, NotesApi } from '../api/client';
 import { currentDevice } from '../editor/device';
 import { anyWriteOut, beginWrite } from '../editor/pending-saves';
 import { journalMessage } from '../journal/useJournalWrite';
-import { idbAllStrict, idbDelete, idbGet, idbPut } from './idb';
+import { idbAllStrict, idbDelete, idbGet, idbPut, idbReplaceIfPresent } from './idb';
+import { withLock } from './lock';
 
 export type QueueTarget = 'journal-new-topic' | 'journal-under-topic';
 
@@ -158,7 +159,25 @@ export function requestOf(e: QueueEntry): JournalRequest {
 
 const byOrder = (a: QueueEntry, b: QueueEntry) => a.order - b.order;
 
-/** The device's journal queue: entries in IndexedDB, mirrored here for the screens. */
+/** The lock every tab's queue takes to add, delete, or pick and send an entry (PA). */
+const QUEUE_LOCK = 'orp-queue';
+/** Where a tab tells the others that the queue changed (they read it again). */
+const QUEUE_CHANNEL = 'orp-queue';
+
+/** Every entry on the device, in captured order (throws when it cannot be read). */
+async function readEntries(): Promise<QueueEntry[]> {
+  const all = await idbAllStrict<QueueEntry>('queue');
+  return all.filter((e) => e && e.v === 1).sort(byOrder);
+}
+
+/**
+ * The device's journal queue: entries in IndexedDB, mirrored here for the
+ * screens. Every tab has its own; IndexedDB decides (review round 1, PA):
+ * adding, deleting, and picking and sending an entry each take one lock
+ * shared by the tabs and read the entries from the device under it, so no
+ * mirror decides what is sent, and a tab's change makes the others read the
+ * device again.
+ */
 export class JournalQueue {
   private state: QueueState = {
     loaded: false,
@@ -168,16 +187,27 @@ export class JournalQueue {
     persistence: 'unknown',
   };
   private readonly listeners = new Set<() => void>();
-  private lock: Promise<void> = Promise.resolve();
   private flushing: Promise<FlushOutcome> | null = null;
   private loading: Promise<void> | null = null;
+  private readonly channel: BroadcastChannel | null = null;
 
   constructor(
     private readonly clock: () => Date = () => new Date(),
     private readonly storage: StorageManager | undefined = typeof navigator !== 'undefined'
       ? navigator.storage
       : undefined,
-  ) {}
+  ) {
+    if (typeof BroadcastChannel !== 'undefined') {
+      this.channel = new BroadcastChannel(QUEUE_CHANNEL);
+      // Never keeps a test process alive (Node's channel is a handle).
+      (this.channel as unknown as { unref?: () => void }).unref?.();
+      this.channel.onmessage = () => {
+        // Nobody shows this queue: it is read afresh on its next load.
+        if (this.listeners.size === 0) this.loading = null;
+        else void this.refresh();
+      };
+    }
+  }
 
   snapshot = (): QueueState => this.state;
 
@@ -191,38 +221,40 @@ export class JournalQueue {
     for (const fn of [...this.listeners]) fn();
   }
 
-  /** Runs `fn` alone (delete, pick the next entry to send). */
-  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.lock.then(fn);
-    this.lock = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
+  /** Tells the other tabs the queue changed. */
+  private announce(): void {
+    try {
+      this.channel?.postMessage('changed');
+    } catch {
+      // A closed channel: the other tabs read the device on their next load.
+    }
   }
 
-  /** Reads the entries from the device (once; again after a failure). */
+  /** Reads the entries from the device into the mirror. */
+  private async refresh(): Promise<void> {
+    try {
+      const entries = await readEntries();
+      const persisted = await idbGet<Persistence>('kv', 'persist');
+      this.set({
+        loaded: true,
+        loadError: null,
+        entries,
+        persistence: persisted ?? this.state.persistence,
+      });
+    } catch (err) {
+      this.loading = null;
+      this.set({
+        loadError: `Queued text on this device could not be read${
+          err instanceof Error && err.message ? ` (${err.message})` : ''
+        }.`,
+      });
+    }
+  }
+
+  /** Reads the entries from the device (once; again after a failure or another tab's change). */
   load(): Promise<void> {
     if (this.loading) return this.loading;
-    const p = this.exclusive(async () => {
-      try {
-        const all = await idbAllStrict<QueueEntry>('queue');
-        const persisted = await idbGet<Persistence>('kv', 'persist');
-        this.set({
-          loaded: true,
-          loadError: null,
-          entries: all.filter((e) => e && e.v === 1).sort(byOrder),
-          persistence: persisted ?? this.state.persistence,
-        });
-      } catch (err) {
-        this.loading = null;
-        this.set({
-          loadError: `Queued text on this device could not be read${
-            err instanceof Error && err.message ? ` (${err.message})` : ''
-          }.`,
-        });
-      }
-    });
+    const p = this.refresh();
     this.loading = p;
     return p;
   }
@@ -233,45 +265,65 @@ export class JournalQueue {
    */
   async add(input: QueueInput): Promise<QueueEntry> {
     await this.load();
-    const now = this.clock();
-    const last = this.state.entries.at(-1)?.order ?? 0;
-    const entry: QueueEntry = {
-      v: 1,
-      id: input.id ?? newEntryId(),
-      capturedAt: localStamp(now),
-      date: input.date,
-      target: input.under ? 'journal-under-topic' : 'journal-new-topic',
-      text: input.text,
-      ...(input.under ? { under: input.under } : {}),
-      device: currentDevice(),
-      order: Math.max(last + 1, now.getTime()),
-    };
-    try {
-      await idbPut('queue', entry);
-    } catch (err) {
-      throw new QueueWriteError(err);
-    }
-    this.set({ entries: [...this.state.entries, entry].sort(byOrder) });
+    const entry = await withLock(QUEUE_LOCK, async () => {
+      let entries: QueueEntry[];
+      try {
+        entries = await readEntries();
+      } catch (err) {
+        throw new QueueWriteError(err);
+      }
+      const now = this.clock();
+      // After every entry on the device, whichever tab captured it.
+      const last = entries.at(-1)?.order ?? 0;
+      const e: QueueEntry = {
+        v: 1,
+        id: input.id ?? newEntryId(),
+        capturedAt: localStamp(now),
+        date: input.date,
+        target: input.under ? 'journal-under-topic' : 'journal-new-topic',
+        text: input.text,
+        ...(input.under ? { under: input.under } : {}),
+        device: currentDevice(),
+        order: Math.max(last + 1, now.getTime()),
+      };
+      try {
+        await idbPut('queue', e);
+      } catch (err) {
+        throw new QueueWriteError(err);
+      }
+      this.set({ loaded: true, loadError: null, entries: [...entries, e] });
+      return e;
+    });
+    this.announce();
     if (this.state.persistence === 'unknown') void this.requestPersistence();
     return entry;
   }
 
   /**
-   * Deletes a pending entry before it syncs. Refused while it is being sent
-   * (it may already be written; it leaves the queue on its own when done).
+   * Deletes a pending entry before it syncs. Refused while this tab sends it;
+   * while any tab sends an entry, it waits for that send to settle (the
+   * entry may then be gone: it was written).
    */
-  remove(id: string): Promise<'removed' | 'sending' | 'missing' | 'failed'> {
-    return this.exclusive(async () => {
-      if (this.state.sending === id) return 'sending';
-      if (!this.state.entries.some((e) => e.id === id)) return 'missing';
+  async remove(id: string): Promise<'removed' | 'sending' | 'missing' | 'failed'> {
+    if (this.state.sending === id) return 'sending';
+    const out = await withLock(QUEUE_LOCK, async () => {
+      let present: boolean;
+      try {
+        present = (await readEntries()).some((e) => e.id === id);
+      } catch {
+        return 'failed' as const;
+      }
+      if (!present) return 'missing' as const;
       try {
         await idbDelete('queue', id);
       } catch {
-        return 'failed';
+        return 'failed' as const;
       }
-      this.set({ entries: this.state.entries.filter((e) => e.id !== id) });
-      return 'removed';
+      return 'removed' as const;
     });
+    if (out === 'removed') this.announce();
+    if (out !== 'failed') await this.refresh();
+    return out;
   }
 
   /**
@@ -309,7 +361,7 @@ export class JournalQueue {
 
   /**
    * Replays the entries in captured order (see the module comment). One
-   * flush at a time: a second call joins the running one.
+   * flush at a time per tab: a second call joins the running one.
    */
   flush(api: NotesApi): Promise<FlushOutcome> {
     if (this.flushing) return this.flushing;
@@ -326,50 +378,68 @@ export class JournalQueue {
     const send = api.addToJournal?.bind(api);
     if (!send || !this.state.loaded) return out;
     for (;;) {
-      // Pick the next entry and mark it as sending, under the delete lock.
-      const entry = await this.exclusive(async () => {
-        const next = this.state.entries[0];
-        if (!next || anyWriteOut()) return null;
-        this.set({ sending: next.id });
-        return next;
-      });
-      if (!entry) return out;
-      const end = beginWrite('queue');
-      let res: JournalResult;
-      try {
-        res = await send(requestOf(entry));
-      } catch {
-        res = { kind: 'offline' };
-      } finally {
-        end();
-      }
-      if (res.kind !== 'offline' && res.otherConflictIds) {
-        out.otherConflictIds.push(...res.otherConflictIds);
-      }
-      if (res.kind === 'written' || res.kind === 'already-applied') {
-        // Written: it leaves the queue. If the device cannot delete it, the
-        // next flush sends it again and the server answers already applied.
-        await idbDelete('queue', entry.id).catch(() => undefined);
-        this.set({ entries: this.state.entries.filter((e) => e.id !== entry.id), sending: null });
-        out.sent += 1;
-        continue;
-      }
-      if (res.kind === 'offline') {
-        this.set({ sending: null });
-        out.offline = true;
-        return out;
-      }
-      const failed: QueueEntry = {
-        ...entry,
-        failure: { message: journalMessage(res), at: this.clock().toISOString() },
-      };
-      await idbPut('queue', failed).catch(() => undefined);
-      this.set({
-        entries: this.state.entries.map((e) => (e.id === entry.id ? failed : e)),
-        sending: null,
-      });
-      out.failed = failed;
-      return out;
+      // Under the tabs' lock: the oldest entry on the device, sent and
+      // settled before any tab adds, deletes or sends another.
+      const step = await withLock(QUEUE_LOCK, () => this.sendHead(send, out));
+      if (step === 'stop') return out;
     }
+  }
+
+  /** Sends the oldest entry on the device and settles it (under the lock). */
+  private async sendHead(
+    send: (body: JournalRequest) => Promise<JournalResult>,
+    out: FlushOutcome,
+  ): Promise<'next' | 'stop'> {
+    let entries: QueueEntry[];
+    try {
+      entries = await readEntries();
+    } catch {
+      return 'stop';
+    }
+    this.set({ entries });
+    const entry = entries[0];
+    if (!entry || anyWriteOut()) return 'stop';
+    const end = beginWrite('queue');
+    this.set({ sending: entry.id });
+    let res: JournalResult;
+    try {
+      res = await send(requestOf(entry));
+    } catch {
+      res = { kind: 'offline' };
+    } finally {
+      end();
+    }
+    if (res.kind !== 'offline' && res.otherConflictIds) {
+      out.otherConflictIds.push(...res.otherConflictIds);
+    }
+    if (res.kind === 'written' || res.kind === 'already-applied') {
+      // Written: it leaves the queue. If the device cannot delete it, the
+      // next flush sends it again and the server answers already applied.
+      await idbDelete('queue', entry.id).catch(() => undefined);
+      this.set({ entries: this.state.entries.filter((e) => e.id !== entry.id), sending: null });
+      this.announce();
+      out.sent += 1;
+      return 'next';
+    }
+    if (res.kind === 'offline') {
+      this.set({ sending: null });
+      out.offline = true;
+      return 'stop';
+    }
+    const failed: QueueEntry = {
+      ...entry,
+      failure: { message: journalMessage(res), at: this.clock().toISOString() },
+    };
+    // Never writes back an entry that is no longer on the device.
+    const kept = await idbReplaceIfPresent('queue', entry.id, failed).catch(() => true);
+    this.set({
+      entries: kept
+        ? this.state.entries.map((e) => (e.id === entry.id ? failed : e))
+        : this.state.entries.filter((e) => e.id !== entry.id),
+      sending: null,
+    });
+    this.announce();
+    out.failed = failed;
+    return 'stop';
   }
 }
