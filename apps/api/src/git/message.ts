@@ -24,14 +24,20 @@ export interface CommitTrailers {
   queueId?: string | undefined;
   /** What the commit does, when Pocket must recognise it later (`link`: an undoable link to a MOC). */
   action?: 'link' | 'undo-link' | undefined;
+  /** A link's two files (the note, then the MOC), so its Undo can check both. */
+  linkPaths?: readonly [string, string] | undefined;
 }
+
+/** Characters that end or break a line somewhere: C0 and C1 controls, DEL, U+2028 and U+2029. */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const LINE_BREAKING = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 
 /** A trailer value on one line, without control characters. */
 function trailerValue(v: string): string {
   return (
     v
       // eslint-disable-next-line no-control-regex -- stripping control characters is the point
-      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/gu, ' ')
       .trim()
       .slice(0, 200)
   );
@@ -48,7 +54,30 @@ export function commitMessage(
   if (trailers.queueId) body.push(`Pocket-Queue-Id: ${trailerValue(trailers.queueId)}`);
   if (trailers.device) body.push(`Pocket-Device: ${trailerValue(trailers.device)}`);
   if (trailers.action) body.push(`Pocket-Action: ${trailers.action}`);
+  // Paths are written whole or not at all (never cut or changed): a link
+  // without them cannot be undone, which is the safe side.
+  const paths = trailers.linkPaths;
+  if (paths && !paths.some((p) => LINE_BREAKING.test(p) || p.trim() !== p)) {
+    body.push(`Pocket-Link-Note: ${paths[0]}`, `Pocket-Link-Moc: ${paths[1]}`);
+  }
   return body.length ? `${subject}\n\n${body.join('\n')}\n` : `${subject}\n`;
+}
+
+/**
+ * The trailers of a commit message, parsed strictly: the last paragraph
+ * only (lines split on LF alone), every line `Key: value`, else none at
+ * all. A key may repeat; the caller decides what it accepts.
+ */
+export function finalTrailers(message: string): Map<string, string[]> | null {
+  const paras = message.replace(/\n+$/u, '').split('\n\n');
+  if (paras.length < 2) return null;
+  const out = new Map<string, string[]>();
+  for (const line of (paras.at(-1) as string).split('\n')) {
+    const m = /^([A-Za-z0-9-]+): (.*)$/u.exec(line);
+    if (!m) return null;
+    out.set(m[1] as string, [...(out.get(m[1] as string) ?? []), m[2] as string]);
+  }
+  return out;
 }
 
 /**

@@ -43,7 +43,7 @@ import {
   type TopicTarget,
 } from '@org-roam-pocket/org';
 import { runGit, type GitResult } from './exec';
-import { commitMessage, type CommitTrailers } from './message';
+import { commitMessage, finalTrailers, type CommitTrailers } from './message';
 import { SerialQueue } from './queue';
 
 /** Lossy decoding, as the indexer reads committed files (readNotesAt). */
@@ -549,6 +549,16 @@ export class PathError extends Error {
 }
 
 /** Accepts only a plain relative `.org` path inside the clone (no `..`, no `.git`). */
+/** True when `path` passes assertNotePath. */
+function isNotePath(path: string): boolean {
+  try {
+    assertNotePath(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function assertNotePath(path: string): void {
   const parts = path.split('/');
   if (
@@ -1064,7 +1074,9 @@ export class NotesRepo {
     if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
     for (const p of write.paths) assertNotePath(p);
     if (write.paths[0] === write.paths[1]) throw new PathError('a note cannot be its own MOC');
-    return this.run(() => this.linkLocked(write, { ...opts, action: 'link' }));
+    return this.run(() =>
+      this.linkLocked(write, { ...opts, action: 'link', linkPaths: write.paths }),
+    );
   }
 
   /**
@@ -1141,38 +1153,62 @@ export class NotesRepo {
     const sides = await notSent(async () => {
       await this.assertKnownCommit(rev);
       const message = await this.gitOk(['log', '-1', '--format=%B', rev]);
-      if (!/^Pocket-Action: link$/mu.test(message)) return null;
+      // Strictly the commit's final trailer block: one `Pocket-Action: link`
+      // and both participants, each once (round 1, KD and security-4).
+      const trailers = finalTrailers(message);
+      const one = (key: string) => {
+        const v = trailers?.get(key);
+        return v?.length === 1 ? (v[0] as string) : null;
+      };
+      if (one('Pocket-Action') !== 'link') return null;
+      const both = [one('Pocket-Link-Note'), one('Pocket-Link-Moc')];
+      if (both.some((p) => p === null || !isNotePath(p)) || both[0] === both[1]) return null;
       const out = await this.gitOk(['diff-tree', '--no-commit-id', '-r', '--name-only', '-z', rev]);
-      const paths = out.split('\0').filter(Boolean);
-      if (paths.length < 1 || paths.length > 2) return null;
-      const files: { path: string; before: string; after: string }[] = [];
-      for (const path of paths) {
-        const before = await this.readUtf8At(`${rev}^`, path);
+      const changed = out.split('\0').filter(Boolean);
+      if (changed.length < 1 || changed.some((p) => !both.includes(p))) return null;
+      const files: { path: string; before: string | null; after: string }[] = [];
+      for (const path of both as string[]) {
         const after = await this.readUtf8At(rev, path);
-        if (typeof before !== 'string' || typeof after !== 'string') return null;
-        if (before === 'not-utf8' || after === 'not-utf8') return null;
+        if (typeof after !== 'string' || after === 'not-utf8') return null;
+        // Only a file the link changed is restored; the other is only checked.
+        let before: string | null = null;
+        if (changed.includes(path)) {
+          const b = await this.readUtf8At(`${rev}^`, path);
+          if (typeof b !== 'string' || b === 'not-utf8') return null;
+          before = b;
+        }
         files.push({ path, before, after });
       }
       return files;
     });
     if (sides === null) return { status: 'not-a-link' };
+    const restored = sides
+      .filter((f): f is { path: string; before: string; after: string } => f.before !== null)
+      // In git's order, as the commit names them.
+      .sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
     const res = await this.commitBeside<LinkResult>(async (pulled, others) => {
       if ((await this.ancestry(rev, 'HEAD')) !== 'present') {
         return { result: { status: 'not-a-link', ...others() } };
       }
+      // Both participants, also one the link left alone: either changed since
+      // the link refuses the undo (never merged).
       for (const f of sides) {
         if (pulled.some((c) => c.path === f.path)) {
           return { result: { status: 'changed', ...others() } };
         }
-        // Exactly what the link wrote, or the undo is refused (never merged).
         if ((await this.readUtf8At('HEAD', f.path)) !== f.after) {
           return { result: { status: 'changed', ...others() } };
         }
       }
-      return { files: sides.map((f) => ({ path: f.path, text: f.before })) };
+      return { files: restored.map((f) => ({ path: f.path, text: f.before })) };
     }, opts);
     if (res.status === 'created') {
-      return { status: 'undone', rev: res.rev, paths: sides.map((f) => f.path), ...othersOf(res) };
+      return {
+        status: 'undone',
+        rev: res.rev,
+        paths: restored.map((f) => f.path),
+        ...othersOf(res),
+      };
     }
     return res as LinkResult;
   }

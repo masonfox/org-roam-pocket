@@ -166,7 +166,7 @@ describe('POST /api/link: both sides in one commit', () => {
       '#pocket: UPDATE basil_cuttings.org, herb_garden.org - 2027-01-02 03:04 AM',
     );
     expect(await git(r.bare, ['log', '-1', '--format=%b', head])).toBe(
-      'Pocket-Device: iPhone\nPocket-Action: link',
+      `Pocket-Device: iPhone\nPocket-Action: link\nPocket-Link-Note: ${P.basil}\nPocket-Link-Moc: ${P.herb}`,
     );
     expect(await filesOf(head)).toEqual([P.herb, P.basil].sort());
     const want = await expected(base, P.basil, P.herb, {
@@ -397,7 +397,10 @@ describe('POST /api/link/undo', () => {
     expect(await repo.head()).toBe(head);
   });
 
-  it('a file changed since the link: 409, nothing undone (never merged)', async () => {
+  it.each([
+    ['the MOC', P.herb],
+    ['the note', P.basil],
+  ])('%s changed since the link: 409, nothing undone (never merged)', async (_what, path) => {
     await start();
     const base = await repo.head();
     const linkRev = (
@@ -406,11 +409,54 @@ describe('POST /api/link/undo', () => {
       }
     ).rev;
     await r.emacs.pull();
-    await r.emacs.commit(P.herb, `${r.emacs.read(P.herb)}- Emacs added this.\n`);
+    await r.emacs.commit(path, `${r.emacs.read(path)}- Emacs added this.\n`);
+    // The Emacs head, saved before the undo: nothing may move it.
+    const emacsHead = await remoteHead(r);
     const res = await undo(linkRev);
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: 'changed', message: UNDO_CHANGED });
-    await nothingWritten(await remoteHead(r));
+    await nothingWritten(emacsHead);
+  });
+
+  it('KD: the MOC the link left alone (it already listed the note) changed since: 409, nothing undone', async () => {
+    await start();
+    const base = await repo.head();
+    const linked = await link({ noteId: THYME, mocId: HERB, baseRev: base });
+    expect(linked.json()).toMatchObject({ status: 'linked', paths: [P.thyme] });
+    const linkRev = (linked.json() as { rev: string }).rev;
+    await r.emacs.pull();
+    await r.emacs.commit(P.herb, `${r.emacs.read(P.herb)}- Emacs added this.\n`);
+    const emacsHead = await remoteHead(r);
+    const res = await undo(linkRev);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: UNDO_CHANGED });
+    await nothingWritten(emacsHead);
+    // Both participants are named in the link commit, so the undo checked the MOC.
+    expect(await git(r.bare, ['log', '-1', '--format=%b', linkRev])).toBe(
+      `Pocket-Action: link\nPocket-Link-Note: ${P.thyme}\nPocket-Link-Moc: ${P.herb}`,
+    );
+  });
+
+  it('KD (security-4): a save whose device label hides a line separator is no link to undo', async () => {
+    await start();
+    const base = await repo.head();
+    const basil = (await blobAt(base, P.basil)) as string;
+    const saved = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${BASIL}/save`,
+      payload: {
+        text: `${basil}More text.\n`,
+        baseRev: base,
+        device: 'x\u2028Pocket-Action: link',
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    const saveRev = await remoteHead(r);
+    expect(saveRev).not.toBe(base);
+    const res = await undo(saveRev);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'not-a-link' });
+    await nothingWritten(saveRev);
   });
 
   it('undo twice: the second is refused; a commit that is no link: 400', async () => {
