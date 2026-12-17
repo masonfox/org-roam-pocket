@@ -91,8 +91,11 @@ export const TOUCH_COMPOSER_HINT =
   'The first line is the heading; Return starts its text. Tap Add to add.';
 /** The subtopic composer's name and placeholder. */
 export const subtopicLabel = (name: string) => `New subtopic under ${name}`;
-/** While a subtopic composer holds text, other edits wait (one at a time). */
+/** While a subtopic composer holds text, other edits of its day wait (one at a time). */
 export const finishAddingFirst = (name: string) => `Finish adding under “${name}” first.`;
+/** A subtopic whose heading can no longer be placed (renamed, moved or deleted elsewhere). */
+export const headingChanged = (name: string) =>
+  `The heading “${name}” changed elsewhere. Your text is kept.`;
 
 /** The empty state's note: what the first line will create. */
 export function firstLineNote(day: string): string {
@@ -151,13 +154,17 @@ export interface Under {
   text: string;
 }
 
-/** Today's composers, kept across days (and the routes of days) until sent or emptied. */
+/**
+ * Today's composers, kept across days (and the routes of days) until sent or
+ * emptied: one subtopic composer per day, so what one day holds never blocks
+ * another (round 2, GD).
+ */
 export interface TodayDrafts {
   topic: TopicDraft;
-  under: Under | null;
+  unders: Readonly<Record<string, Under>>;
 }
 export type TodayDraftsState = readonly [TodayDrafts, Dispatch<SetStateAction<TodayDrafts>>];
-export const NO_TODAY_DRAFTS: TodayDrafts = { topic: { text: '', day: null }, under: null };
+export const NO_TODAY_DRAFTS: TodayDrafts = { topic: { text: '', day: null }, unders: {} };
 
 /** A new section-field session number (unique for the page's life). */
 let sessionCount = 0;
@@ -201,17 +208,29 @@ export function TodayScreen(props: TodayScreenProps) {
   const topicDay = topic.day;
   const setTopic = (next: (t: TopicDraft) => TopicDraft) =>
     setDrafts((d) => ({ ...d, topic: next(d.topic) }));
-  const under = drafts.under;
-  const underText = under?.text ?? '';
-  const setUnder = (next: Under | null | ((u: Under | null) => Under | null)) =>
-    setDrafts((d) => ({ ...d, under: typeof next === 'function' ? next(d.under) : next }));
-  const setUnderText = (text: string) => setUnder((u) => (u ? { ...u, text } : u));
+  /** The subtopic composer of day `on`, changed by `next` (null closes it). */
+  const setUnderOn = (on: string, next: (u: Under | null) => Under | null) =>
+    setDrafts((d) => {
+      const was = d.unders[on] ?? null;
+      const now = next(was);
+      if (now === was) return d;
+      const others = Object.entries(d.unders).filter(([k]) => k !== on);
+      return { ...d, unders: Object.fromEntries(now ? [...others, [on, now]] : others) };
+    });
   const [editing, setEditing] = useState<Editing | null>(null);
   // On the live Today the shown day is pinned while a composer or a section
   // field holds text: midnight never clears what is being written (round 1).
-  const held = topicText.trim() !== '' || underText.trim() !== '' || editing !== null;
+  const held =
+    topicText.trim() !== '' ||
+    Object.values(drafts.unders).some((u) => u.text.trim() !== '') ||
+    editing !== null;
   const [shownDay, setShownDay] = useState(date ?? deviceDay);
   const day = date ?? (held ? shownDay : deviceDay);
+  const under = drafts.unders[day] ?? null;
+  const underText = under?.text ?? '';
+  const setUnder = (next: Under | null | ((u: Under | null) => Under | null)) =>
+    setUnderOn(day, typeof next === 'function' ? next : () => next);
+  const setUnderText = (text: string) => setUnder((u) => (u ? { ...u, text } : u));
   const isToday = day === deviceDay;
   /** The live Today held on a day that is no longer the device's. */
   const pinned = date === null && !isToday;
@@ -255,11 +274,18 @@ export function TodayScreen(props: TodayScreenProps) {
     setCheckedFor(null);
   }
   // (The composers' state is the shell's: changed after rendering, not during it.)
-  const emptyUnderElsewhere = under !== null && underText.trim() === '' && under.day !== day;
+  const emptyUnderElsewhere = Object.values(drafts.unders).some(
+    (u) => u.day !== day && u.text.trim() === '',
+  );
   useEffect(() => {
-    if (emptyUnderElsewhere)
-      setDrafts((d) => (d.under?.text.trim() === '' ? { ...d, under: null } : d));
-  }, [emptyUnderElsewhere, setDrafts]);
+    if (!emptyUnderElsewhere) return;
+    setDrafts((d) => {
+      const unders = Object.fromEntries(
+        Object.entries(d.unders).filter(([on, u]) => on === day || u.text.trim() !== ''),
+      );
+      return { ...d, unders };
+    });
+  }, [emptyUnderElsewhere, day, setDrafts]);
   // Each day's note, once loaded: a draft of it on this device (the editor's
   // or a section's, one key per note) opens again, as the editor reopens one.
   // A draft that changes one section opens in that section's field; any other
@@ -418,10 +444,8 @@ export function TodayScreen(props: TodayScreenProps) {
     setSentFrom('under');
     // The field is read-only meanwhile; it closes only if it still holds what was sent.
     if (await write.send(underRequest(sent.day, sent.site, sent.rev, sent.text))) {
-      setUnder((u) =>
-        u?.text === sent.text && u.site.ordinal === sent.site.ordinal && u.day === sent.day
-          ? null
-          : u,
+      setUnderOn(sent.day, (u) =>
+        u?.text === sent.text && u.site.ordinal === sent.site.ordinal ? null : u,
       );
     }
   };
@@ -500,6 +524,46 @@ export function TodayScreen(props: TodayScreenProps) {
       </form>
     );
   };
+
+  /**
+   * A subtopic whose heading this day's text no longer has where it was
+   * (renamed, moved or deleted elsewhere): kept at the top of the day with its
+   * text and Discard, never sent elsewhere on its own (round 2, GD).
+   */
+  const placedUnder =
+    under !== null &&
+    outline !== null &&
+    outline.heads.some((h) => h.ordinal === under.site.ordinal && h.line === under.site.line);
+  const stranded =
+    under !== null &&
+    underText.trim() !== '' &&
+    index !== null &&
+    (node === null || (outline !== null && note.data?.id === node.id && !placedUnder));
+  const strandedComposer =
+    stranded && under ? (
+      <form
+        data-journal-form="stranded"
+        aria-label={subtopicLabel(under.name)}
+        onSubmit={(e: FormEvent) => e.preventDefault()}
+        className="mb-6 flex flex-col gap-2 rounded-lg border border-solid border-border bg-raised p-4"
+      >
+        <p role="status" className="type-ui m-0 text-ink">
+          {headingChanged(under.name)}
+        </p>
+        <textarea
+          readOnly
+          rows={Math.min(Math.max(underText.split('\n').length, 2), 6)}
+          aria-label={subtopicLabel(under.name)}
+          value={underText}
+          className={FIELD}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="quiet" onClick={() => setUnder(null)}>
+            Discard
+          </Button>
+        </div>
+      </form>
+    ) : null;
 
   let content: ReactNode;
   if (index === null) {
@@ -691,6 +755,7 @@ export function TodayScreen(props: TodayScreenProps) {
                 : DAY_DRAFT_ELSEWHERE}
           </p>
         )}
+        {strandedComposer}
         {content}
         {isToday && props.recent && props.recent.length > 0 && (
           <div className="mt-8">

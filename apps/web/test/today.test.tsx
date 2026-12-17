@@ -41,6 +41,7 @@ import {
   sectionUnsaved,
   finishAddingFirst,
   finishEditingFirst,
+  headingChanged,
 } from '../src/journal/TodayScreen';
 import { useJournalWrite } from '../src/journal/useJournalWrite';
 import { writeDraft } from '../src/editor/drafts';
@@ -532,6 +533,53 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
       (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement)
         .disabled,
     ).toBe(true);
+  });
+
+  it('a subtopic whose heading was renamed elsewhere: kept at the top of its day with Discard, other days free (round 2, GD)', async () => {
+    const DAY = 'journal/2026-11-21.org';
+    const original = blob(DAY) as string;
+    const t = tracked();
+    const app = await openApp('#/today/2026-11-21', t.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add under Shed' }));
+    await user.keyboard('Fix the latch');
+    // Emacs renames the parent; the day is read again.
+    await fx.remote.emacs.commit(DAY, original.replace('* Shed\n', '* Shed and greenhouse\n'));
+    await fx.app.inject({ method: 'POST', url: '/api/sync' });
+    await act(() => app.queryClient.invalidateQueries());
+    expect(await screen.findByText(headingChanged('Shed'), {}, WAIT)).toBeTruthy();
+    const kept = screen.getByRole('textbox', {
+      name: subtopicLabel('Shed'),
+    }) as HTMLTextAreaElement;
+    expect(kept.value).toBe('Fix the latch');
+    // Never retargeted: the renamed heading has no composer, nothing was sent.
+    expect(
+      await screen.findByRole('button', { name: 'Add under Shed and greenhouse' }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('textbox', { name: subtopicLabel('Shed') })).toHaveLength(1);
+    expect(t.sent).toHaveLength(0);
+    // Another day's pencils and pluses are not held.
+    act(() => {
+      window.location.hash = '#/today/2026-12-15';
+    });
+    for (const name of ['Edit “Market”', 'Add under Market']) {
+      const b = (await screen.findByRole('button', { name }, WAIT)) as HTMLButtonElement;
+      expect(b.disabled, name).toBe(false);
+    }
+    // Back on its day: still there; Discard ends it and frees the day.
+    act(() => {
+      window.location.hash = '#/today/2026-11-21';
+    });
+    await user.click(await screen.findByRole('button', { name: 'Discard' }, WAIT));
+    expect(screen.queryByText(headingChanged('Shed'))).toBeNull();
+    expect(screen.queryByRole('textbox', { name: subtopicLabel('Shed') })).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Edit “Shed and greenhouse”' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(t.sent).toHaveLength(0);
+    await fx.remote.emacs.commit(DAY, original);
+    await fx.app.inject({ method: 'POST', url: '/api/sync' });
   });
 });
 
