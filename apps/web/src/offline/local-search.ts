@@ -6,7 +6,13 @@
  * prefix); the ranking is simpler than the server's FTS5 (more matches
  * first, then the title), and the result has the server's shape.
  */
-import { searchQueryWords, type NoteType } from '@org-roam-pocket/org';
+import {
+  outlineOf,
+  parseOrgDocument,
+  searchQueryWords,
+  sourceLines,
+  type NoteType,
+} from '@org-roam-pocket/org';
 import type { SearchGroup, SearchHit, SearchResponse, SnippetSegment } from '../api/client';
 
 /** A note file in the device's copy, with its file node. */
@@ -20,8 +26,6 @@ export interface CopiedNote {
 
 export const LOCAL_PAGE = 50;
 const SNIPPET_CHARS = 140;
-
-const HEADING = /^(\*+)\s+(.*)$/u;
 
 function wordRegex(words: readonly string[]): RegExp {
   const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -67,14 +71,17 @@ export function searchCopy(
     const lower = n.text.normalize('NFKC').toLowerCase();
     if (!words.every((w) => lower.includes(w))) continue;
     const hits: SearchHit[] = [];
+    // The read view's headings (review round 1, PN): the same parse, so a
+    // hit's ordinal opens the heading the read view shows at that place.
+    const headings = new Map(outlineOf(parseOrgDocument(n.text)).map((h, i) => [h.from, { h, i }]));
     let heading: string | null = null;
     let headingIx = -1;
     let score = 0;
-    for (const line of n.text.split(/\r\n|\r|\n/u)) {
-      const h = HEADING.exec(line);
+    for (const [lineNo, { text: line }] of sourceLines(n.text).entries()) {
+      const h = headings.get(lineNo);
       if (h) {
-        heading = (h[2] ?? '').trim();
-        headingIx += 1;
+        heading = h.h.text;
+        headingIx = h.i;
       }
       re.lastIndex = 0;
       const matches = line.normalize('NFKC').match(re)?.length ?? 0;
