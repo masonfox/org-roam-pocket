@@ -263,6 +263,7 @@ Per task:
 - 2026-12-17: persistence asked with the first queued text; delete refused while sending.
 - 2026-12-17: merged `origin/main` 31cf3f5 (CREATE/UPDATE verbs): replays use the same builder.
 - 2026-12-17: review round 1 fixes (below).
+- 2026-12-17: review round 2 fixes (below).
 
 ## Review round 1 fixes (findings in `.multi-review/r1`)
 
@@ -297,3 +298,37 @@ Known debt from round 1 (threat model: one user, one or two tabs): the queue loc
 a replay request is out, so a delete in another tab waits for that request (bounded by the fetch);
 without `navigator.locks` the lock only covers one page; a reload refused for held text is not
 persisted for the user.
+
+## Review round 2 fixes (findings in `.multi-review/r2`)
+
+One commit per item, each with a regression test that fails on 39f3b18 (fail-before lines in the
+coordinator's report).
+
+- QA: a note from the device's copy (`fromCache`) never deletes a draft. `classifyDraft` keeps
+  a draft equal to a cached note and reports `none`. NoteScreen and TodayScreen classify again
+  once the server's note replaces the copy.
+- QB: `relocateTopic` matches a heading by its path (its line plus its ancestors' lines). If
+  that path repeats in the queued base or in the current day, it returns null and the queued
+  subtopic goes to the fallback topic. Duplicates are never told apart by their order. A path
+  that is unique in both texts still relocates, even when the same line is added under another
+  parent.
+- QC: a heading of tags only (`* :garden:`) gets its fallback name from its line without the
+  stars (`:garden:`). `journalRequestProblem` checks the fallback by the server's rules (at least
+  one character, `topicProblem`). If the fallback fails, the composer stays open with
+  `NO_FALLBACK_NAME` and nothing is queued.
+- QD: when the device cannot delete an entry after the server wrote it, the flush stops. The
+  row stays with `QUEUE_CLEANUP_FAILED`. The next trigger sends it again and the server answers
+  already applied, so there is no re-POST loop.
+- QE: ConflictScreen reads again only when the device comes back online. A read that fails
+  while online waits for Retry.
+- QF: `FlushOutcome.deferred` marks a flush that stopped because another write was out.
+  `useQueueFlush` remembers this for a lifecycle trigger or Retry, and resumes when that write
+  ends, even if the head failed before. Only the add path (`onQueued`, `from: 'add'`) still
+  skips a failed head.
+- QG: the topic composer keeps its last attempt across edits within one draft instance, as the
+  under composer does. `attemptFor` compares the final day and text, so editing and then undoing
+  sends the same id.
+
+Deviation, recorded for review: with QB, a queued subtopic under a repeated heading path (two
+`* Tasks` at the top level, say) lands in the fallback topic whenever the day changed meanwhile,
+even if the change was elsewhere. When the day is unchanged, it is still placed directly.
