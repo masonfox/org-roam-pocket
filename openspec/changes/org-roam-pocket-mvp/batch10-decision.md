@@ -207,7 +207,9 @@ One commit per item, each with a regression test (`#pocket: fix(review): … (ba
 
 123. Status priority Conflict > Saving > Not synced > N queued > Saved.
 124. A pull never pushes; startup still does.
-125. Keep the other side during the Undo window and reloads.
+125. Keep the other side during the Undo window and reloads: the draft stays in storage, hidden
+     from the page, so a reload inside the 4 seconds shows the conflict again (round 1, JG); after
+     the toast it is deleted only if still exactly the one shown, and the server record discarded.
 126. Resolutions all or nothing (no Not synced).
 127. Overtaken resolutions are Conflict again even for disjoint changes.
 128. `#pocket:` labelled "Pocket".
@@ -225,7 +227,9 @@ One commit per item, each with a regression test (`#pocket: fix(review): … (ba
 140. Writes disabled shows the server's sentence.
 141. The blocked banner on every screen; status Not synced while blocked.
 142. Read mode follows a pull; Edit left to the save flow.
-143. Where Undo's bytes live.
+143. Where Undo's bytes live: the device draft in storage (hidden during the toast), plus the
+     server record's `mine` for a server conflict until the toast ends; Undo never writes over a
+     newer draft.
 144. `/__kit` over `--lan`.
 145. The editor stays read-only after a conflict, with "Open the conflict".
 146. Kill points order (Q93).
