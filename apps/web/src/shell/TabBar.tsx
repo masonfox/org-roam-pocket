@@ -17,7 +17,7 @@ export function TabBar({ route, onNavigate }: TabBarProps) {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-20 border-0 border-t border-solid border-border bg-raised pb-safe pl-safe pr-safe lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-20 border-0 border-t border-solid border-border bg-surface pb-safe pl-safe pr-safe lg:hidden"
     >
       <ul className="m-0 mx-auto flex h-(--tabbar-height) max-w-xl list-none p-0">
         {NAV_ITEMS.map((item) => {
