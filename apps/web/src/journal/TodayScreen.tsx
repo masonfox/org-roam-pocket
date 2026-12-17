@@ -47,6 +47,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
+import { NotCachedError } from '../offline/cache';
 import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
@@ -88,6 +89,8 @@ export const TODAY_OFFLINE = 'Offline. Reading from cache; new journal text is q
 /** Offline, the pencils wait (offline-queue "Edit disabled offline"). */
 export const TODAY_EDIT_OFFLINE = 'Editing needs a connection.';
 /** Under a subtopic composer while offline: what Add does. */
+/** Offline, a day this device has no copy of (batch 11). */
+export const DAY_NOT_CACHED = 'This day is not available offline. Text added to it is queued.';
 export const QUEUE_HINT = 'Offline: it is queued and added when the app is online.';
 /** A day with a stored draft the section field cannot show (changes in several sections). */
 export const DAY_DRAFT_ELSEWHERE =
@@ -793,15 +796,21 @@ export function TodayScreen(props: TodayScreenProps) {
     );
   } else if (note.status === 'error') {
     const restarting = note.error instanceof ApiError && note.error.code === 'restarting';
+    // Offline, a day this device has no copy of (batch 11).
+    const notCached = note.error instanceof NotCachedError;
     content = (
-      <EmptyState
-        message={
-          restarting
-            ? 'The server is restarting. Try again in a moment.'
-            : 'Could not load this day.'
-        }
-        action={<Button onClick={() => void note.refetch()}>Retry</Button>}
-      />
+      <div data-day-error={note.error instanceof Error ? note.error.name : 'error'}>
+        <EmptyState
+          message={
+            restarting
+              ? 'The server is restarting. Try again in a moment.'
+              : notCached
+                ? DAY_NOT_CACHED
+                : 'Could not load this day.'
+          }
+          action={<Button onClick={() => void note.refetch()}>Retry</Button>}
+        />
+      </div>
     );
   } else {
     // The open section in this text (a restored draft names it in its own base).

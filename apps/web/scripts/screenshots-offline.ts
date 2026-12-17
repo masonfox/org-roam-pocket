@@ -11,6 +11,9 @@
  * made the way a person would make it. A failed flush is made with the
  * temporary remote refusing pushes (a pre-receive hook), then removed.
  *
+ * `SHOT_ONLY=<slug>` captures one state only (the README then lists only it:
+ * for trying a state, not for publishing).
+ *
  * Needs Chromium for Playwright once: `npx playwright install chromium`.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -173,7 +176,7 @@ const STATES: State[] = [
     slug: 'add-instead',
     task: '11.2',
     shows:
-      'After "Add to today\'s journal instead": Today\'s composer opened with the note\'s link prefilled as [[id:<ID>][Compost basics]]',
+      "After \"Add to today's journal instead\": Today's composer opened with the note's link prefilled as [[id:<ID>][Compost basics]]",
     warm: (h) => noteHash(h, 'Compost basics'),
     run: async (page, ctx, h) => {
       await offlineAt(page, ctx, h, noteHash(h, 'Compost basics'));
@@ -184,7 +187,9 @@ const STATES: State[] = [
       await field.waitFor();
       await page.waitForFunction(() =>
         (
-          document.querySelector('textarea[aria-label="New topic for today"]') as HTMLTextAreaElement | null
+          document.querySelector(
+            'textarea[aria-label="New topic for today"]',
+          ) as HTMLTextAreaElement | null
         )?.value.startsWith('[[id:'),
       );
     },
@@ -222,7 +227,9 @@ interface Shot {
   state: State;
 }
 
-const SHOTS: Shot[] = STATES.flatMap((state) =>
+const SHOTS: Shot[] = STATES.filter(
+  (s) => !process.env.SHOT_ONLY || s.slug === process.env.SHOT_ONLY,
+).flatMap((state) =>
   VIEWS.flatMap((view) =>
     THEMES.map((theme): Shot => ({
       file: `11-${state.slug}-${view.slug}-${view.width}-${theme}.png`,
@@ -265,22 +272,34 @@ async function warmed(page: Page): Promise<void> {
       );
     }
   });
-  await page.waitForFunction(
-    () =>
-      new Promise<boolean>((resolve) => {
-        const req = indexedDB.open('orp-offline');
-        req.onsuccess = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains('kv')) return resolve(false);
-          const get = db.transaction('kv').objectStore('kv').get('copy');
-          get.onsuccess = () => resolve(get.result !== undefined);
-          get.onerror = () => resolve(false);
-        };
-        req.onerror = () => resolve(false);
-      }),
-    undefined,
-    { polling: 250 },
-  );
+  // Polled with evaluate (awaited): waitForFunction would take the promise itself as truthy.
+  for (;;) {
+    const copied = await page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const req = indexedDB.open('orp-offline');
+          req.onsuccess = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('kv')) {
+              db.close();
+              return resolve(false);
+            }
+            const get = db.transaction('kv').objectStore('kv').get('copy');
+            get.onsuccess = () => {
+              db.close();
+              resolve(get.result !== undefined);
+            };
+            get.onerror = () => {
+              db.close();
+              resolve(false);
+            };
+          };
+          req.onerror = () => resolve(false);
+        }),
+    );
+    if (copied) return;
+    await page.waitForTimeout(250);
+  }
 }
 
 function readme(shots: Shot[]): string {
