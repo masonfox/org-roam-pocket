@@ -600,6 +600,11 @@ link is one `#pocket: UPDATE <note>.org, <moc>.org - …` commit in the temporar
       note can't be its own MOC". Pick the MOC a note is already linked to (Mint runners, **Choose a different MOC** → Herb
       Garden): "This note is already linked to “Herb Garden (MOC)”." and nothing is committed
       (question 155).
+- [ ] **Missing entry repaired** (question 155, decided 2026-12-17): open **Sauce Shelf (MOC)**
+      (its parent is already Sample Index, which does not list it), **Choose a different MOC** →
+      **Sample Index**: the toast "Linked to Sample Index" with Undo; one
+      `#pocket: UPDATE sample_root.org - …` commit that adds only the entry under
+      `* Maps of Content`; Sauce Shelf is unchanged. **Undo** removes only that entry.
 - [ ] **Add a note to this map** (spec "Add a note to a map"): open **Herb Garden (MOC)**; under
       "Notes" tap **Add a note to this map**: a picker of every note (notes opened recently first,
       type chips). Choose **Soup stock**: same commit and toast as Link to MOC. On a note that is
@@ -607,7 +612,8 @@ link is one `#pocket: UPDATE <note>.org, <moc>.org - …` commit in the temporar
       (question 158).
 - [ ] **Parent when creating** (spec "Create a person under a MOC"): **New** → **Person**, a
       title, **Choose a parent MOC** → Herb Garden: the field shows it with **Change** and
-      **Remove**, the preview has the `#+parent:` line; **Create**: one commit with the new file
+      **Remove**, the preview has the `#+parent:` line; **Create**: one
+      `#pocket: CREATE <new>.org, herb_garden.org - …` commit (question 113) with the new file
       and Herb Garden's entry. From a missing `roam:` link there is no parent field (question 160).
 - [ ] **Link to “X” from the picker** (question 76): in a note's editor, Insert link, type
       `Mint runners!`, **Create note “Mint runners!”**, **Note**, **Create**: the file name is
@@ -676,7 +682,10 @@ These need your eyes and hands:
 Each is a question for you, with what the app did when it was asked and where to look. Mason
 decided them on 2026-12-15: each question has its decision below it (_Now:_ is the behaviour
 before that decision), and `openspec/changes/org-roam-pocket-mvp/review-decisions-4-7.md` has
-the table, what was built and the tests. Only question 16 is still open.
+the table, what was built and the tests. Later batches' questions were decided on 2026-12-16
+(`review-decisions-8.md`) and 2026-12-17 (`review-decisions-9-12.md`). Still open: question 16
+(a hand check on the Mac mini), question 67 (the template goldens against your Emacs capture
+templates) and task 12.3's comparison with your Emacs link-to-MOC command.
 
 ### From batch 4 (read view)
 
@@ -961,7 +970,7 @@ the table, what was built and the tests. Only question 16 is still open.
 
 ### From batch 8 (note creation)
 
-Mason decided them on 2026-12-16 ("Agreed, go with your recommendations"): each question has its decision below it, and `openspec/changes/org-roam-pocket-mvp/review-decisions-8.md` has the table, what was built and the tests. Questions 67 and 68 are still open.
+Mason decided them on 2026-12-16 ("Agreed, go with your recommendations"): each question has its decision below it, and `openspec/changes/org-roam-pocket-mvp/review-decisions-8.md` has the table, what was built and the tests. Question 67 is still open; question 68 was decided on 2026-12-17.
 
 65. **Clock and zone for `#+created`.** The device's local wall clock at the moment you tap
     Create, sent by the app; the server does not convert. OK? _Look:_ the preview in 4d.
@@ -976,7 +985,7 @@ Mason decided them on 2026-12-16 ("Agreed, go with your recommendations"): each 
     goldens in 4d.
     _Decided 2026-12-16:_ **Open**: Mason compares the four goldens with his Emacs capture templates byte for byte.
 68. **Folder for Note:** `permanent/`. OK? (proposal question 1.)
-    _Decided 2026-12-16:_ **Open**.
+    _Decided (Mason, 2026-12-17):_ `permanent/` confirmed.
 69. **Journal shortcut** is a disabled stub until batch 9. OK?
     _Decided 2026-12-16:_ Keep (moot: batch 9 wired the journal shortcut).
 70. **Back after create.** From New, Back goes to the cards (the title step is replaced); from a
@@ -1044,6 +1053,7 @@ Mason decided them on 2026-12-16 ("Agreed, go with your recommendations"): each 
     synced). OK, or should a create wait and retry like a save? _Look:_ tests "every push
     rejected: a create is never left unpushed (review H)" in `apps/api/test/create-api.test.ts`.
     _Decided 2026-12-16:_ Keep.
+    _Decided (Mason, 2026-12-17):_ Keep, confirmed with question 156: a create that cannot be pushed fails and nothing is created; it is never queued.
 88. **Status after creating.** The spec says the status shows Saving then Saved. If Conflict, Not
     synced or a queued count was showing before (or the editor was saving), that comes back after
     the create's Saving instead of Saved, since it is still true, and the new note's editor does
@@ -1107,7 +1117,8 @@ Mason decided them on 2026-12-16 ("Agreed, go with your recommendations"): each 
 
 ### From batch 9 (journal and Today)
 
-Not decided yet. Each matches an open item in `batch9-decision.md`. Question 94 (the blocked
+Decided by Mason: some on 2026-12-16, the rest on 2026-12-17 (`review-decisions-9-12.md`), each
+under its question. Each matches an open item in `batch9-decision.md`. Question 94 (the blocked
 server) is with batch 8 above.
 
 95. **Appending keeps every byte.** A new topic goes right after the file's last byte: trailing
@@ -1115,53 +1126,71 @@ server) is with batch 8 above.
     `:empty-lines 0` would drop them); a file with no final line break gets one first. OK?
     _Look:_ the goldens `fixtures/journal/before/` vs `fixtures/journal/notes/` (2026-11-21,
     2026-11-22).
+    _Decided (Mason, 2026-12-17):_ accepted as built.
 96. **Where "Add under" puts the text.** _Decided 2026-12-16:_ a subtopic (`** ` under a `* `
     topic; first line the heading, the rest its body) at the end of the topic's subtree, after its
     last descendant (2026-11-23 golden, "Frost" in 4e).
 97. **Line breaks** follow the file's first line break: CRLF if that is CRLF, else LF. OK?
+    _Decided (Mason, 2026-12-17):_ accepted as built.
 98. **Lines that would change the outline** (`* ` at the start, or `#+` after spaces) are
     refused, not escaped. OK, or escape them (for example with a leading comma)?
+    _Decided (Mason, 2026-12-17):_ accepted as built.
 99. **Typed text cleanup.** The topic is trimmed and must be one line with no control
     characters; the text's line breaks are normalised and blank lines at both ends dropped. OK?
+    _Decided (Mason, 2026-12-17):_ accepted as built.
 100.  **Topic changed elsewhere.** Adding under a topic whose heading changed (or moved past
       another one with the same name) since the day was loaded is refused, the text kept. Edits
       elsewhere in the day are merged. Overlapping edits are never joined. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 101.  **A new topic always lands on the latest day**, even when Emacs changed the day since you
       loaded it (a topic only appends). OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 102.  **Midnight.** A form keeps the day it was opened for: text typed at 23:50 and sent at
       00:10 goes to the earlier day (the spec's offline scenario, applied to online sends too).
       Today turns over at local midnight when no form is open. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 103.  **Past and future days** can be added to like today. OK, or today only?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 104.  **Empty-day wording.** "Nothing written today yet" for today, "Nothing written on this day
       yet" for other days, with "The first line creates journal/<date>.org …" below. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 105.  **Day stepping replaces history**: Back leaves Today rather than walking the days. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 106.  **Offline** until batch 11: adding and editing in place are disabled with "Adding to or
       editing the journal needs a connection". The note view's offline sentence now reads "Adding to today's journal needs a
       connection too, until offline capture arrives." OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 107.  **Journal days in the picker** are always described by their title, even when an alias
       matched the query. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 108.  **A day whose file has a UUID ID** keeps it (never rewritten). _Decided 2026-12-16:_ a link
       to a journal day always uses the date ID (`[[id:YYYY-MM-DD][<journal title>]]`), also while
       the file still has a UUID ID; such a link shows as missing until Emacs's hook repairs that
       file's ID. Reading, opening and resolving a day are unchanged.
 109.  **New tab shortcut**: it opens Today with the field focused after the navigation; iOS may
       not open the keyboard then (one more tap). OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 110.  **Recently edited** stays on Today below the day. Keep?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 111.  **Missing links inside Today's read view** open the day as a note, where the missing-link
       sheet works, rather than opening the sheet on Today. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 112.  **Wording**: "This topic changed elsewhere since the day was loaded. Nothing was added; your
       text is kept.", "Could not reach the notes repository. Nothing was added.", "The notes
       repository kept changing while adding. Nothing was added. Try again.", "Could not confirm
       whether the text was added. If it was, it appears after the next sync.", "Another note is
       still being created or added. Nothing was sent. Try again when it is done." OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 113.  **Commit message** `#pocket: UPDATE <date>.org - <time>`, also when the add creates the
       day. Or a `CREATE` verb for a new day?
+      _Decided (Mason, 2026-12-17):_ **Changed**: a commit that creates a file uses `CREATE` (`#pocket: CREATE <file name[, file name]> - <time>`): a new day (its first topic), a create from the New tab or from a missing link, a create under a parent MOC, and Restore mine of a deleted note. Edits keep `UPDATE`. See `review-decisions-9-12.md`.
 114.  **Typed lines join into one paragraph.** _Decided 2026-12-16:_ settled by question 96 ("Add
       under" writes a subtopic, so added text no longer continues the paragraph above). Typed lines
       are still written as typed.
 115.  **Structure typed into a section is saved as typed.** A line like `* New topic` typed into
       a section's field becomes a heading of its own when saved; nothing is refused or rewritten.
       OK, or refuse with a message, or demote such lines?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 116.  **A draft that is not one section's.** A device draft of the day that changes two sections
       (or is in conflict) is never opened in a field: Today shows a notice pointing to the note
       view, and the pencils and pluses wait until it is saved or discarded there. A section field
@@ -1170,6 +1199,7 @@ server) is with batch 8 above.
       Today says "“<heading>” has unsaved changes on this device…" (or the conflict notice), the
       pencils and pluses of that day wait, and the field reopens with the draft on the next load
       (a conflict goes to the note view). OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 117.  **The compact day stepper and pinned "Add to today…" composer.** _Decided 2026-12-16:_
       built (the day header and composer decision).
 118.  **"Add under <heading>".** _Decided 2026-12-16:_ a plus on every heading named "Add under
@@ -1184,24 +1214,30 @@ server) is with batch 8 above.
       wait; an empty one closes when another opens. An open section always makes the pluses and
       the "Add to today…" composer wait (even with no change in it). The "Add to today…" composer
       itself is independent of a subtopic composer (both may hold text). OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 121.  **Which day the composer writes to.** The day is captured when the composer first holds
       text (the day shown, or today at that moment) and kept, with its text, until it is sent or
       emptied, also when you step to another day and back (Today and dated days alike); a note
       "Adds to <day>." then says where it goes. A subtopic composer keeps its day and heading the
       same way. At midnight the live Today stays on the day it shows while a composer or a section
       field holds text ("Adds to <day>."), and moves on once nothing is held. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 122.  **"Open as note" on phones** is an icon (named "Open as note") so the row fits on one line at
       390 px; the words show from 640 px. OK?
+      _Decided (Mason, 2026-12-17):_ accepted as built.
 
 ### From batch 10 (sync status, conflict view, error states)
 
-Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 uses 150 and up.
+Decided by Mason on 2026-12-17 (`review-decisions-9-12.md`), each under its question. Each
+matches an open item in `batch10-decision.md`. Batch 12 uses 150 and up.
 
 123. **Status priority.** One status from everything pending: Conflict, then Saving, then Not
      synced, then N queued, then Saved. Saving shows over Not synced while a write is out. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 124. **A pull never pushes.** The periodic pull (open, foreground, 60 s) only fetches and merges;
      unpushed saves wait for Retry, Sync now or the next save (rule 7). Startup still pushes
      (spec "Container restart"). OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 125. **Keep the other side and reloads.** The choice commits nothing. For the 4-second Undo
      toast your text is set aside in its own slot in this device's storage (not the note's draft
      slot, so typing in the note meanwhile cannot replace it), and the server's
@@ -1210,57 +1246,81 @@ Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 us
      ends the set-aside text is deleted, only if it is still exactly the one the view showed, and the
      server record is discarded (a write: refused while blocked or with writes disabled, and then
      the conflict shows again). OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 126. **Resolutions are all or nothing.** Keep mine and Merge by hand use their own route and never
      leave a commit unpushed: with no connection, "Nothing was saved; both versions are kept."
      (not Not synced). OK?
+     _Decided (Mason, 2026-12-17):_ Keep, the same rule as question 156: a resolution that cannot be pushed commits nothing, and you can try again.
 127. **Overtaken resolutions.** If the note changed again since the conflict view loaded, even in
      another part of the file, the choice becomes a new conflict rather than a merge. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 128. **The app's own tag.** A conflict with another device of this app (`#pocket:`) is labelled
      "Pocket". OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 129. **Pushed time.** 24-hour, "pushed 9:41"; on another day "pushed Dec 14, 9:41". OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 130. **Merge by hand at the end of a file.** A side whose last line has no line break gets one
      before the next marker line; deleting only the markers keeps it. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 131. **What counts as a marker line.** Exactly seven `<`, `=` or `>` at the start of a line, then
      a space, tab or the line end. A note that really has such a line cannot be merged by hand
      (Keep mine still works). OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 132. **Changed section context.** Two shared lines before and after each changed place. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 133. **Where the status shows.** Only the shell's indicator (header on phones, sidebar on wide
      screens), which every screen that writes has; no second indicator inside screens. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 134. **When the error toast shows.** After a save the server committed but could not push, and
      after Sync now or Retry leaves saves unpushed. A save that never reached the server shows
      Not synced without a toast. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 135. **Retry in the toast** closes it at once; failing again shows a new toast. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 136. **Saves kept only on this device** (they never reached the server) are listed on Not synced
      with Open; the app does not resend them by itself. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 137. **The Not synced sentence.** In order: the blocked message, "Writes disabled: …", the
      server's last push error, "The last push did not complete. Your changes are kept.", or, when
      the server cannot be reached, "This device could not reach the server. Your changes are kept
      here." OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 138. **The last error stays** through pulls while saves are unpushed; it clears when a push
      succeeds. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 139. **More's rows.** A Remote head row was added; Queued shows 0 until batch 11; times use the
      device's date and time format. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 140. **Writes disabled** shows the server's own sentence, "Writes disabled: <reason>". OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 141. **The blocked banner** shows on every screen, and the status shows Not synced while blocked.
      OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 142. **An open note follows a pull** in Read mode (refetched once when the branch head moves);
      Edit mode is left to the save flow. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 143. **Where Undo's bytes live.** In the device draft itself, set aside in its own storage slot
      keyed by the conflict during the toast (not a copy held in memory); Undo puts it back when
      the note has no newer draft, and otherwise keeps both: the newer typing stays, and your
      version is offered through its conflict. For a server conflict the record's `mine` also keeps the bytes until the toast ends.
      OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 144. **The kit's `/__kit` page** is reachable over `--lan` like the app; it acts on the temporary
      remote only. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 145. **The editor after a conflict** stays read-only with "Open the conflict"; it does not open the
      conflict view by itself. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 146. **Kill points (Q93).** The rebuild is made, the branch moved, then pushed; the kill tests are
      after the rebuild, after the worktree switch and after the branch moved (before the push),
      rather than "after push". OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 147. **Bundle size.** The main chunk grew from 225.71 kB to 250.92 kB (83.36 kB gzip); the
      conflict view is in it, Merge by hand loads on demand. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 148. **Address of a conflict found on this device** is `#/conflict/note:<id>` (a server conflict
      uses its record id). OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 149. **A conflict whose note the other side deleted** (review round 1, JC): the view says "This
      note was deleted in <other side> while you were editing", shows your version whole, and
      offers **Restore mine** (a normal `#pocket:` commit at the same path, only if nothing is
@@ -1270,53 +1330,68 @@ Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 us
      `apps/web/src/sync/ConflictScreen.tsx` (`DeletedView`). The same view opens for a
      conflict kept only on this device whose note is deleted (review round 3, NA): Restore mine
      commits it at its path, Accept deletion discards only this device's version.
+     _Decided (Mason, 2026-12-17):_ accepted as built (the wording and the Restore mine / Accept deletion pair).
 
 ### From batch 12 (link to MOC)
 
-Not decided yet. Each matches an open item in `batch12-decision.md`. Numbered from 150 (batch 10
+Decided by Mason on 2026-12-17 (`review-decisions-9-12.md`), each under its question. Each
+matches an open item in `batch12-decision.md`. Numbered from 150 (batch 10
 uses 123 to 149).
 
 150. **Where `#+parent:` goes** when a note has none: after the last of its `#+title:`,
      `#+created:` and `#+filetags:` header lines; with none of those, after the file's property
      drawer; with no drawer, at the very start. Is that where your Emacs command puts it?
      _Look:_ goldens `fixtures/moc-link/before/` vs `fixtures/moc-link/notes/`.
+     _Decided (Mason, 2026-12-17):_ accepted as built. The byte-for-byte comparison with your Emacs command stays open as task 12.3's hand check.
 151. **Changing the parent** replaces the first `#+parent:` header line whole (with the new
      MOC's ID and title) and leaves any later `#+parent:` lines alone. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 152. **`top` and `nest`.** Only on files tagged `moc`: `top` or `nest` is removed from every
      `#+filetags:` line that has one and the right one appended once, at the end of the last
      `#+filetags:` line (`:moc:kitchen:top:`), the spacing before the value kept. Other tags are
      never touched, and a line with no level tag (other than the last) keeps its bytes. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 153. **Where the entry goes.** Under the first heading (any level, no TODO keyword) whose text
      is exactly `Notes` (or, in the root, `Maps of Content` / `Other Higher-Order Notes`): after
      the last non-blank line of that heading's own text, so before a subheading such as
      `** To sort`. A missing heading is appended at the end of the file after one blank line, as
      `* Notes`. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 154. **The entry** is `- [[id:<id>][<title>]]`; a note with no title gets `- [[id:<id>]]`. New
      lines use the file's first line break; a last line with no break gets one first. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 155. **Already linked** (the note's parent is already this MOC) is refused with "This note is
      already linked to “X”." even when the MOC does not list the note. Or should it add the
      missing entry instead?
+     _Decided (Mason, 2026-12-17):_ **Changed**: the missing entry is added to the MOC and the note is left as it is (a one-file commit, the toast "Linked to X", Undo removes only that entry). With both sides in place it is still refused with "This note is already linked to “X”.".
 156. **Push rejected.** The spec's scenario says the link stays local as "Not synced". It is
      built like note creation (your brief): nothing is written, the commit is built beside the
      branch and dropped, and the answer is "The notes repository kept changing while linking.
      Nothing was linked. Try again." OK, or queue it (batch 11)?
+     _Decided (Mason, 2026-12-17):_ Keep the refusal: nothing is written, both files stay as they were, and you can try again. The spec scenario now says so.
 157. **The root note** is `ROOT_NOTE_PATH`; it is offered as a parent even without the `moc` tag.
      Without `ROOT_NOTE_PATH` there is no root: an untagged index note is not a MOC. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 158. **Untagged maps.** "Add a note to this map" is enabled on notes tagged `moc` and on the
      root; any other note shows it disabled with "Only notes tagged moc can list notes.". OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 159. **Undo** is only offered in the toast (4 seconds), only undoes a Pocket link commit
      (`Pocket-Action: link` trailer) and is refused if either file changed since. After that,
      edit by hand. OK, or a longer window / an undo in the note's menu?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 160. **Parent on create** is offered for every template but not when creating from a missing
      `roam:` link (that already writes two files). If the MOC changed where the entry goes since
      the index was loaded: "The MOC changed elsewhere where the new note would be listed.
      Nothing was created. Try again." OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 161. **Offline** until batch 11: picking a MOC is disabled with "Linking notes needs a
      connection"; an existing parent still opens. OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 162. **Wording:** "Linked to X" / "Link undone." and the refusals "This note or its MOC changed
      elsewhere. Nothing was linked. Open the note again and retry.", "Another note is still being
      created or linked. Nothing was sent. Try again when it is done.", "A note can't be its own
      MOC". OK?
+     _Decided (Mason, 2026-12-17):_ accepted as built.
 
 ### From batch 14 (deployment)
 

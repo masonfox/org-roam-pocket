@@ -776,7 +776,7 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     expect(one.json()).toMatchObject({ path: IDEA, noteId: null, mine, theirs: null });
   });
 
-  it('Restore mine: one create-style #pocket: commit of exactly mine at the stored path; the record goes', async () => {
+  it('Restore mine: one #pocket: CREATE commit (Q113) of exactly mine at the stored path; the record goes', async () => {
     const { app, id, mine, deleted } = await deletedConflict();
     const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${id}` })).json();
     const res = await app.inject({
@@ -788,7 +788,9 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     expect(res.json().noteId).toBeTruthy();
     const head = await remoteHead(r);
     expect(await git(r.bare, ['rev-parse', `${head}^`])).toBe(deleted);
-    expect(await git(r.bare, ['log', '-1', '--format=%s', head])).toMatch(/^#pocket: /);
+    expect(await git(r.bare, ['log', '-1', '--format=%s', head])).toMatch(
+      /^#pocket: CREATE sample_idea\.org - /u,
+    );
     expect(
       execFileSync('git', ['-C', r.bare, 'cat-file', 'blob', `${head}:${IDEA}`]).equals(
         Buffer.from(mine),
@@ -878,7 +880,7 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     ).toBe(400);
   });
 
-  it('round 3, NA: Restore mine by path writes exactly mine, one #pocket: commit on the deletion, no record', async () => {
+  it('round 3, NA: Restore mine by path writes exactly mine, one #pocket: CREATE commit (Q113) on the deletion, no record', async () => {
     const { app, mine, deleted } = await deletedNote();
     const res = await app.inject({
       method: 'POST',
@@ -889,7 +891,9 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     expect(res.json().noteId).toBeTruthy();
     const head = await remoteHead(r);
     expect(await git(r.bare, ['rev-parse', `${head}^`])).toBe(deleted);
-    expect(await git(r.bare, ['log', '-1', '--format=%s', head])).toMatch(/^#pocket: /);
+    expect(await git(r.bare, ['log', '-1', '--format=%s', head])).toMatch(
+      /^#pocket: CREATE sample_idea\.org - /u,
+    );
     expect(
       execFileSync('git', ['-C', r.bare, 'cat-file', 'blob', `${head}:${IDEA}`]).equals(
         Buffer.from(mine),

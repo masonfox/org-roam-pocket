@@ -124,7 +124,7 @@ describe('review mode', () => {
     expect(blob.stdout).toBe(text);
   });
 
-  it('create (batch 8) lands in the temp remote as one #pocket: commit', async () => {
+  it('create (batch 8) lands in the temp remote as one #pocket: CREATE commit (Q113)', async () => {
     const headBefore = await remoteHead();
     const res = await fetch(`${server.webUrl}/api/notes`, {
       method: 'POST',
@@ -136,7 +136,7 @@ describe('review mode', () => {
     expect(body.path).toBe('permanent/review_sample.org');
     const log = await git(server.paths.bare, ['log', '--format=%s', `${headBefore}..main`]);
     expect(log.split('\n')).toEqual([
-      expect.stringMatching(/^#pocket: UPDATE review_sample\.org - /),
+      expect.stringMatching(/^#pocket: CREATE review_sample\.org - /),
     ]);
     const files = await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main']);
     expect(files).toBe('permanent/review_sample.org');
@@ -145,7 +145,7 @@ describe('review mode', () => {
     );
   });
 
-  it('journal (batch 9) lands in the temp remote as one #pocket: commit', async () => {
+  it('journal (batch 9): a new day lands in the temp remote as one #pocket: CREATE commit (Q113)', async () => {
     const headBefore = await remoteHead();
     const res = await fetch(`${server.webUrl}/api/journal`, {
       method: 'POST',
@@ -156,7 +156,7 @@ describe('review mode', () => {
     const body = (await res.json()) as { path: string; id: string };
     expect(body).toMatchObject({ path: 'journal/2026-12-03.org', id: '2026-12-03' });
     const log = await git(server.paths.bare, ['log', '--format=%s', `${headBefore}..main`]);
-    expect(log.split('\n')).toEqual([expect.stringMatching(/^#pocket: UPDATE 2026-12-03\.org - /)]);
+    expect(log.split('\n')).toEqual([expect.stringMatching(/^#pocket: CREATE 2026-12-03\.org - /)]);
     const files = await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main']);
     expect(files).toBe('journal/2026-12-03.org');
     expect(await git(server.paths.bare, ['show', `main:${body.path}`])).toContain(

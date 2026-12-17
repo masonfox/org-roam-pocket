@@ -1,5 +1,5 @@
 import { indexFile } from '../src/indexer';
-import { linkTexts } from '../src/moc-link';
+import { linkPlan } from '../src/moc-link';
 import { MOC_LINK_ROOT, type MocLinkStep } from './moc-link-cases';
 
 /** A file's node as a link names it: its file-level ID and title. */
@@ -15,7 +15,7 @@ export function applyMocLinkStep(files: Map<string, string>, step: MocLinkStep):
   const noteText = files.get(step.note);
   const mocText = files.get(step.moc);
   if (noteText === undefined || mocText === undefined) throw new Error('missing file');
-  const out = linkTexts(
+  const out = linkPlan(
     { noteText, mocText },
     {
       note: targetOf(noteText, step.note),
@@ -23,6 +23,7 @@ export function applyMocLinkStep(files: Map<string, string>, step: MocLinkStep):
       parentIsRoot: step.moc === MOC_LINK_ROOT,
     },
   );
+  if (out === 'already-linked') throw new Error(`already linked: ${step.shows}`);
   files.set(step.note, out.noteText);
   files.set(step.moc, out.mocText);
 }
