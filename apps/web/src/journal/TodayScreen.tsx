@@ -64,7 +64,13 @@ import type { ClaimStatus } from '../sync/status-owner';
 import { useKeyboardOpen } from '../editor/keyboard';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
-import { captureDay, journalRequestProblem, topicRequest, underRequest } from './requests';
+import {
+  captureDay,
+  fallbackName,
+  journalRequestProblem,
+  topicRequest,
+  underRequest,
+} from './requests';
 import { useJournalWrite } from './useJournalWrite';
 import {
   newEntryId,
@@ -678,7 +684,7 @@ export function TodayScreen(props: TodayScreenProps) {
         ordinal: from.site.ordinal,
         line: from.site.line,
         baseRev: from.rev,
-        name: from.name,
+        name: fallbackName(from.name, from.site.line),
       },
     };
     const tooLong = journalRequestProblem(requestOf(queueEntryOf(input)));

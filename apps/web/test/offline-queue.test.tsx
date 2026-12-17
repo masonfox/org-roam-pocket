@@ -338,3 +338,30 @@ describe('spec: Edit disabled offline / New offline', () => {
     );
   });
 });
+
+describe('a heading of tags only (review round 2, QC)', () => {
+  it('queued under it, its fallback is named from the line, and the replay is written', async () => {
+    now = new Date(2026, 11, 21, 9, 0);
+    const path = 'journal/2026-12-21.org';
+    const before = `${newJournalText('2026-12-21', { heading: 'Weather' })}* :garden:\n`;
+    await fx.remote.emacs.commit(path, before);
+    await fx.app.inject({ method: 'POST', url: '/api/sync' });
+    const t = tracked();
+    const app = await mount('#/', t.api);
+    const plus = await screen.findByRole('button', { name: 'Add under' }, WAIT);
+    await waitFor(() => expect((plus as HTMLButtonElement).disabled).toBe(false), WAIT);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    await user.click(plus);
+    await user.keyboard('Seedlings');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(app.queue.snapshot().entries).toHaveLength(1));
+    expect(app.queue.snapshot().entries[0]?.under?.name).toBe(':garden:');
+    act(() => setOnline(true));
+    await waitFor(() => expect(app.queue.snapshot().entries).toEqual([]), WAIT);
+    await t.results();
+    expect(blob(path)).toBe(
+      appendUnderTopic(before, { ordinal: 1, line: '* :garden:' }, 'Seedlings'),
+    );
+  });
+});

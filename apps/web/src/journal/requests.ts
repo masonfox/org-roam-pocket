@@ -5,7 +5,7 @@
  * midnight, never changes its day (journal-today "Written offline before
  * midnight, synced after"; the queue of batch 11 stores these requests).
  */
-import { journalLengthProblem, type TopicTarget } from '@org-roam-pocket/org';
+import { journalLengthProblem, topicProblem, type TopicTarget } from '@org-roam-pocket/org';
 import type { JournalRequest } from '../api/client';
 import { today, type Clock } from './clock';
 
@@ -25,11 +25,30 @@ export function journalRequestProblem(req: JournalRequest): string | null {
       ...(req.topic.body !== undefined ? { body: req.topic.body } : {}),
     });
   }
+  const { fallback } = req.under;
+  // The server's own rule for a fallback (at least one character, a topic it
+  // could add): one it refuses would block every later entry (round 2, QC).
+  if (fallback !== undefined && (fallback === '' || topicProblem({ heading: fallback }) !== null)) {
+    return NO_FALLBACK_NAME;
+  }
   return journalLengthProblem({
     line: req.under.line,
     under: req.under.text,
     ...(req.under.fallback !== undefined ? { fallback: req.under.fallback } : {}),
   });
+}
+
+/** Why an entry under a heading with no usable name is not added (round 2, QC). */
+export const NO_FALLBACK_NAME =
+  'The heading it goes under has no name to add it under if it changes meanwhile. Nothing was added.';
+
+/**
+ * The name a queued subtopic's fallback topic gets: the heading as the read
+ * view shows it, or, when that is empty (a heading of tags only, such as
+ * `* :garden:`), the heading line without its stars (round 2, QC).
+ */
+export function fallbackName(name: string, line: string): string {
+  return name.trim() !== '' ? name : line.replace(/^\*+[ \t]*/u, '').trim();
 }
 
 /** A new topic for `date`. */
