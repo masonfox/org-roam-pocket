@@ -6,7 +6,7 @@
  * `test/sync-flow.test.tsx`; the bytes of every resolution path are in
  * `test/byte-preservation.test.ts`.
  */
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
@@ -20,6 +20,7 @@ import type {
   SyncOutcome,
 } from '../api/client';
 import { draftKey, readDraft, unhideDraft, writeDraft, type Draft } from '../editor/drafts';
+import { anyWriteOut } from '../editor/pending-saves';
 import { MoreScreen } from '../shell/screens/MoreScreen';
 import { installMatchMedia, renderWithQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
@@ -266,6 +267,32 @@ describe('conflict view (task 10.2)', () => {
     );
     return on;
   }
+
+  it('round 1, JH: Keep mine holds the shared in-flight write state until it settles, refused or not', async () => {
+    let answer!: (r: ResolveResult) => void;
+    const deferred: NotesApi = {
+      ...api(),
+      resolveNote: () => new Promise<ResolveResult>((done) => (answer = done)),
+    };
+    renderWithQuery(
+      <ConflictScreen
+        api={deferred}
+        id="c1"
+        now={() => new Date(2026, 11, 14, 12, 0)}
+        onResolved={vi.fn()}
+        onConflictAgain={vi.fn()}
+        onKeepTheirs={vi.fn()}
+        onSettled={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    expect(anyWriteOut()).toBe(false);
+    await user.click(await screen.findByRole('button', { name: 'Keep mine' }));
+    expect(anyWriteOut()).toBe(true);
+    await act(async () => answer({ kind: 'refused', status: 503, message: 'Paused.' }));
+    expect(await screen.findByText('Paused.')).toBeTruthy();
+    expect(anyWriteOut()).toBe(false);
+  });
 
   it('heading names the other side from the commit tag, with "pushed 9:41"', async () => {
     open();

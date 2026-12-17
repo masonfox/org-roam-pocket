@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { NotesApi, SyncDetails, SyncOutcome } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { defaultStorage } from '../editor/drafts';
+import { beginWrite, useAnyWriteOut } from '../editor/pending-saves';
 import { deriveStatus, deviceDrafts, draftConditions, type SyncInputs } from './model';
 import type { SyncStatus } from './status';
 
@@ -65,7 +66,10 @@ export function useSync({
 }): SyncState {
   const queryClient = useQueryClient();
   const on = live && !!api.syncDetails && !!api.sync;
-  const writing = activity.kind === 'saving';
+  // Any write out (a save, a create, a journal write, a conflict resolution,
+  // Sync now: the shared in-flight state, round 1 JH): no pull beside it.
+  const writeOut = useAnyWriteOut();
+  const writing = activity.kind === 'saving' || writeOut;
 
   const details = useQuery({
     queryKey: syncKeys.details,
@@ -119,12 +123,14 @@ export function useSync({
   const syncNow = useCallback(async () => {
     if (!api.sync) return null;
     setSyncing(true);
+    const end = beginWrite('sync');
     try {
       const res = await api.sync({ push: true });
       after(res);
       if (res.kind === 'not-synced' && (res.details?.unpushed ?? 0) > 0) onPushFailed();
       return res;
     } finally {
+      end();
       setSyncing(false);
     }
   }, [api, after, onPushFailed]);

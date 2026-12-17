@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../api/queries';
 import type { NotesApi, SaveResult, SyncDetails, SyncOutcome } from '../api/client';
 import { writeDraft } from '../editor/drafts';
+import { beginWrite } from '../editor/pending-saves';
 import type { SyncStatus } from './status';
 import { PULL_INTERVAL_MS, useSync, withPushToast } from './useSync';
 
@@ -126,6 +127,71 @@ describe('pull (task 10.3: on open, on foreground, every 60 s while visible)', (
     h.rerender({ activity: { kind: 'saving' } });
     await minute();
     expect(s.pushes).toEqual([false]);
+    h.unmount();
+  });
+
+  it('round 1, JH: no pull on the interval or the foreground while a resolution is out; released in finally', async () => {
+    const s = stub();
+    const h = mount(s.api);
+    await waitFor(() => expect(s.pushes).toEqual([false]));
+    // A deferred resolution holds the shared in-flight write state.
+    let finish!: () => void;
+    const resolution = new Promise<void>((done) => (finish = done));
+    const resolving = (async () => {
+      const end = beginWrite('conflict:c1');
+      try {
+        await resolution;
+        throw new Error('refused');
+      } finally {
+        end();
+      }
+    })().catch(() => undefined);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await minute();
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await minute();
+    expect(s.pushes).toEqual([false]);
+    finish();
+    await act(async () => {
+      await resolving;
+    });
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await waitFor(() => expect(s.pushes.length).toBeGreaterThan(1));
+    expect(s.pushes.every((p) => p === false)).toBe(true);
+    h.unmount();
+  });
+
+  it('round 1, JH: no scheduled pull while Sync now is out', async () => {
+    const s = stub();
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    const sync = s.api.sync!;
+    s.api.sync = vi.fn(async (opts: { push: boolean }) => {
+      if (opts?.push) await held;
+      return sync(opts);
+    });
+    const h = mount(s.api);
+    await waitFor(() => expect(s.pushes).toEqual([false]));
+    let manual!: Promise<unknown>;
+    act(() => {
+      manual = h.result.current.syncNow();
+    });
+    await minute();
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await minute();
+    expect(s.pushes).toEqual([false]);
+    release();
+    await act(async () => {
+      await manual;
+    });
+    expect(s.pushes).toEqual([false, true]);
+    await minute();
+    await waitFor(() => expect(s.pushes).toEqual([false, true, false]));
     h.unmount();
   });
 

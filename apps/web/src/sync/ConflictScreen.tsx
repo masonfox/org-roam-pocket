@@ -44,6 +44,7 @@ import {
   pushedLabel,
   yourSideLabel,
 } from './conflict-text';
+import { beginSave, beginWrite } from '../editor/pending-saves';
 import { deviceDrafts } from './model';
 import { syncKeys } from './useSync';
 
@@ -268,6 +269,8 @@ function ConflictView({
     if (!api.resolveNote || busy) return;
     setBusy(true);
     setError(null);
+    // Out like a save of the note (round 1, JH): no pull meanwhile.
+    const end = beginSave(data.noteId);
     try {
       const res = await api.resolveNote(data.noteId, {
         text,
@@ -309,6 +312,7 @@ function ConflictView({
           : res.message,
       );
     } finally {
+      end();
       setBusy(false);
     }
   };
@@ -470,6 +474,7 @@ function DeletedView({
     if (!api.restoreConflict || busy) return;
     setBusy(true);
     setError(null);
+    const end = beginWrite(`conflict:${data.recordId}`);
     try {
       const res = await api.restoreConflict(data.recordId, {
         text: data.mine,
@@ -500,6 +505,7 @@ function DeletedView({
           : res.message,
       );
     } finally {
+      end();
       setBusy(false);
     }
   };
@@ -508,6 +514,7 @@ function DeletedView({
     if (!api.discardConflict || busy) return;
     setBusy(true);
     setError(null);
+    const end = beginWrite(`conflict:${data.recordId}`);
     try {
       const res = await api.discardConflict(data.recordId, {
         path: data.path,
@@ -520,6 +527,7 @@ function DeletedView({
       await closed();
       onResolved(null);
     } finally {
+      end();
       setBusy(false);
       setConfirming(false);
     }
