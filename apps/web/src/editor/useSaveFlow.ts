@@ -17,9 +17,10 @@ import {
   classifyDraft,
   createDraftWriter,
   defaultStorage,
-  deleteDraft,
+  draftIdentity,
   isPending,
   newDraftGeneration,
+  newWriterId,
   readDraft,
   type Draft,
   type DraftRestore,
@@ -138,7 +139,8 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.notSynced === b.notSynced &&
     a.unverified?.rev === b.unverified?.rev &&
     a.unverified?.sent === b.unverified?.sent &&
-    a.gen === b.gen
+    a.gen === b.gen &&
+    a.writer === b.writer
   );
 }
 
@@ -215,6 +217,15 @@ export class SaveController {
   private readonly writer: DraftWriter;
   /** This session's draft generation (see `Draft.gen`). */
   private readonly gen: number;
+  /** This controller's id, unique across tabs (see `Draft.writer`). */
+  private readonly writerId = newWriterId();
+  /**
+   * Other writers' stored drafts (`draftIdentity`) this controller has taken
+   * over: adopted, or typed over. Only these may be replaced (round 3, HB).
+   */
+  private readonly observed = new Set<string>();
+  /** Typing since the last draft write: the next write takes over what is stored. */
+  private typedSinceWrite = false;
 
   /** The commit and text the next save is based on. */
   private base: { rev: string; text: string };
@@ -279,8 +290,10 @@ export class SaveController {
         this.ownDraft = draft;
       },
       onKept: () => {
+        this.typedSinceWrite = false;
         if (this.state.draftFailed) this.set({ draftFailed: false });
       },
+      mayWrite: () => this.mayWrite(),
     });
   }
 
@@ -334,8 +347,23 @@ export class SaveController {
       ...(this.needsRetry ? { notSynced: true as const } : {}),
       ...(this.unverified ? { unverified: { ...this.unverified } } : {}),
       gen: this.gen,
+      writer: this.writerId,
     };
   };
+
+  /**
+   * The one guard of every draft write and delete (round 3, HB): the stored
+   * draft is absent, this controller's own, or one it has observed (adopted,
+   * or typed over in this field). Anything else is a newer draft of another
+   * tab or session, and a late outcome, Close, the unmount flush or Discard
+   * leaves it alone.
+   */
+  private mayWrite(): boolean {
+    const stored = readDraft(this.storage, this.note.id);
+    if (stored === null || stored.writer === this.writerId) return true;
+    if (this.typedSinceWrite) this.observed.add(draftIdentity(stored));
+    return this.observed.has(draftIdentity(stored));
+  }
 
   /** Writes (or deletes) the draft now. False when storage failed. */
   private persistNow(): boolean {
@@ -345,16 +373,11 @@ export class SaveController {
 
   /**
    * A save's outcome (Not synced, Conflict, a 202's commit, Saved with typing
-   * since) stored with the draft, unless a newer session of this note has
-   * stored its own draft meanwhile: that one is never overwritten (round 2,
-   * GC). A late outcome then only updates this flow's state.
+   * since) stored with the draft. Through the writer's guard (`mayWrite`): a
+   * newer draft of another tab or session is never overwritten (round 2, GC;
+   * round 3, HB), and a late outcome then only updates this flow's state.
    */
   private persistOutcome(): void {
-    const stored = readDraft(this.storage, this.note.id);
-    if ((stored?.gen ?? 0) > this.gen) {
-      this.writer.cancel();
-      return;
-    }
     this.persistNow();
   }
 
@@ -389,6 +412,7 @@ export class SaveController {
     if (this.state.readOnly) return;
     this.edits++;
     this.restoredIdle = false;
+    this.typedSinceWrite = true;
     this.writer.schedule(this.buildDraft);
     this.clearIdle();
     if (this.manual) return;
@@ -641,7 +665,6 @@ export class SaveController {
     this.set({ status: { kind: 'saved' }, message: null });
     if (this.deps.getText() === this.savedText) {
       // The server holds the text: nothing is left to keep.
-      this.writer.cancel();
       this.deleteOwnDraft();
       if (this.state.draftFailed) this.set({ draftFailed: false });
     } else {
@@ -658,9 +681,21 @@ export class SaveController {
   private deleteOwnDraft(): void {
     const stored = readDraft(this.storage, this.note.id);
     const own = this.ownDraft;
+    this.writer.cancel();
     if (stored === null || (own !== null && sameDraft(stored, own))) {
-      deleteDraft(this.storage, this.note.id);
+      this.removeDraft();
       this.ownDraft = null;
+    }
+  }
+
+  /** Deletes the stored draft through the guarded writer, starting no save. */
+  private removeDraft(): void {
+    this.quietFlush = true;
+    try {
+      this.writer.schedule(() => null);
+      this.writer.flush();
+    } finally {
+      this.quietFlush = false;
     }
   }
 
@@ -682,6 +717,7 @@ export class SaveController {
    */
   adoptDraft(draft: Draft): void {
     this.ownDraft = draft;
+    this.observed.add(draftIdentity(draft));
     this.base = { rev: draft.baseRev, text: draft.baseText };
     this.savedText = draft.baseText;
     this.restoredIdle = true;
@@ -717,7 +753,7 @@ export class SaveController {
     if (this.state.conflictId !== null && !this.state.draftFailed) return false;
     this.clearIdle();
     this.writer.cancel();
-    deleteDraft(this.storage, this.note.id);
+    this.removeDraft();
     this.base = { rev: server.rev, text: server.text };
     this.savedText = server.text;
     this.needsRetry = false;

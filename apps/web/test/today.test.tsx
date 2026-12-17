@@ -1317,7 +1317,7 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     expect(blob('journal/2026-11-21.org')).toBe(before);
   });
 
-  it('a late outcome never overwrites a newer session’s draft (round 2, GC)', async () => {
+  it('a late outcome never overwrites a newer session’s draft, also through Close (round 2, GC; round 3, HB)', async () => {
     const late = lateConflict();
     await openApp('#/today/2026-11-21', late.api);
     const user = userEvent.setup();
@@ -1327,11 +1327,53 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     await waitFor(() => expect(stored('2026-11-21')?.text).toContain('Text A.'));
     // A newer session (another tab, or a page reloaded) stores B meanwhile.
     const a = stored('2026-11-21');
-    const newer = { ...a, text: a.text.replace('Text A.', 'Text B.'), gen: a.gen + 1 };
+    const newer = {
+      ...a,
+      text: a.text.replace('Text A.', 'Text B.'),
+      gen: a.gen + 1,
+      writer: 'another-tab',
+    };
     window.localStorage.setItem('orp-draft:2026-11-21', JSON.stringify(newer));
     late.release();
     await late.saved();
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(CONFLICT_PLACEHOLDER));
+    expect(stored('2026-11-21')).toEqual(newer);
+    // Close keeps the field's conflict only where nothing newer is stored: B stays.
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit “Shed”' })).toBeNull());
+    expect(stored('2026-11-21')).toEqual(newer);
+  });
+
+  it('a late failed save, then the field closes and unmounts: the newer draft stays (round 3, HB)', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const s = savesOf({
+      ...fx.api,
+      async saveNote() {
+        await gate;
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    await openApp('#/today/2026-11-21', s.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Shed”' }));
+    typeAtEnd(await sectionView('Shed'), '\nText A.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(stored('2026-11-21')?.text).toContain('Text A.'));
+    const a = stored('2026-11-21');
+    const newer = {
+      ...a,
+      text: a.text.replace('Text A.', 'Text B.'),
+      gen: a.gen + 1,
+      writer: 'another-tab',
+    };
+    window.localStorage.setItem('orp-draft:2026-11-21', JSON.stringify(newer));
+    release();
+    await s.saved();
+    // Not synced: the field closes (kept) and unmounts; its cleanup flush leaves B alone.
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit “Shed”' })).toBeNull());
+    await user.click(screen.getByRole('button', { name: /^Previous day/u }));
+    await waitFor(() => expect(dayTitle()).toBe('November, 20 2026 (Fri)'));
     expect(stored('2026-11-21')).toEqual(newer);
   });
 
