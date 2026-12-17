@@ -187,6 +187,55 @@ describe('the device copy is for display only (review round 1, PC)', () => {
   });
 });
 
+describe('a conflict read that fails while online (review round 2, QE)', () => {
+  it('is not read again by itself; Retry reads once more', async () => {
+    const id = fx.idOf('Pat Sample');
+    const note = await fx.api.getNote(id);
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: id,
+      file: note.file,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: `${note.text}Only on this device.\n`,
+      updatedAt: 1,
+      conflictId: `local:${note.rev}`,
+      gen: 1,
+      writer: 'this-writer',
+    });
+    // The browser says online; the API cannot be reached.
+    fx.setOffline(true);
+    let reads = 0;
+    const api: NotesApi = {
+      ...fx.api,
+      getNote: (n, signal) => {
+        if (n === id) reads += 1;
+        // A real network takes a moment to fail (the screen shows Loading meanwhile).
+        return new Promise<void>((r) => setTimeout(r, 20)).then(() => fx.api.getNote(n, signal));
+      },
+    };
+    act(() => {
+      window.location.hash = `#/conflict/note:${id}`;
+    });
+    render(
+      <ThemeProvider>
+        <App app={createApp(api, () => now, false, { cache: new OfflineCache(() => now) })} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(await screen.findByText(CONFLICT_NEEDS_CONNECTION, {}, WAIT)).toBeTruthy();
+    await new Promise<void>((r) => setTimeout(r, 300));
+    const settledReads = reads;
+    expect(settledReads).toBeLessThanOrEqual(2);
+    await new Promise<void>((r) => setTimeout(r, 300));
+    expect(reads).toBe(settledReads);
+    fx.setOffline(false);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: /^Keep (?!mine)/ }, WAIT)).toBeTruthy();
+    expect(reads).toBe(settledReads + 1);
+  });
+});
+
 describe('a restored draft offline (review round 1, PE)', () => {
   it('Read: the draft waits, shown, not editable; it opens in the editor once online', async () => {
     await syncCopy();

@@ -27,7 +27,7 @@
  */
 import { useOnline } from '../api/useOnline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
@@ -304,9 +304,13 @@ export function ConflictScreen(props: ConflictScreenProps) {
   const load = useConflict(api, id);
   const online = useOnline();
   const { refetch, status } = load;
-  // Read again from the server when the connection returns (PC).
+  // Read again from the server once when the connection returns (PC); a
+  // read that fails while online waits for Retry, never a loop (round 2, QE).
+  const wasOnline = useRef(online);
   useEffect(() => {
-    if (online && status === 'error') void refetch();
+    const back = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (back && status === 'error') void refetch();
   }, [online, status, refetch]);
   if (load.status === 'pending') {
     return (
