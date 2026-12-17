@@ -24,13 +24,14 @@
  */
 import {
   ApiError,
+  type IndexNode,
   type IndexSnapshot,
   type NoteResponse,
   type NotesApi,
   type OfflineCopy,
   type SearchResponse,
 } from '../api/client';
-import { idbAll, idbDelete, idbGet, idbPut, idbReplace, openDb } from './idb';
+import { idbAll, idbDelete, idbGet, idbPut, idbReplace, idbSnapshot, openDb, request } from './idb';
 import { searchCopy, type CopiedNote } from './local-search';
 
 export const NOTE_CACHE_MAX = 300;
@@ -68,6 +69,11 @@ export interface CopyMeta {
   skipped: number;
   files: number;
   backlinks: OfflineCopy['backlinks'];
+  /**
+   * The nodes at `rev` (review round 1, PD): a copied text is a note's only
+   * under an ID it had in this copy. Missing in a copy stored before: none.
+   */
+  nodes?: IndexNode[];
 }
 
 /** The device's read caches. One per app; `now` is injectable for tests. */
@@ -119,17 +125,29 @@ export class OfflineCache {
 
   /**
    * One note from the device: the newer of its cached response and the
-   * full-text copy (with the cached index's node and the copy's backlinks),
-   * or null.
+   * full-text copy (the copy's own node for the ID, its text and backlinks:
+   * an ID the copy did not have is not in it, PD), or null. One read-only
+   * transaction, so a copy replaced meanwhile is never mixed with this one.
    */
   async note(id: string): Promise<NoteResponse | null> {
-    const [entry, idx, copy] = await Promise.all([
-      idbGet<NoteEntry>('notes', id),
-      idbGet<IndexEntry>('kv', 'index'),
-      this.copyMeta(),
-    ]);
-    const node = idx?.snapshot.nodes.find((n) => n.id === id);
-    const text = node && copy ? await idbGet<string>('texts', node.file) : undefined;
+    const tx = await idbSnapshot(['notes', 'kv', 'texts']);
+    if (!tx) return null;
+    let entry: NoteEntry | undefined;
+    let copy: CopyMeta | undefined;
+    let text: string | undefined;
+    let node: IndexNode | undefined;
+    try {
+      [entry, copy] = await Promise.all([
+        request(tx.objectStore('notes').get(id)) as Promise<NoteEntry | undefined>,
+        request(tx.objectStore('kv').get('copy')) as Promise<CopyMeta | undefined>,
+      ]);
+      node = copy?.nodes?.find((n) => n.id === id);
+      text = node
+        ? ((await request(tx.objectStore('texts').get(node.file))) as string | undefined)
+        : undefined;
+    } catch {
+      return null;
+    }
     const fromCopy =
       node && copy && text !== undefined
         ? {
@@ -164,8 +182,9 @@ export class OfflineCache {
       )
         return;
       const meta = await this.copyMeta();
-      if (meta && meta.rev === rev) return;
-      if (meta && this.now().getTime() - Date.parse(meta.at) < COPY_MIN_AGE_MS) return;
+      // A copy without its nodes (stored before PD) is fetched again at once.
+      if (meta?.nodes && meta.rev === rev) return;
+      if (meta?.nodes && this.now().getTime() - Date.parse(meta.at) < COPY_MIN_AGE_MS) return;
       let copy: OfflineCopy;
       try {
         copy = await fetchCopy();
@@ -200,16 +219,18 @@ export class OfflineCache {
       skipped,
       files: kept.length,
       backlinks: copy.backlinks,
+      nodes: copy.nodes,
     };
     await idbReplace('texts', kept, { key: 'copy', value: meta });
   }
 
   /** Full-text search over the copy (null: no copy on this device). */
   async search(query: string, offset: number): Promise<SearchResponse | null> {
-    const [copy, idx] = await Promise.all([this.copyMeta(), idbGet<IndexEntry>('kv', 'index')]);
-    if (!copy || !idx) return null;
+    const copy = await this.copyMeta();
+    if (!copy?.nodes) return null;
     const notes: CopiedNote[] = [];
-    for (const n of idx.snapshot.nodes) {
+    // The copy's own file nodes (PD): a hit is under the ID its text had.
+    for (const n of copy.nodes) {
       if (n.level !== 0) continue;
       const text = await idbGet<string>('texts', n.file);
       if (text !== undefined) notes.push({ ...n, text });

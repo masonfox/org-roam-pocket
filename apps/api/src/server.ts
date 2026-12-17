@@ -802,7 +802,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // The device's offline copy (batch 11, offline-queue "Offline read cache"):
   // the text of every note file the index has, at the index's commit, and
   // each node's backlinks, so the app can read, follow and search with no
-  // connection. Read-only, like every GET.
+  // connection, and the index's nodes at that commit (review round 1, PD: the
+  // device ties each copied text to the IDs it had then). Read-only, like
+  // every GET.
   app.get('/api/offline', async (req, reply) => {
     if (index.stale) await refreshQuietly(repo, index, req.log);
     // Take rev, nodes and backlinks before awaiting, so a rebuild cannot mix commits.
@@ -817,7 +819,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
     const files: Record<string, string> = {};
     for (const f of await readNotesAt(repo, rev)) if (wanted.has(f.path)) files[f.path] = f.text;
-    return { rev, files, backlinks };
+    return { rev, files, backlinks, nodes };
   });
 
   registerSearch(app, index);

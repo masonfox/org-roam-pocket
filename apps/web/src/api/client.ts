@@ -54,6 +54,8 @@ export interface NoteResponse extends IndexNode {
 export interface OfflineCopy {
   rev: string | null;
   files: Record<string, string>;
+  /** The index's nodes at `rev`: which ID each file had (review round 1, PD). */
+  nodes: IndexNode[];
   backlinks: Record<string, BacklinkRowData[]>;
 }
 

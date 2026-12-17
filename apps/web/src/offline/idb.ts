@@ -76,7 +76,7 @@ function done(tx: IDBTransaction): Promise<void> {
   });
 }
 
-function request<T>(req: IDBRequest<T>): Promise<T> {
+export function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('The device storage failed.'));
@@ -90,6 +90,19 @@ export async function idbGet<T>(store: StoreName, key: string): Promise<T | unde
     return (await request(db.transaction(store).objectStore(store).get(key))) as T | undefined;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * A read-only transaction over `stores` (one snapshot: a write by another
+ * tab lands wholly before or after it), or null when the database cannot be
+ * read.
+ */
+export async function idbSnapshot(stores: StoreName[]): Promise<IDBTransaction | null> {
+  try {
+    return (await openDb()).transaction(stores, 'readonly');
+  } catch {
+    return null;
   }
 }
 

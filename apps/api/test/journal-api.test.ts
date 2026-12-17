@@ -987,8 +987,11 @@ describe('GET /api/offline (batch 11: the device copy for reading offline)', () 
       rev: string;
       files: Record<string, string>;
       backlinks: Record<string, { sourceId: string }[]>;
+      nodes: { id: string; file: string }[];
     };
     expect(body.rev).toBe(index.rev);
+    // The IDs the copy's files had at that commit (review round 1, PD).
+    expect(body.nodes).toEqual(index.snapshot().nodes);
     const fileNodes = index.snapshot().nodes.filter((n) => n.level === 0);
     expect(Object.keys(body.files).sort()).toEqual(
       [...new Set(fileNodes.map((n) => n.file))].sort(),
