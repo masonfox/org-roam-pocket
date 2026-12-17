@@ -7,10 +7,11 @@ name: publish
 #
 # Versioned releases (pre-1.0.0 semver): each pull request bumps the root
 # package.json version (minor for features or changed behaviour, patch for fixes,
-# docs and CI). When main reaches a version with no `v<version>` tag yet, this run
-# also tags the image `<version>` and `<major>.<minor>`, and creates the git tag
-# and a GitHub release with notes generated from the merged pull requests. A merge
-# that does not bump the version publishes the SHA and `latest` only.
+# docs and CI). The push that changes the version (compared with the previous
+# commit on main) releases it: the image is also tagged `<version>` and
+# `<major>.<minor>`, and the `v<version>` git tag and a GitHub release with notes
+# from the merged pull requests are created. Any other push publishes the SHA and
+# `latest` only, so overlapping runs never compete for a version.
 on:
   push:
     branches: [main]
@@ -43,6 +44,9 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The previous commit on main, to tell whether this push changed the version.
+          fetch-depth: 2
       # The whole string is checked in Node, so a version with a line break can never
       # add or override a step output.
       - name: Read the version
@@ -55,8 +59,17 @@ jobs:
               process.exit(1);
             }
             const minor = v.slice(0, v.lastIndexOf("."));
-            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, "version=" + v + "\nminor=" + minor + "\n");
-            console.log("version " + v);
+            // Squash merges: HEAD^ is the previous commit on main.
+            let prev = null;
+            try {
+              const out = require("child_process").execFileSync("git", ["show", "HEAD^:package.json"], { encoding: "utf8" });
+              prev = JSON.parse(out).version;
+            } catch {
+              prev = null;
+            }
+            const bumped = prev !== v;
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, "version=" + v + "\nminor=" + minor + "\nbumped=" + bumped + "\n");
+            console.log("version " + v + (bumped ? " (changed from " + prev + ": released by this run)" : " (unchanged: no release)"));
           '
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Same Dockerfile and build context as docker-build; reads its layer cache
@@ -103,39 +116,37 @@ jobs:
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:latest"
           echo "latest -> $GITHUB_SHA"
-      # A version belongs to one commit: the first push to main that carries it claims
-      # the v<version> tag. Creating a ref through the API is atomic, so two runs can
-      # never both own a version. Any other failure stops the run before an image is
-      # pushed under the version.
-      - name: Claim the version tag if it is new
-        id: claim
+      # Only the push that changed the version claims its tag. Creating a ref through
+      # the API is atomic; if the tag exists already it must be this commit's (a
+      # re-run resuming), otherwise the run fails rather than publish over it.
+      - name: Claim the version tag
+        if: steps.version.outputs.bumped == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA" >/dev/null; then
             echo "claimed v$VERSION for $GITHUB_SHA"
-          else
-            echo "v$VERSION was not created by this run; reading its owner"
           fi
           owner="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha')"
-          if [ -z "$owner" ]; then
-            echo "::error::could not read the owner of v$VERSION"
+          if [ "$owner" != "$GITHUB_SHA" ]; then
+            echo "::error::v$VERSION belongs to $owner, not $GITHUB_SHA: bump the version again"
             exit 1
           fi
-          echo "owner=$owner" >> "$GITHUB_OUTPUT"
-          echo "v$VERSION -> $owner"
-      # Only the owner publishes the version image and the release. A re-run of the
-      # owner resumes a publication that stopped part way; any other commit carrying
-      # the same version publishes nothing here.
+      # The version image is pushed once: a re-run never replaces bytes someone
+      # pinned. The release is created if it is missing.
       - name: Publish the release
-        if: steps.claim.outputs.owner == github.sha
+        if: steps.version.outputs.bumped == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$VERSION"
-          docker push "$IMAGE:$VERSION"
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE:$VERSION is already published: not pushed again"
+          else
+            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$VERSION"
+            docker push "$IMAGE:$VERSION"
+          fi
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release v$VERSION already exists"
           else
@@ -143,29 +154,28 @@ jobs:
               --title "v$VERSION" --generate-notes
           fi
           echo "released v$VERSION ($IMAGE:$VERSION)"
-      # <major>.<minor> moves like latest: only the run for the head of main sets it,
-      # always to the released version image (never to an unreleased merge). So a
-      # missing or stale alias is repaired by the next head run or a re-run.
-      - name: Point major.minor at the released version while this commit is the head of main
+      # <major>.<minor> points at the highest released patch of its series whose image
+      # is published. Every releasing run recomputes it, so the order in which
+      # overlapping runs finish does not matter, and a re-run repairs it.
+      - name: Point major.minor at the newest release of the series
+        if: steps.version.outputs.bumped == 'true'
         env:
-          VERSION: ${{ steps.version.outputs.version }}
           MINOR: ${{ steps.version.outputs.minor }}
         run: |
-          head="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ -z "$head" ]; then
-            echo "::error::could not read the head of main; $MINOR not moved"
+          best=""
+          for v in $(git ls-remote --tags --refs origin "refs/tags/v$MINOR.*" | sed 's#.*refs/tags/v##' \
+                     | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k3,3nr); do
+            if docker buildx imagetools inspect "$IMAGE:$v" >/dev/null 2>&1; then
+              best="$v"
+              break
+            fi
+          done
+          if [ -z "$best" ]; then
+            echo "::error::no published image for any v$MINOR.* tag"
             exit 1
           fi
-          if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "main is now at $head: $MINOR not moved (the newer run sets it)"
-            exit 0
-          fi
-          if ! docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
-            echo "::warning::$IMAGE:$VERSION is not published yet; $MINOR not moved (a re-run of this commit sets it)"
-            exit 0
-          fi
-          docker buildx imagetools create --tag "$IMAGE:$MINOR" "$IMAGE:$VERSION"
-          echo "$MINOR -> $VERSION"
+          docker buildx imagetools create --tag "$IMAGE:$MINOR" "$IMAGE:$best"
+          echo "$MINOR -> $best"
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
