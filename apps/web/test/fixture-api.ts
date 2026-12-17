@@ -27,6 +27,9 @@ export const EDGE_NOTES = join(FIXTURES, 'edge-notes');
 export const READ_VIEW = join(FIXTURES, 'read-view');
 /** Invented journal days (batch 9), layered on read-view by the review kit and Today tests. */
 export const JOURNAL_DAYS = join(FIXTURES, 'journal-days');
+/** Invented maps and notes for linking to a MOC (batch 12), with a root note. */
+export const MOC_LINK = join(FIXTURES, 'moc-link', 'before');
+export const MOC_LINK_ROOT = 'maps/sample_root.org';
 
 export interface RecordedRequest {
   method: string;
@@ -61,6 +64,8 @@ export interface FixtureApi {
 export interface FixtureApiOptions {
   /** Write access the API is built with (default: enabled). */
   writes?: WriteAccess;
+  /** ROOT_NOTE_PATH (batch 12). */
+  rootNotePath?: string;
 }
 
 export async function startFixtureApi(
@@ -84,6 +89,7 @@ export async function startFixtureApi(
     repo,
     index,
     writes: opts.writes ?? { enabled: true, keyFile: '/run/secrets/notes_deploy_key' },
+    ...(opts.rootNotePath ? { rootNotePath: opts.rootNotePath } : {}),
   });
   await app.ready();
   const calls: RecordedRequest[] = [];

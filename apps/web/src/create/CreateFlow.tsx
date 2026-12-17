@@ -9,6 +9,7 @@
  * from the generated ID (note-creation "Preview matches output").
  */
 import {
+  linkNoteText,
   renderTemplate,
   TEMPLATES,
   templateOf,
@@ -16,7 +17,9 @@ import {
   TITLE_PROBLEMS,
   type TemplateKind,
 } from '@org-roam-pocket/org';
-import { useId, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useId, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { indexQuery } from '../api/queries';
 import type { CreateRequest, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
@@ -26,6 +29,9 @@ import { CreateOutcome } from './CreateOutcome';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useWallClock } from './clock';
 import { useCreateNote, type Created } from './useCreateNote';
+
+/** The restricted picker for the parent (batch 12): its own chunk. */
+const MocPicker = lazy(() => import('../moc/MocPicker'));
 
 /** Stands for the ID the server generates, in the preview. */
 export const PREVIEW_ID = '(new ID on create)';
@@ -78,8 +84,14 @@ export interface TitleStepProps {
   /** Shows the create's Saving on the shell's status (see useCreateNote). */
   claimStatus?: ClaimStatus | undefined;
   onCreated: (note: Created) => void;
-  /** Open the note that already has the file name. */
-  onOpenExisting: (id: string) => void;
+  /** Open (or, from the link picker, link) the note that already has the file name. */
+  onOpenExisting: (id: string, title: string) => void;
+  existingVerb?: 'Open' | 'Link to';
+  /**
+   * Offer an optional parent MOC (batch 12, task 12.3; note-creation
+   * "Optional parent on create"). Default: whenever no roam link is rewritten.
+   */
+  offerParent?: boolean;
   /** Back to the template cards. */
   onBack?: () => void;
   /** Rewrite a `roam:` link in the same commit (task 8.4). */
@@ -102,23 +114,41 @@ export function TitleStep({
   roam,
   now,
   autoFocus = true,
+  existingVerb = 'Open',
+  offerParent = !roam,
 }: TitleStepProps) {
   const t = templateOf(kind);
   const [title, setTitle] = useState(initialTitle);
+  const [parent, setParent] = useState<{ id: string; title: string } | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  // The index (already loaded by the shell): who can be a parent, and the root note.
+  const indexLoad = useQuery({ ...indexQuery(api), enabled: offerParent && choosing });
+  const rootId = indexLoad.data?.root ?? null;
   const clock = useWallClock(now);
   const { state, create, reset } = useCreateNote(api, claimStatus, onCreated);
   const fieldId = useId();
   const hintId = useId();
   const whyId = useId();
   const problem = titleProblem(kind, title);
-  const preview = problem ? null : renderTemplate(kind, { title, now: clock, id: PREVIEW_ID });
+  const rendered = problem ? null : renderTemplate(kind, { title, now: clock, id: PREVIEW_ID });
+  // With a parent, the preview shows the parent line (and top/nest) the file gets.
+  const preview =
+    rendered && parent
+      ? { ...rendered, text: linkNoteText(rendered.text, parent, parent.id === rootId) }
+      : rendered;
   const pending = state.kind === 'pending';
   const canCreate = online && !pending && preview !== null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!canCreate) return;
-    void create({ kind, title, now: clock, ...(roam ? { roam } : {}) });
+    void create({
+      kind,
+      title,
+      now: clock,
+      ...(roam ? { roam } : {}),
+      ...(parent ? { parent: { mocId: parent.id } } : {}),
+    });
   };
 
   return (
@@ -160,6 +190,46 @@ export function TitleStep({
           </p>
         )}
       </div>
+      {offerParent && (
+        <div data-parent-field className="flex flex-col items-start gap-1.5">
+          <span className="type-label text-muted uppercase">Parent MOC (optional)</span>
+          {parent ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span data-parent-chosen className="font-reading text-[17px] text-ink">
+                {parent.title}
+              </span>
+              <Button variant="quiet" onClick={() => setChoosing(true)} disabled={pending}>
+                Change
+              </Button>
+              <Button variant="quiet" onClick={() => setParent(null)} disabled={pending}>
+                Remove
+              </Button>
+            </div>
+          ) : (
+            <Button variant="secondary" onClick={() => setChoosing(true)} disabled={pending}>
+              Choose a parent MOC
+            </Button>
+          )}
+          {choosing && (
+            <Suspense fallback={null}>
+              <MocPicker
+                mode="parent"
+                nodes={indexLoad.data?.nodes ?? null}
+                rootId={rootId}
+                noteId=""
+                viewed={[]}
+                indexError={indexLoad.isError}
+                onRetryIndex={() => void indexLoad.refetch()}
+                onPick={(node) => {
+                  setParent({ id: node.id, title: node.title });
+                  setChoosing(false);
+                }}
+                onClose={() => setChoosing(false)}
+              />
+            </Suspense>
+          )}
+        </div>
+      )}
       <section aria-label="Preview" className="flex flex-col gap-1.5">
         <h3 className="type-label m-0 text-muted uppercase">Preview</h3>
         {preview ? (
@@ -195,7 +265,7 @@ export function TitleStep({
           </p>
         )}
       </div>
-      <CreateOutcome state={state} onOpenExisting={onOpenExisting} />
+      <CreateOutcome state={state} onOpenExisting={onOpenExisting} existingVerb={existingVerb} />
     </form>
   );
 }

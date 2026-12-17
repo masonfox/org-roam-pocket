@@ -11,7 +11,7 @@ import { installDialogPolyfill, renderWithQuery as render } from '../test-utils'
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE, api as noteApi, lookup, renderNote } from './note-fixture';
-import { MOC_EMPTY } from './Sections';
+import { MOC_ADD_UNTAGGED, MOC_EMPTY } from './Sections';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -310,11 +310,10 @@ describe('empty MOC', () => {
     const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
     expect(within(moc).getByText(MOC_EMPTY)).toBeTruthy();
     const add = within(moc).getByRole('button', { name: 'Add a note to this map' });
+    // This map's file has no moc tag (batch 12): the action says why it is off.
     expect((add as HTMLButtonElement).disabled).toBe(true);
-    expect(add.getAttribute('aria-describedby')).toBe('moc-add-later');
-    expect(document.getElementById('moc-add-later')!.textContent).toBe(
-      'Linking notes to a map arrives in a later build.',
-    );
+    expect(add.getAttribute('aria-describedby')).toBe('moc-add-why');
+    expect(document.getElementById('moc-add-why')!.textContent).toBe(MOC_ADD_UNTAGGED);
   }
 
   it('a Notes heading without entries shows the empty state', async () => {

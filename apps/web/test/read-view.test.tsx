@@ -110,7 +110,8 @@ describe('read view against the API: read-view fixtures', () => {
     ]);
     expect(entryRows.every((r) => !(r as HTMLButtonElement).disabled)).toBe(true);
     const add = within(moc).getByRole('button', { name: 'Add a note to this map' });
-    expect((add as HTMLButtonElement).disabled).toBe(true);
+    // A map tagged moc takes entries (batch 12).
+    expect((add as HTMLButtonElement).disabled).toBe(false);
     // Rows open the note; Back returns.
     await userEvent.click(entryRows[0]!);
     expect(await screen.findByRole('heading', { level: 1, name: 'Compost basics' })).toBeTruthy();

@@ -1,4 +1,5 @@
 import {
+  MOC_TAG,
   mocEntries,
   outlineOf,
   parseOrgDocument,
@@ -40,6 +41,7 @@ import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { Backlinks, MocEntries, Outline } from './Sections';
+import { useMocLinking } from '../moc/useMocLinking';
 
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
 const EditorScreen = lazy(() => import('../editor/EditorScreen'));
@@ -98,6 +100,7 @@ interface NoteScreenProps {
 }
 
 const NO_TAGS: readonly string[] = [];
+const NO_VIEWED: readonly Viewed[] = [];
 
 /**
  * The read view (tasks 4.1 to 4.4): header, rendered body, MOC entries,
@@ -265,6 +268,35 @@ export function NoteScreen({
   );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
 
+  // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
+  // the file (a heading node's file); only from the server's copy (draft guard).
+  const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
+  const mocLinking = useMocLinking({
+    api,
+    note: linkFile
+      ? {
+          id: linkFile.id,
+          title: linkFile.title,
+          isMap: linkFile.tags.includes(MOC_TAG) || linkFile.id === index?.root,
+        }
+      : null,
+    screenId: id,
+    parentId: doc ? (parentOf(doc.parent, lookup)?.id ?? null) : null,
+    serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
+    index,
+    indexError,
+    ...(onRetryIndex ? { onRetryIndex } : {}),
+    viewed: viewed ?? NO_VIEWED,
+    online,
+    claimStatus,
+    onOpen,
+    onRefreshed: (fresh) => {
+      if (!alive.current) return;
+      setServerNote(fresh);
+      queryClient.setQueryData(queryKeys.note(id), fresh);
+    },
+  });
+
   // Every entry into Edit (not only the first load) offers the stored draft:
   // classified against the server's text, or, while that is unknown, restored
   // as stored (a conflict draft then reopens read-only, a refused one with Save).
@@ -372,6 +404,8 @@ export function NoteScreen({
           lookup={lookup}
           anchor={moc.heading.anchor}
           onOpen={onOpen}
+          onAdd={mocLinking.addToMap}
+          addWhy={mocLinking.addWhy}
         />,
       );
       // Entry items move into the rows above. A list made only of entries is
@@ -410,7 +444,16 @@ export function NoteScreen({
         replace.set(list, parts.length > 0 ? <>{parts}</> : null);
       }
     } else {
-      mocEmpty = <MocEntries entries={[]} lookup={lookup} anchor={null} onOpen={onOpen} />;
+      mocEmpty = (
+        <MocEntries
+          entries={[]}
+          lookup={lookup}
+          anchor={null}
+          onOpen={onOpen}
+          onAdd={mocLinking.addToMap}
+          addWhy={mocLinking.addWhy}
+        />
+      );
     }
   }
   const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();
@@ -490,6 +533,7 @@ export function NoteScreen({
                 <ReadEditToggle mode={mode} onChange={changeMode} />
               </div>,
             )}
+            {mode === 'read' && mocLinking.noteActions}
             {mode === 'read' ? (
               <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                 <OrgBlocks blocks={doc.blocks} replace={replace} />
@@ -545,17 +589,19 @@ export function NoteScreen({
           pickerCreate?.settle({ kind: 'created', id: created.id, title: created.title });
           setPickerCreate(null);
         }}
-        onOpenExisting={(target) => {
-          // As everywhere: open the existing note (the editor saves on leaving).
-          pickerCreate?.settle({ kind: 'cancelled' });
+        // Mason's decision Q76 (batch 12): a duplicate title links the existing
+        // note, `[[id:<id>][X]]`, and stays in the editor.
+        existingVerb="Link to"
+        onOpenExisting={(target, title) => {
+          pickerCreate?.settle({ kind: 'created', id: target, title });
           setPickerCreate(null);
-          onOpen(target);
         }}
         onClose={() => {
           pickerCreate?.settle({ kind: 'cancelled' });
           setPickerCreate(null);
         }}
       />
+      {mocLinking.overlay}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </OrgProvider>
   );

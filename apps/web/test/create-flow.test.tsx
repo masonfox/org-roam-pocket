@@ -287,6 +287,40 @@ describe('create entry points', () => {
     expect(show('permanent/sample_hedge.org')).toContain(`:ID:       ${id}`);
     expect(screen.queryByRole('dialog', { name: 'New note' })).toBeNull();
   });
+
+  it('a duplicate title from the picker offers "Link to “X”": the existing note is linked, the editor stays (Q76)', async () => {
+    const before = await fx.remoteHead();
+    const t = tracked();
+    const source = fx.idOf('Raised bed layout');
+    await openApp(`#/note/${encodeURIComponent(source)}`, t.api);
+    await userEvent.click(await screen.findByRole('radio', { name: 'Edit' }));
+    const view = await editorView();
+    const end = view.state.doc.length;
+    act(() => view.dispatch({ selection: { anchor: end } }));
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    const picker = await screen.findByRole('dialog', { name: 'Insert link' });
+    // Not the exact title (the create row is offered), but the same file name.
+    await userEvent.type(within(picker).getByRole('combobox'), 'Compost basics!');
+    await userEvent.click(
+      within(picker).getByRole('button', { name: 'Create note “Compost basics!”' }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'New note' });
+    await userEvent.click(within(sheet).getByRole('button', { name: /^NoteNote/u }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await t.created();
+    const alert = await within(sheet).findByRole('alert');
+    expect(within(alert).queryByRole('button', { name: /^Open/u })).toBeNull();
+    await userEvent.click(within(alert).getByRole('button', { name: 'Link to “Compost basics”' }));
+    const existing = fx.idOf('Compost basics');
+    await waitFor(() =>
+      expect(view.state.doc.toString().endsWith(`[[id:${existing}][Compost basics]]`)).toBe(true),
+    );
+    // Still in this note's editor; nothing was created.
+    expect(window.location.hash).toBe(`#/note/${encodeURIComponent(source)}`);
+    expect(screen.queryByRole('dialog', { name: 'New note' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note text' })).toBeTruthy();
+    expect(await fx.remoteHead()).toBe(before);
+  });
 });
 
 describe('spec: Create from a missing link (task 8.4)', () => {

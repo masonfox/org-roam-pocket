@@ -41,16 +41,22 @@ export const MOC_EMPTY = 'This map has no notes yet.';
 
 /**
  * A MOC's `* Notes` entries as a counted list of rows with type labels
- * (read-view spec, "MOC read view"). "Add a note to this map" needs the link
- * picker (batch 7) and two-sided MOC linking (batch 12): disabled until then.
- * A map without entries shows the shared empty state with the same action.
+ * (read-view spec, "MOC read view") and "Add a note to this map" (batch 12:
+ * the link picker, then the two-sided link of moc-linking). A map without
+ * entries shows the shared empty state with the same action.
  */
 export function MocEntries({
   entries,
   lookup,
   anchor,
   onOpen,
+  onAdd = null,
+  addWhy = null,
 }: {
+  /** Opens the picker; null when this note cannot take entries (no `moc` tag, not the root). */
+  onAdd?: (() => void) | null;
+  /** Why the action is disabled (offline), or null. */
+  addWhy?: string | null;
   entries: readonly MocEntry[];
   lookup: NoteLookup;
   /** The Notes heading's anchor (outline target); null when the map has none. */
@@ -60,7 +66,7 @@ export function MocEntries({
   if (entries.length === 0) {
     return (
       <section data-moc-entries className="mt-6 scroll-mt-20" {...(anchor ? { id: anchor } : {})}>
-        <EmptyState message={MOC_EMPTY} action={<AddToMap />} />
+        <EmptyState message={MOC_EMPTY} action={<AddToMap onAdd={onAdd} why={addWhy} />} />
       </section>
     );
   }
@@ -85,27 +91,34 @@ export function MocEntries({
         })}
       </RowList>
       <div className="mt-3">
-        <AddToMap />
+        <AddToMap onAdd={onAdd} why={addWhy} />
       </div>
     </div>
   );
 }
 
-/** "Add a note to this map", disabled until linking lands, with its explanation. */
-function AddToMap() {
+/** A map the app cannot add to: its file has no `moc` tag (only the folder makes it a map). */
+export const MOC_ADD_UNTAGGED = 'Only notes tagged moc can list notes.';
+
+/** "Add a note to this map" (batch 12), disabled with its reason when it cannot be used. */
+function AddToMap({ onAdd, why }: { onAdd: (() => void) | null; why: string | null }) {
+  const reason = onAdd ? why : MOC_ADD_UNTAGGED;
   return (
     <>
       <Button
         variant="secondary"
-        disabled
-        aria-describedby="moc-add-later"
+        disabled={reason !== null}
+        onClick={onAdd ?? undefined}
+        aria-describedby={reason ? 'moc-add-why' : undefined}
         className="w-full sm:w-auto"
       >
         Add a note to this map
       </Button>
-      <p id="moc-add-later" className="type-ui m-0 mt-1.5 text-muted">
-        Linking notes to a map arrives in a later build.
-      </p>
+      {reason && (
+        <p id="moc-add-why" className="type-ui m-0 mt-1.5 text-muted">
+          {reason}
+        </p>
+      )}
     </>
   );
 }
