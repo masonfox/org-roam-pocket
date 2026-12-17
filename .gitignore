@@ -19,6 +19,8 @@ node_modules/
 
 # Build output
 dist/
+# TypeScript incremental build state
+*.tsbuildinfo
 # Screenshot staging and backup directories (removed by the script; never commit)
 docs/screenshots/.batch3-*/
 docs/screenshots/.batch4-*/
