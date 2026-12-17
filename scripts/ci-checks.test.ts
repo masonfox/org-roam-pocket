@@ -3,7 +3,7 @@
  * has a job for each required check name, each named exactly its id, and the
  * README lists the same eight.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -39,4 +39,16 @@ it('the e2e job runs the Playwright suite', () => {
   const job = /^ {2}e2e:\n([\s\S]*?)(?=^ {2}[a-z0-9-]+:\n|(?![\s\S]))/mu.exec(ci)?.[1] ?? '';
   expect(job).toContain('npx playwright install --with-deps chromium');
   expect(job).toContain('run: npm run e2e');
+});
+
+it('publish runs only after every other job, and only for a push to main', () => {
+  const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const jobs = [...ci.matchAll(/^ {2}([a-z0-9-]+):\n {4}name: /gmu)].map((m) => m[1]);
+  const job = /^ {2}publish:\n([\s\S]*?)(?=^ {2}[a-z0-9-]+:\n|(?![\s\S]))/mu.exec(ci)?.[1] ?? '';
+  const list = /^ {4}needs: \[([^\]]*)\]$/mu.exec(job)?.[1] ?? '';
+  const needs = list.split(',').map((s) => s.trim());
+  expect(jobs).toContain('publish');
+  expect(new Set(needs)).toEqual(new Set(jobs.filter((j) => j !== 'publish')));
+  expect(job).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  expect(existsSync(join(ROOT, '.github', 'workflows', 'publish.yml'))).toBe(false);
 });
