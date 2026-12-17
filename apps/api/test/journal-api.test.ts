@@ -778,7 +778,7 @@ describe('POST /api/journal: write safety (review round 1)', () => {
  * for text under a topic, the topic's name as its fallback.
  */
 describe('POST /api/journal: queued entries replayed (batch 11)', () => {
-  const ID = 'b11a0000-0000-4000-8000-000000000001';
+  const ID = 'queued-entry-0001';
 
   it('spec: Crash after push (the id is in the history: already applied, nothing appended again)', async () => {
     await start();

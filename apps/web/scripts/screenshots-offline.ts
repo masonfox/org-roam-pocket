@@ -98,7 +98,7 @@ const STATES: State[] = [
       'Offline, a link to a note added after the last sync: "This note is not available offline." and why',
     warm: () => '#/',
     run: async (page, ctx, h) => {
-      await offlineAt(page, ctx, h, '#/note/00000000-0000-4000-8000-0000000000ab');
+      await offlineAt(page, ctx, h, '#/note/note-added-after-sync');
       await page.getByText('This note is not available offline.').waitFor();
     },
   },

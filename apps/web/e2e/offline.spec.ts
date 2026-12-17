@@ -84,7 +84,7 @@ test('spec: Not yet cached: a note this device never had says it is not availabl
   const page = await open(context, '#/');
   await ready(page);
   await context.setOffline(true);
-  await page.goto(`${h.base}/#/note/00000000-0000-4000-8000-0000000000ab`);
+  await page.goto(`${h.base}/#/note/note-added-after-sync`);
   await expect(page.getByText('This note is not available offline.')).toBeVisible();
 });
 

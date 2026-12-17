@@ -119,7 +119,7 @@ describe('spec: Offline read cache', () => {
   it('spec: Not yet cached (a link to a note added after the last sync says it is not available offline)', async () => {
     await syncCopy();
     goOffline();
-    await mount('#/note/00000000-0000-4000-8000-000000000abc');
+    await mount('#/note/note-added-after-sync');
     expect(await screen.findByText(NOT_CACHED, {}, WAIT)).toBeTruthy();
     expect(screen.getByText(NOT_CACHED_DETAIL)).toBeTruthy();
   });
