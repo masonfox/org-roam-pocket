@@ -28,7 +28,7 @@ for the batch named, no code here. Open = waiting on Mason.
 | 73  | All or nothing                                  | Keep                                                                                                                 |
 | 74  | Remote unreachable: nothing created             | Keep                                                                                                                 |
 | 75  | Duplicate check ignores case                    | Keep                                                                                                                 |
-| 76  | Duplicate from the picker                       | **Later, batch 12**: the picker offers "Link to “X”", which inserts `[[id:<id>][X]]` for the existing note and stays in the editor (replaces "Open “X”") |
+| 76  | Duplicate from the picker                       | **Decided, built in batch 12** (merged as 13aea13): the link picker's sheet offers "Link to “X”", which inserts `[[id:<id>][X]]` for the existing note and stays in the editor (Find and the New tab still offer "Open “X”") |
 | 77  | Wording (create)                                | Keep                                                                                                                 |
 | 78  | Parent MOC on create waits for 12.3             | Keep                                                                                                                 |
 | 79  | Commit message for a missing-link create        | Keep (`UPDATE`, one commit)                                                                                          |

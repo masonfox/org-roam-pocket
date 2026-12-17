@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000013
+:END:
+#+title: Soup stock
+#+created: [2026-11-03 Tue 17:40]
+#+filetags: :cooking:
+#+parent: [[id:ffffffff-1200-4000-8000-000000000001][Sample Index]]
+
+Onion skins, carrot ends and a bay leaf.

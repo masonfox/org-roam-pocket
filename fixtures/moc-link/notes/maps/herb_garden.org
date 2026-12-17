@@ -1,0 +1,17 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000002
+:END:
+#+title: Herb Garden (MOC)
+#+created: [2026-10-03 Sat 09:30]
+#+filetags: :moc:
+
+Pots on the sunny step and the bed by the fence.
+
+* Notes
+- [[id:ffffffff-1200-4000-8000-000000000012][Mint runners]]
+- [[id:ffffffff-1200-4000-8000-000000000015][Thyme drying]]
+- [[id:ffffffff-1200-4000-8000-000000000011][Basil cuttings]]
+- [[id:ffffffff-1200-4000-8000-000000000016][Chive flowers]]
+
+** To sort
+- Ask about lemon balm.

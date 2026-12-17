@@ -164,6 +164,44 @@ describe('review mode', () => {
     );
   });
 
+  it('link to MOC and its Undo (batch 12) land in the temp remote as #pocket: commits', async () => {
+    const headBefore = await remoteHead();
+    const index = (await (await fetch(`${server.webUrl}/api/index`)).json()) as {
+      rev: string;
+      root: string | null;
+      nodes: { id: string; file: string; level: number }[];
+    };
+    const byFile = (f: string) => index.nodes.find((n) => n.level === 0 && n.file === f)!;
+    expect(index.root).toBe(byFile('maps/sample_root.org').id);
+    const post = (path: string, body: unknown) =>
+      fetch(`${server.webUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const res = await post('/api/link', {
+      noteId: byFile('permanent/basil_cuttings.org').id,
+      mocId: byFile('maps/herb_garden.org').id,
+      baseRev: index.rev,
+    });
+    expect(res.status).toBe(200);
+    const linked = (await res.json()) as { status: string; rev: string; paths: string[] };
+    expect(linked.status).toBe('linked');
+    expect(await git(server.paths.bare, ['rev-parse', 'main'])).toBe(linked.rev);
+    const files = await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main']);
+    expect(files.split('\n').sort()).toEqual([
+      'maps/herb_garden.org',
+      'permanent/basil_cuttings.org',
+    ]);
+    const undo = await post('/api/link/undo', { rev: linked.rev });
+    expect(undo.status).toBe(200);
+    const log = await git(server.paths.bare, ['log', '--format=%s', `${headBefore}..main`]);
+    const subjects = log.split('\n');
+    expect(subjects).toHaveLength(2);
+    for (const s of subjects) expect(s).toMatch(/^#pocket: /);
+    expect(await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main'])).toBe('');
+  });
+
   it('proxy rejects every other write', async () => {
     const id = encodeURIComponent(server.notes[0]!.id);
     const json = { 'content-type': 'application/json' };
@@ -208,6 +246,16 @@ describe('review mode', () => {
       '/api/journal%2F',
       '/api/journal/2026-12-03',
       '/api/journals',
+      '/api/link/',
+      '/api/link?x=1',
+      '/api//link',
+      '/api/link%2F',
+      '/api/link/undo/',
+      '/api/link/undo?x=1',
+      '/api/link/undo/x',
+      '/api/link%2Fundo',
+      '/api/link/../link',
+      '/api/links',
     ];
     const cases: { method: string; path: string; headers: Record<string, string> }[] = [];
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -221,6 +269,8 @@ describe('review mode', () => {
       cases.push({ method, path: `/api/notes/${id}/resolve`, headers: json });
       cases.push({ method, path: '/api/conflicts/abc/discard', headers: json });
       cases.push({ method, path: '/api/conflicts/abc/restore', headers: json });
+      cases.push({ method, path: '/api/link', headers: json });
+      cases.push({ method, path: '/api/link/undo', headers: json });
     }
     const save = `/api/notes/${id}/save`;
     cases.push(
@@ -256,6 +306,10 @@ describe('review mode', () => {
         path: '/api/conflicts/abc/restore',
         headers: { 'content-type': 'text/plain' },
       },
+      { method: 'POST', path: '/api/link', headers: { 'content-type': 'text/plain' } },
+      { method: 'POST', path: '/api/link', headers: {} },
+      { method: 'POST', path: '/api/link/undo', headers: { 'content-type': 'text/plain' } },
+      { method: 'POST', path: '/api/link/undo', headers: { ...json, 'x-method-override': 'PUT' } },
     );
     const head = await remoteHead();
     apiSeen.length = 0;
@@ -414,7 +468,7 @@ describe('review mode', () => {
     for (const denied of [
       ['package.json'],
       ['README.md'],
-      ['fixtures', 'read-view', ...server.notes[0]!.file.split('/')],
+      ['fixtures', 'read-view', 'permanent', 'compost_basics.org'],
       ['apps', 'api', 'package.json'],
     ]) {
       expect((await fetch(fsUrl(...denied))).status, denied.join('/')).toBe(403);

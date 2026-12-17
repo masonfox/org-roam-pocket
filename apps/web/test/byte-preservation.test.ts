@@ -26,6 +26,10 @@
  * path, as stored, CRLF and mixed: Keep mine commits mine byte for byte; Keep
  * other side commits nothing and its Undo returns the exact bytes of mine;
  * Merge by hand commits exactly the text left once the marker lines are gone.
+ * Batch 12: a link to a MOC changes
+ * only the note's parent and filetags lines and the MOC's entry (or appended
+ * heading), at bytes computed here, and every other blob stays the same; Undo
+ * restores the whole tree, for the fixture set as stored, CRLF and mixed.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -47,7 +51,14 @@ import { fileIdLockRanges, idLockRanges } from '../src/editor/id-lock';
 import { insertLink } from '../src/editor/link-insert';
 import { editorExtensions } from '../src/editor/setup';
 import { EditorState } from '@codemirror/state';
-import { EDGE_NOTES, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
+import {
+  EDGE_NOTES,
+  MOC_LINK,
+  MOC_LINK_ROOT,
+  READ_VIEW,
+  startFixtureApi,
+  type FixtureApi,
+} from './fixture-api';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import {
   deleteDraft,
@@ -1056,6 +1067,163 @@ describe('byte preservation through conflict resolution (batch 10)', () => {
       after = treeOf(fx.remote.bare);
       for (const [path, b] of before) if (path !== FILE) expect(after.get(path), path).toBe(b);
       expect(await fx.api.listConflicts!()).toEqual([]);
+    },
+  );
+});
+
+describe('byte preservation through link to MOC and Undo (batch 12)', () => {
+  const runs: { variant: string; fx: FixtureApi }[] = [];
+  const cleanups: (() => void)[] = [];
+  beforeAll(async () => {
+    for (const v of API_VARIANTS) {
+      const copy = variantCopy(MOC_LINK, v.make);
+      cleanups.push(copy.cleanup);
+      const fx = await startFixtureApi(copy.dir, { rootNotePath: MOC_LINK_ROOT });
+      runs.push({ variant: v.name, fx });
+    }
+  }, 120_000);
+  afterAll(async () => {
+    for (const r of runs) await r.fx.close();
+    for (const c of cleanups) c();
+  });
+
+  const ID = (n: string) => `ffffffff-1200-4000-8000-0000000000${n}`;
+  const F = {
+    root: 'maps/sample_root.org',
+    herb: 'maps/herb_garden.org',
+    kitchen: 'maps/kitchen_map.org',
+    seed: 'maps/seed_map.org',
+    spice: 'maps/spice_rack.org',
+    basil: 'permanent/basil_cuttings.org',
+    chive: 'permanent/chive_flowers.org',
+    mint: 'permanent/mint_runners.org',
+  };
+
+  it.for(API_VARIANTS.map((v) => ({ variant: v.name })))(
+    'moc-link ($variant): each link changes only its two files, at the computed bytes, and Undo restores every blob',
+    { timeout: 120_000 },
+    async (c) => {
+      const run = runs.find((r) => r.variant === c.variant);
+      expect(run).toBeDefined();
+      if (!run) return;
+      const { fx, variant } = run;
+      const blobOf = (path: string) =>
+        execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${path}`]).toString('utf8');
+      /** The file's first line break (new lines are written in it). */
+      const eolOf = (s: string) => /\r?\n/.exec(s)?.[0] ?? '\n';
+      /** `old` with `add` inserted after the full line (break included) that starts with `line`. */
+      const after = (old: string, line: string, add: string) => {
+        const at = old.indexOf(`${line}`);
+        expect(at, line).toBeGreaterThanOrEqual(0);
+        expect(old.indexOf(line, at + 1), line).toBe(-1);
+        const end = old.indexOf('\n', at) + 1;
+        return `${old.slice(0, end)}${add}${old.slice(end)}`;
+      };
+      /** `old` with its one line starting `line` replaced by `to` (its own break kept). */
+      const swap = (old: string, line: string, to: string) => {
+        const at = old.indexOf(line);
+        expect(at, line).toBeGreaterThanOrEqual(0);
+        const end = old.indexOf('\n', at);
+        const body = old.slice(at, end).replace(/\r$/, '');
+        return `${old.slice(0, at)}${to}${old.slice(at + body.length)}`;
+      };
+      /**
+       * Links `note` to `moc`, then checks the two files read `want` and every
+       * other blob is unchanged; Undo then restores the whole tree, and the
+       * link is made again (so later steps build on it). Returns nothing.
+       */
+      const link = async (
+        what: string,
+        noteFile: string,
+        mocFile: string,
+        want: (noteOld: string, mocOld: string) => [string, string],
+      ) => {
+        const at = `${variant} ${what}`;
+        const index = await fx.api.getIndex();
+        const node = (file: string) => index.nodes.find((n) => n.level === 0 && n.file === file)!;
+        const payload = { noteId: node(noteFile).id, mocId: node(mocFile).id, baseRev: index.rev };
+        const before = treeOf(fx.remote.bare);
+        const [noteWant, mocWant] = want(blobOf(noteFile), blobOf(mocFile));
+        const res = await fx.app.inject({ method: 'POST', url: '/api/link', payload });
+        expect(res.statusCode, `${at}: ${res.body}`).toBe(200);
+        expect(blobOf(noteFile), `${at} note`).toBe(noteWant);
+        expect(blobOf(mocFile), `${at} MOC`).toBe(mocWant);
+        const afterLink = treeOf(fx.remote.bare);
+        expect([...afterLink.keys()].sort(), at).toEqual([...before.keys()].sort());
+        for (const [path, blob] of before) {
+          if (path !== noteFile && path !== mocFile)
+            expect(afterLink.get(path), `${at} ${path}`).toBe(blob);
+        }
+        // Undo: a new commit whose tree is exactly the one before the link.
+        const undone = await fx.app.inject({
+          method: 'POST',
+          url: '/api/link/undo',
+          payload: { rev: res.json().rev },
+        });
+        expect(undone.statusCode, `${at} undo: ${undone.body}`).toBe(200);
+        expect(treeOf(fx.remote.bare), `${at} undo`).toEqual(before);
+        // Linked again, the bytes are the same as the first time.
+        const again = await fx.app.inject({
+          method: 'POST',
+          url: '/api/link',
+          payload: { ...payload, baseRev: (await fx.api.getIndex()).rev },
+        });
+        expect(again.statusCode, `${at} again: ${again.body}`).toBe(200);
+        expect(treeOf(fx.remote.bare), `${at} again`).toEqual(afterLink);
+      };
+
+      // No parent yet, the MOC has its Notes heading: one parent line after
+      // the header lines, one entry after the heading's last entry.
+      await link('basil to Herb Garden', F.basil, F.herb, (n, m) => [
+        after(
+          n,
+          '#+filetags: :herbs:',
+          `#+parent: [[id:${ID('02')}][Herb Garden (MOC)]]${eolOf(n)}`,
+        ),
+        after(
+          m,
+          `- [[id:${ID('15')}][Thyme drying]]`,
+          `- [[id:${ID('11')}][Basil cuttings]]${eolOf(m)}`,
+        ),
+      ]);
+      // A MOC with no Notes heading (CRLF as stored): the heading and entry
+      // appended after one blank line.
+      await link('chive to Kitchen Map', F.chive, F.kitchen, (n, m) => {
+        const eol = eolOf(m);
+        return [
+          after(
+            n,
+            '#+filetags: :herbs:',
+            `#+parent: [[id:${ID('03')}][Kitchen Map (MOC)]]${eolOf(n)}`,
+          ),
+          `${m}${eol}* Notes${eol}- [[id:${ID('16')}][Chive flowers]]${eol}`,
+        ];
+      });
+      // A new parent (the old MOC is not edited), into a MOC with no final newline.
+      const herb = blobOf(F.herb);
+      await link('mint to Seed Map', F.mint, F.seed, (n, m) => {
+        const eol = eolOf(m);
+        expect(m.endsWith('\n'), variant).toBe(false);
+        return [
+          swap(n, '#+parent: ', `#+parent: [[id:${ID('04')}][Seed Map (MOC)]]`),
+          `${m}${eol}- [[id:${ID('12')}][Mint runners]]${eol}`,
+        ];
+      });
+      expect(blobOf(F.herb), `${variant} previous MOC`).toBe(herb);
+      // A MOC under root: `top` added to its filetags, and it is listed under
+      // Maps of Content.
+      await link('Spice Rack under root', F.spice, F.root, (n, m) => [
+        after(
+          swap(n, '#+filetags: ', '#+filetags: :moc:kitchen:top:'),
+          '#+filetags: ',
+          `#+parent: [[id:${ID('01')}][Sample Index]]${eolOf(n)}`,
+        ),
+        after(
+          m,
+          `- [[id:${ID('05')}][Pantry Staples (MOC)]]`,
+          `- [[id:${ID('06')}][Spice Rack (MOC)]]${eolOf(m)}`,
+        ),
+      ]);
     },
   );
 });

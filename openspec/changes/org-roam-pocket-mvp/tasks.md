@@ -89,9 +89,10 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 12. Batch 12: link to MOC
 
-- [ ] 12.1 Pure functions for parent line placement, filetags top/nest rule, entry insertion and target heading choice. Verify: unit tests for every scenario in `moc-linking`, including root.
-- [ ] 12.2 Two-file atomic commit, self-link refusal, toast with Undo. Verify: API tests and an undo test.
-- [ ] 12.3 UI entry points: "Link to MOC" on notes, "Add a note to this map" on MOCs, optional parent when creating. Verify: component tests; Mason compares outputs with his Emacs command on a throwaway copy (human check).
+- [x] 12.1 Pure functions for parent line placement, filetags top/nest rule, entry insertion and target heading choice. Verify: unit tests for every scenario in `moc-linking`, including root.
+- [x] 12.2 Two-file atomic commit, self-link refusal, toast with Undo. Verify: API tests and an undo test.
+- [x] 12.3 UI entry points: "Link to MOC" on notes, "Add a note to this map" on MOCs, optional parent when creating. Verify: component tests; Mason compares outputs with his Emacs command on a throwaway copy (human check).
+  - [ ] 12.3 human check: Mason compares outputs with his Emacs command on a throwaway copy (still open; review doc 4g).
 
 ## 13. Batch 13: wide layouts and polish
 

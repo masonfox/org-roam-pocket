@@ -16,7 +16,8 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
 import { Sheet, type SheetAnchor } from '../components/Sheet';
 import { TypeLabel } from '../components/TypeLabel';
-import { useBarBottom } from './AccessoryBar';
+// keyboard.ts, not AccessoryBar: the MOC picker (batch 12) loads without CodeMirror.
+import { useBarBottom } from './keyboard';
 import {
   CREATE_FAILED,
   CREATE_NEEDS_CONNECTION,
@@ -65,6 +66,18 @@ export interface LinkPickerProps {
   createNote?: CreateNoteHandler;
   onPick: (target: LinkTarget) => void;
   onClose: () => void;
+  /**
+   * Batch 12, the MOC picker: the sheet's title (default "Insert link"), the
+   * notes offered (default all), the empty-query header in place of "Recent
+   * and related", no "Create note" row and no type chips, and the picked
+   * node itself instead of a link target.
+   */
+  title?: string;
+  only?: (node: IndexNode) => boolean;
+  relatedLabel?: string;
+  allowCreate?: boolean;
+  chips?: boolean;
+  onPickNode?: (node: IndexNode) => void;
 }
 
 /**
@@ -91,14 +104,21 @@ export function LinkPicker({
   createNote = createNoteStub,
   onPick,
   onClose,
+  title = 'Insert link',
+  only,
+  relatedLabel = RECENT_AND_RELATED,
+  allowCreate = true,
+  chips = true,
+  onPickNode,
 }: LinkPickerProps) {
+  const offered = useMemo(() => (nodes && only ? nodes.filter(only) : nodes), [nodes, only]);
   // On a phone the field's keyboard covers the page bottom: the sheet sits on it.
   const keyboard = useBarBottom();
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title="Insert link"
+      title={title}
       adaptive
       anchor={anchor}
       keyboardInset={keyboard}
@@ -108,7 +128,7 @@ export function LinkPicker({
       {open && (
         <PickerBody
           initialQuery={initialQuery}
-          nodes={nodes}
+          nodes={offered}
           indexError={indexError}
           {...(onRetryIndex ? { onRetryIndex } : {})}
           related={related}
@@ -116,6 +136,10 @@ export function LinkPicker({
           {...(now ? { now } : {})}
           createNote={createNote}
           onPick={onPick}
+          relatedLabel={relatedLabel}
+          allowCreate={allowCreate}
+          chips={chips}
+          {...(onPickNode ? { onPickNode } : {})}
         />
       )}
     </Sheet>
@@ -153,8 +177,20 @@ function PickerBody({
   now,
   createNote,
   onPick,
-}: Required<Pick<LinkPickerProps, 'initialQuery' | 'related' | 'createNote' | 'onPick'>> &
-  Pick<LinkPickerProps, 'nodes' | 'indexError' | 'onRetryIndex' | 'noteId' | 'now'>) {
+  relatedLabel,
+  allowCreate,
+  chips,
+  onPickNode,
+}: Required<
+  Pick<
+    LinkPickerProps,
+    'initialQuery' | 'related' | 'createNote' | 'onPick' | 'relatedLabel' | 'allowCreate' | 'chips'
+  >
+> &
+  Pick<
+    LinkPickerProps,
+    'nodes' | 'indexError' | 'onRetryIndex' | 'noteId' | 'now' | 'onPickNode'
+  >) {
   const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<SearchFilter>('All');
   const [active, setActive] = useState({ key: '', i: 0 });
@@ -210,10 +246,11 @@ function PickerBody({
   const activeIx = Math.min(active.i, Math.max(0, rows.length - 1));
   const noMatch = nodes !== null && q !== '' && rows.length === 0;
   // Also below the results, unless one of them already has this exact title.
-  const offerCreate = noMatch || (nodes !== null && q !== '' && !showRelated && !result.exactTitle);
+  const offerCreate =
+    allowCreate && (noMatch || (nodes !== null && q !== '' && !showRelated && !result.exactTitle));
 
   let label: string;
-  if (showRelated) label = RECENT_AND_RELATED;
+  if (showRelated) label = relatedLabel;
   else if (q === '' && type) label = `${counted(result.rows.length, NOUNS[type])} · A–Z`;
   else label = counted(result.rows.length, ['title', 'titles']);
 
@@ -221,10 +258,12 @@ function PickerBody({
   // link target"), also when the query matched an alias it has (batch 9).
   // A journal day is linked by its date, whatever its file's ID (Q108).
   const pick = (row: PickerRow) =>
-    onPick({
-      id: linkIdOf(row.node),
-      description: row.node.type === 'journal' ? row.node.title : (row.alias ?? row.node.title),
-    });
+    onPickNode
+      ? onPickNode(row.node)
+      : onPick({
+          id: linkIdOf(row.node),
+          description: row.node.type === 'journal' ? row.node.title : (row.alias ?? row.node.title),
+        });
 
   const canCreate = online && create.state !== 'pending';
   const startCreate = () => {
@@ -297,7 +336,7 @@ function PickerBody({
       : showRelated
         ? rows.length === 0
           ? NO_RELATED
-          : `${RECENT_AND_RELATED}, ${counted(rows.length, ['note', 'notes'])}`
+          : `${relatedLabel}, ${counted(rows.length, ['note', 'notes'])}`
         : label;
 
   return (
@@ -349,6 +388,7 @@ function PickerBody({
         role="group"
         aria-label="Note type"
         className="-mx-1 flex shrink-0 gap-0.5 overflow-x-auto"
+        hidden={!chips}
       >
         {SEARCH_FILTERS.map((f) => (
           <Chip
@@ -452,6 +492,11 @@ function PickerBody({
             )}
             {!showRelated && q === '' && rows.length === 0 && type && (
               <p className="type-ui m-0 py-2 text-muted">No {NOUNS[type][1]} yet.</p>
+            )}
+            {noMatch && !allowCreate && (
+              <p data-no-match className="type-ui m-0 text-muted">
+                No titles or aliases match “{q}”
+              </p>
             )}
             {offerCreate && (
               <div className="flex flex-col gap-1 pt-1">

@@ -1,0 +1,4 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000014
+:END:
+A note with no keywords at all: only its drawer and this line.

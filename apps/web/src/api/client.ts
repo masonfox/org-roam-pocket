@@ -25,6 +25,8 @@ export interface IndexSnapshot {
   builtAt: string;
   nodes: IndexNode[];
   links: { source: string; dest: string; type: string }[];
+  /** The root note (ROOT_NOTE_PATH), a parent besides the MOCs (batch 12); absent or null when unset. */
+  root?: string | null;
 }
 
 export interface BacklinkRowData {
@@ -134,6 +136,8 @@ export interface CreateRequest {
   device?: string;
   /** Rewrite this `roam:` link of the source note in the same commit (task 8.4). */
   roam?: { sourceId: string; baseRev: string; ordinal: number; raw: string };
+  /** Create the note already linked to this parent MOC (batch 12, task 12.3). */
+  parent?: { mocId: string };
 }
 
 /** The note that already has the file name (`existing` is null when it has no ID). */
@@ -314,6 +318,36 @@ export type ResolveResult =
   | { kind: 'uncertain'; message: string }
   | { kind: 'offline' };
 
+/** The body of `POST /api/link` (batch 12): link the note to its parent MOC. */
+export interface LinkRequest {
+  noteId: string;
+  mocId: string;
+  /** The commit the note was read at. */
+  baseRev: string;
+  device?: string;
+}
+
+/** The link may or may not have been written (a 504, or an unreadable answer). */
+export const LINK_UNCERTAIN =
+  'Could not confirm whether the link was written. If it was, it appears after the next sync.';
+export const UNDO_UNCERTAIN =
+  'Could not confirm whether the link was undone. If it was, it shows after the next sync.';
+export const RESTARTING_LINK =
+  'The server is restarting. Nothing was linked. Try again in a moment.';
+
+/**
+ * What a link or its undo came back with: 200 `done` (written and pushed);
+ * every 4xx and the no-write envelopes (502 unreachable, 503 busy, blocked or
+ * restarting, 500 not-created) `refused` with the server's sentence and code;
+ * anything else `uncertain`; no answer `offline`.
+ */
+export type LinkResult = (
+  | { kind: 'done'; rev: string; paths: string[] }
+  | { kind: 'refused'; status: number; code: string | null; message: string }
+  | { kind: 'uncertain'; message: string }
+  | { kind: 'offline' }
+) & { otherConflictIds?: string[] };
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
@@ -353,6 +387,10 @@ export interface NotesApi {
     id: string,
     signal?: AbortSignal,
   ): Promise<{ rev: string; subject: string; time: string }>;
+  /** Links a note to its parent MOC (batch 12). Never throws for an HTTP or network failure. */
+  linkToMoc?(body: LinkRequest): Promise<LinkResult>;
+  /** Undoes the link commit `rev` (batch 12), as a new commit. */
+  undoLink?(rev: string): Promise<LinkResult>;
 }
 
 /** Reads a JSON object body, or null when there is none. */
@@ -528,6 +566,31 @@ function journalResultOf(res: Response, body: Record<string, unknown> | null): J
   };
 }
 
+/** Maps a link or undo response to a `LinkResult`. */
+export async function readLinkResponse(res: Response, undo = false): Promise<LinkResult> {
+  const body = await jsonOrNull(res);
+  const others = strings(body?.otherConflictIds);
+  const withOthers = others ? { otherConflictIds: others } : {};
+  const rev = str(body?.rev);
+  const paths = strings(body?.paths);
+  if (res.status === 200 && rev && paths) return { kind: 'done', rev, paths, ...withOthers };
+  const code = str(body?.error) ?? null;
+  const noWrite =
+    (res.status >= 400 && res.status < 500) ||
+    (res.status === 502 && code === 'unreachable') ||
+    (res.status === 503 && (code === 'busy' || code === 'blocked' || code === 'restarting')) ||
+    (res.status === 500 && code === 'not-created');
+  if (!noWrite) {
+    return { kind: 'uncertain', message: undo ? UNDO_UNCERTAIN : LINK_UNCERTAIN, ...withOthers };
+  }
+  const nothing = undo ? 'Nothing was undone.' : 'Nothing was linked.';
+  const message =
+    code === 'restarting' && !undo
+      ? RESTARTING_LINK
+      : (str(body?.message) ?? (code ? `${code}. ${nothing}` : nothing));
+  return { kind: 'refused', status: res.status, code, message, ...withOthers };
+}
+
 /**
  * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` and
  * `createNote` are the POSTs. `fetchImpl` is injectable for tests.
@@ -632,6 +695,32 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         return { kind: 'offline' };
       }
       return readJournalResponse(res);
+    },
+    async linkToMoc(body) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/link`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      return readLinkResponse(res);
+    },
+    async undoLink(rev) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/link/undo`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify({ rev }),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      return readLinkResponse(res, true);
     },
     async createNote(body) {
       let res: Response;

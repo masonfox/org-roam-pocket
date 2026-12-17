@@ -251,7 +251,7 @@ export function appendTopic(text: string, entry: TopicEntry): string {
 }
 
 /** A line of the file with its byte range (the line break excluded from `text`). */
-interface SourceLine {
+export interface SourceLine {
   text: string;
   /** Offset of the first character. */
   start: number;
@@ -260,7 +260,7 @@ interface SourceLine {
 }
 
 /** The file's lines, split as the parser splits them (CRLF, CR or LF). */
-function sourceLines(text: string): SourceLine[] {
+export function sourceLines(text: string): SourceLine[] {
   const out: SourceLine[] = [];
   const re = /\r\n|\r|\n/gu;
   let start = 0;

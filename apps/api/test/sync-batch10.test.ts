@@ -524,7 +524,7 @@ describe('a failing local bare remote (task 10.3)', () => {
 });
 
 describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
-  it('index, note reads and search work; saves, creates, journal writes, resolutions and discards refuse; /healthz 503', async () => {
+  it('index, note reads and search work; saves, creates, journal writes, resolutions, discards, restores and link writes refuse; /healthz 503', async () => {
     const repo = newRepo();
     // With full-text search, as the server runs (round 1, JJ).
     const { app } = await serve(
@@ -572,6 +572,13 @@ describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
         url: '/api/conflicts/20261216T090000Z-0123abcd/discard',
         payload: { path: IDEA, theirsRev: rev },
       },
+      {
+        url: '/api/conflicts/20261216T090000Z-0123abcd/restore',
+        payload: { text: 'x\n', theirsRev: rev },
+      },
+      // Batch 12's link writes refuse like every other write (merge of 13aea13).
+      { url: '/api/link', payload: { noteId: node.id, mocId: node.id, baseRev: rev } },
+      { url: '/api/link/undo', payload: { rev } },
     ];
     for (const w of writes) {
       const res = await app.inject({ method: 'POST', ...w });

@@ -1,4 +1,5 @@
 import {
+  MOC_TAG,
   mocEntries,
   outlineOf,
   parseOrgDocument,
@@ -39,7 +40,8 @@ import type { Viewed } from './recent';
 import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
-import { Backlinks, MocEntries, Outline } from './Sections';
+import { AddToMapAction, Backlinks, MocEntries, Outline } from './Sections';
+import { useMocLinking } from '../moc/useMocLinking';
 
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
 const EditorScreen = lazy(() => import('../editor/EditorScreen'));
@@ -105,6 +107,7 @@ interface NoteScreenProps {
 }
 
 const NO_TAGS: readonly string[] = [];
+const NO_VIEWED: readonly Viewed[] = [];
 
 /**
  * The read view (tasks 4.1 to 4.4): header, rendered body, MOC entries,
@@ -251,30 +254,23 @@ export function NoteScreen({
     void refetch();
   }, [mode, pullHead, note, refetch]);
 
-  // Back to Read with the editor's text; once the save on the way out settles,
-  // reload the note quietly so Read and a later Edit start from the server's rev.
-  // Counts exits from the editor; a reload applies only for the latest one.
-  const exits = useRef(0);
-  const exitEditor = useCallback(
-    (text: string, saved: Promise<void>) => {
-      // The editor's save can settle after this screen closed (and the note
-      // was opened again): nothing of this screen may reach that one.
-      if (!alive.current) return;
-      const exit = ++exits.current;
-      focusToggle.current = true;
-      setRestored(null);
-      setMode('read');
-      setServerNote(null);
-      queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
-      // Once the save settles, a GET of its own (never joined with an earlier
-      // request, which could predate the save) replaces the cached note and the
-      // verified one together, while this screen is open and no later exit
-      // has started its own reload.
-      void saved
+  /**
+   * One generation for every quiet reload of this note (an editor exit, a
+   * link, an Undo): a reload applies only if it is the latest one started,
+   * so an older answer arriving last never replaces a newer one (round 1, KF).
+   * Each is a GET of its own, sent once `after` settles (never joined with an
+   * earlier request, which could predate the write), and replaces the cached
+   * note and the verified one together while this screen is open.
+   */
+  const reloads = useRef(0);
+  const reload = useCallback(
+    (after: Promise<unknown> = Promise.resolve()) => {
+      const gen = ++reloads.current;
+      void after
         .then(() => api.getNote(id))
         .then(
           (fresh) => {
-            if (!alive.current || exit !== exits.current) return;
+            if (!alive.current || gen !== reloads.current) return;
             setServerNote(fresh);
             queryClient.setQueryData(queryKeys.note(id), fresh);
           },
@@ -283,7 +279,49 @@ export function NoteScreen({
     },
     [api, id, queryClient],
   );
+
+  // Back to Read with the editor's text; once the save on the way out settles,
+  // reload the note quietly so Read and a later Edit start from the server's rev.
+  const exitEditor = useCallback(
+    (text: string, saved: Promise<void>) => {
+      // The editor's save can settle after this screen closed (and the note
+      // was opened again): nothing of this screen may reach that one.
+      if (!alive.current) return;
+      focusToggle.current = true;
+      setRestored(null);
+      setMode('read');
+      setServerNote(null);
+      queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
+      reload(saved);
+    },
+    [id, queryClient, reload],
+  );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
+
+  // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
+  // the file (a heading node's file); only from the server's copy (draft guard).
+  const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
+  const mocLinking = useMocLinking({
+    api,
+    note: linkFile
+      ? {
+          id: linkFile.id,
+          title: linkFile.title,
+          isMap: linkFile.tags.includes(MOC_TAG) || linkFile.id === index?.root,
+        }
+      : null,
+    screenId: id,
+    parentId: doc ? (parentOf(doc.parent, lookup)?.id ?? null) : null,
+    serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
+    index,
+    indexError,
+    ...(onRetryIndex ? { onRetryIndex } : {}),
+    viewed: viewed ?? NO_VIEWED,
+    online,
+    claimStatus,
+    onOpen,
+    reload,
+  });
 
   // Every entry into Edit (not only the first load) offers the stored draft:
   // classified against the server's text, or, while that is unknown, restored
@@ -390,6 +428,8 @@ export function NoteScreen({
           lookup={lookup}
           anchor={moc.heading.anchor}
           onOpen={onOpen}
+          onAdd={mocLinking.addToMap}
+          addWhy={mocLinking.addWhy}
         />,
       );
       // Entry items move into the rows above. A list made only of entries is
@@ -428,8 +468,21 @@ export function NoteScreen({
         replace.set(list, parts.length > 0 ? <>{parts}</> : null);
       }
     } else {
-      mocEmpty = <MocEntries entries={[]} lookup={lookup} anchor={null} onOpen={onOpen} />;
+      mocEmpty = (
+        <MocEntries
+          entries={[]}
+          lookup={lookup}
+          anchor={null}
+          onOpen={onOpen}
+          onAdd={mocLinking.addToMap}
+          addWhy={mocLinking.addWhy}
+        />
+      );
     }
+  } else if (mocLinking.addToMap) {
+    // A parent that is no map by type (the root note outside maps/, untagged)
+    // still takes entries: the action alone, after the body (round 1, KG).
+    mocEmpty = <AddToMapAction onAdd={mocLinking.addToMap} why={mocLinking.addWhy} />;
   }
   const jump = (anchor: string) => document.getElementById(anchor)?.scrollIntoView();
   // The tapped missing roam link, by its place among the links the body renders.
@@ -508,6 +561,7 @@ export function NoteScreen({
                 <ReadEditToggle mode={mode} onChange={changeMode} />
               </div>,
             )}
+            {mode === 'read' && mocLinking.noteActions}
             {mode === 'read' ? (
               <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                 <OrgBlocks blocks={doc.blocks} replace={replace} />
@@ -563,17 +617,19 @@ export function NoteScreen({
           pickerCreate?.settle({ kind: 'created', id: created.id, title: created.title });
           setPickerCreate(null);
         }}
-        onOpenExisting={(target) => {
-          // As everywhere: open the existing note (the editor saves on leaving).
-          pickerCreate?.settle({ kind: 'cancelled' });
+        // Mason's decision Q76 (batch 12): a duplicate title links the existing
+        // note, `[[id:<id>][X]]`, and stays in the editor.
+        existingVerb="Link to"
+        onOpenExisting={(target, title) => {
+          pickerCreate?.settle({ kind: 'created', id: target, title });
           setPickerCreate(null);
-          onOpen(target);
         }}
         onClose={() => {
           pickerCreate?.settle({ kind: 'cancelled' });
           setPickerCreate(null);
         }}
       />
+      {mocLinking.overlay}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </OrgProvider>
   );

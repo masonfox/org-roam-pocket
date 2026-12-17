@@ -2,7 +2,8 @@
  * Start-up for `npm run dev` (and its alias `npm run review`; batch 6
  * decision R1 and R2, saving enabled): the REAL API (buildApp,
  * NotesRepo, ServedIndex, in-memory full-text search) over a temporary local
- * bare remote seeded from fixtures/read-view, then the Vite dev server with
+ * bare remote seeded from fixtures/read-view (with fixtures/journal-days and
+ * fixtures/moc-link/before layered on top; ROOT_NOTE_PATH is MOC_LINK_ROOT), then the Vite dev server with
  * /api proxied to it.
  *
  * Everything written lives in one `mkdtemp` root under the OS temp directory
@@ -77,6 +78,13 @@ import { API_RELOADED_EVENT } from '../src/api/dev-reload.ts';
 export const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures', 'read-view');
 /** Invented journal days the review kit adds on top (batch 9: Today, stepping, a UUID-ID day). */
 export const JOURNAL_DAYS = join(WEB_ROOT, '..', '..', 'fixtures', 'journal-days');
+/**
+ * Invented maps the review kit adds on top (batch 12: link to MOC, Add a note
+ * to this map, a root note and MOCs with CRLF or no final newline).
+ */
+export const MOC_LINK = join(WEB_ROOT, '..', '..', 'fixtures', 'moc-link', 'before');
+/** The root note of MOC_LINK, as ROOT_NOTE_PATH (a constant: never from the environment). */
+export const MOC_LINK_ROOT = 'maps/sample_root.org';
 /** The server code whose changes restart the review kit's API (batch 9 round 1). */
 export const SERVER_CODE = [
   join(WEB_ROOT, '..', 'api', 'src'),
@@ -387,7 +395,7 @@ export function liveRootsSnapshot(): string[] {
  * construction failure deletes it and takes it off the list.
  */
 export async function makeRegisteredRemote(
-  fixtures: string | readonly string[] = [FIXTURES, JOURNAL_DAYS],
+  fixtures: string | readonly string[] = [FIXTURES, JOURNAL_DAYS, MOC_LINK],
 ): Promise<Remote> {
   const created: string[] = [];
   try {
@@ -593,7 +601,7 @@ async function installEmacsAlias(remote: Remote): Promise<void> {
 
 export async function startFixtureServer(options: FixtureServerOptions): Promise<FixtureServer> {
   const { lan } = options;
-  const remote = await makeRegisteredRemote([FIXTURES, JOURNAL_DAYS]);
+  const remote = await makeRegisteredRemote([FIXTURES, JOURNAL_DAYS, MOC_LINK]);
   let api: FastifyInstance | null = null;
   let web: ViteDevServer | null = null;
   let fts: storeModule.FtsStore | null = null;
@@ -641,6 +649,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       index,
       // The remote is a local path: no deploy key is read and no SSH is involved.
       writes: { enabled: true, keyFile: '(none: local temporary remote)' },
+      rootNotePath: MOC_LINK_ROOT,
       onFatal: () => {
         restarting = restartApi().catch((err: unknown) => {
           // Never an unhandled rejection: the dev server stays up, the API does not.

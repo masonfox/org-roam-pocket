@@ -1,0 +1,11 @@
+:PROPERTIES:
+:ID:       ffffffff-1200-4000-8000-000000000004
+:END:
+#+title: Seed Map (MOC)
+#+created: [2026-10-05 Mon 07:45]
+#+filetags: :moc:
+
+* Notes
+- [[id:ffffffff-1200-4000-8000-000000000018][Sample seed tin]]
+- [[id:ffffffff-1200-4000-8000-000000000017][Seed saving]]
+- [[id:ffffffff-1200-4000-8000-000000000014]]

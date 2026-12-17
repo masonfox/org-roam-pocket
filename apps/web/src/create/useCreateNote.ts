@@ -39,6 +39,7 @@ export interface CreateInput {
   title: string;
   now: WallClock;
   roam?: CreateRequest['roam'];
+  parent?: CreateRequest['parent'];
 }
 
 /**
@@ -91,6 +92,7 @@ export function useCreateNote(
           now: formatWallClock(input.now),
           device: currentDevice(),
           ...(input.roam ? { roam: input.roam } : {}),
+          ...(input.parent ? { parent: input.parent } : {}),
         });
       } catch (err) {
         // Never leave the claim open (it would refuse every later create).

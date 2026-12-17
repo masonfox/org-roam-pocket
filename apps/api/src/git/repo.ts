@@ -43,7 +43,7 @@ import {
   type TopicTarget,
 } from '@org-roam-pocket/org';
 import { runGit, type GitResult } from './exec';
-import { commitMessage, type CommitTrailers } from './message';
+import { commitMessage, finalTrailers, type CommitTrailers } from './message';
 import { SerialQueue } from './queue';
 
 /** Lossy decoding, as the indexer reads committed files (readNotesAt). */
@@ -333,6 +333,11 @@ export type CreateResult =
     /** The second file's edit cannot be applied to its latest text (task 8.4). */
     | { status: 'source-changed' }
     /**
+     * The second file is not UTF-8 text at the read or the latest commit (its
+     * bytes do not survive decoding): never rewritten, nothing written.
+     */
+    | { status: 'not-utf8'; path: string }
+    /**
      * Nothing written: the first fetch failed (the duplicate check cannot see
      * the latest remote), or git reported the branch refused (`!`, not a
      * non-fast-forward) for the push.
@@ -358,6 +363,11 @@ export interface CreateAlso {
   path: string;
   baseRev: string;
   edit: (base: string) => string | null;
+  /**
+   * Checked on every attempt against the latest text and the merged result
+   * that would be committed: false refuses the creation (`source-changed`).
+   */
+  check?: (current: string, merged: string) => boolean;
 }
 
 /**
@@ -424,6 +434,42 @@ export type ResolveResult =
       | { status: 'ignored' }
     >;
 
+/**
+ * Both sides of a link to a MOC (task 12.2): the files (the note, then the
+ * MOC) and `plan`, which turns their texts into the wanted texts, or
+ * refuses with a reason (the note already has this parent, or a file is no
+ * longer the note the client chose: `changed`). It runs on the latest texts
+ * on every attempt.
+ */
+export interface LinkWrite {
+  paths: readonly [string, string];
+  /** The commit the client read the note at: its edit is merged from there. */
+  baseRev: string;
+  plan: (
+    texts: readonly [string, string],
+  ) => readonly [string, string] | { refuse: 'already-linked' | 'changed' };
+}
+
+/**
+ * What a link (or its undo) came to. `linked` and `undone` are pushed, like
+ * `created`; every other answer wrote nothing, except `uncertain`.
+ */
+export type LinkResult =
+  | ({ status: 'linked'; rev: string; paths: string[] } & OtherConflicts)
+  | ({ status: 'undone'; rev: string; paths: string[] } & OtherConflicts)
+  /** The note already has this parent: nothing written. */
+  | ({ status: 'already-linked' } & OtherConflicts)
+  /**
+   * A file is gone, or changed elsewhere where the link writes (an
+   * overlapping edit is never joined), or, for an undo, changed at all since
+   * the link: nothing written.
+   */
+  | ({ status: 'changed' } & OtherConflicts)
+  /** The commit to undo is not a link Pocket wrote, or not on the branch. */
+  | ({ status: 'not-a-link' } & OtherConflicts)
+  | ({ status: 'not-utf8'; path: string } & OtherConflicts)
+  | Exclude<CreateResult, { status: 'created' | 'source-changed' | 'exists' | 'ignored' }>;
+
 export interface SaveOptions extends CommitTrailers {
   /** Commit the client edited from; a newer remote text is merged three-way (task 2.4). */
   baseRev?: string | undefined;
@@ -458,6 +504,11 @@ export interface NotesRepoOptions {
      */
     syncStep?: (step: 'rebuilt' | 'worktree' | 'moved') => Promise<void>;
   };
+}
+
+/** The conflicts a result carries, as a spreadable object. */
+function othersOf(r: OtherConflicts): OtherConflicts {
+  return r.otherConflictIds ? { otherConflictIds: r.otherConflictIds } : {};
 }
 
 export class GitError extends Error {
@@ -565,6 +616,16 @@ export class PathError extends Error {
 }
 
 /** Accepts only a plain relative `.org` path inside the clone (no `..`, no `.git`). */
+/** True when `path` passes assertNotePath. */
+function isNotePath(path: string): boolean {
+  try {
+    assertNotePath(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function assertNotePath(path: string): void {
   const parts = path.split('/');
   if (
@@ -1177,6 +1238,161 @@ export class NotesRepo {
     });
   }
 
+  /**
+   * Links a note to a MOC (task 12.2): both files in one commit, through the
+   * create path's machinery (commitBeside: pull first, built beside the
+   * branch, moved forward only on a confirmed push, the same queue, retries,
+   * refusals and stop). Either both files change or neither does.
+   *
+   * Each file's wanted text is planned on its latest text. Where the latest
+   * text differs from the one the client read (`baseRev`), the plan made on
+   * the read text is merged three-way into the latest one, and the two must
+   * agree: anything else (an overlapping edit) is `changed`, nothing
+   * written. A file the plan leaves as it is stays out of the commit.
+   */
+  link(write: LinkWrite, opts: CommitTrailers = {}): Promise<LinkResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    for (const p of write.paths) assertNotePath(p);
+    if (write.paths[0] === write.paths[1]) throw new PathError('a note cannot be its own MOC');
+    return this.run(() =>
+      this.linkLocked(write, { ...opts, action: 'link', linkPaths: write.paths }),
+    );
+  }
+
+  /**
+   * Undoes the link commit `rev` (task 12.2): a new commit that puts back
+   * both files' exact bytes from before it. Refused (`changed`) when either
+   * file is not byte for byte what the link wrote (an edit since is never
+   * merged with the undo), and (`not-a-link`) unless `rev` is a link
+   * commit Pocket made that the branch contains.
+   */
+  undoLink(rev: string, opts: CommitTrailers = {}): Promise<LinkResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    return this.run(() => this.undoLinkLocked(rev, { ...opts, action: 'undo-link' }));
+  }
+
+  private async linkLocked(write: LinkWrite, opts: CommitTrailers): Promise<LinkResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+    await notSent(() => this.assertKnownCommit(write.baseRev));
+    let written: string[] = [];
+    const res = await this.commitBeside<LinkResult>(async (pulled, others) => {
+      written = [];
+      const fail = (r: LinkResult) => ({ result: r });
+      const current: string[] = [];
+      const base: string[] = [];
+      for (const path of write.paths) {
+        // An unpushed save of either file that conflicted upstream: never written over.
+        if (pulled.some((c) => c.path === path)) return fail({ status: 'changed', ...others() });
+        const now = await this.readUtf8At('HEAD', path);
+        if (now === null) return fail({ status: 'changed', ...others() });
+        if (now === 'not-utf8') return fail({ status: 'not-utf8', path, ...others() });
+        const then = await this.readUtf8At(write.baseRev, path);
+        if (then === 'not-utf8') return fail({ status: 'not-utf8', path, ...others() });
+        current.push(now);
+        base.push(then ?? now);
+      }
+      const direct = write.plan([current[0], current[1]] as [string, string]);
+      if ('refuse' in direct) return fail({ status: direct.refuse, ...others() });
+      const mine = write.plan([base[0], base[1]] as [string, string]);
+      const writes = direct.some((want, i) => want !== current[i]);
+      // Refused on the text the client read (it already had this parent) but
+      // a write now: the file changed elsewhere since (round 1, KB).
+      if ('refuse' in mine) {
+        return fail({ status: writes ? 'changed' : mine.refuse, ...others() });
+      }
+      const files: { path: string; text: string }[] = [];
+      for (let i = 0; i < 2; i++) {
+        const now = current[i] as string;
+        const then = base[i] as string;
+        const want = direct[i] as string;
+        const planned = mine[i] as string;
+        // A file changed since the read that this write changes: the plan on
+        // the read text, merged into the latest, must come to the same text,
+        // also when that plan left the file alone (an entry removed in Emacs
+        // is never put back silently).
+        if (then !== now && want !== now) {
+          const merged = planned === then ? now : await this.mergeText(then, planned, now);
+          if (merged !== want) return fail({ status: 'changed', ...others() });
+        }
+        if (want !== now) files.push({ path: write.paths[i] as string, text: want });
+      }
+      if (files.length === 0) return fail({ status: 'already-linked', ...others() });
+      written = files.map((f) => f.path);
+      return { files };
+    }, opts);
+    if (res.status === 'created') {
+      return { status: 'linked', rev: res.rev, paths: written, ...othersOf(res) };
+    }
+    return res as LinkResult;
+  }
+
+  private async undoLinkLocked(rev: string, opts: CommitTrailers): Promise<LinkResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+    const sides = await notSent(async () => {
+      await this.assertKnownCommit(rev);
+      const message = await this.gitOk(['log', '-1', '--format=%B', rev]);
+      // Strictly the commit's final trailer block: one `Pocket-Action: link`
+      // and both participants, each once (round 1, KD and security-4).
+      const trailers = finalTrailers(message);
+      const one = (key: string) => {
+        const v = trailers?.get(key);
+        return v?.length === 1 ? (v[0] as string) : null;
+      };
+      if (one('Pocket-Action') !== 'link') return null;
+      const both = [one('Pocket-Link-Note'), one('Pocket-Link-Moc')];
+      if (both.some((p) => p === null || !isNotePath(p)) || both[0] === both[1]) return null;
+      const out = await this.gitOk(['diff-tree', '--no-commit-id', '-r', '--name-only', '-z', rev]);
+      const changed = out.split('\0').filter(Boolean);
+      if (changed.length < 1 || changed.some((p) => !both.includes(p))) return null;
+      const files: { path: string; before: string | null; after: string }[] = [];
+      for (const path of both as string[]) {
+        const after = await this.readUtf8At(rev, path);
+        if (typeof after !== 'string' || after === 'not-utf8') return null;
+        // Only a file the link changed is restored; the other is only checked.
+        let before: string | null = null;
+        if (changed.includes(path)) {
+          const b = await this.readUtf8At(`${rev}^`, path);
+          if (typeof b !== 'string' || b === 'not-utf8') return null;
+          before = b;
+        }
+        files.push({ path, before, after });
+      }
+      return files;
+    });
+    if (sides === null) return { status: 'not-a-link' };
+    const restored = sides
+      .filter((f): f is { path: string; before: string; after: string } => f.before !== null)
+      // In git's order, as the commit names them.
+      .sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
+    const res = await this.commitBeside<LinkResult>(async (pulled, others) => {
+      if ((await this.ancestry(rev, 'HEAD')) !== 'present') {
+        return { result: { status: 'not-a-link', ...others() } };
+      }
+      // Both participants, also one the link left alone: either changed since
+      // the link refuses the undo (never merged).
+      for (const f of sides) {
+        if (pulled.some((c) => c.path === f.path)) {
+          return { result: { status: 'changed', ...others() } };
+        }
+        if ((await this.readUtf8At('HEAD', f.path)) !== f.after) {
+          return { result: { status: 'changed', ...others() } };
+        }
+      }
+      return { files: restored.map((f) => ({ path: f.path, text: f.before })) };
+    }, opts);
+    if (res.status === 'created') {
+      return {
+        status: 'undone',
+        rev: res.rev,
+        paths: restored.map((f) => f.path),
+        ...othersOf(res),
+      };
+    }
+    return res as LinkResult;
+  }
+
   /** The path at HEAD that equals `path` ignoring case, or null. */
   private async existingAtHead(path: string): Promise<string | null> {
     const slash = path.lastIndexOf('/');
@@ -1203,25 +1419,33 @@ export class NotesRepo {
     const alsoBase = await notSent(async () => {
       if (!also) return null;
       await this.assertKnownCommit(also.baseRev);
-      return await this.readAt(also.baseRev, also.path);
+      // Both versions are read losslessly, as a save reads them: a decoded
+      // text written back would change bytes nobody asked to change.
+      return await this.readUtf8At(also.baseRev, also.path);
     });
     if (also && alsoBase === null) return { status: 'source-changed' };
+    if (also && alsoBase === 'not-utf8') return { status: 'not-utf8', path: also.path };
     return this.commitBeside<CreateResult>(async (pulled, others) => {
       const existing = await this.existingAtHead(path);
       if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
 
       const files: { path: string; text: string }[] = [{ path, text }];
-      if (also && alsoBase !== null) {
+      if (also && alsoBase !== null && alsoBase !== 'not-utf8') {
         // An unpushed edit to the source that conflicted upstream: refuse.
         if (pulled.some((c) => c.path === also.path)) {
           return { result: { status: 'source-changed', ...others() } };
         }
+        const current = await this.readUtf8At('HEAD', also.path);
+        if (current === 'not-utf8') {
+          return { result: { status: 'not-utf8', path: also.path, ...others() } };
+        }
         const mine = also.edit(alsoBase);
-        const current = await this.readAt('HEAD', also.path);
         if (mine === null || current === null)
           return { result: { status: 'source-changed', ...others() } };
         const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
-        if (merged === null) return { result: { status: 'source-changed', ...others() } };
+        if (merged === null || (also.check && !also.check(current, merged))) {
+          return { result: { status: 'source-changed', ...others() } };
+        }
         if (merged !== current) files.push({ path: also.path, text: merged });
       }
       // A path the clone's ignore rules exclude is never written: `git add`
