@@ -35,6 +35,17 @@ export interface Draft {
    * base. Kept on opening like `notSynced`.
    */
   unverified?: { rev: string; sent: string };
+  /**
+   * The session (save flow) that wrote it: a later session's is higher. A
+   * save's late outcome never overwrites a draft of a newer session (round 2,
+   * GC). Absent in drafts written before.
+   */
+  gen?: number;
+  /**
+   * The controller that wrote it, unique per controller across tabs (round 3,
+   * HB): a write never replaces another writer's draft it has not observed.
+   */
+  writer?: string;
 }
 
 /** The part of `Storage` drafts need (injectable for tests). */
@@ -72,7 +83,9 @@ function isDraft(v: unknown, noteId: string): v is Draft {
     typeof d.updatedAt === 'number' &&
     (d.conflictId === undefined || typeof d.conflictId === 'string') &&
     (d.notSynced === undefined || d.notSynced === true) &&
-    (d.unverified === undefined || isUnverified(d.unverified))
+    (d.unverified === undefined || isUnverified(d.unverified)) &&
+    (d.gen === undefined || typeof d.gen === 'number') &&
+    (d.writer === undefined || typeof d.writer === 'string')
   );
 }
 
@@ -87,6 +100,33 @@ export function readDraft(storage: DraftStorage | null, noteId: string): Draft |
   } catch {
     return null;
   }
+}
+
+/** The highest session number handed out in this page. */
+let lastGen = 0;
+
+/**
+ * A number for a new session of `noteId`'s drafts: above every one handed out
+ * in this page and above the stored draft's (from an earlier page).
+ */
+export function newDraftGeneration(storage: DraftStorage | null, noteId: string): number {
+  lastGen = Math.max(lastGen, readDraft(storage, noteId)?.gen ?? 0) + 1;
+  return lastGen;
+}
+
+/** A writer id unique across tabs (round 3, HB). */
+export function newWriterId(): string {
+  const c = globalThis.crypto;
+  // randomUUID needs a secure context; getRandomValues does not.
+  if (typeof c.randomUUID === 'function') return c.randomUUID();
+  return Array.from(c.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+/** One stored draft exactly: its writer, its generation and its last change. */
+export function draftIdentity(d: Draft): string {
+  return JSON.stringify([d.writer ?? null, d.gen ?? null, d.updatedAt]);
 }
 
 export function writeDraft(storage: DraftStorage | null, draft: Draft): StorageResult {
@@ -119,6 +159,13 @@ export interface DraftWriterOptions {
   onError?: (error: unknown) => void;
   /** Called after a write succeeds. */
   onWritten?: (draft: Draft) => void;
+  /** Called after any write or delete succeeds: storage holds what was asked for. */
+  onKept?: () => void;
+  /**
+   * Asked before every write or delete: false leaves storage as it is and
+   * drops the pending change (another writer's newer draft is there).
+   */
+  mayWrite?: () => boolean;
 }
 
 export interface DraftWriter {
@@ -152,6 +199,10 @@ export function createDraftWriter(opts: DraftWriterOptions): DraftWriter {
     }
     const b = build;
     if (!b) return true;
+    if (opts.mayWrite && !opts.mayWrite()) {
+      build = null;
+      return true;
+    }
     const draft = b();
     const res = draft ? writeDraft(opts.storage, draft) : deleteDraft(opts.storage, opts.noteId);
     if (!res.ok) {
@@ -161,6 +212,7 @@ export function createDraftWriter(opts: DraftWriterOptions): DraftWriter {
     }
     build = null;
     if (draft) opts.onWritten?.(draft);
+    opts.onKept?.();
     return true;
   }
 

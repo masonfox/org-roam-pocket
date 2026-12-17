@@ -105,8 +105,14 @@ async function openApp(hash: string, api: NotesApi = fx.api) {
   await appReady();
 }
 
+/**
+ * The editor of the note just opened. After a create the client re-reads the
+ * index and the note through the real API and git, which can take well over
+ * findBy's default second under a full parallel run (the review W test failed
+ * that way twice in batch 9's full runs): a generous ceiling, as WAIT elsewhere.
+ */
 async function editorView(): Promise<EditorView> {
-  const content = await screen.findByRole('textbox', { name: 'Note text' });
+  const content = await screen.findByRole('textbox', { name: 'Note text' }, { timeout: 30_000 });
   const view = EditorView.findFromDOM(content);
   if (!view) throw new Error('no editor');
   return view;
@@ -123,7 +129,7 @@ describe('New tab', () => {
       'PersonPersonpeople/ · created date only',
     ]);
     const journal = screen.getByRole('button', { name: /Or add a topic to today.s journal/u });
-    expect((journal as HTMLButtonElement).disabled).toBe(true);
+    expect((journal as HTMLButtonElement).disabled).toBe(false);
   });
 
   for (const [card, kind, title, path] of [

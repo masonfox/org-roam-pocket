@@ -54,7 +54,9 @@ describe('constructs', () => {
     const [h1, h2, h3] = container.querySelectorAll('h2, h3, h4');
     expect(h1!.tagName).toBe('H2');
     expect(h1!.querySelector('[data-org="todo"]')?.className).toContain('text-org-todo');
-    expect(h1!.textContent).toBe('TODO[#A]Pull quotes:quotes::books:');
+    // The stars sit in the margin, hidden from screen readers (batch 9 heading hierarchy).
+    expect(h1!.querySelector('[data-org="stars"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(h1!.textContent).toBe('*TODO[#A]Pull quotes:quotes::books:');
     expect([...h1!.querySelectorAll('.text-org-tag')].map((c) => c.textContent)).toEqual([
       ':quotes:',
       ':books:',

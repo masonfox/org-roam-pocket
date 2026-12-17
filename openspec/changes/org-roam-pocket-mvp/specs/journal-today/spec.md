@@ -21,15 +21,19 @@ The system SHALL format the journal title as the English month name, a comma, a 
 - **THEN** the title is `December, 05 2026 (Sat)`
 
 ### Requirement: Today screen
-The system SHALL open on Today, showing the day's title, a day stepper (previous day, Today, next day), the entry's topics with their tags and text, and an "Add to today" action reachable in one tap.
+The system SHALL open on Today, showing the day's title, a compact day stepper (the previous day, Today and the next day, the days labelled with a short weekday and the day of the month, Today highlighted when the shown day is today), a calendar button that opens the native date picker (no visible date input), the entry's topics with their tags and text, and an "Add to today…" composer reachable in one tap: pinned just above the tab bar where the tab bar shows, and under the day header otherwise. In the composer the first line is the topic's heading and further lines its body; Enter adds and Shift+Enter starts a new line. (Day header and composer changed by Mason's decision on 2026-12-16.)
 
 #### Scenario: Existing entry
 - **WHEN** today's file exists with several topics
 - **THEN** each topic heading is shown with its tag chips and body, in file order
 
 #### Scenario: Time to first keystroke
-- **WHEN** the app opens and the user taps "Add to today"
-- **THEN** the new-topic field has focus with the keyboard open, within two taps from launch
+- **WHEN** the app opens and the user taps the "Add to today…" composer
+- **THEN** it has focus with the keyboard open, within two taps from launch
+
+#### Scenario: Another day's composer
+- **WHEN** the shown day is not today
+- **THEN** the composer reads "Add to <short date>…" and adds to the day shown
 
 ### Requirement: Empty day
 The system SHALL show, for a day with no file, "Nothing written today yet", a note that the first line creates `journal/<date>.org` with the day's ID and title, and the actions "Start a topic" and "Open yesterday".
@@ -46,11 +50,38 @@ The system SHALL add a topic as a new top-level `* <heading>` at the end of the 
 - **THEN** `* Another topic` is the last heading in the file and earlier text is unchanged
 
 ### Requirement: Add under an existing topic
-The system SHALL let the user add text under an existing topic, appended at the end of that topic's body before the next heading.
+The system SHALL let the user add a subtopic under an existing heading: a child heading one level below it (`** ` under a `* ` topic, `*** ` under a `** ` one), whose text is the first typed line, with any further lines as its body. It SHALL be inserted at the end of the heading's subtree, after its last descendant and before the next heading of the same or a higher level, so existing children keep their order and the new one comes last; every other byte of the file SHALL stay unchanged. (Changed by Mason's decision on 2026-12-16; it replaces "appended at the end of that topic's body".)
 
 #### Scenario: Append to a topic
-- **WHEN** the user adds a line under the first of two topics
-- **THEN** the line appears after that topic's last body line and before the second heading
+- **WHEN** the user adds `Test` under the first of two `* ` topics
+- **THEN** `** Test` appears after that topic's last line (its body and any subheadings) and before the second heading
+
+#### Scenario: Add under any heading
+- **WHEN** the user taps the add control of a `** ` heading that has a `*** ` child (Mason's decision on 2026-12-16: every heading at every level has one, next to its edit control)
+- **THEN** the composer opens where the new heading will land, indented one level deeper with its stars in the margin, and adding writes a `*** ` heading after that heading's last descendant
+
+#### Scenario: Subtopic with text
+- **WHEN** the user types `Frost cloth` and, on the next line, `Over everything at dusk.` under a topic that already has subheadings
+- **THEN** `** Frost cloth` follows the topic's last subheading's content, with `Over everything at dusk.` on the line below it
+
+### Requirement: Edit a heading in place
+The system SHALL show an edit control on every heading of the day shown on Today, at any depth, that turns that heading's section into an editable field on Today. A section SHALL be the heading line and its own body, up to its first child heading or the next heading of the same or a higher level; children SHALL keep their own edit controls. The field SHALL show the section's raw org text. Saving SHALL be the note save of the whole file, with the edited section spliced into the text loaded at its revision, sent with that revision as its base: every byte outside the section SHALL stay unchanged, and the save SHALL behave as the editor's does (drafts kept on the device, Not synced, a conflict keeping the draft and committing nothing, overlapping edits never joined). Cancel SHALL discard the field's changes. The section field and the note editor SHALL share one draft per note: a draft from either SHALL open in the other and SHALL never be silently overwritten. Only one section SHALL be open at a time, and adding to that day SHALL wait until it closes. (Added by Mason's decision on 2026-12-16.)
+
+#### Scenario: Edit one section
+- **WHEN** the user edits the section of `* Market` on Today and saves
+- **THEN** one commit changes only that section's bytes, and Today shows the saved text
+
+#### Scenario: Section with children
+- **WHEN** the user opens the edit control of a topic that has subheadings
+- **THEN** the field holds the topic's heading line and its own text only, and each subheading keeps its own edit control
+
+#### Scenario: Same section changed elsewhere
+- **WHEN** the section was changed elsewhere after Today loaded it and the user saves overlapping changes
+- **THEN** the conflict is shown, the draft is kept and nothing is committed
+
+#### Scenario: Unsaved section after a reload
+- **WHEN** a section's changes could not be sent and the app is reloaded
+- **THEN** Today opens that section's field again with the unsaved changes, and the note editor shows the same draft
 
 ### Requirement: Date picker and day stepping
 The system SHALL let the user step to the previous or next day and pick any date, showing the empty state for dates without a file.

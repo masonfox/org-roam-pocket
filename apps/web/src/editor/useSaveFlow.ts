@@ -17,14 +17,17 @@ import {
   classifyDraft,
   createDraftWriter,
   defaultStorage,
-  deleteDraft,
+  draftIdentity,
   isPending,
+  newDraftGeneration,
+  newWriterId,
   readDraft,
   type Draft,
   type DraftRestore,
   type DraftStorage,
   type DraftWriter,
 } from './drafts';
+import { beginSave } from './pending-saves';
 
 /** Idle time after the last change before a save starts. */
 export const IDLE_SAVE_MS = 5000;
@@ -36,6 +39,11 @@ export const OFFLINE_MESSAGE = 'No connection. Your text is kept on this device.
 export const UNKNOWN_BASE_MESSAGE =
   'This draft was started from a version the server no longer has.';
 export const STORAGE_MESSAGE = 'This device could not keep a draft copy. Saving now.';
+/**
+ * The section field when its draft could not be kept on this device (round 2,
+ * GB): it stays open with the text, Save again and Discard.
+ */
+export const DRAFT_NOT_KEPT = "Couldn't keep a copy on this device. Save again or copy your text.";
 /** A restored draft whose save had not reached the remote (C07). */
 export const PENDING_MESSAGE = 'This change has not synced yet. Save sends it again.';
 
@@ -130,7 +138,9 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.conflictId === b.conflictId &&
     a.notSynced === b.notSynced &&
     a.unverified?.rev === b.unverified?.rev &&
-    a.unverified?.sent === b.unverified?.sent
+    a.unverified?.sent === b.unverified?.sent &&
+    a.gen === b.gen &&
+    a.writer === b.writer
   );
 }
 
@@ -149,6 +159,11 @@ export interface SaveFlowState {
   /** True after a conflict: the editor must not accept typing. */
   readOnly: boolean;
   conflictId: string | null;
+  /**
+   * The last draft write failed (storage full, private mode, disabled): the
+   * only copy of the text is in memory until a write or a save succeeds.
+   */
+  draftFailed: boolean;
 }
 
 export interface SaveFlowDeps {
@@ -175,6 +190,12 @@ export interface SaveControllerOptions extends SaveFlowDeps {
   device?: string;
   idleMs?: number;
   draftIntervalMs?: number;
+  /**
+   * Commits only on `saveNow` (the section field on Today, batch 9 round 1):
+   * typing keeps the draft on this device, and no idle save, leave, `online`
+   * or storage failure sends anything, so Cancel discards what was typed.
+   */
+  manual?: boolean;
 }
 
 const INITIAL: SaveFlowState = {
@@ -182,6 +203,7 @@ const INITIAL: SaveFlowState = {
   message: null,
   readOnly: false,
   conflictId: null,
+  draftFailed: false,
 };
 
 export class SaveController {
@@ -191,7 +213,19 @@ export class SaveController {
   private readonly storage: DraftStorage | null;
   private readonly device: string;
   private readonly idleMs: number;
+  private readonly manual: boolean;
   private readonly writer: DraftWriter;
+  /** This session's draft generation (see `Draft.gen`). */
+  private readonly gen: number;
+  /** This controller's id, unique across tabs (see `Draft.writer`). */
+  private readonly writerId = newWriterId();
+  /**
+   * Other writers' stored drafts (`draftIdentity`) this controller has taken
+   * over: adopted, or typed over. Only these may be replaced (round 3, HB).
+   */
+  private readonly observed = new Set<string>();
+  /** Typing since the last draft write: the next write takes over what is stored. */
+  private typedSinceWrite = false;
 
   /** The commit and text the next save is based on. */
   private base: { rev: string; text: string };
@@ -243,8 +277,10 @@ export class SaveController {
     this.storage = opts.storage === undefined ? defaultStorage() : opts.storage;
     this.device = opts.device ?? currentDevice();
     this.idleMs = opts.idleMs ?? IDLE_SAVE_MS;
+    this.manual = opts.manual ?? false;
     this.base = { rev: opts.note.rev, text: opts.note.text };
     this.savedText = opts.note.text;
+    this.gen = newDraftGeneration(this.storage, opts.note.id);
     this.writer = createDraftWriter({
       storage: this.storage,
       noteId: opts.note.id,
@@ -253,6 +289,11 @@ export class SaveController {
       onWritten: (draft) => {
         this.ownDraft = draft;
       },
+      onKept: () => {
+        this.typedSinceWrite = false;
+        if (this.state.draftFailed) this.set({ draftFailed: false });
+      },
+      mayWrite: () => this.mayWrite(),
     });
   }
 
@@ -305,21 +346,65 @@ export class SaveController {
       ...(conflictId === null ? {} : { conflictId }),
       ...(this.needsRetry ? { notSynced: true as const } : {}),
       ...(this.unverified ? { unverified: { ...this.unverified } } : {}),
+      gen: this.gen,
+      writer: this.writerId,
     };
   };
 
-  /** Writes (or deletes) the draft now. */
-  private persistNow(): void {
+  /**
+   * The one guard of every draft write and delete (round 3, HB): the stored
+   * draft is absent, this controller's own, or one it has observed (adopted,
+   * or typed over in this field). Anything else is a newer draft of another
+   * tab or session, and a late outcome, Close, the unmount flush or Discard
+   * leaves it alone.
+   */
+  private mayWrite(): boolean {
+    const stored = readDraft(this.storage, this.note.id);
+    if (stored === null || stored.writer === this.writerId) return true;
+    if (this.typedSinceWrite) this.observed.add(draftIdentity(stored));
+    return this.observed.has(draftIdentity(stored));
+  }
+
+  /** Writes (or deletes) the draft now. False when storage failed. */
+  private persistNow(): boolean {
     this.writer.schedule(this.buildDraft);
-    this.writer.flush();
+    return this.writer.flush();
+  }
+
+  /**
+   * A save's outcome (Not synced, Conflict, a 202's commit, Saved with typing
+   * since) stored with the draft. Through the writer's guard (`mayWrite`): a
+   * newer draft of another tab or session is never overwritten (round 2, GC;
+   * round 3, HB), and a late outcome then only updates this flow's state.
+   */
+  private persistOutcome(): void {
+    this.persistNow();
+  }
+
+  /**
+   * Writes the draft again now, sending nothing (the section field's Save
+   * again after a conflict whose draft could not be kept). True once kept.
+   */
+  keepDraft(): boolean {
+    return this.persistNow();
+  }
+
+  /**
+   * The draft this flow would store now, or null when there is nothing to
+   * keep: the shell holds it when storage could not (round 3, HC).
+   */
+  snapshot(): Draft | null {
+    return this.buildDraft();
   }
 
   private storageFailed(): void {
+    // Every mode knows the copy is only in memory (the section field stays open on it).
+    if (!this.state.draftFailed) this.set({ draftFailed: true });
     // The draft stays in memory (the writer keeps it pending); save at once,
     // unless that save has just failed with nothing typed since (C18).
     // Not from `flushDraft` (unmount cleanup, StrictMode replay): the
     // deferred `leave` decides whether to send (V6).
-    if (this.quietFlush || this.inFlight || this.state.conflictId !== null) return;
+    if (this.manual || this.quietFlush || this.inFlight || this.state.conflictId !== null) return;
     if (this.failedAt === this.edits) return;
     this.set({ status: { kind: 'not-synced' }, message: STORAGE_MESSAGE });
     void this.save();
@@ -335,8 +420,10 @@ export class SaveController {
     if (this.state.readOnly) return;
     this.edits++;
     this.restoredIdle = false;
+    this.typedSinceWrite = true;
     this.writer.schedule(this.buildDraft);
     this.clearIdle();
+    if (this.manual) return;
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       void this.save();
@@ -362,7 +449,7 @@ export class SaveController {
     this.flushDraft();
     const untouched = this.restoredIdle && !this.restoredPending;
     const justFailed = this.failedAt === this.edits;
-    if (untouched || justFailed || this.state.conflictId !== null || !this.dirty) {
+    if (this.manual || untouched || justFailed || this.state.conflictId !== null || !this.dirty) {
       return this.inFlight ?? Promise.resolve();
     }
     const body = JSON.stringify({
@@ -391,7 +478,7 @@ export class SaveController {
 
   /** Back online: retry a save that did not get through. */
   onOnline(): void {
-    if (this.restoredIdle || this.state.conflictId !== null || !this.dirty) return;
+    if (this.manual || this.restoredIdle || this.state.conflictId !== null || !this.dirty) return;
     void this.save();
   }
 
@@ -406,8 +493,11 @@ export class SaveController {
       return this.inFlight;
     }
     if (!this.dirty) return Promise.resolve();
+    // The note is owned by this save until it settles, on any screen (GC).
+    const end = beginSave(this.note.id);
     const run = this.loop(opts.keepalive ?? false).finally(() => {
       this.inFlight = null;
+      end();
     });
     this.inFlight = run;
     return run;
@@ -462,7 +552,7 @@ export class SaveController {
         if (res.rev) {
           this.needsRetry = true;
           this.unverified = { rev: res.rev, sent };
-          this.persistNow();
+          this.persistOutcome();
           if ((await this.adopt(sent, res.rev)) === 'conflict') return;
         }
         return this.notSynced(res.message, sentEdits);
@@ -488,7 +578,7 @@ export class SaveController {
     this.clearIdle();
     this.unverified = null;
     this.set({ status: { kind: 'conflict' }, message: null, readOnly: true, conflictId });
-    this.persistNow();
+    this.persistOutcome();
   }
 
   /** `edits`: the edit count when the failed save took its text. */
@@ -496,7 +586,7 @@ export class SaveController {
     this.needsRetry = true;
     this.failedAt = edits;
     this.set({ status: { kind: 'not-synced' }, message });
-    this.persistNow();
+    this.persistOutcome();
   }
 
   /**
@@ -582,10 +672,11 @@ export class SaveController {
     this.failedAt = null;
     this.set({ status: { kind: 'saved' }, message: null });
     if (this.deps.getText() === this.savedText) {
-      this.writer.cancel();
+      // The server holds the text: nothing is left to keep.
       this.deleteOwnDraft();
+      if (this.state.draftFailed) this.set({ draftFailed: false });
     } else {
-      this.persistNow();
+      this.persistOutcome();
     }
   }
 
@@ -598,9 +689,21 @@ export class SaveController {
   private deleteOwnDraft(): void {
     const stored = readDraft(this.storage, this.note.id);
     const own = this.ownDraft;
+    this.writer.cancel();
     if (stored === null || (own !== null && sameDraft(stored, own))) {
-      deleteDraft(this.storage, this.note.id);
+      this.removeDraft();
       this.ownDraft = null;
+    }
+  }
+
+  /** Deletes the stored draft through the guarded writer, starting no save. */
+  private removeDraft(): void {
+    this.quietFlush = true;
+    try {
+      this.writer.schedule(() => null);
+      this.writer.flush();
+    } finally {
+      this.quietFlush = false;
     }
   }
 
@@ -622,6 +725,13 @@ export class SaveController {
    */
   adoptDraft(draft: Draft): void {
     this.ownDraft = draft;
+    this.observed.add(draftIdentity(draft));
+    // Taking over a writer's session: its older stored draft too (a draft the
+    // shell kept when storage failed is newer than what storage holds).
+    const stored = readDraft(this.storage, this.note.id);
+    if (stored && stored.writer !== undefined && stored.writer === draft.writer) {
+      this.observed.add(draftIdentity(stored));
+    }
     this.base = { rev: draft.baseRev, text: draft.baseText };
     this.savedText = draft.baseText;
     this.restoredIdle = true;
@@ -647,15 +757,17 @@ export class SaveController {
    * Discard: deletes the draft; the caller shows `server` (the note as a GET
    * served it, rev and text together; by default the note opened) again.
    * Refused (returns false, nothing changed) after a conflict, where that
-   * draft stays until the conflict is resolved, and while a save is in
-   * flight, which may push the draft's text: going back to `server` then
-   * would revert it (V7).
+   * draft stays until the conflict is resolved (unless it could not be kept
+   * on this device: then only an explicit Discard ends it), and while a save
+   * is in flight, which may push the draft's text: going back to `server`
+   * then would revert it (V7).
    */
   discardDraft(server: { rev: string; text: string } = this.note): boolean {
-    if (this.state.conflictId !== null || this.inFlight !== null) return false;
+    if (this.inFlight !== null) return false;
+    if (this.state.conflictId !== null && !this.state.draftFailed) return false;
     this.clearIdle();
     this.writer.cancel();
-    deleteDraft(this.storage, this.note.id);
+    this.removeDraft();
     this.base = { rev: server.rev, text: server.text };
     this.savedText = server.text;
     this.needsRetry = false;
@@ -680,6 +792,8 @@ export interface UseSaveFlowOptions extends SaveFlowDeps {
   now?: () => number;
   storage?: DraftStorage | null;
   device?: string;
+  /** See `SaveControllerOptions.manual`. */
+  manual?: boolean;
 }
 
 export interface SaveFlow extends SaveFlowState {
@@ -689,6 +803,8 @@ export interface SaveFlow extends SaveFlowState {
   restoreDraft(note?: { id: string; text: string }): DraftRestore;
   adoptDraft(draft: Draft): void;
   discardDraft(server?: { rev: string; text: string }): boolean;
+  keepDraft(): boolean;
+  snapshot(): Draft | null;
   /** The state right now (not the last rendered one). */
   current(): SaveFlowState;
 }
@@ -698,7 +814,7 @@ export interface SaveFlow extends SaveFlowState {
  * `pagehide` (leave), `online` (retry), and leaves on unmount.
  */
 export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
-  const { note, now, storage, device, api, getText, applyRemote, onStatus } = opts;
+  const { note, now, storage, device, manual, api, getText, applyRemote, onStatus } = opts;
   const controller = useMemo(
     () =>
       new SaveController({
@@ -710,6 +826,7 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
         ...(now ? { now } : {}),
         ...(storage === undefined ? {} : { storage }),
         ...(device ? { device } : {}),
+        ...(manual ? { manual } : {}),
       }),
     // A new controller per note; the callbacks are kept current below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -763,6 +880,8 @@ export function useSaveFlow(opts: UseSaveFlowOptions): SaveFlow {
       restoreDraft: (n?: { id: string; text: string }) => controller.restoreDraft(n),
       adoptDraft: (d: Draft) => controller.adoptDraft(d),
       discardDraft: (server?: { rev: string; text: string }) => controller.discardDraft(server),
+      keepDraft: () => controller.keepDraft(),
+      snapshot: () => controller.snapshot(),
       current: () => controller.getState(),
     }),
     [state, controller],

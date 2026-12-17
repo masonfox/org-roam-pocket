@@ -62,14 +62,15 @@ export function remoteHead(r: Remote): Promise<string> {
 }
 
 /**
- * A fixture remote seeded from `fixtures` (default: fixtures/edge-notes).
+ * A fixture remote seeded from `fixtures` (default: fixtures/edge-notes), or
+ * from several directories copied in order.
  * `onRoot` is called with the temporary root right after it is created, before
  * anything else can fail, so a caller can register it for cleanup on a signal.
  * When construction throws (including in `onRoot`), the root is removed before
  * the error is rethrown.
  */
 export async function makeRemote(
-  fixtures: string = FIXTURES,
+  fixtures: string | readonly string[] = FIXTURES,
   onRoot?: (root: string) => void,
 ): Promise<Remote> {
   const root = mkdtempSync(join(tmpdir(), 'orp-remote-'));
@@ -82,13 +83,16 @@ export async function makeRemote(
   }
 }
 
-async function buildRemote(root: string, fixtures: string): Promise<Remote> {
+async function buildRemote(root: string, fixtures: string | readonly string[]): Promise<Remote> {
   const bare = join(root, 'notes.git');
   const seed = join(root, 'seed');
   await git(root, ['init', '--quiet', '--bare', '--initial-branch', BRANCH, bare]);
   mkdirSync(seed);
   await git(seed, ['init', '--quiet', '--initial-branch', BRANCH]);
-  cpSync(fixtures, seed, { recursive: true });
+  // Several directories are layered in order (the review kit adds journal days).
+  for (const dir of typeof fixtures === 'string' ? [fixtures] : fixtures) {
+    cpSync(dir, seed, { recursive: true });
+  }
   await git(seed, ['add', '--all']);
   await git(seed, ['commit', '--quiet', '-m', '#desktop: seed from fixtures']);
   await git(seed, ['push', '--quiet', bare, `${BRANCH}:${BRANCH}`]);

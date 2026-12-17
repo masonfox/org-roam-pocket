@@ -25,6 +25,8 @@ import { httpApi, type NotesApi } from '../src/api/client';
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', 'fixtures');
 export const EDGE_NOTES = join(FIXTURES, 'edge-notes');
 export const READ_VIEW = join(FIXTURES, 'read-view');
+/** Invented journal days (batch 9), layered on read-view by the review kit and Today tests. */
+export const JOURNAL_DAYS = join(FIXTURES, 'journal-days');
 
 export interface RecordedRequest {
   method: string;
@@ -62,7 +64,7 @@ export interface FixtureApiOptions {
 }
 
 export async function startFixtureApi(
-  fixtures: string,
+  fixtures: string | readonly string[],
   opts: FixtureApiOptions = {},
 ): Promise<FixtureApi> {
   const remote = await makeRemote(fixtures);

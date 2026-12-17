@@ -1,0 +1,769 @@
+/**
+ * Task 9.1: POST /api/journal against a fixture remote (a local bare
+ * repository built from fixtures/edge-notes, whose journal holds
+ * 2026-12-13). A journal write goes through the create path's machinery:
+ * pull first, one `#pocket:` commit touching only the day's file, built beside
+ * the branch and moved forward only on a confirmed push, the same refusals,
+ * retries and stop. Text under a topic is never joined with an overlapping
+ * remote change.
+ */
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import {
+  appendTopic,
+  appendUnderTopic,
+  journalHeadings,
+  newJournalText,
+} from '@org-roam-pocket/org';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WriteAccess } from '../src/config';
+import type { GitResult } from '../src/git/exec';
+import { FILTERED_BYTES, NotesRepo, type NotesRepoOptions } from '../src/git/repo';
+import { ServedIndex } from '../src/notes';
+import { buildApp, journalNotUtf8, noteNotUtf8, refreshIndex, WRITE_BLOCKED } from '../src/server';
+import {
+  APP_AUTHOR,
+  BRANCH,
+  commitInfo,
+  git,
+  makeRemote,
+  remoteHead,
+  type Remote,
+} from './bare-remote';
+
+const WRITES_ON: WriteAccess = { enabled: true, keyFile: '/run/secrets/notes_deploy_key' };
+/** The server's clock is on another day than the entries: it never decides the day (D12). */
+const SERVER_TIME = new Date(2027, 0, 2, 3, 4);
+const DAY = 'journal/2026-12-13.org';
+
+let r: Remote;
+let app: FastifyInstance;
+let repo: NotesRepo;
+let index: ServedIndex;
+let onFatal: ReturnType<typeof vi.fn<() => void>>;
+
+async function start(extra: Partial<NotesRepoOptions> = {}, writes: WriteAccess = WRITES_ON) {
+  repo = new NotesRepo({
+    dir: r.appDir,
+    remote: r.bare,
+    branch: BRANCH,
+    author: APP_AUTHOR,
+    canPush: writes.enabled,
+    now: () => SERVER_TIME,
+    ...extra,
+  });
+  index = new ServedIndex();
+  await repo.ensureClone();
+  await refreshIndex(repo, index);
+  onFatal = vi.fn<() => void>();
+  app = buildApp({ repo, index, writes, onFatal });
+  await app.ready();
+}
+
+beforeEach(async () => {
+  r = await makeRemote();
+});
+afterEach(async () => {
+  await app?.close();
+  r.cleanup();
+});
+
+const post = (payload: Record<string, unknown>) =>
+  app.inject({ method: 'POST', url: '/api/journal', payload });
+
+async function filesOf(rev: string): Promise<string[]> {
+  const out = await git(r.bare, [
+    'diff-tree',
+    '--no-commit-id',
+    '--name-only',
+    '-r',
+    `${rev}^`,
+    rev,
+  ]);
+  return out.split('\n').filter(Boolean);
+}
+
+/** The blob's exact bytes at `rev` on the bare remote (null when absent). */
+const blobAt = (rev: string, path: string) => repo.readAt(rev, path);
+
+/** The remote's branch did not move and the clone has nothing new. */
+async function nothingWritten(before: string): Promise<void> {
+  expect(await remoteHead(r)).toBe(before);
+  expect(await repo.head()).toBe(before);
+  expect(await repo.unpushedCount()).toBe(0);
+  expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+}
+
+type GitFn = (args: readonly string[], ...rest: unknown[]) => Promise<GitResult>;
+function gitSpy(fake: (args: readonly string[]) => GitResult | Promise<GitResult> | undefined) {
+  const target = repo as unknown as { git: GitFn };
+  const real = target.git.bind(repo);
+  return vi.spyOn(target, 'git').mockImplementation((args, ...rest) => {
+    const answer = fake(args);
+    return answer === undefined ? real(args, ...rest) : Promise.resolve(answer);
+  });
+}
+
+describe('POST /api/journal: a new day', () => {
+  it('spec: New journal file text (one #pocket: commit touching only the new day)', async () => {
+    await start();
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-05',
+      topic: { heading: 'Sample topic', body: 'A first line.' },
+      device: 'iPhone',
+      queueId: 'q-0001',
+    });
+    expect(res.statusCode).toBe(201);
+    const head = await remoteHead(r);
+    expect(res.json()).toEqual({
+      status: 'written',
+      created: true,
+      id: '2026-12-05',
+      path: 'journal/2026-12-05.org',
+      rev: head,
+    });
+    const info = await commitInfo(r, head);
+    expect(info.parents).toEqual([before]);
+    // The server's clock is in the subject (D5); the day is the client's.
+    expect(info.subject).toBe('#pocket: UPDATE 2026-12-05.org - 2027-01-02 03:04 AM');
+    expect(await filesOf(head)).toEqual(['journal/2026-12-05.org']);
+    expect(await blobAt(head, 'journal/2026-12-05.org')).toBe(
+      newJournalText('2026-12-05', { heading: 'Sample topic', body: 'A first line.' }),
+    );
+    // Room for the offline queue's idempotency id (D5), and the device.
+    const msg = await git(r.bare, ['log', '-1', '--format=%B', BRANCH]);
+    expect(msg).toContain('Pocket-Queue-Id: q-0001');
+    expect(msg).toContain('Pocket-Device: iPhone');
+    // Indexed before the answer: the day opens at once by its date ID.
+    expect(index.node('2026-12-05')).toMatchObject({ file: 'journal/2026-12-05.org' });
+    expect(index.rev).toBe(head);
+  });
+
+  it('text under a topic of a day with no file: 409 topic-changed, nothing created', async () => {
+    await start();
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-06',
+      under: { ordinal: 0, line: '* A', baseRev: before, text: 'x' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'topic-changed' });
+    await nothingWritten(before);
+  });
+
+  it('Emacs created the day meanwhile (the app showed it empty): the topic goes at its end', async () => {
+    await start();
+    const emacsText = newJournalText('2026-12-07', { heading: 'From Emacs' });
+    await r.emacs.commit('journal/2026-12-07.org', emacsText);
+    const res = await post({ date: '2026-12-07', topic: { heading: 'From the phone' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ created: false, id: '2026-12-07' });
+    expect(await blobAt(await remoteHead(r), 'journal/2026-12-07.org')).toBe(
+      `${emacsText}* From the phone\n`,
+    );
+  });
+
+  it('a case variant of the day file exists: 409 exists, nothing written', async () => {
+    await start();
+    await r.emacs.commit('journal/2026-12-08.ORG', '#+title: Shouting\n');
+    const before = await remoteHead(r);
+    const res = await post({ date: '2026-12-08', topic: { heading: 'x' } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'exists', path: 'journal/2026-12-08.ORG' });
+    await nothingWritten(before);
+  });
+});
+
+describe('POST /api/journal: an existing day', () => {
+  it('spec: Append at the end (earlier bytes unchanged)', async () => {
+    await start();
+    const before = await remoteHead(r);
+    const old = (await blobAt(before, DAY)) as string;
+    const res = await post({ date: '2026-12-13', topic: { heading: 'Another topic' } });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(res.json()).toEqual({
+      status: 'written',
+      created: false,
+      id: '2026-12-13',
+      path: DAY,
+      rev: head,
+    });
+    expect(await filesOf(head)).toEqual([DAY]);
+    expect(await blobAt(head, DAY)).toBe(appendTopic(old, { heading: 'Another topic' }));
+    expect(journalHeadings((await blobAt(head, DAY)) as string).at(-1)?.line).toBe(
+      '* Another topic',
+    );
+  });
+
+  it('spec: Append to a topic (a subtopic after its last line, before the next topic)', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Sample topic', baseRev: base, text: 'Added from the phone.' },
+    });
+    expect(res.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    expect(text).toBe(
+      appendUnderTopic(old, { ordinal: 0, line: '* Sample topic' }, 'Added from the phone.'),
+    );
+    // A subtopic (Mason, 2026-12-16): after the topic's subheading, before `* Reading`.
+    expect(text).toContain('the notes\n** Added from the phone.\n* Reading\n');
+  });
+
+  it('a change elsewhere in the day since the client read it: merged, still one commit', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const theirs = old.replace('Started [[', 'Finished [[');
+    const emacs = await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Sample topic', baseRev: base, text: 'Added.' },
+    });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).parents).toEqual([emacs]);
+    expect(await blobAt(head, DAY)).toBe(
+      appendUnderTopic(theirs, { ordinal: 0, line: '* Sample topic' }, 'Added.'),
+    );
+  });
+
+  it('a topic Emacs added before it meanwhile: the same topic is found by its line', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const theirs = old.replace('* Sample topic\n', '* Early\nFrom Emacs.\n* Sample topic\n');
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Sample topic', baseRev: base, text: 'Added.' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      appendUnderTopic(theirs, { ordinal: 1, line: '* Sample topic' }, 'Added.'),
+    );
+  });
+
+  it('overlapping edits are never joined: Emacs added under the same topic, 409, nothing committed', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    await r.emacs.commit(DAY, old.replace('the notes\n', 'the notes\nFrom Emacs too.\n'));
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Sample topic', baseRev: base, text: 'Added.' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      error: 'topic-changed',
+      message:
+        'This topic changed elsewhere since the day was loaded. Nothing was added; your text is kept.',
+    });
+    await nothingWritten(before);
+  });
+
+  it('the topic was renamed or removed remotely: 409, never guessed', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    await r.emacs.commit(DAY, old.replace('* Reading\n', '* Books\n'));
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 2, line: '* Reading', baseRev: base, text: 'Added.' },
+    });
+    expect(res.statusCode).toBe(409);
+    await nothingWritten(before);
+  });
+
+  it('a topic not at that place in the text the client saw: 409', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 1, line: '* Sample topic', baseRev: base, text: 'Added.' },
+    });
+    expect(res.statusCode).toBe(409);
+    await nothingWritten(base);
+  });
+
+  it('spec: UUID-ID journal file (appending keeps its ID and every other byte)', async () => {
+    await start();
+    const uuidDay = [
+      ':PROPERTIES:',
+      `:ID:       dddddddd-0000-4000-8000-${'000000000091'}`,
+      ':END:',
+      '#+title: December, 01 2026 (Tue)',
+      '#+filetags: :journal:',
+      '',
+      '* Pruning',
+      'Cut back the currants.',
+      '',
+    ].join('\n');
+    await r.emacs.commit('journal/2026-12-01.org', uuidDay);
+    const res = await post({ date: '2026-12-01', topic: { heading: 'Pond' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      id: `dddddddd-0000-4000-8000-${'000000000091'}`,
+      path: 'journal/2026-12-01.org',
+    });
+    expect(await blobAt(await remoteHead(r), 'journal/2026-12-01.org')).toBe(`${uuidDay}* Pond\n`);
+  });
+
+  it('a day found by its date ID at another path: written there, no second file', async () => {
+    await start();
+    const elsewhere = newJournalText('2026-12-02', { heading: 'Filed elsewhere' });
+    await r.emacs.commit('daily/2026-12-02.org', elsewhere);
+    await repo.sync();
+    await refreshIndex(repo, index);
+    const res = await post({ date: '2026-12-02', topic: { heading: 'Second' } });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(res.json()).toMatchObject({ path: 'daily/2026-12-02.org', id: '2026-12-02' });
+    expect(await filesOf(head)).toEqual(['daily/2026-12-02.org']);
+    expect(await blobAt(head, 'journal/2026-12-02.org')).toBeNull();
+  });
+
+  it('a CRLF day: new lines with CRLF, every other byte kept', async () => {
+    await start();
+    const crlf = newJournalText('2026-12-03', { heading: 'Bread' }).replace(/\n/g, '\r\n');
+    // Committed as is (no eol conversion for this file).
+    await r.emacs.commit('.gitattributes', 'journal/2026-12-03.org -text\n');
+    await r.emacs.commit('journal/2026-12-03.org', crlf);
+    const res = await post({ date: '2026-12-03', topic: { heading: 'Walk', body: 'Rain.' } });
+    expect(res.statusCode).toBe(200);
+    expect(await blobAt(await remoteHead(r), 'journal/2026-12-03.org')).toBe(
+      `${crlf}* Walk\r\nRain.\r\n`,
+    );
+  });
+});
+
+describe('POST /api/journal: refusals', () => {
+  it('400 for a bad date, a structure line, both or neither entry kind, or an empty topic', async () => {
+    await start();
+    const before = await remoteHead(r);
+    const bad = [
+      { date: '2026-02-30', topic: { heading: 'x' } },
+      { date: '2026-2-03', topic: { heading: 'x' } },
+      { date: '2026-12-13', topic: { heading: 'x', body: 'ok\n* not ok' } },
+      { date: '2026-12-13', topic: { heading: '  ' } },
+      { date: '2026-12-13' },
+      {
+        date: '2026-12-13',
+        topic: { heading: 'x' },
+        under: { ordinal: 0, line: '* x', baseRev: before, text: 'y' },
+      },
+      {
+        date: '2026-12-13',
+        under: {
+          ordinal: 0,
+          line: '* Sample topic',
+          baseRev: before,
+          text: 'Subtopic\n#+title: x',
+        },
+      },
+    ];
+    for (const payload of bad) {
+      const res = await post(payload);
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    const structure = await post({ date: '2026-12-13', topic: { heading: 'x', body: '* y' } });
+    expect(structure.json().message).toMatch(/cannot start with “\* ” or “#\+”/u);
+    await nothingWritten(before);
+  });
+
+  it('the client cannot choose the file: extra fields are dropped', async () => {
+    await start();
+    const res = await post({
+      date: '2026-12-13',
+      topic: { heading: 'x' },
+      path: 'permanent/other.org',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ path: DAY });
+    expect(await filesOf(await remoteHead(r))).toEqual([DAY]);
+  });
+
+  it('an unknown base commit: 400', async () => {
+    await start();
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Sample topic', baseRev: 'f'.repeat(40), text: 'x' },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('403 when writes are disabled', async () => {
+    await start({}, { enabled: false, reason: 'no deploy key', message: 'Writes are off (test).' });
+    const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('a blocked checkout: 503 blocked with the shared message, nothing written', async () => {
+    await start();
+    const before = await remoteHead(r);
+    (repo as unknown as { blockedBy: string }).blockedBy = 'changes';
+    const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'blocked', message: WRITE_BLOCKED });
+    expect(await remoteHead(r)).toBe(before);
+  });
+
+  it('an unreachable remote adds nothing (502)', async () => {
+    await start();
+    const before = await repo.head();
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: 'unreachable' });
+    expect(await repo.head()).toBe(before);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+  });
+});
+
+describe('POST /api/journal: the create path machinery (batch 8)', () => {
+  it('a remote commit racing the push: the whole write runs again on the new remote', async () => {
+    let emacsCommit = '';
+    await start({
+      hooks: {
+        beforePush: async (attempt) => {
+          if (attempt === 0)
+            emacsCommit = await r.emacs.commit(DAY, '#+title: Rewritten\n* Only\n');
+        },
+      },
+    });
+    const res = await post({ date: '2026-12-13', topic: { heading: 'Late' } });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).parents).toEqual([emacsCommit]);
+    // Appended to the text that won the race, never to the one read first.
+    expect(await blobAt(head, DAY)).toBe('#+title: Rewritten\n* Only\n* Late\n');
+  });
+
+  it('text under a topic that the race removed: 409 after the retry, nothing written', async () => {
+    await start({
+      hooks: {
+        beforePush: async (attempt) => {
+          if (attempt === 0) await r.emacs.commit(DAY, '#+title: Rewritten\n* Only\n');
+        },
+      },
+    });
+    const base = await repo.head();
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Sample topic', baseRev: base, text: 'x' },
+    });
+    expect(res.statusCode).toBe(409);
+    await nothingWritten(await remoteHead(r));
+  });
+
+  it('every push rejected: 503 busy, nothing written', async () => {
+    let raced = 0;
+    await start({
+      hooks: {
+        beforePush: async () => {
+          raced++;
+          await r.emacs.commit('maps/sample_topic.org', `#+title: Race ${raced}\n`);
+        },
+      },
+    });
+    const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
+    expect(raced).toBe(4);
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({
+      error: 'busy',
+      message: 'The notes repository kept changing while adding. Nothing was added. Try again.',
+    });
+    await nothingWritten(await remoteHead(r));
+  });
+
+  it('the push throws: 504 uncertain, HEAD and tree unchanged, nothing replayed later', async () => {
+    await start();
+    const before = await repo.head();
+    let left = 1;
+    const spy = gitSpy((args) => {
+      if (args[0] !== 'push' || left <= 0) return undefined;
+      left--;
+      throw Object.assign(new Error('spawn git EAGAIN (test)'), { code: 'EAGAIN' });
+    });
+    const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(504);
+    expect(res.json()).toMatchObject({
+      error: 'uncertain',
+      message:
+        'Could not confirm whether the text was added. If it was, it appears after the next sync.',
+    });
+    await nothingWritten(before);
+    expect((await repo.sync()).status).toBe('synced');
+    expect(await remoteHead(r)).toBe(before);
+  });
+
+  it('the remote took it, the answer timed out: verified, 200', async () => {
+    await start();
+    let left = 1;
+    const target = repo as unknown as { git: GitFn };
+    const real = target.git.bind(repo);
+    const spy = vi.spyOn(target, 'git').mockImplementation(async (args, ...rest) => {
+      const out = await real(args, ...rest);
+      if (args[0] === 'push' && left-- > 0)
+        return { code: -1, stdout: '', stderr: 'git timed out' };
+      return out;
+    });
+    const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(200);
+    expect(await repo.head()).toBe(await remoteHead(r));
+  });
+
+  it('confirmed but the clone cannot take it: 200, the repo stops and onFatal runs once', async () => {
+    await start();
+    const spy = gitSpy((args) =>
+      args[0] === 'merge' && args[1] === '--ff-only' && !String(args[3] ?? '').startsWith('origin/')
+        ? {
+            code: 128,
+            stdout: '',
+            stderr: "fatal: Unable to create '.git/index.lock': File exists.",
+          }
+        : undefined,
+    );
+    const res = await post({ date: '2026-12-13', topic: { heading: 'x' } });
+    spy.mockRestore();
+    expect(res.statusCode).toBe(200);
+    expect(repo.halted).toBe(true);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+    const next = await post({ date: '2026-12-13', topic: { heading: 'y' } });
+    expect(next.statusCode).toBe(503);
+    expect(next.json()).toMatchObject({ error: 'restarting' });
+  });
+
+  it('one write at a time: a note save gated at its push, a journal write waits behind it (tests-4)', async () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let reached = (): void => undefined;
+    const atPush = new Promise<void>((resolve) => (reached = resolve));
+    let pushes = 0;
+    await start({
+      hooks: {
+        beforePush: async () => {
+          if (pushes++ > 0) return;
+          reached();
+          await gate;
+        },
+      },
+    });
+    const base = await remoteHead(r);
+    const NOTE = 'permanent/sample_idea.org';
+    const id = `aaaaaaaa-0000-4000-8000-${'000000000023'}`;
+    const got = await app.inject({ method: 'GET', url: `/api/notes/${id}` });
+    const { text, rev } = got.json() as { text: string; rev: string };
+    const save = app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/save`,
+      payload: { text: `${text}Saved line.\n`, baseRev: rev },
+    });
+    await atPush;
+    let journalDone = false;
+    const journal = post({ date: '2026-12-13', topic: { heading: 'Queued' } }).then((res) => {
+      journalDone = true;
+      return res;
+    });
+    // The save holds the queue at its push: the journal write has not run.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(journalDone).toBe(false);
+    expect(await remoteHead(r)).toBe(base);
+    release();
+    const [s, j] = [await save, await journal];
+    expect([s.statusCode, j.statusCode]).toEqual([200, 200]);
+    // Two commits since the captured base, the save's first, each touching only its file.
+    const commits = (await git(r.bare, ['rev-list', '--reverse', `${base}..${BRANCH}`]))
+      .split('\n')
+      .filter(Boolean);
+    expect(commits).toHaveLength(2);
+    expect(await filesOf(commits[0] as string)).toEqual([NOTE]);
+    expect(await filesOf(commits[1] as string)).toEqual([DAY]);
+    expect((await commitInfo(r, commits[1] as string)).parents).toEqual([commits[0]]);
+    expect(await blobAt(commits[1] as string, NOTE)).toBe(`${text}Saved line.\n`);
+    expect(await blobAt(commits[1] as string, DAY)).toBe(`${await blobAt(base, DAY)}* Queued\n`);
+  });
+});
+
+describe('POST /api/journal: write safety (review round 1)', () => {
+  /** Emacs commits `bytes` as they are (a Buffer through the same commit helper). */
+  const commitBytes = (path: string, bytes: Buffer) =>
+    r.emacs.commit(path, bytes as unknown as string);
+  /** A day whose body holds a Latin-1 "é" (0xE9): not UTF-8. */
+  const latin1Day = (day: string, heading: string) =>
+    Buffer.concat([
+      Buffer.from(newJournalText(day, { heading }), 'utf8'),
+      Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]),
+    ]);
+
+  it('a day file that is not UTF-8 is never rewritten: 409 not-utf8, nothing written (security-4)', async () => {
+    await commitBytes('journal/2026-12-04.org', latin1Day('2026-12-04', 'Seeds'));
+    await start();
+    const before = await remoteHead(r);
+    const res = await post({ date: '2026-12-04', topic: { heading: 'Another' } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({
+      error: 'not-utf8',
+      path: 'journal/2026-12-04.org',
+      message: journalNotUtf8('journal/2026-12-04.org'),
+    });
+    await nothingWritten(before);
+  });
+
+  it('also a day found by its ID at another path, and text under a topic (security-4)', async () => {
+    await commitBytes('daily/2026-12-06.org', latin1Day('2026-12-06', 'Seeds'));
+    await start();
+    const before = await remoteHead(r);
+    const topic = await post({ date: '2026-12-06', topic: { heading: 'Another' } });
+    expect(topic.statusCode).toBe(409);
+    expect(topic.json()).toMatchObject({ error: 'not-utf8', path: 'daily/2026-12-06.org' });
+    const under = await post({
+      date: '2026-12-06',
+      under: { ordinal: 0, line: '* Seeds', baseRev: before, text: 'More' },
+    });
+    expect(under.statusCode).toBe(409);
+    expect(under.json()).toMatchObject({ error: 'not-utf8' });
+    await nothingWritten(before);
+  });
+
+  it('a section save of a day with a Latin-1 byte in another section: 409 not-utf8, HEAD unchanged (round 2, GA)', async () => {
+    const day = Buffer.concat([
+      Buffer.from(newJournalText('2026-12-04', { heading: 'Seeds', body: 'Plain.' }), 'utf8'),
+      Buffer.from('* Elsewhere\n', 'utf8'),
+      Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]),
+    ]);
+    await commitBytes('journal/2026-12-04.org', day);
+    await start();
+    const before = await remoteHead(r);
+    const got = await app.inject({ method: 'GET', url: '/api/notes/2026-12-04' });
+    const { text, rev } = got.json() as { text: string; rev: string };
+    // What the section field sends: one heading edited, the rest as the client read it.
+    const edited = text.replace('* Seeds', '* Seeds, renamed');
+    expect(edited).not.toBe(text);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/notes/2026-12-04/save',
+      payload: { text: edited, baseRev: rev },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      error: 'not-utf8',
+      path: 'journal/2026-12-04.org',
+      message: noteNotUtf8('journal/2026-12-04.org'),
+    });
+    await nothingWritten(before);
+    // HEAD still holds the raw 0xE9.
+    const blob = await (
+      repo as unknown as {
+        readUtf8At(rev: string, path: string): Promise<string | null | 'not-utf8'>;
+      }
+    ).readUtf8At('HEAD', 'journal/2026-12-04.org');
+    expect(blob).toBe('not-utf8');
+  });
+
+  it('`ident` in .gitattributes: refused rather than committed changed, nothing written (security-5)', async () => {
+    await r.emacs.commit('.gitattributes', '*.org ident\n');
+    await start();
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-13',
+      topic: { heading: 'Version', body: 'The tag reads $Id: sample $ here.' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: FILTERED_BYTES });
+    await nothingWritten(before);
+    // A text the attributes leave alone is written with its exact bytes.
+    const ok = await post({ date: '2026-12-13', topic: { heading: 'Plain' } });
+    expect(ok.statusCode).toBe(200);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${await blobAt(before, DAY)}* Plain\n`);
+    expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
+  });
+
+  it('the note save path: the same byte check before the work tree is touched (security-5)', async () => {
+    await r.emacs.commit('.gitattributes', '*.org ident\n');
+    await start();
+    const before = await remoteHead(r);
+    const note = await app.inject({ method: 'GET', url: '/api/notes/2026-12-13' });
+    const { text, rev } = note.json() as { text: string; rev: string };
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/notes/2026-12-13/save',
+      payload: { text: `${text}$Id: sample $\n`, baseRev: rev },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: FILTERED_BYTES });
+    await nothingWritten(before);
+  });
+
+  it('a day moved elsewhere since the index was built: written there, never a second file (spec-3)', async () => {
+    const text = newJournalText('2026-12-09', { heading: 'Moved' });
+    await r.emacs.commit('journal/2026-12-09.org', text);
+    // The index knows the day at its own path ...
+    await start();
+    // ... then Emacs moves it, keeping its date ID.
+    await r.emacs.pull();
+    await git(r.emacs.dir, ['mv', 'journal/2026-12-09.org', 'archive-2026-12-09.org']);
+    await git(r.emacs.dir, ['commit', '--quiet', '-m', '#desktop: move']);
+    await git(r.emacs.dir, ['push', '--quiet', 'origin', `${BRANCH}:${BRANCH}`]);
+    const res = await post({ date: '2026-12-09', topic: { heading: 'After the move' } });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(res.json()).toMatchObject({ path: 'archive-2026-12-09.org', created: false });
+    expect(await filesOf(head)).toEqual(['archive-2026-12-09.org']);
+    expect(await blobAt(head, 'journal/2026-12-09.org')).toBeNull();
+    expect(await blobAt(head, 'archive-2026-12-09.org')).toBe(`${text}* After the move\n`);
+  });
+
+  /** A day at `path` elsewhere, with `drawer` as its file-level drawer. */
+  async function dayElsewhere(path: string, drawer: string): Promise<string> {
+    const text = `${drawer}#+title: Elsewhere\n\n* Kept\n`;
+    await r.emacs.commit(path, text);
+    return text;
+  }
+
+  /** A topic for `day` goes into `path`, and no `journal/<day>.org` is created. */
+  async function writtenThere(day: string, path: string, text: string): Promise<void> {
+    const res = await post({ date: day, topic: { heading: 'Found' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ path, created: false, id: day });
+    const head = await remoteHead(r);
+    expect(await filesOf(head)).toEqual([path]);
+    expect(await blobAt(head, `journal/${day}.org`)).toBeNull();
+    expect(await blobAt(head, path)).toBe(`${text}* Found\n`);
+  }
+
+  it('a day elsewhere whose drawer gives the date by :ID+: is found, never a second file (round 2, GF)', async () => {
+    const text = await dayElsewhere('archive/plus.org', ':PROPERTIES:\n:ID+: 2026-12-11\n:END:\n');
+    await start();
+    // The indexer reads the same ID.
+    expect(index.node('2026-12-11')).toMatchObject({ file: 'archive/plus.org' });
+    await writtenThere('2026-12-11', 'archive/plus.org', text);
+  });
+
+  it('… also after it moved since the index was built (round 2, GF)', async () => {
+    await start();
+    const text = await dayElsewhere(
+      'archive/plus-late.org',
+      ':PROPERTIES:\n:ID+: 2026-12-10\n:END:\n',
+    );
+    await writtenThere('2026-12-10', 'archive/plus-late.org', text);
+  });
+
+  it('a day Git treats as binary (-diff in .gitattributes) is found, never a second file (round 2, GF)', async () => {
+    await r.emacs.commit('.gitattributes', 'archive/*.org -diff\n');
+    const text = await dayElsewhere(
+      'archive/day.org',
+      ':PROPERTIES:\n:ID:       2026-12-08\n:END:\n',
+    );
+    await start();
+    await writtenThere('2026-12-08', 'archive/day.org', text);
+  });
+});

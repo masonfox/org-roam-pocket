@@ -60,17 +60,18 @@ describe('navigation shell', () => {
     expect(aside.querySelector('[data-status="saved"]')).not.toBeNull();
   });
 
-  it('opens Today by default with the Add to today action, disabled until the journal lands', async () => {
+  it('opens Today by default with one "Add to today…" composer (Mason, 2026-12-16)', async () => {
     await renderApp();
     expect(screen.getByRole('heading', { level: 1, name: 'Today' })).toBeTruthy();
-    const adds = screen.getAllByRole('button', { name: /Add to today/ });
-    expect(adds).toHaveLength(2);
-    for (const add of adds) {
-      expect((add as HTMLButtonElement).disabled).toBe(true);
-      // Disabled, it still keeps its touch target.
-      expect(add.className).toMatch(/min-h-1[14]/);
-    }
-    expect(screen.getByText("Adding to today's journal arrives in a later build.")).toBeTruthy();
+    const fields = screen.getAllByRole('textbox', { name: 'New topic for today' });
+    expect(fields).toHaveLength(1);
+    expect((fields[0] as HTMLTextAreaElement).disabled).toBe(false);
+    expect((fields[0] as HTMLTextAreaElement).placeholder).toBe('Add to today…');
+    expect(fields[0]!.className).toMatch(/min-h-1[14]/);
+    // Its add button waits for text.
+    const adds = screen.getAllByRole('button', { name: 'Add to today' });
+    expect(adds).toHaveLength(1);
+    expect(adds[0]!.className).toMatch(/min-h-1[14]|size-11/);
   });
 
   it('switches screens from the tab bar and marks the current tab', async () => {

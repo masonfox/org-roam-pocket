@@ -8,9 +8,10 @@ import { CreateOutcome } from '../create/CreateOutcome';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { useCreateNote, type Created } from '../create/useCreateNote';
 import type { ClaimStatus } from '../sync/status-owner';
+import { NOTE_STILL_SAVING } from '../editor/pending-saves';
 
 /** The note's text on screen is not yet the server's (a save on the way out is settling). */
-export const CREATE_WAIT_SAVE = 'This note is still saving. Try again in a moment.';
+export const CREATE_WAIT_SAVE = NOTE_STILL_SAVING;
 
 /** The tapped `roam:` link: its title, its text as written and its place in render order. */
 export interface MissingRoamLink {

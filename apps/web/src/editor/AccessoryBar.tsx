@@ -1,8 +1,13 @@
-import { useEffect, useState, type PointerEvent, type MouseEvent } from 'react';
+import type { PointerEvent, MouseEvent } from 'react';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
 import { ACTIONS, shortcutText, type ActionId, type ActionMeta } from './commands';
+import { barBottom, useBarBottom } from './keyboard';
+
+// The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
+// Today can use them without the editor's chunk.
+export { barBottom, KEYBOARD_THRESHOLD, useBarBottom, useKeyboardOpen } from './keyboard';
 
 /**
  * Height of the accessory bar in px: 44px targets, 4px padding above and
@@ -31,72 +36,6 @@ export function cursorAboveBar(barHeight = ACCESSORY_BAR_HEIGHT): Extension {
       return { destroy: () => vv?.removeEventListener('resize', onResize) };
     }),
   ];
-}
-
-/** How much shorter the visual viewport must be to count as an on-screen keyboard. */
-export const KEYBOARD_THRESHOLD = 150;
-
-/** Distance from the layout viewport's bottom to the visual viewport's bottom. */
-export function barBottom(): number {
-  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
-  if (!vv) return 0;
-  return Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
-}
-
-function viewportKeyboard(): boolean {
-  const vv = window.visualViewport;
-  return !!vv && window.innerHeight - vv.height >= KEYBOARD_THRESHOLD;
-}
-
-function coarsePointer(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-}
-
-/**
- * Subscribes to visualViewport resize and scroll and window resize, reading
- * `read()` each time (and once on mount). `read` must be a stable function.
- */
-function useViewportValue<T>(read: () => T): T {
-  const [value, setValue] = useState(read);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    const update = () => setValue(read());
-    vv?.addEventListener('resize', update);
-    vv?.addEventListener('scroll', update);
-    window.addEventListener('resize', update);
-    const mq =
-      typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
-    mq?.addEventListener?.('change', update);
-    update();
-    return () => {
-      vv?.removeEventListener('resize', update);
-      vv?.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-      mq?.removeEventListener?.('change', update);
-    };
-  }, [read]);
-  return value;
-}
-
-/**
- * The bar's `bottom` in px, from `visualViewport`
- * (`innerHeight - (vv.height + vv.offsetTop)`), so it sits on the keyboard.
- */
-export function useBarBottom(): number {
-  return useViewportValue(barBottom);
-}
-
-function keyboardOpen(): boolean {
-  return coarsePointer() || viewportKeyboard();
-}
-
-/**
- * Whether to use the accessory bar rather than the inline toolbar: the pointer
- * is coarse, or the visual viewport is at least 150px shorter than the layout
- * viewport (an on-screen keyboard is open).
- */
-export function useKeyboardOpen(): boolean {
-  return useViewportValue(keyboardOpen);
 }
 
 /** Keeps focus (and the caret) in the editor when a bar button is pressed. */

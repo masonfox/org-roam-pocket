@@ -4,12 +4,13 @@
  * edits write a conflict capture (configurable directory) and push NOTHING:
  * the bare remote head stays on the other side's commit.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FileConflictStore } from '../src/git/conflicts';
-import { NotesRepo, SaveError, type NotesRepoOptions } from '../src/git/repo';
+import { NotesRepo, REPLAY_NOT_UTF8, SaveError, type NotesRepoOptions } from '../src/git/repo';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -374,5 +375,83 @@ describe('three-way merge and conflict capture (bare remote)', () => {
     expect(await store.get('../etc')).toBeNull();
     await store.remove('../etc');
     expect(existsSync(conflictsDir)).toBe(false);
+  });
+});
+
+describe('replay byte safety (round 3, HA)', () => {
+  const TOPIC = 'maps/sample_topic.org';
+  /** Emacs commits `bytes` as they are (a Buffer through the same commit helper). */
+  const commitBytes = (path: string, bytes: Buffer) =>
+    r.emacs.commit(path, bytes as unknown as string);
+  /** The exact bytes of `rev:path` in the repository at `dir`. */
+  const bytesAt = (dir: string, rev: string, path: string): Buffer =>
+    execFileSync('git', ['-C', dir, 'cat-file', 'blob', `${rev}:${path}`]);
+  /** True when `rev:path` holds U+FFFD (a lossy decoding written back). */
+  const anyFffd = (dir: string, rev: string, path: string) =>
+    bytesAt(dir, rev, path).includes(Buffer.from('\uFFFD', 'utf8'));
+
+  /** A local unpushed save near the top, then Emacs adds a Latin-1 "é" at the end. */
+  async function diverged(extraConflict: boolean) {
+    const app = await clonedApp();
+    const idea = appText(IDEA);
+    const topic = appText(TOPIC);
+    await git(r.appDir, ['remote', 'set-url', 'origin', join(r.root, 'missing.git')]);
+    const mine = replaceLine(idea, /^#\+title:/, '#+title: Offline title');
+    expect((await app.save(IDEA, mine)).status).toBe('not-synced');
+    if (extraConflict) {
+      const mineB = replaceLine(topic, /^#\+title:/, '#+title: Offline topic');
+      expect((await app.save(TOPIC, mineB)).status).toBe('not-synced');
+      await r.emacs.commit(TOPIC, replaceLine(topic, /^#\+title:/, '#+title: Emacs topic'));
+    }
+    const local = await app.head();
+    const theirs = Buffer.concat([
+      Buffer.from(idea, 'utf8'),
+      Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]),
+    ]);
+    const emacsCommit = await commitBytes(IDEA, theirs);
+    await git(r.appDir, ['remote', 'set-url', 'origin', r.bare]);
+    return { app, idea, local, theirs, emacsCommit };
+  }
+
+  async function nothingCorrupted(d: Awaited<ReturnType<typeof diverged>>) {
+    // Nothing holds U+FFFD: not the clone's HEAD, not the remote.
+    expect(anyFffd(r.appDir, 'HEAD', IDEA)).toBe(false);
+    expect(anyFffd(r.bare, await remoteHead(r), IDEA)).toBe(false);
+    // The remote keeps Emacs's commit and its raw bytes.
+    expect(await remoteHead(r)).toBe(d.emacsCommit);
+    expect(bytesAt(r.bare, d.emacsCommit, IDEA).equals(d.theirs)).toBe(true);
+    // HEAD is still the local commit, untouched.
+    expect(await d.app.head()).toBe(d.local);
+    expect(await git(r.appDir, ['status', '--porcelain'])).toBe('');
+  }
+
+  it('sync with a local unpushed save and a remote Latin-1 byte elsewhere: not synced, nothing rewritten', async () => {
+    const d = await diverged(true);
+    const res = await d.app.sync();
+    await nothingCorrupted(d);
+    expect(res).toMatchObject({ status: 'not-synced', message: REPLAY_NOT_UTF8 });
+  });
+
+  it('the next save after it: refused as not UTF-8, the local commit kept', async () => {
+    const d = await diverged(true);
+    const res = await d.app.save(
+      IDEA,
+      `${replaceLine(d.idea, /^#\+title:/, '#+title: Offline title')}More\n`,
+      {
+        baseRev: d.local,
+      },
+    );
+    await nothingCorrupted(d);
+    expect(res).toMatchObject({ status: 'not-utf8', path: IDEA });
+  });
+
+  it('without another conflict too (git rebases the bytes itself)', async () => {
+    const d = await diverged(false);
+    // Rebased by git byte for byte: never decoded and rewritten.
+    expect((await d.app.sync()).status).toBe('synced');
+    const head = await remoteHead(r);
+    expect(anyFffd(r.bare, head, IDEA)).toBe(false);
+    expect(bytesAt(r.bare, head, IDEA).includes(Buffer.from([0x66, 0xe9, 0x0a]))).toBe(true);
+    expect(bytesAt(r.bare, head, IDEA).includes(Buffer.from('#+title: Offline title'))).toBe(true);
   });
 });

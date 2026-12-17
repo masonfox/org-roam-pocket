@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID:       bbbbbbbb-0000-4000-8000-000000000090
+:END:
+#+title: December, 11 2026 (Fri)
+#+filetags: :journal:
+
+* Pruning
+Cut back the currants. (This day still has a UUID ID: Emacs repairs it on its next save.)

@@ -69,9 +69,9 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 9. Batch 9: journal and Today
 
-- [ ] 9.1 Journal file creation, title format, date ID drawer and topic append (new topic, under topic). Verify: golden tests including single-digit days and an existing file with trailing blank lines.
-- [ ] 9.2 Today screen, empty state, day stepper, date picker, add-topic field. Verify: component tests and screenshots; one-to-two-tap check recorded in the PR.
-- [ ] 9.3 Device-local date handling and midnight-boundary test. Verify: unit tests with injected clocks.
+- [x] 9.1 Journal file creation, title format, date ID drawer and topic append (new topic, under topic). Verify: golden tests including single-digit days and an existing file with trailing blank lines.
+- [x] 9.2 Today screen, empty state, day stepper, date picker, add-topic field. Verify: component tests and screenshots; one-to-two-tap check recorded in the PR. Implemented, tested and screenshotted (batch9-decision.md; the harness counts one tap in Chromium). Still open: the one-to-two-tap check on Mason's iPhone, to be recorded in the PR.
+- [x] 9.3 Device-local date handling and midnight-boundary test. Verify: unit tests with injected clocks.
 
 ## 10. Batch 10: sync status, conflict view and error states
 

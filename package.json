@@ -19,7 +19,7 @@
     "contrast": "node scripts/run-python.mjs apps/web/src/styles/check-contrast.py apps/web/src/styles/tokens.css",
     "hygiene": "tsx scripts/hygiene.ts",
     "golden": "tsx packages/org/test/write-golden.ts",
-    "conformance": "tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details && tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --notes-dir fixtures/templates/notes && tsx --tsconfig conformance/tsconfig.json conformance/src/slug.ts --no-build",
+    "conformance": "tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details && tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --notes-dir fixtures/templates/notes && tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --notes-dir fixtures/journal/notes && tsx --tsconfig conformance/tsconfig.json conformance/src/slug.ts --no-build",
     "conformance:local": "bash conformance/run-local.sh",
     "screenshots": "npm run screenshots -w @org-roam-pocket/web",
     "dev": "npm run review -w @org-roam-pocket/web --",

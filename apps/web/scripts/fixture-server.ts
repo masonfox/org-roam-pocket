@@ -30,19 +30,36 @@
  * on the same port from the clone on disk (a new NotesRepo, index and search
  * store, then the startup pull), so the dev server keeps working. The remote
  * is the same temporary bare one.
+ *
+ * Server code reload (batch 9 round 1): the web app hot-reloads, but this
+ * process's API would keep the server code it started with. When a file under
+ * apps/api/src or packages/org/src changes, the API restarts in place the
+ * same way (the same port, the confinement checks first, the same temporary
+ * remote and its contents), with the server modules loaded afresh through
+ * Vite's SSR loader, and one line is printed: "API reloaded (server code
+ * changed)". Changes within 300 ms are one restart.
+ *
+ * Live reload (Mason's request, batch 9 round 2): while the API restarts, the
+ * web server answers /api requests itself with 503 { error: 'restarting' }
+ * (the app shows its usual restarting text), and once the reloaded API is
+ * listening it sends the custom event `API_RELOADED_EVENT` to every open page
+ * over Vite's dev websocket (also with --lan): the app, in dev builds only,
+ * fetches its data again without a page reload (src/api/dev-reload.ts).
  */
 import { existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { createServer, type ViteDevServer } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, type FSWatcher, type Plugin, type ViteDevServer } from 'vite';
 import { runGit } from '../../api/src/git/exec.ts';
-import { FileConflictStore } from '../../api/src/git/conflicts.ts';
-import { NotesRepo } from '../../api/src/git/repo.ts';
-import { ServedIndex } from '../../api/src/notes.ts';
-import { FtsStore } from '../../api/src/search/store.ts';
-import { buildApp, refreshIndex, startup } from '../../api/src/server.ts';
+import * as conflictsModule from '../../api/src/git/conflicts.ts';
+import * as repoModule from '../../api/src/git/repo.ts';
+import type { NotesRepo } from '../../api/src/git/repo.ts';
+import * as notesModule from '../../api/src/notes.ts';
+import * as storeModule from '../../api/src/search/store.ts';
+import * as serverModule from '../../api/src/server.ts';
 import {
   APP_AUTHOR,
   BRANCH,
@@ -53,9 +70,110 @@ import {
 } from '../../api/test/bare-remote.ts';
 import { WEB_ROOT, sharedPlugins } from '../vite.shared.ts';
 import { apiProxy } from './api-proxy.ts';
+import { API_RELOADED_EVENT } from '../src/api/dev-reload.ts';
 
 /** The invented notes served by both modes. */
 export const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures', 'read-view');
+/** Invented journal days the review kit adds on top (batch 9: Today, stepping, a UUID-ID day). */
+export const JOURNAL_DAYS = join(WEB_ROOT, '..', '..', 'fixtures', 'journal-days');
+/** The server code whose changes restart the review kit's API (batch 9 round 1). */
+export const SERVER_CODE = [
+  join(WEB_ROOT, '..', 'api', 'src'),
+  join(WEB_ROOT, '..', '..', 'packages', 'org', 'src'),
+];
+/** Printed once per reload of the API's code. */
+export const API_RELOADED = 'API reloaded (server code changed)';
+const API_SRC = join(WEB_ROOT, '..', 'api', 'src');
+const SERVER_TS = join(API_SRC, 'server.ts');
+const REPO_TS = join(API_SRC, 'git', 'repo.ts');
+const NOTES_TS = join(API_SRC, 'notes.ts');
+const STORE_TS = join(API_SRC, 'search', 'store.ts');
+const CONFLICTS_TS = join(API_SRC, 'git', 'conflicts.ts');
+/** Changes this close together are one reload. */
+export const RELOAD_DEBOUNCE_MS = 300;
+
+/**
+ * Calls `onChange` once per burst of changes (added, changed or deleted
+ * files) under `roots`, `debounceMs` after the last one. Returns a function
+ * that stops watching.
+ */
+export function watchServerCode(
+  watcher: Pick<FSWatcher, 'add' | 'on' | 'off'>,
+  roots: readonly string[],
+  onChange: () => void,
+  debounceMs = RELOAD_DEBOUNCE_MS,
+): () => void {
+  const dirs = roots.map((r) => resolve(r));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const listener = (file: string) => {
+    const abs = resolve(file);
+    if (!dirs.some((d) => abs.startsWith(d + sep))) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      onChange();
+    }, debounceMs);
+  };
+  watcher.add([...dirs]);
+  for (const e of ['add', 'change', 'unlink'] as const) watcher.on(e, listener);
+  return () => {
+    if (timer !== null) clearTimeout(timer);
+    for (const e of ['add', 'change', 'unlink'] as const) watcher.off(e, listener);
+  };
+}
+
+/** The API's server modules: as imported at start, or loaded afresh after a change. */
+interface ServerModules {
+  NotesRepo: typeof repoModule.NotesRepo;
+  ServedIndex: typeof notesModule.ServedIndex;
+  FtsStore: typeof storeModule.FtsStore;
+  FileConflictStore: typeof conflictsModule.FileConflictStore;
+  buildApp: typeof serverModule.buildApp;
+  refreshIndex: typeof serverModule.refreshIndex;
+  startup: typeof serverModule.startup;
+}
+
+const modulesOf = (
+  repo: typeof repoModule,
+  notes: typeof notesModule,
+  store: typeof storeModule,
+  conflicts: typeof conflictsModule,
+  server: typeof serverModule,
+): ServerModules => ({
+  NotesRepo: repo.NotesRepo,
+  ServedIndex: notes.ServedIndex,
+  FtsStore: store.FtsStore,
+  FileConflictStore: conflicts.FileConflictStore,
+  buildApp: server.buildApp,
+  refreshIndex: server.refreshIndex,
+  startup: server.startup,
+});
+
+/**
+ * While `isDown()` (the API restarting in place), every /api request is
+ * answered here with the API's own 503 `restarting`, never proxied to a
+ * closed port; other requests pass.
+ */
+export function restartingGuard(isDown: () => boolean) {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    const url = req.url ?? '';
+    if (!isDown() || !(url === '/api' || url.startsWith('/api/'))) return next();
+    res.statusCode = 503;
+    res.setHeader('content-type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ error: 'restarting', message: serverModule.RESTARTING }));
+  };
+}
+
+/** The guard as a plugin: its middleware runs before Vite's own, the /api proxy included. */
+function restartingPlugin(isDown: () => boolean): Plugin {
+  return {
+    name: 'orp-api-restarting',
+    configureServer(server) {
+      server.middlewares.use(restartingGuard(isDown));
+    },
+  };
+}
+
 /** Prefix of the temporary root's folder name under the OS temp directory. */
 export const ROOT_PREFIX = 'orp-remote-';
 /** Name of the git alias review mode installs in the "Emacs" clone. */
@@ -82,6 +200,10 @@ export interface FixtureServerOptions {
   logLevel?: 'info' | 'warn' | 'error' | 'silent';
   /** Test hook: the API's repo, at start and after every restart. */
   onRepo?: (repo: NotesRepo) => void;
+  /** Test hook: the watcher of server code (default: the dev server's file watcher). */
+  serverCodeWatcher?: Pick<FSWatcher, 'add' | 'on' | 'off'>;
+  /** Test hook: told of each custom event sent to the open pages. */
+  onPagesNotified?: (event: string) => void;
 }
 
 export interface FixtureNote {
@@ -138,7 +260,9 @@ export function liveRootsSnapshot(): string[] {
  * the first git call), so a signal during construction still deletes it; a
  * construction failure deletes it and takes it off the list.
  */
-export async function makeRegisteredRemote(fixtures: string = FIXTURES): Promise<Remote> {
+export async function makeRegisteredRemote(
+  fixtures: string | readonly string[] = [FIXTURES, JOURNAL_DAYS],
+): Promise<Remote> {
   const created: string[] = [];
   try {
     return await makeRemote(fixtures, (root) => {
@@ -343,14 +467,20 @@ async function installEmacsAlias(remote: Remote): Promise<void> {
 
 export async function startFixtureServer(options: FixtureServerOptions): Promise<FixtureServer> {
   const { lan } = options;
-  const remote = await makeRegisteredRemote(FIXTURES);
+  const remote = await makeRegisteredRemote([FIXTURES, JOURNAL_DAYS]);
   let api: FastifyInstance | null = null;
   let web: ViteDevServer | null = null;
-  let fts: FtsStore | null = null;
+  let fts: storeModule.FtsStore | null = null;
   let restarting: Promise<void> = Promise.resolve();
+  /** The API is restarting in place: the web server answers /api with 503 restarting. */
+  let apiDown = false;
   let closed = false;
+  let stopWatching = (): void => undefined;
+  /** The server modules: those imported at start until server code changes. */
+  let mods = modulesOf(repoModule, notesModule, storeModule, conflictsModule, serverModule);
   const closeAll = async () => {
     closed = true;
+    stopWatching();
     try {
       await web?.close();
       await restarting.catch(() => undefined);
@@ -364,23 +494,23 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
   const conflictsDir = join(remote.root, 'conflicts');
   /** A NotesRepo, its index and a fresh in-memory search store over the clone on disk. */
   const openRepo = () => {
-    const repo = new NotesRepo({
+    const repo = new mods.NotesRepo({
       dir: remote.appDir,
       remote: remote.bare,
       branch: BRANCH,
       author: APP_AUTHOR,
       canPush: true,
-      conflicts: new FileConflictStore(conflictsDir),
+      conflicts: new mods.FileConflictStore(conflictsDir),
     });
     fts?.close();
     // Full-text search in memory: nothing to clean up on exit.
-    fts = FtsStore.open(null);
+    fts = mods.FtsStore.open(null);
     options.onRepo?.(repo);
-    return { repo, index: new ServedIndex(fts) };
+    return { repo, index: new mods.ServedIndex(fts) };
   };
   const apiHost = '127.0.0.1';
-  const makeApi = (repo: NotesRepo, index: ServedIndex): FastifyInstance => {
-    const app = buildApp({
+  const makeApi = (repo: NotesRepo, index: notesModule.ServedIndex): FastifyInstance => {
+    const app = mods.buildApp({
       repo,
       index,
       // The remote is a local path: no deploy key is read and no SSH is involved.
@@ -405,6 +535,14 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
    * clone or remote fails closed: the API stays down.
    */
   const restartApi = async (): Promise<void> => {
+    apiDown = true;
+    try {
+      await restartApiNow();
+    } finally {
+      apiDown = false;
+    }
+  };
+  const restartApiNow = async (): Promise<void> => {
     const port = (api?.server.address() as AddressInfo | null)?.port;
     await api?.close();
     if (closed || port === undefined) return;
@@ -413,7 +551,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     }
     await assertConfined(remote, remote.appDir);
     const { repo, index } = openRepo();
-    await startup(repo, index, (msg) => {
+    await mods.startup(repo, index, (msg) => {
       if ((options.logLevel ?? 'info') === 'info') console.log(`api restart: ${msg}`);
     });
     api = makeApi(repo, index);
@@ -427,7 +565,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     await installEmacsAlias(remote);
     await options.beforeConfinement?.(remote.appDir);
     await assertConfined(remote, remote.appDir);
-    await refreshIndex(repo, index, true);
+    await mods.refreshIndex(repo, index, true);
     api = makeApi(repo, index);
     await api.listen({ host: apiHost, port: 0 });
     const apiAddress = api.server.address() as AddressInfo;
@@ -442,7 +580,7 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
     web = await createServer({
       configFile: false,
       root: WEB_ROOT,
-      plugins: sharedPlugins(),
+      plugins: [...sharedPlugins(), restartingPlugin(() => apiDown)],
       logLevel,
       server: {
         ...listen,
@@ -456,6 +594,32 @@ export async function startFixtureServer(options: FixtureServerOptions): Promise
       },
     });
     await web.listen();
+    // Server code changed: the API restarts in place with that code (one line printed).
+    const dev = web;
+    stopWatching = watchServerCode(options.serverCodeWatcher ?? dev.watcher, SERVER_CODE, () => {
+      restarting = restarting
+        .catch(() => undefined)
+        .then(async () => {
+          if (closed) return;
+          dev.environments.ssr.moduleGraph.invalidateAll();
+          const load = (file: string) => dev.ssrLoadModule(file);
+          mods = modulesOf(
+            (await load(REPO_TS)) as typeof repoModule,
+            (await load(NOTES_TS)) as typeof notesModule,
+            (await load(STORE_TS)) as typeof storeModule,
+            (await load(CONFLICTS_TS)) as typeof conflictsModule,
+            (await load(SERVER_TS)) as typeof serverModule,
+          );
+          await restartApi();
+          console.log(API_RELOADED);
+          // Every open page fetches its data again (dev builds only).
+          dev.environments.client.hot.send({ type: 'custom', event: API_RELOADED_EVENT });
+          options.onPagesNotified?.(API_RELOADED_EVENT);
+        })
+        .catch((err: unknown) => {
+          console.error(`review mode: the API could not reload (${(err as Error).name})`);
+        });
+    });
     const address = web.httpServer?.address();
     if (!address || typeof address === 'string') throw new Error('the web server is not listening');
     const webPort = address.port;

@@ -1,7 +1,7 @@
-# Hands-on review checklist: batches 4 to 8 (read, search, edit, link picker, note creation)
+# Hands-on review checklist: batches 4 to 9 (read, search, edit, link picker, note creation, journal)
 
 A plain checklist for trying the read view (batch 4), Find (batch 5) and the editor with its save
-flow (batch 6), the link picker (batch 7) and note creation (batch 8) by hand, on the Mac mini or the PC, in a desktop browser, the iOS Simulator or an
+flow (batch 6), the link picker (batch 7), note creation (batch 8) and the journal and Today (batch 9) by hand, on the Mac mini or the PC, in a desktop browser, the iOS Simulator or an
 iPhone. Everything runs against **invented fixture notes** (`fixtures/read-view/`) in a temporary
 git remote that is deleted when you stop it. Your real notes are never touched.
 
@@ -32,6 +32,19 @@ temporary folder it prints; nothing else can be written. The start banner prints
   line `# edited in the Emacs clone` to the end of that note, commits it as `#desktop: UPDATE …` and
   pushes it to the temporary bare remote, ignoring your git configuration; it accepts one tracked
   fixture file only (used in "Change made elsewhere" below).
+
+The web app reloads itself when its code changes. The API does too (batch 9 round 1): when a file
+under `apps/api/src` or `packages/org/src` changes (a `git pull`, a checkout, an edit), the API
+restarts in place on the same port with the new code, after the same confinement checks, keeping
+the temporary remote and everything written to it, and the terminal prints one line,
+`API reloaded (server code changed)`. Changes within 300 ms are one reload. If that line never
+appears after pulling server changes, stop and start `npm run dev` again.
+
+Open pages follow without a reload (batch 9 round 2): while the API restarts, its requests
+answer 503 restarting and the app shows its usual "The server is restarting" text; once the API is
+back, the kit tells every open page (also over `--lan`) and the app fetches the index and the open
+notes again, keeping open fields, composers and drafts. The browser console prints one line per
+reload, `Pocket (dev): the API reloaded; refreshing data.` Production builds hold none of this.
 
 Press **Ctrl+C** to stop. The temporary folder is deleted; check that the printed folder is gone.
 On Windows npm then asks `Terminate batch job (Y/N)?`: answer `Y` (the servers have already
@@ -387,6 +400,102 @@ with 0 mismatches. The slug table checked against `org-roam-node-slug` is
       back to what it was (question 90). Hard to time by hand; test: "overlapping creates from two
       mounts (review M)" in `apps/web/src/create/useCreateNote.test.tsx`.
 
+## 4e. Batch 9: journal and Today
+
+Same start as section 1. `npm run dev` now also seeds four invented journal days
+(`fixtures/journal-days/`): **21 November 2026**, **11 December 2026** (its file still has a UUID
+ID), **14 December 2026** (two topics, headings at three levels) and **15 December 2026**. The kit
+has no fixed clock: **Today is your real date**, which has no file yet. Open a fixture day
+directly with `#/today/2026-12-14`. Each add is one `#pocket: UPDATE <date>.org - …` commit in the
+temporary remote (`git -C <temp root>/notes.git log --stat -1 main`); the day's file is in
+`<temp root>/app/journal/<date>.org`.
+
+- [ ] **Start screen** (the day header, your decision of 2026-12-16): open the app's root URL.
+      Today is the first screen: "TODAY", the title in the journal format
+      (`December, 16 2026 (Wed)`), then one compact row: "‹ Tue 15 | **Today** | Thu 17 ›" (Today
+      highlighted), a calendar icon and a quiet "Open as note" (an icon on the phone; only when the
+      day has a file). There is no visible date field. "Nothing written today yet" with the file
+      the first line will create, **Start a topic** and **Open yesterday**. The "Add to today…"
+      composer is pinned just above the tab bar on the phone and the iPad, and sits under the day
+      row, the width of the text, on a computer. Recently edited notes stay below (question 110).
+- [ ] **One tap to type** (on the iPhone: the human check for task 9.2): from the home-screen
+      icon (or a fresh load), tap the **Add to today…** composer above the tab bar. It has focus
+      **and the keyboard is up**; count the taps (launch plus one). Write the count in the PR.
+      The harness counts 1 in Chromium; iOS Safari's keyboard is what needs your hand. Check that
+      the pinned composer stays above the tab bar with the keyboard up and in landscape (safe
+      areas).
+- [ ] **First topic creates the day**: in the composer type a topic, Shift+Enter (on the phone see
+      question 119), some text, Enter. The day appears in
+      the read view. In the clone `journal/<today>.org` starts with the `:ID:` drawer holding the
+      date, `#+title:` in the same format, `#+filetags: :journal:daily:`, a blank line, then
+      `* <topic>` and the text. Open it in your Emacs setup: the title and ID are what
+      `org-roam-dailies` would make (question 95).
+- [ ] **Append at the end**: add a second topic (type it, Enter): it goes after the last line of
+      the file, no blank line added (question 95).
+- [ ] **Add under any heading** (a plus on every heading, your decision of 2026-12-16): open
+      `#/today/2026-12-14`. Every heading has a muted pencil and a muted plus after it. Tap the
+      plus of "Beds" ("Add under Beds"): a composer opens after "North bed" (the end of Beds'
+      subtree), indented to the third level with `***` in the margin, placeholder "New subtopic
+      under Beds". Type `Netting`, Enter: `*** Netting` goes after "Fleece pegged down on both
+      sides.", before `* Kitchen`. Then the plus of "Frost": `Fleece`, Shift+Enter, `Back on the
+brassicas.`, Enter: `** Fleece` with that line goes after Netting. Nothing else in the file
+      changes. Escape or **Cancel** closes a composer. With text in one, the other pluses and the
+      pencils wait ("Finish adding under “Beds” first."); an empty one closes when another opens.
+- [ ] **Heading hierarchy** (your design task of 2026-12-16): on `#/today/2026-12-14` "Frost",
+      "Beds" and "North bed" are three visibly different levels (serif 22 / 18 / 17 italic, 20 / 17
+      / 17 on the phone), each indented 20 px (12 px on the phone) from its parent, with body text
+      at its heading's indent and the stars `*`, `**`, `***` muted in the margin. Switch Light,
+      Sepia and Dark (More): nothing moves. With VoiceOver, the stars are not read and the headings
+      are levels 2, 3 and 4. No blue "Add under" links remain. Open a note (`Compost basics`): the
+      Read view uses the same levels; Edit is unchanged.
+- [ ] **Day stepping**: ‹ and › move a day (their labels follow: "‹ Sun 13", "Tue 15 ›"); **Today**
+      comes back and is highlighted only on today. Browser **Back** then leaves Today rather than
+      walking back through the days (question 105). Tap the calendar icon: the native date picker
+      opens (on the iPhone too). Pick **11 December 2026**: the kicker reads "JOURNAL", its topic
+      shows, the composer reads "Add to Fri 11…" and adding to it writes to 11 December (question
+      103); in the clone its `:ID:` is still the UUID (question 108).
+- [ ] **Links**: on 15 December, **Pat Sample** opens the person. **Open as note** opens the day
+      in the normal note view (Edit works there as for any note).
+- [ ] **Structure refused**: in the composer, a topic whose text has a line starting `* ` or `#+`: refused
+      with "A line cannot start with “* ” or “#+”: it would change the outline of the day.
+      Nothing was added." (question 98).
+- [ ] **Changed elsewhere**: open `#/today/2026-12-14`, then in the "Emacs" clone edit
+      `journal/2026-12-14.org` by hand (add a line under `* Kitchen`), commit and push with git.
+      Without reloading, **Add under Frost**: it still works (merged). Now edit the "Frost"
+      heading line in the Emacs clone, push, and **Add under Frost** again without reloading:
+      "This topic changed elsewhere since the day was loaded. Nothing was added; your text is
+      kept." and nothing is committed (question 100).
+- [ ] **New tab shortcut**: **New** → **Or add a topic to today's journal**: Today opens with the
+      composer focused (on the iPhone the keyboard may need one more tap, question 109).
+- [ ] **Edit in place** (your decision of 2026-12-16): on `#/today/2026-12-15` tap the pencil
+      beside "Market" ("Edit “Market”"). A field opens in place holding `* Market` and its line
+      only. Add a line, **Save**: one `#pocket: UPDATE 2026-12-15.org - …` commit whose diff is
+      that line, and the day shows it. On `#/today/2026-12-14` the pencil beside "Frost" opens
+      "Frost" without its "Beds" subheading, which has its own pencil. While a field is open, the
+      other pencils, the pluses and the composer are disabled ("Finish editing “Frost” first."); **Cancel**
+      discards. On the iPhone, note whether the keyboard comes up on the pencil's tap (the field
+      loads after the tap, so iOS may need a second tap). Type `* New topic` on a line of its own
+      and save: it becomes a heading of its own (question 115).
+- [ ] **Edit in place: draft and conflict**: open "Market"'s field, go offline (DevTools), type,
+      **Save**: "Not synced", the field closes, and Today says "“Market” has unsaved changes on
+      this device…" with every pencil and plus disabled. Type in a field and wait: nothing is
+      committed until **Save** (Cancel after a pause commits nothing). Reload while still offline, then go online:
+      "Market"'s field is open again with your text and "Unsaved changes from this device."
+      (**Open as note** → Edit shows the same draft). Then change "Market"'s line in the Emacs
+      clone and push, and save an overlapping change from the field: the conflict message shows,
+      the draft is kept and nothing is committed (question 116).
+- [ ] **Offline**: DevTools offline (or airplane mode with the app open): the day still shows,
+      the pencils and pluses and the composer's add button are disabled, and "Adding to or editing
+      the journal needs a connection" shows under the composer (question 106). Back online:
+      enabled.
+- [ ] **Link to yesterday**: in a note's editor open the picker and type `December, 15`: the day
+      is a row with its title; choose it: `[[id:2026-12-15][December, 15 2026 (Tue)]]`
+      (question 107).
+- [ ] **Midnight** (hard by hand; tests "spec: Written offline before midnight, synced after" in
+      `apps/web/test/today.test.tsx` and `apps/web/src/journal/clock.test.ts`): a form opened at
+      23:50 and sent at 00:10 goes to the earlier day; with no form open, Today turns over at
+      local midnight (question 102).
+
 ## 4z. Batch 14: deployment (reference compose file, image publication)
 
 Nothing in the app's screens changed. The image now also serves the PWA at `/` (follow-up for
@@ -409,12 +518,10 @@ question D1). What to check (no real values in the repo; use your own copies):
 
 ## 5. Still placeholders (expected, not bugs)
 
-- The journal shortcut on the New tab (batch 9).
 - Creating a note under a MOC ("Create a person under a MOC", task 12.3).
-- Adding to today's journal, including "Add to today's journal instead" when offline (batches 9 and 11).
+- Adding to the journal offline, including "Add to today's journal instead" (batch 11).
 - The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
 - Sync / pull UI and Sync now (batch 10); review mode blocks `POST /api/sync`.
-- The More tab's reason when writes are disabled (`Writes disabled: no deploy key`, task 10.4); until then `/healthz` and the server's ready line show it.
 - "Add a note to this map" on a MOC (batch 12).
 - Emacs-style tag column alignment (tags are appended with one space).
 - The offline queue and cached full text (batch 11).
@@ -438,8 +545,10 @@ These need your eyes and hands:
 - The link picker on a real iPhone: that the sheet stays on the keyboard as it opens and when the
   QuickType row appears, that tapping a row inserts without the keyboard closing and reopening, and
   the popover position with an iPad's hardware keyboard.
+- Today on a real iPhone: that one tap on **Add to today** from launch opens the keyboard in the
+  new-topic field (the harness counts the tap and the focus, not the keyboard).
 
-## 7. Open product questions (batches 4 to 8)
+## 7. Open product questions (batches 4 to 9)
 
 Each is a question for you, with what the app did when it was asked and where to look. Mason
 decided them on 2026-12-15: each question has its decision below it (_Now:_ is the behaviour
@@ -832,6 +941,94 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     `docker restart <container>`; the restarted server sends those saves again. Is a manual step
     acceptable here? _Look:_ open item 29 and "Review round 9 fixes" in
     `openspec/changes/org-roam-pocket-mvp/batch8-decision.md`.
+
+### From batch 9 (journal and Today)
+
+Not decided yet. Each matches an open item in `batch9-decision.md`. Question 94 is reserved for the
+batch 8 blocked-server question (the batch 10 and 12 briefs).
+
+95. **Appending keeps every byte.** A new topic goes right after the file's last byte: trailing
+    blank lines stay and no blank line is added before it (Emacs `org-capture` with
+    `:empty-lines 0` would drop them); a file with no final line break gets one first. OK?
+    _Look:_ the goldens `fixtures/journal/before/` vs `fixtures/journal/notes/` (2026-11-21,
+    2026-11-22).
+96. **Where "Add under" puts the text.** _Decided 2026-12-16:_ a subtopic (`** ` under a `* `
+    topic; first line the heading, the rest its body) at the end of the topic's subtree, after its
+    last descendant (2026-11-23 golden, "Frost" in 4e).
+97. **Line breaks** follow the file's first line break: CRLF if that is CRLF, else LF. OK?
+98. **Lines that would change the outline** (`* ` at the start, or `#+` after spaces) are
+    refused, not escaped. OK, or escape them (for example with a leading comma)?
+99. **Typed text cleanup.** The topic is trimmed and must be one line with no control
+    characters; the text's line breaks are normalised and blank lines at both ends dropped. OK?
+100.  **Topic changed elsewhere.** Adding under a topic whose heading changed (or moved past
+      another one with the same name) since the day was loaded is refused, the text kept. Edits
+      elsewhere in the day are merged. Overlapping edits are never joined. OK?
+101.  **A new topic always lands on the latest day**, even when Emacs changed the day since you
+      loaded it (a topic only appends). OK?
+102.  **Midnight.** A form keeps the day it was opened for: text typed at 23:50 and sent at
+      00:10 goes to the earlier day (the spec's offline scenario, applied to online sends too).
+      Today turns over at local midnight when no form is open. OK?
+103.  **Past and future days** can be added to like today. OK, or today only?
+104.  **Empty-day wording.** "Nothing written today yet" for today, "Nothing written on this day
+      yet" for other days, with "The first line creates journal/<date>.org …" below. OK?
+105.  **Day stepping replaces history**: Back leaves Today rather than walking the days. OK?
+106.  **Offline** until batch 11: adding and editing in place are disabled with "Adding to or
+      editing the journal needs a connection". The note view's offline sentence now reads "Adding to today's journal needs a
+      connection too, until offline capture arrives." OK?
+107.  **Journal days in the picker** are always described by their title, even when an alias
+      matched the query. OK?
+108.  **A day whose file has a UUID ID** keeps it (never rewritten). _Decided 2026-12-16:_ a link
+      to a journal day always uses the date ID (`[[id:YYYY-MM-DD][<journal title>]]`), also while
+      the file still has a UUID ID; such a link shows as missing until Emacs's hook repairs that
+      file's ID. Reading, opening and resolving a day are unchanged.
+109.  **New tab shortcut**: it opens Today with the field focused after the navigation; iOS may
+      not open the keyboard then (one more tap). OK?
+110.  **Recently edited** stays on Today below the day. Keep?
+111.  **Missing links inside Today's read view** open the day as a note, where the missing-link
+      sheet works, rather than opening the sheet on Today. OK?
+112.  **Wording**: "This topic changed elsewhere since the day was loaded. Nothing was added; your
+      text is kept.", "Could not reach the notes repository. Nothing was added.", "The notes
+      repository kept changing while adding. Nothing was added. Try again.", "Could not confirm
+      whether the text was added. If it was, it appears after the next sync.", "Another note is
+      still being created or added. Nothing was sent. Try again when it is done." OK?
+113.  **Commit message** `#pocket: UPDATE <date>.org - <time>`, also when the add creates the
+      day. Or a `CREATE` verb for a new day?
+114.  **Typed lines join into one paragraph.** _Decided 2026-12-16:_ settled by question 96 ("Add
+      under" writes a subtopic, so added text no longer continues the paragraph above). Typed lines
+      are still written as typed.
+115.  **Structure typed into a section is saved as typed.** A line like `* New topic` typed into
+      a section's field becomes a heading of its own when saved; nothing is refused or rewritten.
+      OK, or refuse with a message, or demote such lines?
+116.  **A draft that is not one section's.** A device draft of the day that changes two sections
+      (or is in conflict) is never opened in a field: Today shows a notice pointing to the note
+      view, and the pencils and pluses wait until it is saved or discarded there. A section field
+      commits only on **Save** (no idle save; leaving keeps its draft on the device, unsent; Cancel
+      discards it). A Save that could not be sent, or a conflict once closed, keeps the draft:
+      Today says "“<heading>” has unsaved changes on this device…" (or the conflict notice), the
+      pencils and pluses of that day wait, and the field reopens with the draft on the next load
+      (a conflict goes to the note view). OK?
+117.  **The compact day stepper and pinned "Add to today…" composer.** _Decided 2026-12-16:_
+      built (the day header and composer decision).
+118.  **"Add under <heading>".** _Decided 2026-12-16:_ a plus on every heading named "Add under
+      <heading>" (no quotes) replaces the per-topic text button; its composer is named and
+      placeholdered "New subtopic under <heading>".
+119.  **Shift+Enter on a phone.** _Decided 2026-12-16:_ on touch (a coarse pointer or an
+      on-screen keyboard, as the editor decides) Return in either composer is a new line and the
+      Add button sends; the hint says "The first line is the heading; Return starts its text. Tap
+      Add to add." With a hardware keyboard nothing changes: Enter adds, Shift+Enter is a new
+      line. The first line is the heading, further lines its body.
+120.  **One at a time.** A subtopic composer holding text makes the other pluses and the pencils
+      wait; an empty one closes when another opens. An open section always makes the pluses and
+      the "Add to today…" composer wait (even with no change in it). The "Add to today…" composer
+      itself is independent of a subtopic composer (both may hold text). OK?
+121.  **Which day the composer writes to.** The day is captured when the composer first holds
+      text (the day shown, or today at that moment) and kept, with its text, until it is sent or
+      emptied, also when you step to another day and back (Today and dated days alike); a note
+      "Adds to <day>." then says where it goes. A subtopic composer keeps its day and heading the
+      same way. At midnight the live Today stays on the day it shows while a composer or a section
+      field holds text ("Adds to <day>."), and moves on once nothing is held. OK?
+122.  **"Open as note" on phones** is an icon (named "Open as note") so the row fits on one line at
+      390 px; the words show from 640 px. OK?
 
 ### From batch 14 (deployment)
 

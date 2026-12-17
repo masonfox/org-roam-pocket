@@ -12,6 +12,7 @@ const PATHS = {
   back: 'm15 6-6 6 6 6',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   note: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM14 3v5h5',
+  edit: 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4',
 } as const;
 
 export type IconName = keyof typeof PATHS;

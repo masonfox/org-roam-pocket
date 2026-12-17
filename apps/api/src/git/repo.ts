@@ -30,9 +30,24 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
+import {
+  appendTopic,
+  appendUnderTopic,
+  fileIdOf,
+  isIndexableDirName,
+  isIndexableFileName,
+  journalPath,
+  newJournalText,
+  relocateTopic,
+  type TopicEntry,
+  type TopicTarget,
+} from '@org-roam-pocket/org';
 import { runGit, type GitResult } from './exec';
 import { commitMessage, type CommitTrailers } from './message';
 import { SerialQueue } from './queue';
+
+/** Lossy decoding, as the indexer reads committed files (readNotesAt). */
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
 export type FailureCause =
   'rejected' | 'authentication' | 'network' | 'repository unavailable' | 'read-only' | 'unknown';
@@ -87,6 +102,21 @@ export const CAUSE_MESSAGES: Readonly<Record<FailureCause, string>> = {
   'read-only': 'Writes are disabled; local commits are kept.',
   unknown: 'Git failed for an unknown reason.',
 };
+
+/**
+ * A sync or push refused because a note changed on both sides is not UTF-8
+ * text: merged as text it would come back with U+FFFD (round 3, HA).
+ */
+export const REPLAY_NOT_UTF8 =
+  'A note changed both here and on the repository is not UTF-8 text, so Pocket will not merge it. Nothing was changed; the local commits are kept.';
+
+/** Thrown by rebaseOntoRemote before any reset: `path` does not round-trip as UTF-8. */
+export class ReplayNotUtf8Error extends Error {
+  constructor(readonly path: string) {
+    super(`${path} is not UTF-8 text and cannot be merged`);
+    this.name = 'ReplayNotUtf8Error';
+  }
+}
 
 /** Classifies git's stderr from a fetch, push or clone. */
 export function classifyFailure(stderr: string): FailureCause {
@@ -207,7 +237,9 @@ export interface SyncError {
 export type SaveResult =
   | ({ status: 'saved'; rev: string; changed: boolean } & OtherConflicts)
   | ({ status: 'not-synced'; rev: string; cause: FailureCause; message: string } & OtherConflicts)
-  | ({ status: 'conflict'; conflictId: string; path: string } & OtherConflicts);
+  | ({ status: 'conflict'; conflictId: string; path: string } & OtherConflicts)
+  /** The note's latest or base bytes do not round-trip as UTF-8: nothing written. */
+  | ({ status: 'not-utf8'; path: string } & OtherConflicts);
 
 /**
  * Conflicts captured by the pull that ran before the save (non-empty only): on
@@ -286,6 +318,52 @@ export interface CreateAlso {
   baseRev: string;
   edit: (base: string) => string | null;
 }
+
+/**
+ * A journal entry (task 9.1): a new topic at the end of the day, or text
+ * under a topic the client saw in the day's text at `baseRev`.
+ */
+export type JournalEntry =
+  | { kind: 'topic'; entry: TopicEntry }
+  | { kind: 'under'; target: TopicTarget; baseRev: string; text: string };
+
+export interface JournalWrite {
+  /** The day the device captured the entry on, `YYYY-MM-DD` (D12: never the server's). */
+  dayId: string;
+  /**
+   * Another file the index knows with the date as its ID, when the day has no
+   * file at `journal/<date>.org`: preferred when HEAD still has it with that
+   * ID. Any other file of HEAD with that ID is found too (round 1, spec-3), so
+   * a second file with the date's ID is never created.
+   */
+  byIdPath: string | null;
+  entry: JournalEntry;
+}
+
+/**
+ * What a journal write came to. `written` is pushed, like `created`;
+ * every other answer wrote nothing, except `uncertain` (see CreateResult).
+ */
+export type JournalResult =
+  | ({
+      status: 'written';
+      rev: string;
+      path: string;
+      id: string | null;
+      created: boolean;
+    } & OtherConflicts)
+  /**
+   * The topic is not in the latest text as the client saw it, or the remote
+   * changed the lines around the insertion (the save flow's rule: overlapping
+   * edits are never joined). Nothing written; the client keeps the text.
+   */
+  | ({ status: 'topic-changed' } & OtherConflicts)
+  /**
+   * The day's file is not UTF-8 text (its bytes do not survive decoding):
+   * never rewritten, nothing written (round 1, security-4).
+   */
+  | ({ status: 'not-utf8'; path: string } & OtherConflicts)
+  | Exclude<CreateResult, { status: 'created' } | { status: 'source-changed' }>;
 
 export interface SaveOptions extends CommitTrailers {
   /** Commit the client edited from; a newer remote text is merged three-way (task 2.4). */
@@ -403,6 +481,14 @@ export class SaveError extends Error {
     this.name = 'SaveError';
   }
 }
+
+/**
+ * The clone's `.gitattributes` (a clean filter, `ident`, an end-of-line rule)
+ * would change the bytes of the text on commit: nothing is written, rather
+ * than a blob other than the text, or a checkout that never matches HEAD.
+ */
+export const FILTERED_BYTES =
+  "The notes repository's .gitattributes would change this file's bytes when committed. Nothing was written.";
 
 export class PathError extends Error {
   constructor(message: string) {
@@ -575,9 +661,21 @@ export class NotesRepo {
     return r.stdout;
   }
 
-  private fail(cause: FailureCause): SyncError {
-    this.lastError = { cause, message: CAUSE_MESSAGES[cause], at: this.now() };
+  private fail(cause: FailureCause, message = CAUSE_MESSAGES[cause]): SyncError {
+    this.lastError = { cause, message, at: this.now() };
     return this.lastError;
+  }
+
+  /** rebaseOntoRemote, with a non-UTF-8 refusal (HA) as a SyncError instead of a throw. */
+  private async rebaseOrRefuse(
+    checkedAhead?: number,
+  ): Promise<{ conflicts: PulledConflict[]; refused: SyncError | null }> {
+    try {
+      return { ...(await this.rebaseOntoRemote(checkedAhead)), refused: null };
+    } catch (err) {
+      if (!(err instanceof ReplayNotUtf8Error)) throw err;
+      return { conflicts: [], refused: this.fail('unknown', REPLAY_NOT_UTF8) };
+    }
   }
 
   /** True when the clone exists (has a `.git` directory). */
@@ -668,6 +766,43 @@ export class NotesRepo {
     return r.code === 0 ? Number(r.stdout.trim()) : 0;
   }
 
+  /**
+   * Text of `path` at `rev` from the blob's raw bytes, or null when it does
+   * not exist there, or `'not-utf8'` when the bytes do not round-trip as
+   * UTF-8 (a decoded text written back would change them).
+   */
+  private async readUtf8At(rev: string, path: string): Promise<string | null | 'not-utf8'> {
+    const r = await this.git(['cat-file', 'blob', `${rev}:${path}`]);
+    if (r.code !== 0) return null;
+    const raw = r.raw ?? Buffer.from(r.stdout, 'utf8');
+    const text = raw.toString('utf8');
+    return Buffer.from(text, 'utf8').equals(raw) ? text : 'not-utf8';
+  }
+
+  /**
+   * The files of HEAD (other than `except`) whose file-level ID is `id`, in
+   * path order. Every tracked file the indexer would read (filesAt, no
+   * filters, no binary heuristics: `-diff` or `binary` attributes change
+   * nothing) is parsed by the indexer's rule (fileIdOf: `:ID:` and `:ID+:`),
+   * on its text before the first heading line, where a file-level drawer
+   * must sit (review round 2, GF).
+   */
+  private async filesWithIdAtHead(id: string, except: string): Promise<string[]> {
+    const indexable = (paths: string[]) =>
+      paths.filter((p) => {
+        if (p === except) return false;
+        const parts = p.split('/');
+        return isIndexableFileName(parts.pop() ?? '') && parts.every(isIndexableDirName);
+      });
+    const found: string[] = [];
+    for (const f of await this.filesAt('HEAD', indexable)) {
+      const text = UTF8.decode(f.bytes);
+      const heading = /(?:^|\n)\*+ /.exec(text);
+      if (fileIdOf(heading ? text.slice(0, heading.index) : text) === id) found.push(f.path);
+    }
+    return found.sort();
+  }
+
   /** Text of `path` at `rev`, or null when it does not exist there. */
   async readAt(rev: string, path: string): Promise<string | null> {
     const r = await this.git(['cat-file', 'blob', `${rev}:${path}`]);
@@ -752,6 +887,116 @@ export class NotesRepo {
     return this.run(() => this.createLocked(path, text, opts));
   }
 
+  /**
+   * Adds a journal entry (task 9.1) through the create path's machinery
+   * (commitBeside): pull first, one `#pocket:` commit touching only the
+   * day's file, built beside the branch and moved forward only on a
+   * confirmed push, the same queue, retries, refusals and stop.
+   *
+   * The day's file is `journal/<date>.org` at the latest HEAD, else
+   * `byIdPath` when HEAD still has it with the date as ID; when neither
+   * exists, a new topic creates `journal/<date>.org`. A new topic goes at the
+   * end of the latest text. Text under a topic is placed in the text the
+   * client saw (`baseRev`) and merged three-way into the latest text, and
+   * the result must equal placing it under the same topic of the latest text
+   * directly; anything else (the topic gone or renamed, its last lines
+   * changed) is `topic-changed`: nothing written.
+   */
+  journal(write: JournalWrite, opts: CommitTrailers = {}): Promise<JournalResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    const path = journalPath(write.dayId);
+    if (write.byIdPath !== null) assertNotePath(write.byIdPath);
+    return this.run(() => this.journalLocked(path, write, opts));
+  }
+
+  private async journalLocked(
+    path: string,
+    write: JournalWrite,
+    opts: CommitTrailers,
+  ): Promise<JournalResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+    const { entry, dayId } = write;
+    if (entry.kind === 'under') await notSent(() => this.assertKnownCommit(entry.baseRev));
+    let written: { path: string; text: string; created: boolean } | null = null;
+    const res = await this.commitBeside<JournalResult>(async (pulled, others) => {
+      written = null;
+      const changed = (): { result: JournalResult } => ({
+        result: { status: 'topic-changed', ...others() },
+      });
+      const notUtf8 = (at: string): { result: JournalResult } => ({
+        result: { status: 'not-utf8', path: at, ...others() },
+      });
+      // The day's file at the latest HEAD (pulled on this attempt): its path,
+      // else a file with the date as ID (the index's, else any: never a second
+      // file with that ID, even when one moved since the index was built).
+      let file = path;
+      let current = await this.readUtf8At('HEAD', path);
+      if (current === null) {
+        const byId = await this.filesWithIdAtHead(dayId, path);
+        const found =
+          write.byIdPath !== null && byId.includes(write.byIdPath) ? write.byIdPath : byId[0];
+        if (found !== undefined) {
+          file = found;
+          current = await this.readUtf8At('HEAD', found);
+        }
+      }
+      // Bytes a decoded text would not give back: never rewritten.
+      if (current === 'not-utf8') return notUtf8(file);
+      if (current === null) {
+        // Only a new topic creates the day, and never over a case variant.
+        if (entry.kind === 'under') return changed();
+        const existing = await this.existingAtHead(path);
+        if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
+        if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
+        written = { path, text: newJournalText(dayId, entry.entry), created: true };
+        return { files: [{ path, text: written.text }] };
+      }
+      // An unpushed save of this day that conflicted upstream: never written over.
+      if (pulled.some((c) => c.path === file)) return changed();
+      let text: string;
+      if (entry.kind === 'topic') {
+        text = appendTopic(current, entry.entry);
+      } else {
+        const base = await this.readUtf8At(entry.baseRev, file);
+        if (base === 'not-utf8') return notUtf8(file);
+        if (base === null) return changed();
+        const mine = appendUnderTopic(base, entry.target, entry.text);
+        if (mine === null) return changed();
+        if (current === base) {
+          text = mine;
+        } else {
+          const at = relocateTopic(base, current, entry.target);
+          const direct = at ? appendUnderTopic(current, at, entry.text) : null;
+          const merged = await this.mergeText(base, mine, current);
+          if (direct === null || merged === null || merged !== direct) return changed();
+          text = merged;
+        }
+      }
+      written = { path: file, text, created: false };
+      return { files: [{ path: file, text }] };
+    }, opts);
+    if (res.status === 'created') {
+      const w = written as { path: string; text: string; created: boolean } | null;
+      if (!w) throw new Error('journal write without a file');
+      const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+      return {
+        status: 'written',
+        rev: res.rev,
+        path: w.path,
+        id: fileIdOf(w.text),
+        created: w.created,
+        ...others,
+      };
+    }
+    if (res.status === 'source-changed')
+      return {
+        status: 'topic-changed',
+        ...(res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {}),
+      };
+    return res;
+  }
+
   /** The path at HEAD that equals `path` ignoring case, or null. */
   private async existingAtHead(path: string): Promise<string | null> {
     const slash = path.lastIndexOf('/');
@@ -777,71 +1022,100 @@ export class NotesRepo {
     // was sent, answered as such (open item 25). Only that is wrapped.
     const alsoBase = await notSent(async () => {
       if (!also) return null;
-      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(also.baseRev)) {
-        throw new SaveError('baseRev must be a full commit id');
-      }
-      const known = await this.git(['cat-file', '-e', `${also.baseRev}^{commit}`]);
-      if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
+      await this.assertKnownCommit(also.baseRev);
       return await this.readAt(also.baseRev, also.path);
     });
     if (also && alsoBase === null) return { status: 'source-changed' };
+    return this.commitBeside<CreateResult>(async (pulled, others) => {
+      const existing = await this.existingAtHead(path);
+      if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
+
+      const files: { path: string; text: string }[] = [{ path, text }];
+      if (also && alsoBase !== null) {
+        // An unpushed edit to the source that conflicted upstream: refuse.
+        if (pulled.some((c) => c.path === also.path)) {
+          return { result: { status: 'source-changed', ...others() } };
+        }
+        const mine = also.edit(alsoBase);
+        const current = await this.readAt('HEAD', also.path);
+        if (mine === null || current === null)
+          return { result: { status: 'source-changed', ...others() } };
+        const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
+        if (merged === null) return { result: { status: 'source-changed', ...others() } };
+        if (merged !== current) files.push({ path: also.path, text: merged });
+      }
+      // A path the clone's ignore rules exclude is never written: `git add`
+      // refused it, and the temporary index below would not (review R).
+      if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
+      return { files };
+    }, opts);
+  }
+
+  /** Throws SaveError unless `rev` is a full commit ID the clone has. */
+  private async assertKnownCommit(rev: string): Promise<void> {
+    if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(rev)) {
+      throw new SaveError('baseRev must be a full commit id');
+    }
+    const known = await this.git(['cat-file', '-e', `${rev}^{commit}`]);
+    if (known.code !== 0) throw new SaveError('baseRev is not a known commit');
+  }
+
+  /**
+   * The write path of a create (task 8.3) and of a journal entry (task 9.1):
+   * on the queue, fetch and bring the branch onto the remote, let `prepare`
+   * decide the files from the latest HEAD (or refuse with its own answer),
+   * build one commit beside the branch, push it by its ID, and move the
+   * branch only once the remote is known to have it (review rounds 3 to 7).
+   *
+   * Such a commit is never replayed file by file: it never sits on the local
+   * branch unpushed (see createCommit), and when its push is rejected the
+   * whole write runs again on the new remote (pull, `prepare`), so a file or
+   * an overlapping edit arriving in the race refuses it exactly as before the
+   * push. An unreachable remote writes nothing: `prepare` must see the
+   * latest remote. Every answer carries the conflicts the pulls recorded for
+   * earlier unpushed saves.
+   */
+  private async commitBeside<R extends { status: string }>(
+    prepare: (
+      pulled: readonly PulledConflict[],
+      others: () => OtherConflicts,
+    ) => Promise<{ result: R } | { files: { path: string; text: string }[] }>,
+    trailers: CommitTrailers,
+  ): Promise<R | CreateResult> {
     const otherIds: string[] = [];
     const others = (): OtherConflicts =>
       otherIds.length > 0 ? { otherConflictIds: otherIds } : {};
-    // A create commit is never replayed file by file: it never sits on the
-    // local branch unpushed (see createCommit), and when its push is rejected
-    // the whole create runs again on the new remote (pull, duplicate check,
-    // source merge), so a file or an overlapping source edit arriving in the
-    // race refuses it exactly as before the push.
     for (let attempt = 0; ; attempt++) {
-      const ready = await notSent(async (): Promise<{ result: CreateResult } | { sha: string }> => {
-        // Unlike a save, an unreachable remote creates nothing: the duplicate
-        // check must see the latest remote, and a new file is no draft to keep.
-        const fetchError = await this.fetch();
-        if (fetchError) {
-          return {
-            result: {
-              status: 'unreachable',
-              cause: fetchError.cause,
-              message: fetchError.message,
-              ...others(),
-            },
-          };
-        }
-        // Only earlier unpushed saves are rebased here (a create commit is never
-        // on the branch before the remote has it); their conflicts are reported.
-        const pulled = (await this.rebaseOntoRemote()).conflicts;
-        this.pulledNow();
-        otherIds.push(...pulled.map((c) => c.id));
-
-        const existing = await this.existingAtHead(path);
-        if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
-
-        const files: { path: string; text: string }[] = [{ path, text }];
-        if (also && alsoBase !== null) {
-          // An unpushed edit to the source that conflicted upstream: refuse.
-          if (pulled.some((c) => c.path === also.path)) {
-            return { result: { status: 'source-changed', ...others() } };
+      const ready = await notSent(
+        async (): Promise<{ result: R | CreateResult } | { sha: string }> => {
+          // Unlike a save, an unreachable remote writes nothing: `prepare`
+          // must see the latest remote, and a new file is no draft to keep.
+          const fetchError = await this.fetch();
+          if (fetchError) {
+            return {
+              result: {
+                status: 'unreachable',
+                cause: fetchError.cause,
+                message: fetchError.message,
+                ...others(),
+              },
+            };
           }
-          const mine = also.edit(alsoBase);
-          const current = await this.readAt('HEAD', also.path);
-          if (mine === null || current === null)
-            return { result: { status: 'source-changed', ...others() } };
-          const merged =
-            current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
-          if (merged === null) return { result: { status: 'source-changed', ...others() } };
-          if (merged !== current) files.push({ path: also.path, text: merged });
-        }
-        // A path the clone's ignore rules exclude is never written: `git add`
-        // refused it, and the temporary index below would not (review R).
-        if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
-        // The create commit is built beside the branch (a temporary index, no
-        // work tree change) and pushed by its ID: the local branch and the work
-        // tree only take it once the remote is known to have it.
-        const sha = await this.createCommit(files, opts);
-        await this.beforePushChecks(attempt);
-        return { sha };
-      });
+          // Only earlier unpushed saves are rebased here (such a commit is never
+          // on the branch before the remote has it); their conflicts are reported.
+          const pulled = (await this.rebaseOntoRemote()).conflicts;
+          this.pulledNow();
+          otherIds.push(...pulled.map((c) => c.id));
+          const planned = await prepare(pulled, others);
+          if ('result' in planned) return planned;
+          // Built beside the branch (a temporary index, no work tree change) and
+          // pushed by its ID: the local branch and the work tree only take it
+          // once the remote is known to have it.
+          const sha = await this.createCommit(planned.files, trailers);
+          await this.beforePushChecks(attempt);
+          return { sha };
+        },
+      );
       if ('result' in ready) return ready.result;
       // Sent: never a no-write answer unless git reported the branch refused.
       const settled = await this.sendCreate(ready, attempt, otherIds);
@@ -909,7 +1183,7 @@ export class NotesRepo {
   /**
    * Commits `files` on top of HEAD without moving the branch, the index or
    * the work tree (a temporary index file, removed on every exit), and returns
-   * the commit ID. Blobs go through the same clean filters as `git add`.
+   * the commit ID. Blobs are the exact bytes of each text (`exactBlob`).
    */
   private async createCommit(
     files: readonly { path: string; text: string }[],
@@ -928,18 +1202,7 @@ export class NotesRepo {
     const env = { GIT_INDEX_FILE: indexFile };
     try {
       await this.gitOk(['read-tree', 'HEAD'], undefined, env);
-      for (const f of files) {
-        const blob = (
-          await this.gitOk(['hash-object', '-w', '--stdin', `--path=${f.path}`], f.text)
-        ).trim();
-        const mode =
-          (await this.gitOk(['ls-tree', 'HEAD', '--', f.path])).split(' ')[0] || '100644';
-        await this.gitOk(
-          ['update-index', '--add', '--cacheinfo', `${mode},${blob},${f.path}`],
-          undefined,
-          env,
-        );
-      }
+      for (const f of files) await this.stageBlob(f.path, await this.exactBlob(f), env);
       const tree = (await this.gitOk(['write-tree'], undefined, env)).trim();
       const head = await this.head();
       return (
@@ -1351,6 +1614,15 @@ export class NotesRepo {
       );
     const mineFiles = await changed(mineRev);
     const theirFiles = await changed(theirsRev);
+    // Every text below is decoded, merged and committed again: bytes that do
+    // not round-trip as UTF-8 would come back as U+FFFD. Refused before any
+    // reset, so the local commits stay as they are (round 3, HA).
+    for (const path of mineFiles) {
+      const revs = theirFiles.has(path) ? [mineRev, theirsRev, base] : [mineRev];
+      for (const rev of revs) {
+        if ((await this.readUtf8At(rev, path)) === 'not-utf8') throw new ReplayNotUtf8Error(path);
+      }
+    }
 
     const conflicts: PulledConflict[] = [];
     // Texts to commit again on top of the remote: local-only changes and clean merges.
@@ -1424,11 +1696,7 @@ export class NotesRepo {
     await this.gitOk(['merge', '--ff-only', '--quiet', this.remoteRef]);
     const writable = localOnly.filter((f) => f.text !== null) as { path: string; text: string }[];
     if (writable.length > 0) {
-      for (const f of writable) await this.writeWorktree(f.path, f.text);
-      await this.commit(
-        writable.map((f) => f.path),
-        {},
-      );
+      await this.writeAndCommit(writable, {}, false);
     }
     return { conflicts };
   }
@@ -1491,13 +1759,58 @@ export class NotesRepo {
     }
   }
 
-  private async commit(paths: readonly string[], trailers: CommitTrailers): Promise<void> {
-    // Commit only the named paths; on failure unstage them so nothing leaks
-    // into the next commit.
+  /**
+   * Writes `text` as a blob, byte for byte, and returns its ID:
+   * `hash-object --no-filters` from the text itself, so no `.gitattributes`
+   * clean filter, `ident` or end-of-line conversion can change a byte (round
+   * 1, security-5). When `path`'s attributes would give another blob
+   * (`--path`), it throws SaveError(FILTERED_BYTES) instead: the checkout of
+   * such a blob would never match HEAD again. Callers ask before writing
+   * anything to the work tree. `refuse: false` (replaying a commit already
+   * made) keeps the bytes whatever the attributes say: never lost.
+   */
+  private async exactBlob(f: { path: string; text: string }, refuse = true): Promise<string> {
+    const blob = (
+      await this.gitOk(['hash-object', '-w', '--no-filters', '--stdin'], f.text)
+    ).trim();
+    if (!refuse) return blob;
+    const filtered = (
+      await this.gitOk(['hash-object', '--stdin', `--path=${f.path}`], f.text)
+    ).trim();
+    if (filtered !== blob) throw new SaveError(FILTERED_BYTES);
+    return blob;
+  }
+
+  /** Stages `blob` as `path` with HEAD's mode (a new file is 100644); `env` names a temporary index. */
+  private async stageBlob(path: string, blob: string, env?: Record<string, string>): Promise<void> {
+    const mode = (await this.gitOk(['ls-tree', 'HEAD', '--', path])).split(' ')[0] || '100644';
+    await this.gitOk(
+      ['update-index', '--add', '--cacheinfo', `${mode},${blob},${path}`],
+      undefined,
+      env,
+    );
+  }
+
+  /**
+   * Writes `files` to the work tree and commits their exact bytes
+   * (`exactBlob`, checked before anything is written): the index otherwise
+   * equals HEAD (the checkout is settled before every write), so the commit
+   * holds these paths only.
+   */
+  private async writeAndCommit(
+    files: readonly { path: string; text: string }[],
+    trailers: CommitTrailers,
+    refuse = true,
+  ): Promise<void> {
+    const blobs: string[] = [];
+    for (const f of files) blobs.push(await this.exactBlob(f, refuse));
+    for (const f of files) await this.writeWorktree(f.path, f.text);
+    const paths = files.map((f) => f.path);
+    // On failure unstage them so nothing leaks into the next commit.
     try {
-      await this.gitOk(['add', '--', ...paths]);
+      for (const [i, f] of files.entries()) await this.stageBlob(f.path, blobs[i] as string);
       await this.gitOk(
-        ['commit', '--quiet', '--no-verify', '--file=-', '--only', '--', ...paths],
+        ['commit', '--quiet', '--no-verify', '--file=-'],
         commitMessage(paths, this.now(), trailers),
       );
     } catch (err) {
@@ -1545,7 +1858,9 @@ export class NotesRepo {
       }
       const fetchError = await this.fetch();
       if (fetchError) return { error: fetchError, conflicts };
-      conflicts.push(...(await this.rebaseOntoRemote()).conflicts);
+      const pulled = await this.rebaseOrRefuse();
+      if (pulled.refused) return { error: pulled.refused, conflicts };
+      conflicts.push(...pulled.conflicts);
       this.pulledNow();
       // Everything left was captured as a conflict: nothing more to push.
       if ((await this.unpushedCount()) === 0) return { error: null, conflicts };
@@ -1600,7 +1915,12 @@ export class NotesRepo {
       const error = this.fail('read-only');
       return { status: 'not-synced', rev: before, cause: error.cause, message: error.message };
     }
-    const conflicts = (await this.rebaseOntoRemote(aheadCount)).conflicts;
+    const pulled = await this.rebaseOrRefuse(aheadCount);
+    if (pulled.refused) {
+      const { cause, message } = pulled.refused;
+      return { status: 'not-synced', rev: before, cause, message };
+    }
+    const conflicts = pulled.conflicts;
     this.pulledNow();
     if ((await this.unpushedCount()) > 0) {
       const pushed = await this.pushWithRetries();
@@ -1702,8 +2022,27 @@ export class NotesRepo {
     const fetchError = await this.fetch();
     let pulled: PulledConflict[] = [];
     if (!fetchError) {
-      pulled = (await this.rebaseOntoRemote()).conflicts;
+      try {
+        pulled = (await this.rebaseOntoRemote()).conflicts;
+      } catch (err) {
+        // A divergent note that is not UTF-8 (round 3, HA): nothing written,
+        // the local commits kept as they are.
+        if (!(err instanceof ReplayNotUtf8Error)) throw err;
+        this.fail('unknown', REPLAY_NOT_UTF8);
+        return { status: 'not-utf8', path: err.path };
+      }
       this.pulledNow();
+    }
+    // Bytes a decoded text would not give back, at HEAD or at the base the
+    // client saw: refused before anything is resolved, captured or written
+    // (review round 2, GA). A lossy decoding would read as unchanged and
+    // commit U+FFFD over bytes the client never saw.
+    if (
+      (await this.readUtf8At('HEAD', path)) === 'not-utf8' ||
+      (opts.baseRev !== undefined && (await this.readUtf8At(opts.baseRev, path)) === 'not-utf8')
+    ) {
+      const ids = pulled.map((c) => c.id);
+      return { status: 'not-utf8', path, ...(ids.length > 0 ? { otherConflictIds: ids } : {}) };
     }
     // An unpushed edit to this very note conflicted upstream: commit nothing, and
     // capture this save's text against the current one (the earlier capture
@@ -1733,8 +2072,7 @@ export class NotesRepo {
     if ('conflictId' in resolved)
       return { status: 'conflict', conflictId: resolved.conflictId, path, ...others };
     if (resolved.text !== null && current !== resolved.text) {
-      await this.writeWorktree(path, resolved.text);
-      await this.commit([path], opts);
+      await this.writeAndCommit([{ path, text: resolved.text }], opts);
     }
     const changed = current !== resolved.text;
 

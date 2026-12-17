@@ -49,7 +49,8 @@ const editorTheme = EditorView.theme({
   },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'var(--font-code)', lineHeight: '1.6' },
-  '.cm-content': { caretColor: 'var(--ink)', padding: '8px 0 24px' },
+  // The text measure stays readable on wide screens (Mason, batch 9): about 75 characters.
+  '.cm-content': { caretColor: 'var(--ink)', padding: '8px 0 24px', maxWidth: '75ch' },
   '.cm-cursor': { borderLeftColor: 'var(--ink)' },
 });
 

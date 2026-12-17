@@ -8,8 +8,12 @@
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks; 503
  *                              { error: 'stale' } when the last index refresh failed and the
  *                              note is missing or changed since the index's commit
- *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push
+ *   POST /api/notes/:id/save   { text, baseRev, device?, queueId? } -> commit and fast-forward push;
+ *                              409 { error: 'not-utf8', path, message } when the note's file at
+ *                              HEAD or at baseRev is not UTF-8 text: never rewritten
  *   POST /api/notes            { kind, title, now, device?, roam? } -> create a note (task 8.3), see below
+ *   POST /api/journal          { date, topic | under, device?, queueId? } -> add to a journal day
+ *                              (task 9.1), see below
  *   POST /api/sync             pull (and push anything unpushed), then rebuild the index; the
  *                              only way to retry recovery of a blocked checkout without a restart
  *   GET  /api/search?q=&offset=&limit=   full-text search (task 5.2), see below
@@ -80,12 +84,35 @@
  *   503 { error: 'busy', message }: every push was rejected (the remote kept changing); nothing
  *       written.
  *   400 invalid kind, title (message says why) or time; 403 writes disabled; 404 unknown source.
+ *
+ * POST /api/journal (task 9.1) adds to the day `date` (the device's local date when the user
+ * acted, design D12: the server never decides the day) through the create path's machinery
+ * (NotesRepo.journal): pull first, one `#pocket: UPDATE <date>.org` commit touching only the
+ * day's file, built beside the branch and moved forward only on a confirmed push.
+ *   date    YYYY-MM-DD. The file is `journal/<date>.org`, else a file the index has with the
+ *           date as ID; when there is none, a topic creates `journal/<date>.org`.
+ *   topic   { heading, body? }: a new `* heading` at the end of the day.
+ *   under   { ordinal, line, baseRev, text }: text under the heading number `ordinal` (0-based,
+ *           among all headings) whose line is exactly `line` in the day's text at `baseRev`.
+ *   queueId an offline-queue entry id (batch 11), written as `Pocket-Queue-Id` (design D5).
+ *   201 { status: 'written', created: true, id, path, rev }: the day was created.
+ *   200 { status: 'written', created: false, id, path, rev }: appended. Both pushed.
+ *   409 { error: 'topic-changed', message }: the topic is not as the client saw it, or the
+ *       remote changed the lines around the insertion; nothing written (never joined).
+ *   409 { error: 'not-utf8', path, message }: the day's file is not UTF-8 text; never rewritten.
+ *   409 exists (a case variant of the path) and ignored, 400 invalid (message says why),
+ *   403, 502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain:
+ *   as for a create.
  */
 import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import {
+  isDayId,
   isTemplateKind,
+  JOURNAL_PROBLEMS,
+  topicProblem,
+  underProblem,
   parseWallClock,
   renderTemplate,
   rewriteRoamLink,
@@ -106,6 +133,8 @@ import {
   type BlockReason,
   type CreateAlso,
   type CreateResult,
+  type JournalEntry,
+  type JournalResult,
 } from './git/repo';
 import { readNotesAt, ServedIndex } from './notes';
 import { registerSearch } from './search/route';
@@ -177,6 +206,68 @@ interface CreateBody {
   now: string;
   device?: string;
   roam?: { sourceId: string; baseRev: string; ordinal: number; raw: string };
+}
+
+const JOURNAL_BODY = {
+  type: 'object',
+  required: ['date'],
+  additionalProperties: false,
+  properties: {
+    date: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
+    topic: {
+      type: 'object',
+      required: ['heading'],
+      additionalProperties: false,
+      properties: {
+        heading: { type: 'string', maxLength: 1000 },
+        body: { type: 'string', maxLength: 200_000 },
+      },
+    },
+    under: {
+      type: 'object',
+      required: ['ordinal', 'line', 'baseRev', 'text'],
+      additionalProperties: false,
+      properties: {
+        ordinal: { type: 'integer', minimum: 0, maximum: 100000 },
+        line: { type: 'string', minLength: 1, maxLength: 4000 },
+        baseRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+        text: { type: 'string', maxLength: 200_000 },
+      },
+    },
+    device: { type: 'string', maxLength: 64 },
+    queueId: { type: 'string', maxLength: 128 },
+  },
+} as const;
+
+interface JournalBody {
+  date: string;
+  topic?: { heading: string; body?: string };
+  under?: { ordinal: number; line: string; baseRev: string; text: string };
+  device?: string;
+  queueId?: string;
+}
+
+/** The entry a valid journal body asks for. */
+function journalEntry(body: JournalBody): JournalEntry | null {
+  const { topic, under } = body;
+  if (topic && !under) {
+    return {
+      kind: 'topic',
+      entry:
+        topic.body !== undefined
+          ? { heading: topic.heading, body: topic.body }
+          : { heading: topic.heading },
+    };
+  }
+  if (under && !topic) {
+    return {
+      kind: 'under',
+      target: { ordinal: under.ordinal, line: under.line },
+      baseRev: under.baseRev,
+      text: under.text,
+    };
+  }
+  return null;
 }
 
 /** The clone's HEAD when the clone is readable, else null. */
@@ -331,6 +422,22 @@ function blockedBody(reason: BlockReason | null): { error: 'blocked'; message: s
   };
 }
 
+/** Journal answers (task 9.1). */
+export const JOURNAL_TOPIC_CHANGED =
+  'This topic changed elsewhere since the day was loaded. Nothing was added; your text is kept.';
+export const JOURNAL_BUSY =
+  'The notes repository kept changing while adding. Nothing was added. Try again.';
+export const JOURNAL_UNCERTAIN =
+  'Could not confirm whether the text was added. If it was, it appears after the next sync.';
+export const JOURNAL_NOT_SENT = 'Could not add to the journal. Nothing was added.';
+/** The day's file has bytes that are not UTF-8 text: Pocket never rewrites it. */
+export const journalNotUtf8 = (path: string) =>
+  `The day's file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was added.`;
+
+/** A note save refused: its file at HEAD or at the client's base is not UTF-8 (review round 2, GA). */
+export const noteNotUtf8 = (path: string) =>
+  `This note's file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was saved.`;
+
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
 
@@ -470,6 +577,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           .finally(() => refreshIndex(repo, index));
         if (res.status === 'conflict') return reply.code(409).send(res);
         if (res.status === 'not-synced') return reply.code(202).send(res);
+        if (res.status === 'not-utf8') {
+          const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+          return reply.code(409).send({
+            error: 'not-utf8',
+            path: res.path,
+            message: noteNotUtf8(res.path),
+            ...others,
+          });
+        }
         return res;
       } catch (err) {
         if (err instanceof SaveError || err instanceof PathError) {
@@ -577,6 +693,102 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         if (err instanceof CreateNotSentError) {
           req.log.error({ err: logSafe(err.cause) }, 'create failed before sending');
           return reply.code(500).send({ error: 'not-created', message: CREATE_NOT_SENT });
+        }
+        throw err;
+      }
+    },
+  );
+
+  app.post<{ Body: JournalBody }>(
+    '/api/journal',
+    { schema: { body: JOURNAL_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const { date, device, queueId } = req.body;
+      if (!isDayId(date)) return reply.code(400).send({ error: 'invalid date' });
+      const entry = journalEntry(req.body);
+      if (!entry) return reply.code(400).send({ error: 'send either topic or under' });
+      const problem = entry.kind === 'topic' ? topicProblem(entry.entry) : underProblem(entry.text);
+      if (problem) {
+        return reply.code(400).send({ error: 'invalid entry', message: JOURNAL_PROBLEMS[problem] });
+      }
+      // A file the index has with the date as its ID (found by ID when not at its path).
+      const byId = index.node(date);
+      const byIdPath = byId && byId.level === 0 ? byId.file : null;
+      try {
+        let res: JournalResult | null = null;
+        try {
+          res = await repo.journal({ dayId: date, byIdPath, entry }, { device, queueId });
+        } finally {
+          // Stopped: no more index work; the process exits once this answer is out.
+          if (repo.halted) fatalAfter(reply.raw);
+          else await refreshQuietly(repo, index, req.log);
+        }
+        const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+        switch (res.status) {
+          case 'written':
+            return reply.code(res.created ? 201 : 200).send({
+              status: 'written',
+              created: res.created,
+              id: res.id,
+              path: res.path,
+              rev: res.rev,
+              ...others,
+            });
+          case 'topic-changed':
+            return reply
+              .code(409)
+              .send({ error: 'topic-changed', message: JOURNAL_TOPIC_CHANGED, ...others });
+          case 'busy':
+            return reply.code(503).send({ error: 'busy', message: JOURNAL_BUSY, ...others });
+          case 'exists':
+            return reply.code(409).send({
+              error: 'exists',
+              path: res.path,
+              message: `Another file has this day's name in other capitals (${res.path}). Nothing was added.`,
+              ...others,
+            });
+          case 'ignored':
+            return reply.code(409).send({
+              error: 'ignored',
+              path: res.path,
+              message: `The notes repository ignores this file name (${res.path}). Nothing was added.`,
+              ...others,
+            });
+          case 'not-utf8':
+            return reply.code(409).send({
+              error: 'not-utf8',
+              path: res.path,
+              message: journalNotUtf8(res.path),
+              ...others,
+            });
+          case 'unreachable':
+            return reply
+              .code(502)
+              .send({ error: 'unreachable', cause: res.cause, message: res.message, ...others });
+          case 'uncertain':
+            return reply.code(504).send({
+              error: 'uncertain',
+              cause: res.cause,
+              message: JOURNAL_UNCERTAIN,
+              ...others,
+            });
+        }
+      } catch (err) {
+        if (err instanceof SaveError || err instanceof PathError) {
+          return reply.code(400).send({ error: err.message });
+        }
+        if (err instanceof WorktreeBlockedError) {
+          return reply.code(503).send(blockedBody(err.reason));
+        }
+        if (err instanceof CreateNotSentError) {
+          req.log.error({ err: logSafe(err.cause) }, 'journal write failed before sending');
+          return reply.code(500).send({ error: 'not-created', message: JOURNAL_NOT_SENT });
         }
         throw err;
       }

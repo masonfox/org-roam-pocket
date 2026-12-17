@@ -17,7 +17,11 @@ interface AppShellProps {
   title?: string | null;
   /** Header content before the title, e.g. a Back button. */
   leading?: ReactNode;
-  /** A wider content column (the read view's outline column at 1024px and above). */
+  /**
+   * A wider content column (the note view with its side rail) at 1024 px and above:
+   * 1152 px, against 896 px for the other screens (Mason, batch 9; pulled forward from
+   * batch 13's wide layout). Below 1024 px both are 672 px.
+   */
   wide?: boolean;
   /** Extra header content (right side), e.g. a screen action on wide layouts. */
   headerAction?: ReactNode;
@@ -45,7 +49,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const heading = title === undefined ? (route ? SCREEN_TITLES[route] : null) : title;
-  const width = wide ? 'max-w-2xl lg:max-w-5xl' : 'max-w-2xl';
+  const width = wide ? 'max-w-2xl lg:max-w-6xl' : 'max-w-2xl lg:max-w-4xl';
   const openProps = onOpenStatus ? { onOpen: onOpenStatus } : {};
   return (
     <div data-ready className="min-h-dvh bg-surface text-ink lg:flex">

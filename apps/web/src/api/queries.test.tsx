@@ -23,6 +23,7 @@ import {
 } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import type { IndexSnapshot, NoteResponse, NotesApi, SaveResult } from './client';
+import { NOTE_STILL_SAVING } from '../editor/pending-saves';
 import { createQueryClient, queryKeys } from './queries';
 
 const INDEX: IndexSnapshot = {
@@ -351,13 +352,15 @@ describe('the note query', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(server.saves).toHaveLength(1));
     // Leave while the save is pending; once the note is evicted, open it
-    // again: a fresh GET loads the server's newer revision (the unsent text
-    // comes back as a draft in Edit, as before).
+    // again: a fresh GET loads the server's newer revision. The unsent text
+    // stays that save's until it settles: no editor opens on it meanwhile
+    // (one owner per note, round 2 GC).
     await closeNote(rerender, client, server.api);
     server.setNote(NEWER);
     const gets = server.state.gets;
     rerender(noteScreen(client, server.api, 'second'));
-    await screen.findByText(/Unsaved changes/u);
+    await screen.findByText(NOTE_STILL_SAVING);
+    expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
     expect(server.state.gets).toBe(gets + 1);
     expect(cached(client)).toEqual(NEWER);
     // The first screen's save settles now: nothing it does reaches the reopened note.

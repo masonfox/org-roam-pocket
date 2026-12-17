@@ -1,0 +1,50 @@
+/**
+ * One owner per note while a save is in flight (batch 9 round 2, GC). Module
+ * level, so it outlives the screen and the field that started the save
+ * (remounts, route changes): while a save of a note is out, from a section
+ * field or the editor on any screen, opening a section field or the editor on
+ * that note is refused (`NOTE_STILL_SAVING`), so no second session can write
+ * that note's draft before the first save's outcome is stored.
+ */
+import { useCallback, useSyncExternalStore } from 'react';
+
+/** Opening a field or the editor while the note's save is out (also the create flow's sentence). */
+export const NOTE_STILL_SAVING = 'This note is still saving. Try again in a moment.';
+
+const saving = new Map<string, number>();
+const listeners = new Set<() => void>();
+
+function changed(): void {
+  for (const fn of [...listeners]) fn();
+}
+
+/** A save of `noteId` started; the returned function ends it (once). */
+export function beginSave(noteId: string): () => void {
+  saving.set(noteId, (saving.get(noteId) ?? 0) + 1);
+  changed();
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    const n = (saving.get(noteId) ?? 1) - 1;
+    if (n > 0) saving.set(noteId, n);
+    else saving.delete(noteId);
+    changed();
+  };
+}
+
+/** True while a save of `noteId` is in flight anywhere in the page. */
+export function isSaving(noteId: string): boolean {
+  return saving.has(noteId);
+}
+
+function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** `isSaving(noteId)`, re-rendering when it changes (false for no note). */
+export function useNoteSaving(noteId: string | null): boolean {
+  const get = useCallback(() => (noteId === null ? false : saving.has(noteId)), [noteId]);
+  return useSyncExternalStore(subscribe, get, get);
+}

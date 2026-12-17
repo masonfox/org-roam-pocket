@@ -5,7 +5,7 @@
  * storage shared between controllers (two tabs).
  */
 import { Text } from '@codemirror/state';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, SaveRequest, SaveResult } from '../api/client';
 import { readDraft, writeDraft, type DraftStorage } from './drafts';
 import { PENDING_MESSAGE, SaveController, type SaveFlowNote } from './useSaveFlow';
@@ -45,11 +45,15 @@ afterEach(() => {
 });
 
 /** One editor: a plain-string buffer, a controller, and the calls it made. */
-function editor(storage: DraftStorage, note: SaveFlowNote = NOTE) {
+function editor(
+  storage: DraftStorage,
+  note: SaveFlowNote = NOTE,
+  Controller: typeof SaveController = SaveController,
+) {
   const saves: { body: SaveRequest; answer: ReturnType<typeof deferred<SaveResult>> }[] = [];
   const gets: ReturnType<typeof deferred<NoteResponse>>[] = [];
   const ed = { text: note.text };
-  const ctl = new SaveController({
+  const ctl = new Controller({
     note,
     storage,
     device: 'Browser',
@@ -94,6 +98,55 @@ function editor(storage: DraftStorage, note: SaveFlowNote = NOTE) {
   });
   return { ctl, ed, saves, gets, type, fresh };
 }
+
+describe('two tabs on one storage (round 3, HB)', () => {
+  it("a late conflict never writes over the other tab's draft, even of the same generation: not on Close, not on unmount", async () => {
+    const storage = memoryStorage();
+    // Two pages: each counts its own generations, so both start at 1.
+    vi.resetModules();
+    const tabA = await import('./useSaveFlow');
+    vi.resetModules();
+    const tabB = await import('./useSaveFlow');
+    const a = editor(storage, NOTE, tabA.SaveController);
+    const b = editor(storage, NOTE, tabB.SaveController);
+    a.type('alpha\nbeta (A)\ngamma\n');
+    const done = a.ctl.saveNow();
+    expect(readDraft(storage, NOTE.id)?.text).toBe('alpha\nbeta (A)\ngamma\n');
+    // The other tab types and keeps its draft.
+    const textB = 'alpha\nbeta\ngamma (B)\n';
+    b.type(textB);
+    b.ctl.flushDraft();
+    const kept = readDraft(storage, NOTE.id);
+    expect(kept?.text).toBe(textB);
+    a.saves[0]!.answer.resolve({ kind: 'conflict', conflictId: 'c-late' });
+    await done;
+    expect(readDraft(storage, NOTE.id)).toEqual(kept);
+    // Close (keepDraft), the unmount flush and leaving leave it alone too.
+    a.ctl.keepDraft();
+    a.ctl.flushDraft();
+    await a.ctl.leave();
+    expect(readDraft(storage, NOTE.id)).toEqual(kept);
+    // B's own writes still go through.
+    b.type('alpha\nbeta\ngamma (B2)\n');
+    b.ctl.flushDraft();
+    expect(readDraft(storage, NOTE.id)?.text).toBe('alpha\nbeta\ngamma (B2)\n');
+  });
+
+  it('each controller has its own writer id, stored with its draft', () => {
+    const storage = memoryStorage();
+    const a = editor(storage);
+    a.type('alpha\nbeta (A)\ngamma\n');
+    a.ctl.flushDraft();
+    const first = readDraft(storage, NOTE.id)?.writer;
+    expect(typeof first).toBe('string');
+    const b = editor(storage);
+    b.type('alpha\nbeta (B)\ngamma\n');
+    b.ctl.flushDraft();
+    const second = readDraft(storage, NOTE.id)?.writer;
+    expect(typeof second).toBe('string');
+    expect(second).not.toBe(first);
+  });
+});
 
 describe('a finished save and drafts written by others', () => {
   it("does not delete another controller's newer draft", async () => {

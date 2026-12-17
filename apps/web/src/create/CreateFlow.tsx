@@ -30,20 +30,16 @@ import { useCreateNote, type Created } from './useCreateNote';
 /** Stands for the ID the server generates, in the preview. */
 export const PREVIEW_ID = '(new ID on create)';
 
-/** "Or add a topic to today's journal" until batch 9 builds it. */
-export const JOURNAL_LATER = "Adding a topic to today's journal arrives in a later build.";
-
 interface TemplateCardsProps {
   online: boolean;
   onChoose: (kind: TemplateKind) => void;
-  /** The New tab also offers the journal shortcut (a stub until batch 9). */
-  journal?: boolean;
+  /** The New tab also offers the journal shortcut: Today with the new-topic field open. */
+  onJournal?: () => void;
 }
 
 /** The four template cards with their folders (note-creation "Choose a template"). */
-export function TemplateCards({ online, onChoose, journal = false }: TemplateCardsProps) {
+export function TemplateCards({ online, onChoose, onJournal }: TemplateCardsProps) {
   const offline = useId();
-  const journalWhy = useId();
   return (
     <div>
       <RowList label="Templates">
@@ -63,14 +59,11 @@ export function TemplateCards({ online, onChoose, journal = false }: TemplateCar
           {CREATE_NEEDS_CONNECTION}
         </p>
       )}
-      {journal && (
+      {onJournal && (
         <div className="mt-6 flex flex-col items-start">
-          <Button variant="quiet" disabled aria-describedby={journalWhy} className="-ml-4">
+          <Button variant="quiet" disabled={!online} onClick={onJournal} className="-ml-4">
             Or add a topic to today&rsquo;s journal
           </Button>
-          <p id={journalWhy} className="type-ui m-0 text-muted">
-            {JOURNAL_LATER}
-          </p>
         </div>
       )}
     </div>

@@ -9,12 +9,19 @@ import type { ClaimStatus } from '../../sync/status-owner';
  * New (task 8.2): the four template cards and the journal shortcut
  * (`#/new`, optionally `?title=` from Find's "Create note").
  */
-export function NewScreen({ onChoose }: { onChoose: (kind: TemplateKind) => void }) {
+export function NewScreen({
+  onChoose,
+  onJournal,
+}: {
+  onChoose: (kind: TemplateKind) => void;
+  /** "Or add a topic to today's journal": Today with the new-topic field open (batch 9). */
+  onJournal: () => void;
+}) {
   const online = useOnline();
   return (
     <>
       <p className="type-ui m-0 text-muted">Pick a template.</p>
-      <TemplateCards online={online} onChoose={onChoose} journal />
+      <TemplateCards online={online} onChoose={onChoose} onJournal={onJournal} />
     </>
   );
 }

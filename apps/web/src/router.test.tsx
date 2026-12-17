@@ -52,7 +52,10 @@ beforeEach(() => {
   mq = installMatchMedia(false);
   scrolledTo = [];
   Element.prototype.scrollIntoView = function (this: Element) {
-    scrolledTo.push(this.textContent ?? '');
+    // The heading's text, without its stars in the margin (aria-hidden, batch 9).
+    const copy = this.cloneNode(true) as Element;
+    copy.querySelectorAll('[data-org="stars"]').forEach((e) => e.remove());
+    scrolledTo.push(copy.textContent ?? '');
   };
 });
 afterEach(() => {
@@ -325,7 +328,12 @@ describe('the history adapter (routerPath)', () => {
     // Any other form: the router's form of what the old parser reads.
     ['#find', '/find'],
     ['#/find/extra', '/find'],
-    ['#/today/2026-12-15', '/today'],
+    // Batch 9: a real date has a route of its own; anything else stays Today.
+    ['#/today/2026-12-15', '/today/2026-12-15'],
+    ['#/today/2026-02-30', '/today'],
+    ['#/today/2026-12-15/x', '/today'],
+    ['#/today/2026-12-15?x=1', '/today'],
+    ['#/today/yesterday', '/today'],
     ['#/more?x=1&x=2', '/more'],
     ['#/find?q=a b', '/find'],
     ['#/find?', '/find'],
@@ -405,6 +413,35 @@ describe('the history adapter (routerPath)', () => {
       window.location.hash = '#/new/journal';
     });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Templates' })).toBeTruthy());
+  });
+
+  it('batch 9: #/today/<date> opens that day on reload, on a hash change and on Back', async () => {
+    window.history.replaceState(null, '', '#/today/2026-12-05');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.pathname).toBe('/today/2026-12-05');
+    expect(currentTab()).toBe('Today');
+    expect(screen.getByText('December, 05 2026 (Sat)')).toBeTruthy();
+    act(() => {
+      window.location.hash = '#/today/2026-11-21';
+    });
+    await waitFor(() => expect(screen.getByText('November, 21 2026 (Sat)')).toBeTruthy());
+    expect(currentTab()).toBe('Today');
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/today/2026-12-05'));
+    await waitFor(() => expect(screen.getByText('December, 05 2026 (Sat)')).toBeTruthy());
+    // A date that is not real is Today, as the old parser read it.
+    act(() => {
+      window.location.hash = '#/today/2026-02-30';
+    });
+    await waitFor(() => expect(app.router.state.location.pathname).toBe('/today'));
+    expect(currentTab()).toBe('Today');
   });
 
   it('the index route takes its search as typed too: #/?q=abc opens Today, on reload and Back', async () => {

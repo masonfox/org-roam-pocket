@@ -13,6 +13,7 @@ import { CREATE_ARRIVES, CREATE_NEEDS_CONNECTION, type CreateNoteHandler } from 
 import { INDEX_FAILED, LinkPicker, RECENT_AND_RELATED, type LinkPickerProps } from './LinkPicker';
 import { EDITED_TEXT, NOW, PICKER_NODES } from './picker-fixture';
 import { recentAndRelated } from './picker-model';
+import { addDays, dayIdOf, orgIdLink } from '@org-roam-pocket/org';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -245,6 +246,54 @@ describe('link picker sheet (task 7.1)', () => {
       id: '2026-12-14',
       description: 'December, 14 2026 (Mon)',
     });
+  });
+
+  it("spec: Link to yesterday (journal-today: the link ID is yesterday's date)", async () => {
+    const { onPick } = open();
+    // "Recent and related" lists yesterday's day last (decision 51).
+    const yesterday = options().at(-1)!;
+    expect(yesterday.textContent).toContain('December, 14 2026 (Mon)');
+    await userEvent.click(yesterday);
+    expect(onPick).toHaveBeenCalledWith({
+      id: '2026-12-14',
+      description: 'December, 14 2026 (Mon)',
+    });
+    expect(orgIdLink({ id: '2026-12-14', description: 'December, 14 2026 (Mon)' })).toBe(
+      '[[id:2026-12-14][December, 14 2026 (Mon)]]',
+    );
+    expect(addDays(dayIdOf(NOW), -1)).toBe('2026-12-14');
+  });
+
+  it('a journal day matched by an alias is still described by its title (batch 9)', async () => {
+    const nodes = PICKER_NODES.map((n) =>
+      n.id === '2026-12-14' ? { ...n, aliases: ['Frost day'] } : n,
+    );
+    const { field, onPick } = open({ nodes });
+    await userEvent.type(field, 'Frost day');
+    await userEvent.click(options()[0]!);
+    expect(onPick).toHaveBeenCalledWith({
+      id: '2026-12-14',
+      description: 'December, 14 2026 (Mon)',
+    });
+  });
+
+  it('a journal day whose file still has a UUID ID is linked by its date (Q108)', async () => {
+    const uuidDay = {
+      ...PICKER_NODES.find((n) => n.id === '2026-12-09')!,
+      id: `cccccccc-0000-4000-8000-${'000000000011'}`,
+      title: 'December, 11 2026 (Fri)',
+      file: 'journal/2026-12-11.org',
+    };
+    const { field, onPick } = open({ nodes: [...PICKER_NODES, uuidDay] });
+    await userEvent.type(field, 'December, 11');
+    await userEvent.click(options()[0]!);
+    expect(onPick).toHaveBeenCalledWith({
+      id: '2026-12-11',
+      description: 'December, 11 2026 (Fri)',
+    });
+    expect(orgIdLink({ id: '2026-12-11', description: 'December, 11 2026 (Fri)' })).toBe(
+      '[[id:2026-12-11][December, 11 2026 (Fri)]]',
+    );
   });
 
   it('arrow keys move through the rows and Enter picks', async () => {

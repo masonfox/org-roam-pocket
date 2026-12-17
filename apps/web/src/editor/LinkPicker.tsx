@@ -1,4 +1,4 @@
-import { SEARCH_FILTERS, type NoteType, type SearchFilter } from '@org-roam-pocket/org';
+import { linkIdOf, SEARCH_FILTERS, type NoteType, type SearchFilter } from '@org-roam-pocket/org';
 import {
   useEffect,
   useId,
@@ -217,8 +217,14 @@ function PickerBody({
   else if (q === '' && type) label = `${counted(result.rows.length, NOUNS[type])} · A–Z`;
   else label = counted(result.rows.length, ['title', 'titles']);
 
+  // A journal day is always described by its title (journal-today "Journal
+  // link target"), also when the query matched an alias it has (batch 9).
+  // A journal day is linked by its date, whatever its file's ID (Q108).
   const pick = (row: PickerRow) =>
-    onPick({ id: row.node.id, description: row.alias ?? row.node.title });
+    onPick({
+      id: linkIdOf(row.node),
+      description: row.node.type === 'journal' ? row.node.title : (row.alias ?? row.node.title),
+    });
 
   const canCreate = online && create.state !== 'pending';
   const startCreate = () => {

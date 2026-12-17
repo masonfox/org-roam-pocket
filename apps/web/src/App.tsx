@@ -3,17 +3,25 @@ import { RouterProvider } from '@tanstack/react-router';
 import { useState } from 'react';
 import { httpApi, type NotesApi } from './api/client';
 import { createQueryClient } from './api/queries';
+import type { Clock } from './journal/clock';
 import { createAppRouter, type AppRouter } from './router';
 
 const DEFAULT_API = httpApi();
 
 /** A query client and a router for one app instance (main.tsx makes them up front). */
-export function createApp(api: NotesApi = DEFAULT_API): {
+export function createApp(
+  api: NotesApi = DEFAULT_API,
+  /** The device clock; tests inject one (task 9.3). */
+  clock?: Clock,
+): {
   queryClient: QueryClient;
   router: AppRouter;
 } {
   const queryClient = createQueryClient();
-  return { queryClient, router: createAppRouter({ api, queryClient }) };
+  return {
+    queryClient,
+    router: createAppRouter({ api, queryClient, ...(clock ? { clock } : {}) }),
+  };
 }
 
 /**

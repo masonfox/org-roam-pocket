@@ -31,6 +31,7 @@ import { CreateSheet } from '../create/CreateSheet';
 import type { Created } from '../create/useCreateNote';
 import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note';
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
+import { isSaving, NOTE_STILL_SAVING } from '../editor/pending-saves';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
@@ -203,7 +204,11 @@ export function NoteScreen({
     setArrived(fetched);
     setServerNote(fetched);
     const storage = defaultStorage();
-    const draft = storage ? classifyDraft(storage, fetched) : { kind: 'none' as const };
+    // A save of this note still out (another screen's field or editor): its
+    // draft is that save's until it settles, so it does not open here (GC).
+    const saving = isSaving(fetched.id);
+    if (saving && storage && readDraft(storage, fetched.id)) setToast(NOTE_STILL_SAVING);
+    const draft = storage && !saving ? classifyDraft(storage, fetched) : { kind: 'none' as const };
     if (draft.kind === 'restore') {
       setRestored(draft.draft);
       setMode('edit');
@@ -264,6 +269,11 @@ export function NoteScreen({
   // classified against the server's text, or, while that is unknown, restored
   // as stored (a conflict draft then reopens read-only, a refused one with Save).
   const changeMode = (next: NoteMode) => {
+    // One owner per note while a save is out, from any screen (round 2, GC).
+    if (next === 'edit' && note && isSaving(note.id)) {
+      setToast(NOTE_STILL_SAVING);
+      return;
+    }
     if (next === 'edit' && note) {
       const storage = defaultStorage();
       const server = serverNote;
@@ -472,7 +482,7 @@ export function NoteScreen({
       ) : (
         <div
           data-note={note.type}
-          className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-10"
+          className="lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-12"
         >
           <article ref={article} className="min-w-0">
             {header(
@@ -481,14 +491,14 @@ export function NoteScreen({
               </div>,
             )}
             {mode === 'read' ? (
-              <div data-note-body className="type-body text-ink">
+              <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                 <OrgBlocks blocks={doc.blocks} replace={replace} />
                 {mocEmpty}
               </div>
             ) : (
               <EmptyState
                 message="Editing needs a connection"
-                detail="Adding to today's journal instead arrives in a later build."
+                detail="Adding to today's journal needs a connection too, until offline capture arrives."
                 action={<Button onClick={() => changeMode('read')}>Back to Read</Button>}
               />
             )}

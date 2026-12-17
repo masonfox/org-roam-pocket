@@ -30,7 +30,8 @@ import {
 } from './nav';
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
-import { TodayScreen } from './screens/TodayScreen';
+import { systemClock, type Clock } from '../journal/clock';
+import { NO_TODAY_DRAFTS, TodayScreen, type TodayDraftsState } from '../journal/TodayScreen';
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -67,6 +68,17 @@ interface Screens {
   /** The note to open in Edit once loaded (used once). */
   createdNote: string | null;
   createdOpened: () => void;
+  /** The device clock (task 9.3). */
+  clock: Clock;
+  /** Shows a journal day; null is Today (batch 9). */
+  openDay: (date: string | null) => void;
+  /** The New tab's journal shortcut: Today with the new-topic field open. */
+  addToToday: () => void;
+  /** Today opens its new-topic field once (set by addToToday). */
+  todayAdd: boolean;
+  todayAddOpened: () => void;
+  /** Today's composers, kept here so stepping between days (another route) keeps them. */
+  todayDrafts: TodayDraftsState;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -132,7 +144,7 @@ function go(href: string, push: () => void): void {
  * query). The index is a query (`['index']`); notes load in their screen.
  */
 export function AppFrame() {
-  const { api } = useRouteContext({ from: '__root__' });
+  const { api, clock = systemClock } = useRouteContext({ from: '__root__' });
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const at = useAppLocation();
@@ -251,6 +263,22 @@ export function AppFrame() {
     [navigate],
   );
   const createdOpened = useCallback(() => setCreatedNote(null), []);
+  // Day stepping and the date picker replace the entry: Back leaves the
+  // journal rather than walking back through every day looked at.
+  const openDay = useCallback(
+    (date: string | null) =>
+      void (date === null
+        ? navigate({ to: '/today', replace: true, state: (prev) => prev })
+        : navigate({ to: '/today/$date', params: { date }, replace: true, state: (prev) => prev })),
+    [navigate],
+  );
+  const [todayAdd, setTodayAdd] = useState(false);
+  const addToToday = useCallback(() => {
+    setTodayAdd(true);
+    void navigate({ to: '/today', state: (prev) => prev });
+  }, [navigate]);
+  const todayAddOpened = useCallback(() => setTodayAdd(false), []);
+  const todayDrafts = useState(NO_TODAY_DRAFTS);
   // Find keeps its query, mode and chip while a note is open, so Back returns to the results.
   const [findState, setFindState] = useState<FindState>(FIND_START);
   // Retry starts over: no snapshot, Loading, then the answer.
@@ -300,6 +328,12 @@ export function AppFrame() {
     openCreated,
     createdNote,
     createdOpened,
+    clock,
+    openDay,
+    addToToday,
+    todayAdd,
+    todayDrafts,
+    todayAddOpened,
   };
 
   return (
@@ -339,7 +373,7 @@ export function AreaScreen({ route }: { route: Route }) {
   const s = useScreens();
   switch (route) {
     case 'today':
-      return <TodayScreen now={new Date()} recent={s.recent} onOpen={s.openNote} />;
+      return <TodayArea date={null} />;
     case 'find':
       return (
         <FindScreen
@@ -362,10 +396,34 @@ export function AreaScreen({ route }: { route: Route }) {
   }
 }
 
+/** Today, or a journal day (`#/today/<date>`). */
+export function TodayArea({ date }: { date: string | null }) {
+  const s = useScreens();
+  return (
+    <TodayScreen
+      api={s.api}
+      date={date}
+      clock={s.clock}
+      index={s.index}
+      indexError={s.indexError}
+      onRetryIndex={s.retryIndex}
+      lookup={s.lookup}
+      claimStatus={s.claimStatus}
+      recent={s.recent}
+      onOpen={s.openNote}
+      onDay={s.openDay}
+      drafts={s.todayDrafts}
+      addOnOpen={s.todayAdd}
+      onAddOpened={s.todayAddOpened}
+      onStatus={s.onStatus}
+    />
+  );
+}
+
 /** New (`#/new?title=`): the cards; the title travels on to the title step. */
 export function NewArea({ title }: { title: string }) {
   const s = useScreens();
-  return <NewScreen onChoose={(kind) => s.chooseTemplate(kind, title)} />;
+  return <NewScreen onChoose={(kind) => s.chooseTemplate(kind, title)} onJournal={s.addToToday} />;
 }
 
 /** New, title step (`#/new/<template>?title=`). */
