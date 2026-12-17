@@ -154,6 +154,7 @@ import {
   MOC_TAG,
   targetHeading,
   isTemplateKind,
+  JOURNAL_LIMITS,
   JOURNAL_PROBLEMS,
   topicProblem,
   underProblem,
@@ -413,8 +414,8 @@ const JOURNAL_BODY = {
       required: ['heading'],
       additionalProperties: false,
       properties: {
-        heading: { type: 'string', maxLength: 1000 },
-        body: { type: 'string', maxLength: 200_000 },
+        heading: { type: 'string', maxLength: JOURNAL_LIMITS.heading },
+        body: { type: 'string', maxLength: JOURNAL_LIMITS.body },
       },
     },
     under: {
@@ -423,11 +424,11 @@ const JOURNAL_BODY = {
       additionalProperties: false,
       properties: {
         ordinal: { type: 'integer', minimum: 0, maximum: 100000 },
-        line: { type: 'string', minLength: 1, maxLength: 4000 },
+        line: { type: 'string', minLength: 1, maxLength: JOURNAL_LIMITS.line },
         baseRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
-        text: { type: 'string', maxLength: 200_000 },
+        text: { type: 'string', maxLength: JOURNAL_LIMITS.under },
         /** A queued entry's topic name: its fallback topic (batch 11). */
-        fallback: { type: 'string', minLength: 1, maxLength: 1000 },
+        fallback: { type: 'string', minLength: 1, maxLength: JOURNAL_LIMITS.fallback },
       },
     },
     device: { type: 'string', maxLength: 64 },

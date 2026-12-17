@@ -64,11 +64,13 @@ import type { ClaimStatus } from '../sync/status-owner';
 import { useKeyboardOpen } from '../editor/keyboard';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
-import { captureDay, topicRequest, underRequest } from './requests';
+import { captureDay, journalRequestProblem, topicRequest, underRequest } from './requests';
 import { useJournalWrite } from './useJournalWrite';
 import {
   newEntryId,
+  queueEntryOf,
   QueueWriteError,
+  requestOf,
   splitEntry,
   type JournalQueue,
   type QueueEntry,
@@ -595,6 +597,13 @@ export function TodayScreen(props: TodayScreenProps) {
       queueId: id,
     };
     const input: QueueInput = { id, date: target, text: topicText };
+    // What the server would always refuse is never sent or queued (PI).
+    const tooLong = journalRequestProblem(requestOf(queueEntryOf(input)));
+    if (tooLong) {
+      setSentFrom('topic');
+      setQueueError({ from: 'topic', message: tooLong });
+      return;
+    }
     // The field is read-only meanwhile (kept with the shell's draft); it
     // empties only if it is still the instance that was sent.
     setTopic((t) => (t.gen === sent.gen ? { ...t, sending: sent, attempt } : t));
@@ -669,6 +678,12 @@ export function TodayScreen(props: TodayScreenProps) {
         name: from.name,
       },
     };
+    const tooLong = journalRequestProblem(requestOf(queueEntryOf(input)));
+    if (tooLong) {
+      setSentFrom('under');
+      setQueueError({ from: 'under', message: tooLong });
+      return;
+    }
     // The field is read-only meanwhile (kept with the shell's draft); it
     // closes only if it is still the instance that was sent.
     setUnderOn(sent.day, (u) => (u?.gen === sent.gen ? { ...u, sending: sent, attempt } : u));

@@ -150,6 +150,51 @@ export const JOURNAL_PROBLEMS: Readonly<Record<JournalProblem, string>> = {
     'A line cannot start with “* ” or “#+”: it would change the outline of the day. Nothing was added.',
 };
 
+/**
+ * The journal route's length limits (`POST /api/journal`'s schema uses
+ * these), in characters (code points, as the schema counts). The app checks
+ * a request against them before sending or queuing it (review round 1, PI):
+ * an entry the server would always refuse never blocks the queue.
+ */
+export const JOURNAL_LIMITS = {
+  /** A new topic's heading (its first line). */
+  heading: 1000,
+  /** A new topic's text below its heading. */
+  body: 200_000,
+  /** The line of the heading a subtopic goes under. */
+  line: 4000,
+  /** A subtopic's text, heading line included. */
+  under: 200_000,
+  /** A queued subtopic's fallback topic name. */
+  fallback: 1000,
+} as const;
+
+const chars = (s: string) => [...s].length;
+const count = (n: number) => n.toLocaleString('en-US');
+
+/** Why the journal route would refuse these parts for their length, or null. */
+export function journalLengthProblem(parts: {
+  heading?: string;
+  body?: string;
+  line?: string;
+  under?: string;
+  fallback?: string;
+}): string | null {
+  const L = JOURNAL_LIMITS;
+  if (parts.heading !== undefined && chars(parts.heading) > L.heading)
+    return `The first line is too long: at most ${count(L.heading)} characters. Nothing was added.`;
+  if (parts.body !== undefined && chars(parts.body) > L.body)
+    return `The text is too long: at most ${count(L.body)} characters. Nothing was added.`;
+  if (parts.under !== undefined && chars(parts.under) > L.under)
+    return `The text is too long: at most ${count(L.under)} characters. Nothing was added.`;
+  if (
+    (parts.line !== undefined && chars(parts.line) > L.line) ||
+    (parts.fallback !== undefined && chars(parts.fallback) > L.fallback)
+  )
+    return 'The heading it goes under is too long to add below. Nothing was added.';
+  return null;
+}
+
 // eslint-disable-next-line no-control-regex -- control characters never belong in a heading
 const HEADING_CONTROL = /[\u0000-\u001f\u007f]/u;
 // eslint-disable-next-line no-control-regex -- tabs are fine in body text, other controls are not

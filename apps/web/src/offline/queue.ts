@@ -137,6 +137,21 @@ export function splitEntry(text: string): { heading: string; body: string } {
   return { heading, body: body.join('\n') };
 }
 
+/** An entry as `input` would be queued (its id, capture time and order aside): what it replays as. */
+export function queueEntryOf(input: QueueInput): QueueEntry {
+  return {
+    v: 1,
+    id: input.id ?? '',
+    capturedAt: '',
+    date: input.date,
+    target: input.under ? 'journal-under-topic' : 'journal-new-topic',
+    text: input.text,
+    ...(input.under ? { under: input.under } : {}),
+    device: '',
+    order: 0,
+  };
+}
+
 /** The journal request an entry replays as (the batch 9 write, with its id). */
 export function requestOf(e: QueueEntry): JournalRequest {
   if (e.target === 'journal-under-topic' && e.under) {
@@ -276,13 +291,9 @@ export class JournalQueue {
       // After every entry on the device, whichever tab captured it.
       const last = entries.at(-1)?.order ?? 0;
       const e: QueueEntry = {
-        v: 1,
+        ...queueEntryOf(input),
         id: input.id ?? newEntryId(),
         capturedAt: localStamp(now),
-        date: input.date,
-        target: input.under ? 'journal-under-topic' : 'journal-new-topic',
-        text: input.text,
-        ...(input.under ? { under: input.under } : {}),
         device: currentDevice(),
         order: Math.max(last + 1, now.getTime()),
       };

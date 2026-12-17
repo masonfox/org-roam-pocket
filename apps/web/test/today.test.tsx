@@ -7,7 +7,13 @@
  * time limit (c03-flake.md).
  */
 import { execFileSync } from 'node:child_process';
-import { appendTopic, appendUnderTopic, newJournalText } from '@org-roam-pocket/org';
+import {
+  appendTopic,
+  appendUnderTopic,
+  JOURNAL_LIMITS,
+  newJournalText,
+} from '@org-roam-pocket/org';
+import { idbAllStrict } from '../src/offline/idb';
 import { EditorView } from '@codemirror/view';
 import {
   act,
@@ -1125,6 +1131,24 @@ describe('offline, and the New tab shortcut', () => {
     await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''), WAIT);
     await t.written();
     expect(t.sent[2]?.queueId).not.toBe(t.sent[0]?.queueId);
+  });
+
+  it('too long for the journal route: never queued, the text stays with the reason (review round 1, PI)', async () => {
+    idb = await installFakeIdb();
+    const app = await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    const long = 'a'.repeat(JOURNAL_LIMITS.heading + 1);
+    fireEvent.change(field, { target: { value: long } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The first line is too long: at most 1,000 characters. Nothing was added.',
+    );
+    expect((field as HTMLTextAreaElement).value).toBe(long);
+    expect(app.queue.snapshot().entries).toEqual([]);
+    expect(await idbAllStrict('queue')).toEqual([]);
   });
 
   it('the device refuses to keep queued text: it stays in the composer with the reason (never lost silently)', async () => {

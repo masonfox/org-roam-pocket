@@ -24,6 +24,8 @@ import {
   nodeTypes,
   parseDayId,
   relocateTopic,
+  JOURNAL_LIMITS,
+  journalLengthProblem,
   topicProblem,
   subtopicOf,
   headingSections,
@@ -596,5 +598,22 @@ describe('appendFallbackTopic (batch 11: a queued subtopic whose topic is gone)'
   it('refuses text that would change the outline, or an empty name', () => {
     expect(() => appendFallbackTopic(day, '2026-12-13', 'B', 'x\n* y')).toThrow();
     expect(() => appendFallbackTopic(day, '2026-12-13', ' ', 'x')).toThrow();
+  });
+});
+
+describe('the journal route limits (review round 1, PI)', () => {
+  it('each part at its limit passes; one character over says which', () => {
+    const at = (n: number) => 'x'.repeat(n);
+    const L = JOURNAL_LIMITS;
+    expect(journalLengthProblem({ heading: at(L.heading), body: at(L.body) })).toBeNull();
+    expect(journalLengthProblem({ heading: at(L.heading + 1) })).toMatch(/^The first line/u);
+    expect(journalLengthProblem({ body: at(L.body + 1) })).toMatch(/^The text is too long/u);
+    expect(journalLengthProblem({ under: at(L.under + 1) })).toMatch(/^The text is too long/u);
+    expect(journalLengthProblem({ line: `* ${at(L.line)}` })).toMatch(
+      /^The heading it goes under/u,
+    );
+    expect(journalLengthProblem({ fallback: at(L.fallback + 1) })).toMatch(/^The heading/u);
+    // Counted in characters, as the route's schema counts them.
+    expect(journalLengthProblem({ heading: '🌱'.repeat(L.heading) })).toBeNull();
   });
 });

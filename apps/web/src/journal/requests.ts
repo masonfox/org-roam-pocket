@@ -5,13 +5,31 @@
  * midnight, never changes its day (journal-today "Written offline before
  * midnight, synced after"; the queue of batch 11 stores these requests).
  */
-import type { TopicTarget } from '@org-roam-pocket/org';
+import { journalLengthProblem, type TopicTarget } from '@org-roam-pocket/org';
 import type { JournalRequest } from '../api/client';
 import { today, type Clock } from './clock';
 
 /** The day an entry is captured on: the picked day, else the device's today right now. */
 export function captureDay(clock: Clock, picked: string | null): string {
   return picked ?? today(clock);
+}
+
+/**
+ * Why the journal route would refuse `req` for its length (the server's own
+ * limits), or null (review round 1, PI). Checked before sending or queuing.
+ */
+export function journalRequestProblem(req: JournalRequest): string | null {
+  if (req.topic) {
+    return journalLengthProblem({
+      heading: req.topic.heading,
+      ...(req.topic.body !== undefined ? { body: req.topic.body } : {}),
+    });
+  }
+  return journalLengthProblem({
+    line: req.under.line,
+    under: req.under.text,
+    ...(req.under.fallback !== undefined ? { fallback: req.under.fallback } : {}),
+  });
 }
 
 /** A new topic for `date`. */
