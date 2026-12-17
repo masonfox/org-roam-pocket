@@ -165,6 +165,40 @@ replay ref. Q94: the index, search and note reads come from HEAD while blocked; 
   until batch 11.
 - Bundle: main chunk 225.71 kB → 250.92 kB (gzip 83.36 kB); `MergeEditor` is a 1.56 kB lazy chunk.
 
+## Review round 1 fixes (2026-12-17)
+
+One commit per item, each with a regression test (`#pocket: fix(review): … (batch 10 round 1, <item>)`).
+
+- **JA** Keep other side, Undo and resolutions touch only the exact stored draft the view showed
+  (`drafts.ts`: `isStoredDraft`, `deleteDraftIf`, `replaceDraftIf`, `restoreDraftIfAbsent`).
+- **JB** Replay checks every path both sides changed against `merge-file --object-id` (no
+  attributes, no decoding); a `merge=union` (or any driver) can no longer join overlapping hunks:
+  the file-level path decides and overlap is a Conflict. `mergeText` (the save and fallback
+  merge) already ran `merge-file` on temporary files, outside the repository's attributes.
+- **JC** A conflict whose note the other side deleted opens by record id and stored path: Restore
+  mine (`POST /api/conflicts/:id/restore`, the resolve write path, rechecks the path is absent and
+  writable) and Accept deletion (discard after a confirmation). Wording: open item 149.
+- **JD** A 202's commit is recorded (`draft.committed`); a sync reporting no unpushed commit makes
+  every save flow at that commit with nothing typed since Saved, and drops stored drafts that only
+  waited for it.
+- **JE** Discard is a write: refused while blocked (503) or with writes disabled (403), and names
+  its record by path and revision; resolve and discard verify the record (path, revision at or
+  after its own) before removing exactly that record.
+- **JF** An overtaken resolution retires the record it replaced once the replacement is stored, and
+  refreshes the index after its pull.
+- **JG** Keep other side keeps the draft in storage, hidden from the page, until the Undo window
+  ends; a reload inside it shows the conflict again (the earlier known debt is gone).
+- **JH** Resolutions and Sync now join the shared in-flight write state (`pending-saves`), released
+  in `finally`; the periodic pull waits for it.
+- **JI** A file-level rebuild killed after its capture and repeated at startup reuses its identical
+  capture (`FileConflictStore.capture`): one actionable conflict.
+- **JJ** The blocked read-only test queries search (committed hit, no dirty hit).
+- **JK** The conflict diff's table is capped (`MAX_DIFF_CELLS`); above it one changed middle block.
+- **Not changed (HA reading):** the brief's "a divergent note that isn't UTF-8 is never replayed"
+  means "never decoded and replayed as text". A clean replay of a divergent non-UTF-8 note is git's
+  own byte-level merge, which keeps the bytes exactly; round 3 HA refuses only the path that decodes
+  text, and HA's third test ("without another conflict too") asserts the clean byte-level case.
+
 ## Known debt (out of scope by the threat model)
 
 - The `/__kit` controls have no CSRF guard; they act on the kit's temporary remote only.
@@ -211,3 +245,4 @@ Batch 8 open item 29 (manual abort) is closed.
 | ---------- | ------ | ----------- | -------------------------------------------------------- |
 | 2026-12-16 | Mason  | Decided     | Batch 8 questions (review-decisions-8.md), via the brief |
 | 2026-12-16 | Worker | Implemented | Tasks 10.1 to 10.4, Q92, Q93, Q94                        |
+| 2026-12-17 | Worker | Fixed       | Review round 1 items JA to JK (see above)                |
