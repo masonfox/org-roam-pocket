@@ -15,9 +15,9 @@
  * /api/notes/:id/resolve` (the create path's machinery: fast-forward only,
  * never on the branch before the remote has it), against the other side's
  * commit: a newer remote change makes it a conflict again, never a merge.
- * "Keep <other side>" writes nothing: the draft leaves storage at once (its
- * exact object kept in memory for Undo) and the server record is dropped
- * when the 4-second Undo has passed (`onKeepTheirs`).
+ * "Keep <other side>" writes nothing: the draft stays in storage, hidden from
+ * this page (round 1, JG), and goes with the server record when the 4-second
+ * Undo has passed (`onKeepTheirs`); a reload meanwhile shows it again.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
@@ -30,6 +30,7 @@ import { currentDevice } from '../editor/device';
 import {
   defaultStorage,
   deleteDraftIf,
+  hideDraft,
   isStoredDraft,
   readDraft,
   replaceDraftIf,
@@ -118,7 +119,7 @@ export interface KeptTheirs {
   path: string;
   theirsRev: string;
   label: string;
-  /** The draft exactly as stored, written back on Undo. */
+  /** The draft exactly as stored (hidden until the toast ends; shown again on Undo). */
   draft: Draft | null;
 }
 
@@ -317,7 +318,8 @@ function ConflictView({
     // unrelated or newer draft of the same note is never touched.
     const storage = defaultStorage();
     const draft = data.draft && isStoredDraft(storage, data.draft) ? data.draft : null;
-    if (draft) deleteDraftIf(storage, draft);
+    // Kept in storage, hidden, until the Undo window ends (round 1, JG).
+    if (draft) hideDraft(draft);
     queryClient.removeQueries({ queryKey: queryKeys.note(data.noteId) });
     onKeepTheirs({
       routeId: id,

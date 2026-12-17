@@ -44,10 +44,13 @@ rounds 7 to 9, open item 29), `batch9-decision.md` (`commitBeside`), `b8-decisio
   new conflict on it, the server stores a new conflict record (mine = the chosen text) and answers
   409: the app shows Conflict again, never merges. Text holding a marker line is refused (400)
   before any git runs.
-- Keep other side commits nothing. **Where Undo's bytes live:** the device draft object itself,
-  removed from storage at once and held in memory by the shell for the 4-second toast (Undo writes
-  that exact object back); for a server conflict the record's `mine` file also keeps the bytes
-  until the toast ends, when the record is discarded (`POST /api/conflicts/:id/discard`).
+- Keep other side commits nothing. **Where Undo's bytes live:** the device draft itself, kept in
+  storage and only hidden from the page for the 4-second toast (review round 1, JG: a reload
+  inside the window shows the conflict again); when the toast ends the draft is deleted, only if
+  it is still exactly the one shown (round 1, JA), and Undo shows it again, never writing over a
+  newer draft. For a server conflict the record's `mine` file also keeps the bytes until the toast
+  ends, when the record is discarded (`POST /api/conflicts/:id/discard`, a write like any other:
+  refused while blocked or with writes disabled, round 1 JE).
 - Merge by hand: the editor's own CodeMirror setup on the text with marker lines in the file's line
   break; Done disabled while any marker line remains (lazy chunk).
 
@@ -165,8 +168,6 @@ replay ref. Q94: the index, search and note reads come from HEAD while blocked; 
 ## Known debt (out of scope by the threat model)
 
 - The `/__kit` controls have no CSRF guard; they act on the kit's temporary remote only.
-- A reload during Keep other side's 4-second Undo loses a conflict found only on this device
-  (server conflicts come back from their record).
 
 ## OPEN ITEMS (product questions, not decided; also in the review doc, questions 123 to 149)
 

@@ -89,12 +89,36 @@ function isDraft(v: unknown, noteId: string): v is Draft {
   );
 }
 
-/** The stored draft for a note; null when there is none or it is unreadable. */
+/**
+ * Drafts hidden while "Keep <other side>"'s Undo is up (round 1, JG): note id
+ * to the exact stored JSON. The draft stays in storage until the toast ends
+ * (then it is deleted) or Undo (then it shows again); this page reads it as
+ * absent meanwhile. In memory only, so a reload shows it again: the only copy
+ * of a device-only conflict is never lost to a reload inside the window.
+ */
+const hiddenDrafts = new Map<string, string>();
+
+/** Hides `draft` (exactly as stored) from this page's readers. */
+export function hideDraft(draft: Draft): void {
+  hiddenDrafts.set(draft.noteId, JSON.stringify(draft));
+}
+
+/** Shows a hidden draft again (Undo, or once it was deleted). */
+export function unhideDraft(noteId: string): void {
+  hiddenDrafts.delete(noteId);
+}
+
+/** True when `raw` is the hidden draft of `noteId` (a newer draft is never hidden). */
+export function isHiddenDraft(noteId: string, raw: string): boolean {
+  return hiddenDrafts.get(noteId) === raw;
+}
+
+/** The stored draft for a note; null when there is none, it is unreadable or hidden. */
 export function readDraft(storage: DraftStorage | null, noteId: string): Draft | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(draftKey(noteId));
-    if (raw === null) return null;
+    if (raw === null || isHiddenDraft(noteId, raw)) return null;
     const parsed: unknown = JSON.parse(raw);
     return isDraft(parsed, noteId) ? parsed : null;
   } catch {

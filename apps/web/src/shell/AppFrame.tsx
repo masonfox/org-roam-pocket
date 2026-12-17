@@ -19,7 +19,7 @@ import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { Toast } from '../components/Toast';
-import { defaultStorage, restoreDraftIfAbsent } from '../editor/drafts';
+import { defaultStorage, deleteDraftIf, restoreDraftIfAbsent, unhideDraft } from '../editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
 import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
@@ -395,9 +395,13 @@ export function AppFrame() {
           onAction: () => {
             if (settled) return;
             settled = true;
-            // The exact draft back (mine, byte for byte), and the view again;
-            // never over a newer draft written meanwhile (round 1, JA).
-            if (k.draft) restoreDraftIfAbsent(defaultStorage(), k.draft);
+            // The exact draft shown again (mine, byte for byte: still stored,
+            // round 1 JG), and the view again; never over a newer draft
+            // written meanwhile (round 1, JA).
+            if (k.draft) {
+              unhideDraft(k.noteId);
+              restoreDraftIfAbsent(defaultStorage(), k.draft);
+            }
             if (k.recordId) hideConflict(k.recordId, false);
             rescan();
             setToast(null);
@@ -412,19 +416,33 @@ export function AppFrame() {
         onDone: () => {
           if (settled) return;
           settled = true;
-          if (!k.recordId || !baseApi.discardConflict) return;
+          // The window has passed: the hidden draft goes now, only if it is
+          // still exactly the one kept (round 1, JA and JG).
+          const dropDraft = () => {
+            if (!k.draft) return;
+            deleteDraftIf(defaultStorage(), k.draft);
+            unhideDraft(k.noteId);
+            rescan();
+          };
+          if (!k.recordId || !baseApi.discardConflict) {
+            dropDraft();
+            return;
+          }
           const id = k.recordId;
           void baseApi.discardConflict(id, { path: k.path, theirsRev: k.theirsRev }).then((res) => {
             if (!res.ok) {
               // Refused (blocked, writes disabled, offline): the record and the
               // draft stay, and the conflict shows again (round 1, JE).
-              const storage = defaultStorage();
-              if (k.draft) restoreDraftIfAbsent(storage, k.draft);
+              if (k.draft) {
+                unhideDraft(k.noteId);
+                restoreDraftIfAbsent(defaultStorage(), k.draft);
+              }
               hideConflict(id, false);
               rescan();
               showToast({ message: res.message });
               return;
             }
+            dropDraft();
             void queryClient
               .invalidateQueries({ queryKey: syncKeys.conflicts })
               .then(() => hideConflict(id, false));

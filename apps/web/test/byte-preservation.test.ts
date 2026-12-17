@@ -49,7 +49,14 @@ import { editorExtensions } from '../src/editor/setup';
 import { EditorState } from '@codemirror/state';
 import { EDGE_NOTES, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { deleteDraft, readDraft, writeDraft, type Draft } from '../src/editor/drafts';
+import {
+  deleteDraft,
+  readDraft,
+  restoreDraftIfAbsent,
+  unhideDraft,
+  writeDraft,
+  type Draft,
+} from '../src/editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../src/sync/ConflictScreen';
 import { linesOf, markerText } from '../src/sync/conflict-text';
 import { renderWithQuery } from '../src/test-utils';
@@ -1003,7 +1010,9 @@ describe('byte preservation through conflict resolution (batch 10)', () => {
       expect(keptTheirs).not.toBeNull();
       expect(readDraft(localStorage, id)).toBeNull();
       expect(treeOf(fx.remote.bare)).toEqual(before);
-      writeDraft(localStorage, keptTheirs!.draft!);
+      // Undo (as the shell does): the draft was kept in storage, hidden (round 1, JG).
+      unhideDraft(id);
+      expect(restoreDraftIfAbsent(localStorage, keptTheirs!.draft!)).toBe(true);
       expect(readDraft(localStorage, id)?.text).toBe(two.mine);
       expect(
         Buffer.from(readDraft(localStorage, id)!.text, 'utf8').equals(

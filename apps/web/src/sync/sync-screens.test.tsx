@@ -19,7 +19,7 @@ import type {
   SyncDetails,
   SyncOutcome,
 } from '../api/client';
-import { readDraft, writeDraft, type Draft } from '../editor/drafts';
+import { draftKey, readDraft, unhideDraft, writeDraft, type Draft } from '../editor/drafts';
 import { MoreScreen } from '../shell/screens/MoreScreen';
 import { installMatchMedia, renderWithQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
@@ -348,7 +348,7 @@ describe('conflict view (task 10.2)', () => {
     expect(on.onResolved).not.toHaveBeenCalled();
   });
 
-  it('spec: Keep the other side: the draft leaves storage and is handed over whole, for Undo', async () => {
+  it('spec: Keep the other side: the draft is hidden (still stored, round 1 JG) and handed over whole, for Undo', async () => {
     const user = userEvent.setup();
     const draft: Draft = {
       v: 1,
@@ -365,6 +365,8 @@ describe('conflict view (task 10.2)', () => {
     await user.click(await screen.findByRole('button', { name: 'Keep Emacs · desktop' }));
     expect(sent).toEqual([]);
     expect(readDraft(localStorage, 'n1')).toBeNull();
+    expect(localStorage.getItem(draftKey('n1'))).toBe(JSON.stringify(draft));
+    unhideDraft('n1');
     expect(on.onKeepTheirs).toHaveBeenCalledWith({
       routeId: 'c1',
       recordId: 'c1',

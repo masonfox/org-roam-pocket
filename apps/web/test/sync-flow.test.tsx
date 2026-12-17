@@ -377,6 +377,66 @@ describe('round 1: Keep the other side', () => {
     expect(stored.conflictId).toBeUndefined();
   });
 
+  it('JG: a device-only conflict stays in storage through the Undo window (a reload finds it), and goes when the window ends', async () => {
+    const id = await idOf(BEDS);
+    const note = await fx.api.getNote(id);
+    const kept: Draft = {
+      v: 1,
+      noteId: id,
+      file: BEDS,
+      baseRev: note.rev,
+      baseText: note.text,
+      text: `${note.text}Only on this device.\n`,
+      updatedAt: 1,
+      conflictId: `local:${note.rev}`,
+      gen: 1,
+      writer: 'this-writer',
+    };
+    writeDraft(localStorage, kept);
+    const raw = localStorage.getItem(draftKey(id));
+    clock = toastClock();
+    await openLive(`#/conflict/note:${id}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /^Keep (?!mine)/ }));
+    expect(await screen.findByText(/^Kept /)).toBeTruthy();
+    // What a reload inside the window reads: the draft, exactly.
+    expect(localStorage.getItem(draftKey(id))).toBe(raw);
+    expect(clock.pending()).toBe(1);
+    await clock.expire();
+    expect(localStorage.getItem(draftKey(id))).toBeNull();
+  });
+
+  it('JG: a server conflict: kept until the window ends (controlled clock), then one discard; a reload shows the remote text and no conflict', async () => {
+    const c = await serverConflict(SEEDS, 'jg');
+    let discards = 0;
+    const api: NotesApi = {
+      ...fx.api,
+      discardConflict: async (cid, shown) => {
+        discards++;
+        return fx.api.discardConflict!(cid, shown);
+      },
+    };
+    clock = toastClock();
+    await openLive(`#/conflict/${c.conflictId}`, api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Keep Emacs · desktop' }));
+    expect(await screen.findByText('Kept Emacs · desktop.')).toBeTruthy();
+    expect(discards).toBe(0);
+    expect((await fx.api.listConflicts!()).map((x) => x.id)).toEqual([c.conflictId]);
+    await clock.expire();
+    await settled();
+    await waitFor(() => expect(discards).toBe(1));
+    await waitFor(async () => expect(await fx.api.listConflicts!()).toEqual([]));
+    clock.restore();
+    clock = null;
+    cleanup();
+    await openLive('#/');
+    await settled();
+    await waitFor(() => expect(statusShown()).toBe('saved'));
+    expect(discards).toBe(1);
+    expect(blob(SEEDS)).toBe(c.theirs);
+  });
+
   it('JE: a refused discard (blocked) keeps the record and says so', async () => {
     const c = await serverConflict(COMPOST, 'je');
     const refusal = 'The notes checkout needs attention. Nothing was saved.';

@@ -12,7 +12,7 @@
  * write that may clear it is out):
  *   Conflict > Saving > Not synced > N queued > Saved
  */
-import { DRAFT_PREFIX, type Draft, type DraftStorage } from '../editor/drafts';
+import { DRAFT_PREFIX, isHiddenDraft, type Draft, type DraftStorage } from '../editor/drafts';
 import type { SyncStatus } from './status';
 
 export interface SyncInputs {
@@ -74,9 +74,12 @@ export function deviceDrafts(
       const key = storage.key(i);
       if (!key?.startsWith(DRAFT_PREFIX)) continue;
       try {
-        const d = JSON.parse(storage.getItem(key) ?? 'null') as Draft | null;
-        if (d && d.v === 1 && typeof d.noteId === 'string' && typeof d.text === 'string')
-          out.push(d);
+        const raw = storage.getItem(key) ?? 'null';
+        const d = JSON.parse(raw) as Draft | null;
+        if (d && d.v === 1 && typeof d.noteId === 'string' && typeof d.text === 'string') {
+          // Hidden during Keep <other side>'s Undo (round 1, JG).
+          if (!isHiddenDraft(d.noteId, raw)) out.push(d);
+        }
       } catch {
         // An unreadable draft is left to the editor (it reports it on opening).
       }
