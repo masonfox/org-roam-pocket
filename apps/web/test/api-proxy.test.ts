@@ -88,7 +88,7 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
     expect(seen).toEqual([]);
   });
 
-  it('default proxy is GET/HEAD only (save, create and journal paths included)', async () => {
+  it('default proxy is GET/HEAD only (save, create, journal and link paths included)', async () => {
     seen.length = 0;
     for (const type of ['application/json', 'application/json; charset=utf-8', 'text/plain']) {
       const res = await fetch(`${base}/api/notes/sample/save`, {
@@ -118,6 +118,16 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
     });
     expect(journal.status).toBe(405);
     expect(journal.headers.get('allow')).toBe('GET, HEAD');
+    // And the link routes (batch 12).
+    for (const path of ['/api/link', '/api/link/undo']) {
+      const link = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ rev: 'a'.repeat(40) }),
+      });
+      expect(link.status).toBe(405);
+      expect(link.headers.get('allow')).toBe('GET, HEAD');
+    }
     expect(seen).toEqual([]);
   });
 });
