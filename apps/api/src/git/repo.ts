@@ -1136,7 +1136,15 @@ export class NotesRepo {
             result: { status: 'resolved', rev: await this.head(), changed: false, ...others() },
           };
         }
-        if (current !== theirs || pulled.some((c) => c.path === path)) {
+        // Restoring a note the other side deleted (round 1, JC): written only
+        // where nothing is now (no file in another case, no symlink or file
+        // on the way, not ignored); anything else is Conflict again.
+        const occupied =
+          current === null &&
+          ((await this.existingAtHead(path)) !== null ||
+            (await this.blockedAt('HEAD', path)) ||
+            (await this.ignored(path)));
+        if (current !== theirs || occupied || pulled.some((c) => c.path === path)) {
           const head = await this.head();
           const last = await this.lastCommitTouching(head, path);
           const conflictId = await this.conflicts.capture({

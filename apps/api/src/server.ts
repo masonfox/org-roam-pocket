@@ -119,7 +119,12 @@ import {
   titleProblem,
   TITLE_PROBLEMS,
 } from '@org-roam-pocket/org';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import type { WriteAccess } from './config';
 import {
   CAUSE_MESSAGES,
@@ -188,6 +193,24 @@ interface ResolveBody {
   theirsRev: string;
   kind: 'mine' | 'merged';
   conflictId?: string;
+  device?: string;
+}
+
+/** "Restore mine" for a note the other side deleted (round 1, JC). */
+const RESTORE_BODY = {
+  type: 'object',
+  required: ['text', 'theirsRev'],
+  additionalProperties: false,
+  properties: {
+    text: { type: 'string', maxLength: 2_000_000 },
+    theirsRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+    device: { type: 'string', maxLength: 64 },
+  },
+} as const;
+
+interface RestoreBody {
+  text: string;
+  theirsRev: string;
   device?: string;
 }
 
@@ -984,6 +1007,90 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
 
   /**
+   * Commits a resolution (NotesRepo.resolve) of the note at `path` and
+   * answers it; `recordId` is the verified record it closes (removed once
+   * resolved, retired once a replacement is stored).
+   */
+  const answerResolve = async (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    path: string,
+    text: string,
+    theirsRev: string,
+    device: string | undefined,
+    recordId: string | null,
+  ) => {
+    try {
+      const res = await repo.resolve(path, text, theirsRev, { device });
+      const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+      switch (res.status) {
+        case 'resolved':
+          if (recordId) await repo.conflicts.remove(recordId).catch(() => undefined);
+          await refreshQuietly(repo, index, req.log);
+          return {
+            status: 'resolved',
+            rev: res.rev,
+            changed: res.changed,
+            // The note as the refreshed index has it (a restored note's new address).
+            noteId:
+              index.snapshot().nodes.find((n) => n.level === 0 && n.file === path)?.id ?? null,
+            ...others,
+          };
+        case 'conflict':
+          // The replacement is stored (capture returned): the record it
+          // replaces is retired, so resolving the new one closes the note
+          // (round 1, JF). The pull before it may have moved HEAD.
+          if (recordId && recordId !== res.conflictId) {
+            await repo.conflicts.remove(recordId).catch(() => undefined);
+          }
+          await refreshQuietly(repo, index, req.log);
+          return reply.code(409).send({
+            error: 'conflict',
+            conflictId: res.conflictId,
+            path: res.path,
+            message: RESOLVE_OVERTAKEN,
+            ...others,
+          });
+        case 'not-utf8':
+          return reply.code(409).send({
+            error: 'not-utf8',
+            path: res.path,
+            message: noteNotUtf8(res.path),
+            ...others,
+          });
+        case 'busy':
+          return reply.code(503).send({ error: 'busy', message: RESOLVE_BUSY, ...others });
+        case 'unreachable':
+          return reply.code(502).send({
+            error: 'unreachable',
+            cause: res.cause,
+            message: RESOLVE_UNREACHABLE,
+            ...others,
+          });
+        case 'uncertain':
+          return reply.code(504).send({
+            error: 'uncertain',
+            cause: res.cause,
+            message: RESOLVE_UNCERTAIN,
+            ...others,
+          });
+      }
+    } catch (err) {
+      if (err instanceof SaveError || err instanceof PathError) {
+        return reply.code(400).send({ error: err.message });
+      }
+      if (err instanceof WorktreeBlockedError) {
+        return reply.code(503).send(blockedBody(err.reason));
+      }
+      if (err instanceof CreateNotSentError) {
+        req.log.error({ err: logSafe(err.cause) }, 'resolve not sent');
+        return reply.code(500).send({ error: 'not-created', message: RESOLVE_NOT_SENT });
+      }
+      throw err;
+    }
+  };
+
+  /**
    * A conflict resolution (batch 10): Keep mine or Merge by hand. One
    * `#pocket:` commit through the create path's machinery (NotesRepo.resolve),
    * pushed fast-forward; never merged with a newer remote change (that is a
@@ -1010,66 +1117,42 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const record = conflictId ? await verifiedRecord(conflictId, node.file, theirsRev) : null;
       if (record === 'mismatch') return reply.code(400).send(MISMATCH);
       const recordId = record && record !== 'missing' ? record.id : null;
-      try {
-        const res = await repo.resolve(node.file, text, theirsRev, { device });
-        const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
-        switch (res.status) {
-          case 'resolved':
-            if (recordId) await repo.conflicts.remove(recordId).catch(() => undefined);
-            await refreshQuietly(repo, index, req.log);
-            return { status: 'resolved', rev: res.rev, changed: res.changed, ...others };
-          case 'conflict':
-            // The replacement is stored (capture returned): the record it
-            // replaces is retired, so resolving the new one closes the note
-            // (round 1, JF). The pull before it may have moved HEAD.
-            if (recordId && recordId !== res.conflictId) {
-              await repo.conflicts.remove(recordId).catch(() => undefined);
-            }
-            await refreshQuietly(repo, index, req.log);
-            return reply.code(409).send({
-              error: 'conflict',
-              conflictId: res.conflictId,
-              path: res.path,
-              message: RESOLVE_OVERTAKEN,
-              ...others,
-            });
-          case 'not-utf8':
-            return reply.code(409).send({
-              error: 'not-utf8',
-              path: res.path,
-              message: noteNotUtf8(res.path),
-              ...others,
-            });
-          case 'busy':
-            return reply.code(503).send({ error: 'busy', message: RESOLVE_BUSY, ...others });
-          case 'unreachable':
-            return reply.code(502).send({
-              error: 'unreachable',
-              cause: res.cause,
-              message: RESOLVE_UNREACHABLE,
-              ...others,
-            });
-          case 'uncertain':
-            return reply.code(504).send({
-              error: 'uncertain',
-              cause: res.cause,
-              message: RESOLVE_UNCERTAIN,
-              ...others,
-            });
-        }
-      } catch (err) {
-        if (err instanceof SaveError || err instanceof PathError) {
-          return reply.code(400).send({ error: err.message });
-        }
-        if (err instanceof WorktreeBlockedError) {
-          return reply.code(503).send(blockedBody(err.reason));
-        }
-        if (err instanceof CreateNotSentError) {
-          req.log.error({ err: logSafe(err.cause) }, 'resolve not sent');
-          return reply.code(500).send({ error: 'not-created', message: RESOLVE_NOT_SENT });
-        }
-        throw err;
+      return answerResolve(req, reply, node.file, text, theirsRev, device, recordId);
+    },
+  );
+
+  /**
+   * "Restore mine" for a conflict whose note the other side deleted (round 1,
+   * JC): a create-style commit of `text` at the record's stored path, through
+   * the same write path as a resolution (NotesRepo.resolve), which rechecks
+   * that the path is still absent and safe to write; anything there now (or
+   * a path it may not write) is Conflict again. Works by record, with no
+   * index node.
+   */
+  app.post<{ Params: { id: string }; Body: RestoreBody }>(
+    '/api/conflicts/:id/restore',
+    { schema: { params: ID_PARAM, body: RESTORE_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
       }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const c = await repo.conflicts.get(req.params.id);
+      if (!c) return reply.code(404).send({ error: 'not found' });
+      const record = await verifiedRecord(c.id, c.path, req.body.theirsRev);
+      if (record === 'missing') return reply.code(404).send({ error: 'not found' });
+      if (record === 'mismatch' || c.theirs !== null) return reply.code(400).send(MISMATCH);
+      return answerResolve(
+        req,
+        reply,
+        c.path,
+        req.body.text,
+        req.body.theirsRev,
+        req.body.device,
+        c.id,
+      );
     },
   );
 

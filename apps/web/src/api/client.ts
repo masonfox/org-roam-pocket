@@ -279,6 +279,13 @@ export interface ConflictRecord extends ConflictSummary {
   theirsRev: string;
 }
 
+/** The body of `POST /api/conflicts/:id/restore` (round 1, JC). */
+export interface RestoreRequest {
+  text: string;
+  theirsRev: string;
+  device?: string;
+}
+
 /** Which record a discard drops (round 1, JE). */
 export interface DiscardRequest {
   path: string;
@@ -300,7 +307,8 @@ export interface ResolveRequest {
 
 /** What a resolution came back with; only `resolved` and `uncertain` may have written. */
 export type ResolveResult =
-  | { kind: 'resolved'; rev: string; changed: boolean }
+  /** `noteId`: the note at the path after the commit (a restored note's address). */
+  | { kind: 'resolved'; rev: string; changed: boolean; noteId?: string }
   | { kind: 'conflict'; conflictId: string; message: string }
   | { kind: 'refused'; status: number; message: string }
   | { kind: 'uncertain'; message: string }
@@ -335,6 +343,11 @@ export interface NotesApi {
   discardConflict?(id: string, shown: DiscardRequest): Promise<DiscardResult>;
   /** Keep mine / Merge by hand. Never throws for an HTTP or network failure. */
   resolveNote?(id: string, body: ResolveRequest): Promise<ResolveResult>;
+  /**
+   * Restore mine for a conflict whose note the other side deleted (round 1,
+   * JC): by record, at its stored path. Never throws, as resolveNote.
+   */
+  restoreConflict?(id: string, body: RestoreRequest): Promise<ResolveResult>;
   /** The note's last commit (a local conflict's label). */
   lastChange?(
     id: string,
@@ -355,6 +368,29 @@ async function jsonOrNull(res: Response): Promise<Record<string, unknown> | null
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const strings = (v: unknown): string[] | undefined =>
   Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : undefined;
+
+/** Maps a resolve or restore response (batch 10; round 1, JC) to a `ResolveResult`. */
+async function readResolveResponse(res: Response | null): Promise<ResolveResult> {
+  if (!res) return { kind: 'offline' };
+  const json = await jsonOrNull(res);
+  const rev = str(json?.rev);
+  if (res.status === 200 && rev) {
+    const noteId = str(json?.noteId);
+    return {
+      kind: 'resolved',
+      rev,
+      changed: json?.changed === true,
+      ...(noteId ? { noteId } : {}),
+    };
+  }
+  const message = str(json?.message) ?? str(json?.error) ?? `Failed with ${res.status}`;
+  const conflictId = str(json?.conflictId);
+  if (res.status === 409 && conflictId) return { kind: 'conflict', conflictId, message };
+  if (res.status === 200 || res.status === 504 || (res.status >= 500 && !json?.error)) {
+    return { kind: 'uncertain', message: str(json?.message) ?? RESOLVE_UNCERTAIN };
+  }
+  return { kind: 'refused', status: res.status, message };
+}
 
 /** Maps a save response to a `SaveResult`. */
 export async function readSaveResponse(res: Response): Promise<SaveResult> {
@@ -552,21 +588,10 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
       const json = await jsonOrNull(res);
       return { ok: false, message: str(json?.message) ?? DISCARD_REFUSED };
     },
-    async resolveNote(id, body) {
-      const res = await post(`/api/notes/${encodeURIComponent(id)}/resolve`, body);
-      if (!res) return { kind: 'offline' };
-      const json = await jsonOrNull(res);
-      const rev = str(json?.rev);
-      if (res.status === 200 && rev)
-        return { kind: 'resolved', rev, changed: json?.changed === true };
-      const message = str(json?.message) ?? str(json?.error) ?? `Failed with ${res.status}`;
-      const conflictId = str(json?.conflictId);
-      if (res.status === 409 && conflictId) return { kind: 'conflict', conflictId, message };
-      if (res.status === 200 || res.status === 504 || (res.status >= 500 && !json?.error)) {
-        return { kind: 'uncertain', message: str(json?.message) ?? RESOLVE_UNCERTAIN };
-      }
-      return { kind: 'refused', status: res.status, message };
-    },
+    resolveNote: (id, body) =>
+      post(`/api/notes/${encodeURIComponent(id)}/resolve`, body).then(readResolveResponse),
+    restoreConflict: (id, body) =>
+      post(`/api/conflicts/${encodeURIComponent(id)}/restore`, body).then(readResolveResponse),
     lastChange: (id, signal) =>
       get<{ rev: string; subject: string; time: string }>(
         `/api/notes/${encodeURIComponent(id)}/last-change`,

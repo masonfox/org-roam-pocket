@@ -528,6 +528,11 @@ Screenshots: `docs/screenshots/batch10/` (390, 820 and 1280 px, Light and Dark; 
       exactly the text left.
 - [ ] Make a conflict, then before choosing, run the desktop-edit alias on the same file (section 1) and tap Keep mine: the app shows Conflict again (never a silent merge).
 - [ ] From the editor: a save that conflicts shows "Open the conflict".
+- [ ] A deleted note (round 1, JC): on `/__kit` tap **Refuse pushes**, save an edit to a note,
+      tap **Accept pushes**, then delete that note on the temp remote with the desktop alias
+      (section 1) and wait for a pull. The status shows Conflict; the view says "This note was
+      deleted in Emacs · desktop while you were editing" and shows your version. **Restore mine**
+      commits it back at the same path; **Accept deletion** asks first, then discards your version.
 
 ### Not synced (task 10.3)
 
@@ -1182,6 +1187,13 @@ Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 us
      conflict view is in it, Merge by hand loads on demand. OK?
 148. **Address of a conflict found on this device** is `#/conflict/note:<id>` (a server conflict
      uses its record id). OK?
+149. **A conflict whose note the other side deleted** (review round 1, JC): the view says "This
+     note was deleted in <other side> while you were editing", shows your version whole, and
+     offers **Restore mine** (a normal `#pocket:` commit at the same path, only if nothing is
+     there now; otherwise Conflict again) and **Accept deletion**, which asks "Your version will
+     be discarded and the note stays deleted." with **Discard mine** / **Cancel**. Accept
+     deletion goes to Home. Is that wording and pair right? Look at
+     `apps/web/src/sync/ConflictScreen.tsx` (`DeletedView`).
 
 ### From batch 14 (deployment)
 

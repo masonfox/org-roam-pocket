@@ -325,3 +325,74 @@ describe('round 1: Keep the other side', () => {
     await waitFor(() => expect(statusShown()).toBe('conflict'));
   });
 });
+
+describe('round 1, JC: a conflict whose note the other side deleted', () => {
+  const BOOK = 'literature/garden_book.org';
+  const hook = () => join(fx.remote.bare, 'hooks', 'pre-receive');
+  let original = '';
+  beforeEach(() => {
+    original = blob(BOOK);
+  });
+  afterEach(async () => {
+    rmSync(hook(), { force: true });
+    // Put the note back for later tests when the test left it deleted.
+    try {
+      execFileSync('git', ['-C', fx.remote.bare, 'cat-file', '-e', `main:${BOOK}`]);
+    } catch {
+      await fx.remote.emacs.commit(BOOK, original);
+    }
+    await fx.api.sync!({ push: true });
+  });
+
+  /** An unpushed save of BOOK, then Emacs deletes it and a pull captures mine. */
+  async function deletedConflict() {
+    const id = await idOf(BOOK);
+    const note = await fx.api.getNote(id);
+    const mine = `${note.text}A line saved while pushes were refused.\n`;
+    writeFileSync(hook(), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    expect(
+      await fx.api.saveNote(id, { text: mine, baseRev: note.rev, device: 'Browser' }),
+    ).toMatchObject({ kind: 'not-synced' });
+    rmSync(hook(), { force: true });
+    await fx.remote.emacs.remove(BOOK);
+    expect((await fx.api.sync!({ push: false })).kind).toBe('conflict');
+    const [c] = await fx.api.listConflicts!();
+    return { conflictId: c!.id, mine };
+  }
+
+  it('opens by record with no index node; Restore mine commits exactly mine at the stored path', async () => {
+    const c = await deletedConflict();
+    await openLive(`#/conflict/${c.conflictId}`);
+    expect(
+      await screen.findByText(/This note was deleted in Emacs · desktop while you were editing/),
+    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'A Sample Garden Book' })).toBeTruthy();
+    expect(screen.getByText(/A line saved while pushes were refused\./)).toBeTruthy();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Restore mine' }));
+    await settled();
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/note\//));
+    expect(blob(BOOK)).toBe(c.mine);
+    expect(await fx.api.listConflicts!()).toEqual([]);
+  });
+
+  it('Accept deletion asks first, then discards mine; nothing is written', async () => {
+    const c = await deletedConflict();
+    const head = execFileSync('git', ['-C', fx.remote.bare, 'rev-parse', 'main'], {
+      encoding: 'utf8',
+    });
+    await openLive(`#/conflict/${c.conflictId}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Accept deletion' }));
+    expect(
+      screen.getByText('Your version will be discarded and the note stays deleted.'),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Discard mine' }));
+    await settled();
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    expect(await fx.api.listConflicts!()).toEqual([]);
+    expect(
+      execFileSync('git', ['-C', fx.remote.bare, 'rev-parse', 'main'], { encoding: 'utf8' }),
+    ).toBe(head);
+  });
+});

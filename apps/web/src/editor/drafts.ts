@@ -139,6 +139,33 @@ export function writeDraft(storage: DraftStorage | null, draft: Draft): StorageR
   }
 }
 
+/**
+ * True when storage holds exactly `expected` (every field, as written): the
+ * draft a screen showed is still the one stored (round 1, JA).
+ */
+export function isStoredDraft(storage: DraftStorage | null, expected: Draft): boolean {
+  if (!storage) return false;
+  try {
+    return storage.getItem(draftKey(expected.noteId)) === JSON.stringify(expected);
+  } catch {
+    return false;
+  }
+}
+
+/** Deletes the stored draft only when it is exactly `expected`; true when deleted. */
+export function deleteDraftIf(storage: DraftStorage | null, expected: Draft): boolean {
+  return isStoredDraft(storage, expected) && deleteDraft(storage, expected.noteId).ok;
+}
+
+/** Replaces the stored draft with `next` only when it is exactly `expected`. */
+export function replaceDraftIf(
+  storage: DraftStorage | null,
+  expected: Draft,
+  next: Draft,
+): boolean {
+  return isStoredDraft(storage, expected) && writeDraft(storage, next).ok;
+}
+
 export function deleteDraft(storage: DraftStorage | null, noteId: string): StorageResult {
   if (!storage) return { ok: true };
   try {

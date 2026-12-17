@@ -54,6 +54,8 @@ export interface Emacs {
   commit(path: string, text: string, subject?: string): Promise<string>;
   read(path: string): string;
   pull(): Promise<void>;
+  /** Deletes `path`, commits with a `#desktop:` message and pushes. Returns the commit. */
+  remove(path: string): Promise<string>;
 }
 
 /** Head commit of the bare remote's branch. */
@@ -117,6 +119,13 @@ async function buildRemote(root: string, fixtures: string | readonly string[]): 
     },
     async pull() {
       await git(emacsDir, ['pull', '--quiet', '--rebase', 'origin', BRANCH]);
+    },
+    async remove(path) {
+      await git(emacsDir, ['pull', '--quiet', '--rebase', 'origin', BRANCH]);
+      await git(emacsDir, ['rm', '--quiet', '--', path]);
+      await git(emacsDir, ['commit', '--quiet', '-m', `#desktop: DELETE ${path.split('/').pop()}`]);
+      await git(emacsDir, ['push', '--quiet', 'origin', `${BRANCH}:${BRANCH}`]);
+      return git(emacsDir, ['rev-parse', 'HEAD']);
     },
   };
   return {

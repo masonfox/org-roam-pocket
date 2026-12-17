@@ -123,6 +123,7 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
       '/api/sync',
       '/api/notes/sample/resolve',
       '/api/conflicts/20261216-abcd1234/discard',
+      '/api/conflicts/20261216-abcd1234/restore',
     ]) {
       const res = await fetch(`${base}${path}`, {
         method: 'POST',

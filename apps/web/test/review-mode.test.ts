@@ -182,6 +182,10 @@ describe('review mode', () => {
       '/api/conflicts/abc/discard?x=1',
       '/api/conflicts/../discard',
       '/api/conflicts/a.b/discard',
+      '/api/conflicts/abc/restore/x',
+      '/api/conflicts/abc/restore?x=1',
+      '/api/conflicts/../restore',
+      '/api/conflicts/a.b/restore',
       '/api/conflicts/abc',
       '/api/conflicts',
       '/api/index',
@@ -216,6 +220,7 @@ describe('review mode', () => {
       cases.push({ method, path: '/api/sync', headers: json });
       cases.push({ method, path: `/api/notes/${id}/resolve`, headers: json });
       cases.push({ method, path: '/api/conflicts/abc/discard', headers: json });
+      cases.push({ method, path: '/api/conflicts/abc/restore', headers: json });
     }
     const save = `/api/notes/${id}/save`;
     cases.push(
@@ -244,6 +249,11 @@ describe('review mode', () => {
       {
         method: 'POST',
         path: '/api/conflicts/abc/discard',
+        headers: { 'content-type': 'text/plain' },
+      },
+      {
+        method: 'POST',
+        path: '/api/conflicts/abc/restore',
         headers: { 'content-type': 'text/plain' },
       },
     );
@@ -341,6 +351,12 @@ describe('review mode', () => {
       ).status,
     ).toBe(200);
     expect(await (await fetch(`${server.webUrl}/api/conflicts`)).json()).toEqual({ conflicts: [] });
+    // Restore mine (round 1, JC) passes the proxy too: the API answers (no such record).
+    const restore = await post('/api/conflicts/20261216T090000Z-0123abcd/restore', {
+      text: 'x\n',
+      theirsRev: shown.theirsRev,
+    });
+    expect(restore.status).toBe(404);
 
     // Not synced on demand: the temp remote refuses pushes, a save is kept unpushed.
     expect((await fetch(`${server.webUrl}/__kit/pushes-off`, { method: 'POST' })).status).toBe(200);

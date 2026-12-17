@@ -168,7 +168,7 @@ replay ref. Q94: the index, search and note reads come from HEAD while blocked; 
 - A reload during Keep other side's 4-second Undo loses a conflict found only on this device
   (server conflicts come back from their record).
 
-## OPEN ITEMS (product questions, not decided; also in the review doc, questions 123 to 148)
+## OPEN ITEMS (product questions, not decided; also in the review doc, questions 123 to 149)
 
 123. Status priority Conflict > Saving > Not synced > N queued > Saved.
 124. A pull never pushes; startup still does.
@@ -196,6 +196,10 @@ replay ref. Q94: the index, search and note reads come from HEAD while blocked; 
 146. Kill points order (Q93).
 147. Bundle size.
 148. `#/conflict/note:<id>` for conflicts found on this device.
+149. A conflict whose note the other side deleted (review round 1, JC): the wording "This note
+     was deleted in <other side> while you were editing", **Restore mine** and **Accept
+     deletion** (confirmed with "Your version will be discarded and the note stays deleted.",
+     **Discard mine** / **Cancel**), Home afterwards.
 
 Still open from batch 8: Q67 (goldens against Emacs templates), Q68 (`permanent/`).
 Batch 8 open item 29 (manual abort) is closed.

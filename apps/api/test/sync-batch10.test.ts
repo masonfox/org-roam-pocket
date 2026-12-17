@@ -696,3 +696,89 @@ describe('round 1, JI: interruptions', () => {
     expect(await remoteHead(r)).toBe(emacs);
   });
 });
+
+describe('round 1, JC: a conflict whose note the other side deleted', () => {
+  /** Emacs deletes `path` and pushes. */
+  async function emacsDeletes(path: string) {
+    await r.emacs.pull();
+    await git(r.emacs.dir, ['rm', '--quiet', '--', path]);
+    await git(r.emacs.dir, ['commit', '--quiet', '-m', `#desktop: DELETE ${path}`]);
+    await git(r.emacs.dir, ['push', '--quiet', 'origin', `${BRANCH}:${BRANCH}`]);
+    return git(r.emacs.dir, ['rev-parse', 'HEAD']);
+  }
+
+  async function deletedConflict() {
+    const repo = newRepo({ conflicts: new MemoryConflictSink() });
+    const { app } = await serve(repo);
+    const mine = `${appText(IDEA)}- typed while pushes failed\n`;
+    await unpushedSave(repo, IDEA, mine);
+    const deleted = await emacsDeletes(IDEA);
+    const pulled = await app.inject({ method: 'POST', url: '/api/sync', payload: { push: false } });
+    expect(pulled.statusCode).toBe(409);
+    const [id] = (await app.inject({ method: 'GET', url: '/api/conflicts' }))
+      .json()
+      .conflicts.map((c: { id: string }) => c.id);
+    return { app, repo, id: id as string, mine, deleted };
+  }
+
+  it('the record opens by id and path with no index node: mine exact, the other side deleted', async () => {
+    const { app, id, mine } = await deletedConflict();
+    const one = await app.inject({ method: 'GET', url: `/api/conflicts/${id}` });
+    expect(one.statusCode).toBe(200);
+    expect(one.json()).toMatchObject({ path: IDEA, noteId: null, mine, theirs: null });
+  });
+
+  it('Restore mine: one create-style #pocket: commit of exactly mine at the stored path; the record goes', async () => {
+    const { app, id, mine, deleted } = await deletedConflict();
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${id}` })).json();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${id}/restore`,
+      payload: { text: mine, theirsRev: one.theirsRev },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().noteId).toBeTruthy();
+    const head = await remoteHead(r);
+    expect(await git(r.bare, ['rev-parse', `${head}^`])).toBe(deleted);
+    expect(await git(r.bare, ['log', '-1', '--format=%s', head])).toMatch(/^#pocket: /);
+    expect(
+      execFileSync('git', ['-C', r.bare, 'cat-file', 'blob', `${head}:${IDEA}`]).equals(
+        Buffer.from(mine),
+      ),
+    ).toBe(true);
+    expect((await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts).toEqual(
+      [],
+    );
+  });
+
+  it('Restore mine when the path is no longer absent: Conflict again, nothing written', async () => {
+    const { app, id, mine } = await deletedConflict();
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${id}` })).json();
+    const back = await r.emacs.commit(IDEA, '#+title: Written again in Emacs\n');
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${id}/restore`,
+      payload: { text: mine, theirsRev: one.theirsRev },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('conflict');
+    expect(await remoteHead(r)).toBe(back);
+    const list = (await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts;
+    expect(list.map((c: { id: string }) => c.id)).toEqual([res.json().conflictId]);
+  });
+
+  it('Accept deletion: the record is discarded, nothing written', async () => {
+    const { app, id, deleted } = await deletedConflict();
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${id}` })).json();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${id}/discard`,
+      payload: { path: IDEA, theirsRev: one.theirsRev },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(await remoteHead(r)).toBe(deleted);
+    expect((await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts).toEqual(
+      [],
+    );
+  });
+});

@@ -27,7 +27,15 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { currentDevice } from '../editor/device';
-import { defaultStorage, deleteDraft, readDraft, writeDraft, type Draft } from '../editor/drafts';
+import {
+  defaultStorage,
+  deleteDraft,
+  deleteDraftIf,
+  readDraft,
+  replaceDraftIf,
+  writeDraft,
+  type Draft,
+} from '../editor/drafts';
 import {
   changedSections,
   linesOf,
@@ -58,6 +66,29 @@ export interface ConflictData {
   draft: Draft | null;
 }
 
+/**
+ * A server record whose note the other side deleted (round 1, JC): reached by
+ * record id and stored path, with no index node.
+ */
+export interface DeletedConflict {
+  deleted: true;
+  recordId: string;
+  path: string;
+  title: string;
+  mine: string;
+  theirsRev: string;
+  theirsSubject: string;
+  theirsTime: string;
+  /** The device draft holding mine, if any (removed once closed). */
+  draft: Draft | null;
+}
+
+/** The note's title from its `#+title:` line, for a note no index has. */
+function titleIn(text: string): string | null {
+  const m = /^#\+title:[ \t]*(.*?)\r?$/im.exec(text);
+  return m?.[1] ? m[1] : null;
+}
+
 type Mode = 'section' | 'file';
 
 export interface ConflictScreenProps {
@@ -66,8 +97,11 @@ export interface ConflictScreenProps {
   id: string;
   /** The device time (labels). */
   now: () => Date;
-  /** Resolved (Keep mine, Merge by hand): open the note. */
-  onResolved: (noteId: string) => void;
+  /**
+   * Resolved (Keep mine, Merge by hand, Restore mine): open the note; null
+   * when there is no note to open (Accept deletion).
+   */
+  onResolved: (noteId: string | null) => void;
   /** Overtaken: the new conflict to show. */
   onConflictAgain: (routeId: string) => void;
   /** Keep <other side>: show the note and the 4-second Undo (see the shell). */
@@ -95,7 +129,7 @@ function useConflict(api: NotesApi, id: string) {
     queryKey: syncKeys.conflict(id),
     gcTime: 0,
     staleTime: Infinity,
-    queryFn: async ({ signal }): Promise<ConflictData | null> => {
+    queryFn: async ({ signal }): Promise<ConflictData | DeletedConflict | null> => {
       const storage = defaultStorage();
       if (id.startsWith('note:')) {
         const noteId = id.slice('note:'.length);
@@ -125,6 +159,21 @@ function useConflict(api: NotesApi, id: string) {
       }
       const draft =
         deviceDrafts(storage as Storage | null).find((d) => d.conflictId === record.id) ?? null;
+      if (record.theirs === null) {
+        // The other side deleted the note (round 1, JC).
+        const mine = draft?.text ?? record.mine;
+        return {
+          deleted: true,
+          recordId: record.id,
+          path: record.path,
+          title: record.title ?? titleIn(mine) ?? record.path,
+          mine,
+          theirsRev: record.theirsRev,
+          theirsSubject: record.theirsSubject,
+          theirsTime: record.theirsTime,
+          draft,
+        };
+      }
       const noteId = record.noteId ?? draft?.noteId;
       if (!noteId) return null;
       return {
@@ -189,6 +238,7 @@ export function ConflictScreen(props: ConflictScreenProps) {
       />
     );
   }
+  if ('deleted' in load.data) return <DeletedView key={id} {...props} data={load.data} />;
   return <ConflictView key={id} {...props} data={load.data} />;
 }
 
@@ -372,6 +422,150 @@ function ConflictView({
           Keep {other}
         </Button>
       </div>
+    </article>
+  );
+}
+
+/**
+ * A conflict whose note the other side deleted (round 1, JC; open item 149):
+ * mine is shown whole, with Restore mine (a create-style commit at the stored
+ * path, rechecked on the server: anything there now is Conflict again) and
+ * Accept deletion (mine discarded, after a confirmation).
+ */
+function DeletedView({
+  api,
+  id,
+  data,
+  now,
+  onResolved,
+  onConflictAgain,
+  onSettled,
+}: ConflictScreenProps & { data: DeletedConflict }) {
+  const queryClient = useQueryClient();
+  const headingId = useId();
+  const device = currentDevice();
+  const mineLabel = yourSideLabel(device);
+  const other = otherSideLabel(data.theirsSubject);
+  const pushed = data.theirsTime ? pushedLabel(data.theirsTime, now()) : '';
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /** The record is closed: its draft (exactly the one shown) goes too. */
+  const closed = async () => {
+    if (data.draft) deleteDraftIf(defaultStorage(), data.draft);
+    queryClient.removeQueries({ queryKey: syncKeys.conflict(id) });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: syncKeys.conflicts }),
+      queryClient.invalidateQueries({ queryKey: syncKeys.details }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.index }),
+    ]);
+    onSettled();
+  };
+
+  const restore = async () => {
+    if (!api.restoreConflict || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.restoreConflict(data.recordId, {
+        text: data.mine,
+        theirsRev: data.theirsRev,
+        device,
+      });
+      if (res.kind === 'resolved') {
+        await closed();
+        onResolved(res.noteId ?? null);
+        return;
+      }
+      if (res.kind === 'conflict') {
+        if (data.draft) {
+          replaceDraftIf(defaultStorage(), data.draft, {
+            ...data.draft,
+            conflictId: res.conflictId,
+          });
+        }
+        queryClient.removeQueries({ queryKey: syncKeys.conflict(id) });
+        void queryClient.invalidateQueries({ queryKey: syncKeys.conflicts });
+        onSettled();
+        onConflictAgain(res.conflictId);
+        return;
+      }
+      setError(
+        res.kind === 'offline'
+          ? 'No connection. Nothing was saved; your version is kept.'
+          : res.message,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const acceptDeletion = async () => {
+    if (!api.discardConflict || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.discardConflict(data.recordId, {
+        path: data.path,
+        theirsRev: data.theirsRev,
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      await closed();
+      onResolved(null);
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <article aria-labelledby={headingId} className="flex flex-col gap-4">
+      <header>
+        <h1 id={headingId} className="type-display m-0 text-ink">
+          {data.title}
+        </h1>
+        <p className="type-body m-0 mt-2 text-ink">
+          This note was deleted in {other} while you were editing
+        </p>
+        <p className="type-ui m-0 mt-1 text-muted">
+          {mineLabel} · {other}
+          {pushed ? `, ${pushed}` : ''}. Nothing is committed until you choose.
+        </p>
+      </header>
+      <Side label={mineLabel} lines={linesOf(data.mine)} />
+      {error && (
+        <p role="alert" className="type-ui m-0 text-status-error">
+          {error}
+        </p>
+      )}
+      {confirming ? (
+        <div role="group" aria-label="Accept deletion" className="flex flex-col gap-2">
+          <p className="type-ui m-0 text-ink">
+            Your version will be discarded and the note stays deleted.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" disabled={busy} onClick={() => void acceptDeletion()}>
+              Discard mine
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" disabled={busy} onClick={() => void restore()}>
+            {busy ? 'Saving…' : 'Restore mine'}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setConfirming(true)}>
+            Accept deletion
+          </Button>
+        </div>
+      )}
     </article>
   );
 }

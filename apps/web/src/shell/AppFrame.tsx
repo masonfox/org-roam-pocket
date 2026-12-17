@@ -634,12 +634,17 @@ export function NewTitleArea({ kind, title }: { kind: TemplateKind; title: strin
 /** The conflict view (`#/conflict/<id>`, batch 10). */
 export function ConflictRouteScreen({ id }: { id: string }) {
   const s = useScreens();
+  const navigate = useNavigate();
   return (
     <ConflictScreen
       api={s.api}
       id={id}
       now={s.clock}
-      onResolved={(noteId) => s.openNote(noteId)}
+      onResolved={(noteId) => {
+        // No note to open (Accept deletion, round 1 JC): Home, in place of the view.
+        if (noteId) s.openNote(noteId);
+        else void navigate({ to: '/', replace: true });
+      }}
       onConflictAgain={s.openConflict}
       onKeepTheirs={s.keepTheirs}
       onSettled={() => {
