@@ -19,6 +19,7 @@ import type { NotesApi, SyncOutcome } from '../src/api/client';
 import { App, createApp } from '../src/App';
 import { markOpenedEntry } from '../src/shell/history';
 import { TOAST_MS } from '../src/components/Toast';
+import { draftKey, writeDraft, type Draft } from '../src/editor/drafts';
 import { PUSH_FAILED } from '../src/sync/useSync';
 import { appReady, installMatchMedia, type FakeDarkQuery } from '../src/test-utils';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
@@ -304,6 +305,76 @@ describe('round 1: Keep the other side', () => {
       const r = await fx.api.getConflict!(c.id);
       await fx.api.discardConflict!(c.id, { path: r.path, theirsRev: r.theirsRev });
     }
+  });
+
+  it('JA: a server-only conflict leaves an independent pending draft of the same note alone, after the Undo window too', async () => {
+    const c = await serverConflict(BEDS, 'ja1');
+    // Newer typing kept on this device, not the conflict's (no conflictId).
+    const independent: Draft = {
+      v: 1,
+      noteId: c.id,
+      file: BEDS,
+      baseRev: c.note.rev,
+      baseText: c.note.text,
+      text: `${c.note.text}Newer typing on this device.\n`,
+      updatedAt: 5,
+      notSynced: true,
+      gen: 3,
+      writer: 'another-writer',
+    };
+    writeDraft(localStorage, independent);
+    clock = toastClock();
+    await openLive(`#/conflict/${c.conflictId}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Keep Emacs · desktop' }));
+    expect(await screen.findByText('Kept Emacs · desktop.')).toBeTruthy();
+    expect((JSON.parse(localStorage.getItem(draftKey(c.id)) ?? 'null') as Draft | null)?.text).toBe(
+      independent.text,
+    );
+    await clock.expire();
+    await settled();
+    await waitFor(async () => expect(await fx.api.listConflicts!()).toEqual([]));
+    // Still the independent text, still owed (the note's editor may take it over as its own).
+    const stored = JSON.parse(localStorage.getItem(draftKey(c.id))!) as Draft;
+    expect(stored).toMatchObject({ text: independent.text, notSynced: true });
+    expect(stored.conflictId).toBeUndefined();
+  });
+
+  it('JA: Undo never overwrites a newer draft another writer stored during the window', async () => {
+    const c = await serverConflict(SEEDS, 'ja2');
+    const shown: Draft = {
+      v: 1,
+      noteId: c.id,
+      file: SEEDS,
+      baseRev: c.note.rev,
+      baseText: c.note.text,
+      text: c.mine,
+      updatedAt: 1,
+      conflictId: c.conflictId,
+      gen: 1,
+      writer: 'this-writer',
+    };
+    writeDraft(localStorage, shown);
+    clock = toastClock();
+    await openLive(`#/conflict/${c.conflictId}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Keep Emacs · desktop' }));
+    expect(await screen.findByText('Kept Emacs · desktop.')).toBeTruthy();
+    const newer: Draft = {
+      ...shown,
+      text: `${c.theirs}Typed after keeping the other side.\n`,
+      updatedAt: 9,
+      gen: 2,
+      writer: 'another-writer',
+    };
+    delete newer.conflictId;
+    writeDraft(localStorage, newer);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    // The newer text stays (the note's editor may take it over as its own);
+    // the shown draft is not written back over it.
+    const stored = JSON.parse(localStorage.getItem(draftKey(c.id))!) as Draft;
+    expect(stored.text).toBe(newer.text);
+    expect(stored.conflictId).toBeUndefined();
   });
 
   it('JE: a refused discard (blocked) keeps the record and says so', async () => {

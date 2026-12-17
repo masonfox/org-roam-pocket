@@ -166,6 +166,22 @@ export function replaceDraftIf(
   return isStoredDraft(storage, expected) && writeDraft(storage, next).ok;
 }
 
+/**
+ * Writes `draft` back only where nothing is stored for its note (Undo, round
+ * 1 JA): a newer draft written meanwhile is never overwritten. True when the
+ * draft is stored afterwards (written now, or still there exactly).
+ */
+export function restoreDraftIfAbsent(storage: DraftStorage | null, draft: Draft): boolean {
+  if (!storage) return false;
+  try {
+    const raw = storage.getItem(draftKey(draft.noteId));
+    if (raw !== null) return raw === JSON.stringify(draft);
+  } catch {
+    return false;
+  }
+  return writeDraft(storage, draft).ok;
+}
+
 export function deleteDraft(storage: DraftStorage | null, noteId: string): StorageResult {
   if (!storage) return { ok: true };
   try {

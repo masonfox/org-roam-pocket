@@ -19,7 +19,7 @@ import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { Toast } from '../components/Toast';
-import { defaultStorage, readDraft, writeDraft } from '../editor/drafts';
+import { defaultStorage, restoreDraftIfAbsent } from '../editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
 import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
@@ -395,8 +395,9 @@ export function AppFrame() {
           onAction: () => {
             if (settled) return;
             settled = true;
-            // The exact draft back (mine, byte for byte), and the view again.
-            if (k.draft) writeDraft(defaultStorage(), k.draft);
+            // The exact draft back (mine, byte for byte), and the view again;
+            // never over a newer draft written meanwhile (round 1, JA).
+            if (k.draft) restoreDraftIfAbsent(defaultStorage(), k.draft);
             if (k.recordId) hideConflict(k.recordId, false);
             rescan();
             setToast(null);
@@ -418,7 +419,7 @@ export function AppFrame() {
               // Refused (blocked, writes disabled, offline): the record and the
               // draft stay, and the conflict shows again (round 1, JE).
               const storage = defaultStorage();
-              if (k.draft && !readDraft(storage, k.noteId)) writeDraft(storage, k.draft);
+              if (k.draft) restoreDraftIfAbsent(storage, k.draft);
               hideConflict(id, false);
               rescan();
               showToast({ message: res.message });

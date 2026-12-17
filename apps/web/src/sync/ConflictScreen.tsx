@@ -29,11 +29,10 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { currentDevice } from '../editor/device';
 import {
   defaultStorage,
-  deleteDraft,
   deleteDraftIf,
+  isStoredDraft,
   readDraft,
   replaceDraftIf,
-  writeDraft,
   type Draft,
 } from '../editor/drafts';
 import {
@@ -278,10 +277,8 @@ function ConflictView({
       });
       const storage = defaultStorage();
       if (res.kind === 'resolved') {
-        if (data.draft) {
-          const stored = readDraft(storage, data.noteId);
-          if (stored?.conflictId === data.draft.conflictId) deleteDraft(storage, data.noteId);
-        }
+        // Only the draft this view showed, exactly as stored (round 1, JA).
+        if (data.draft) deleteDraftIf(storage, data.draft);
         queryClient.removeQueries({ queryKey: syncKeys.conflict(id) });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: syncKeys.conflicts }),
@@ -294,8 +291,11 @@ function ConflictView({
         return;
       }
       if (res.kind === 'conflict') {
-        // Overtaken by a newer remote change: the draft now belongs to the new conflict.
-        if (data.draft) writeDraft(storage, { ...data.draft, text, conflictId: res.conflictId });
+        // Overtaken by a newer remote change: the draft now belongs to the new
+        // conflict, unless another writer replaced it meanwhile (round 1, JA).
+        if (data.draft) {
+          replaceDraftIf(storage, data.draft, { ...data.draft, text, conflictId: res.conflictId });
+        }
         queryClient.removeQueries({ queryKey: syncKeys.conflict(id) });
         void queryClient.invalidateQueries({ queryKey: syncKeys.conflicts });
         onSettled();
@@ -313,10 +313,11 @@ function ConflictView({
   };
 
   const keepTheirs = () => {
+    // Only the draft this view showed, exactly as stored (round 1, JA): an
+    // unrelated or newer draft of the same note is never touched.
     const storage = defaultStorage();
-    const stored = readDraft(storage, data.noteId);
-    const draft = stored && stored.conflictId === data.draft?.conflictId ? stored : null;
-    if (draft) deleteDraft(storage, data.noteId);
+    const draft = data.draft && isStoredDraft(storage, data.draft) ? data.draft : null;
+    if (draft) deleteDraftIf(storage, draft);
     queryClient.removeQueries({ queryKey: queryKeys.note(data.noteId) });
     onKeepTheirs({
       routeId: id,
