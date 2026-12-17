@@ -72,6 +72,7 @@ async function main(): Promise<void> {
     repo,
     index,
     writes: config.writes,
+    rootNotePath: config.rootNotePath,
     logger: { level: 'warn' },
     onFatal: () => {
       // No path, title or note text: the restart policy starts the server again.

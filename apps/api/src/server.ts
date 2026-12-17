@@ -14,6 +14,9 @@
  *   POST /api/notes            { kind, title, now, device?, roam? } -> create a note (task 8.3), see below
  *   POST /api/journal          { date, topic | under, device?, queueId? } -> add to a journal day
  *                              (task 9.1), see below
+ *   POST /api/link             { noteId, mocId, baseRev, device? } -> link a note to a MOC
+ *                              (task 12.2), see below
+ *   POST /api/link/undo        { rev, device? } -> undo that link (a new commit), see below
  *   POST /api/sync             pull (and push anything unpushed), then rebuild the index; the
  *                              only way to retry recovery of a blocked checkout without a restart
  *   GET  /api/search?q=&offset=&limit=   full-text search (task 5.2), see below
@@ -103,12 +106,46 @@
  *   409 exists (a case variant of the path) and ignored, 400 invalid (message says why),
  *   403, 502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain:
  *   as for a create.
+ *
+ * POST /api/link (task 12.2) links the note `noteId` to its parent `mocId` (a note tagged
+ * `moc`, or the root note at ROOT_NOTE_PATH), spec `moc-linking`: the note's `#+parent`
+ * line (and `top`/`nest` for a MOC) and the MOC's entry, in one commit through the create
+ * path's machinery (NotesRepo.link). Either both files change or neither does.
+ *   baseRev the commit the client read the note at; an overlapping edit since is refused.
+ *   200 { status: 'linked', rev, paths }: written and pushed (`paths`: the files changed; the
+ *       MOC is left out when it already lists the note). Its commit carries
+ *       `Pocket-Action: link`, so it can be undone.
+ *   409 { error: 'self', message }: the note and the MOC are one note; nothing written.
+ *   409 { error: 'already-linked', message }: the note's parent is already that MOC.
+ *   409 { error: 'changed', message }: a file is gone or changed where the link writes.
+ *   400 not a MOC or not a file-level note; 404 unknown note or MOC; 409 not-utf8, 403,
+ *   502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as
+ *   for a create.
+ *
+ * POST /api/link/undo puts back the bytes both files had before the link commit `rev`, as
+ * a new commit (never a history rewrite).
+ *   200 { status: 'undone', rev, paths }.
+ *   409 { error: 'changed', message }: either file changed since the link (never merged).
+ *   400 { error: 'not-a-link' }: `rev` is no link commit Pocket made on the branch.
+ *   Others as for a link.
+ *
+ * POST /api/notes with `parent: { mocId }` (task 12.3) creates the note already linked to
+ * that MOC: its `#+parent` line (and `top`/`nest` for a MOC) and the MOC's entry, in the
+ * create's one commit. 409 { error: 'parent-changed', message } when the MOC changed where
+ * the entry goes; nothing written.
  */
 import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import {
+  addMocEntry,
   isDayId,
+  isMocText,
+  linkNoteText,
+  linkTexts,
+  MOC_TAG,
+  parentIdOf,
+  targetHeading,
   isTemplateKind,
   JOURNAL_PROBLEMS,
   topicProblem,
@@ -119,7 +156,12 @@ import {
   titleProblem,
   TITLE_PROBLEMS,
 } from '@org-roam-pocket/org';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import type { WriteAccess } from './config';
 import {
   CAUSE_MESSAGES,
@@ -135,6 +177,7 @@ import {
   type CreateResult,
   type JournalEntry,
   type JournalResult,
+  type LinkResult,
 } from './git/repo';
 import { readNotesAt, ServedIndex } from './notes';
 import { registerSearch } from './search/route';
@@ -150,6 +193,8 @@ export interface AppDeps {
    * review mode rebuilds the API from disk as a restart would.
    */
   onFatal?: () => void;
+  /** The root note's path in the notes (ROOT_NOTE_PATH, moc-linking): a parent besides MOCs. */
+  rootNotePath?: string;
 }
 
 const ID_PARAM = {
@@ -186,6 +231,12 @@ const CREATE_BODY = {
     title: { type: 'string', maxLength: 1000 },
     now: { type: 'string', maxLength: 32 },
     device: { type: 'string', maxLength: 64 },
+    parent: {
+      type: 'object',
+      required: ['mocId'],
+      additionalProperties: false,
+      properties: { mocId: { type: 'string', minLength: 1, maxLength: 200 } },
+    },
     roam: {
       type: 'object',
       required: ['sourceId', 'baseRev', 'ordinal', 'raw'],
@@ -206,6 +257,49 @@ interface CreateBody {
   now: string;
   device?: string;
   roam?: { sourceId: string; baseRev: string; ordinal: number; raw: string };
+  parent?: { mocId: string };
+}
+
+const REV = { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' } as const;
+
+const LINK_BODY = {
+  type: 'object',
+  required: ['noteId', 'mocId', 'baseRev'],
+  additionalProperties: false,
+  properties: {
+    noteId: { type: 'string', minLength: 1, maxLength: 200 },
+    mocId: { type: 'string', minLength: 1, maxLength: 200 },
+    baseRev: REV,
+    device: { type: 'string', maxLength: 64 },
+  },
+} as const;
+
+interface LinkBody {
+  noteId: string;
+  mocId: string;
+  baseRev: string;
+  device?: string;
+}
+
+const UNDO_BODY = {
+  type: 'object',
+  required: ['rev'],
+  additionalProperties: false,
+  properties: { rev: REV, device: { type: 'string', maxLength: 64 } },
+} as const;
+
+/** The sentences of one link write's answers. */
+interface LinkWords {
+  already?: string;
+  changed: string;
+  busy: string;
+  uncertain: string;
+  notSent: string;
+}
+
+interface UndoBody {
+  rev: string;
+  device?: string;
 }
 
 const JOURNAL_BODY = {
@@ -438,11 +532,36 @@ export const journalNotUtf8 = (path: string) =>
 export const noteNotUtf8 = (path: string) =>
   `This note's file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was saved.`;
 
+/** Link-to-MOC answers (task 12.2). */
+export const LINK_SELF = "A note can't be its own MOC";
+export const linkAlready = (title: string) => `This note is already linked to “${title}”.`;
+export const LINK_CHANGED =
+  'This note or its MOC changed elsewhere. Nothing was linked. Open the note again and retry.';
+export const LINK_BUSY =
+  'The notes repository kept changing while linking. Nothing was linked. Try again.';
+export const LINK_UNCERTAIN =
+  'Could not confirm whether the link was written. If it was, it appears after the next sync.';
+export const LINK_NOT_SENT = 'Could not link the note. Nothing was linked.';
+export const UNDO_CHANGED = 'The note or its MOC changed since it was linked. Nothing was undone.';
+export const UNDO_BUSY =
+  'The notes repository kept changing while undoing. Nothing was undone. Try again.';
+export const UNDO_UNCERTAIN =
+  'Could not confirm whether the link was undone. If it was, it shows after the next sync.';
+export const UNDO_NOT_SENT = 'Could not undo the link. Nothing was undone.';
+export const linkNotUtf8 = (path: string) =>
+  `This file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was linked.`;
+export const PARENT_CHANGED =
+  'The MOC changed elsewhere where the new note would be listed. Nothing was created. Try again.';
+
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { repo, index, writes } = deps;
+  const rootPath = deps.rootNotePath ?? '';
+  /** A note that can be a parent (moc-linking "Choose a MOC"): a file note tagged moc, or the root note. */
+  const canParent = (n: { level: number; tags: string[]; file: string }) =>
+    n.level === 0 && (n.tags.includes(MOC_TAG) || (rootPath !== '' && n.file === rootPath));
   const app = Fastify({
     logger: deps.logger ?? false,
     bodyLimit: 4 * 1024 * 1024,
@@ -530,7 +649,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.get('/api/index', async (req) => {
     // A failed refresh: retried first.
     if (index.stale) await refreshQuietly(repo, index, req.log);
-    return index.snapshot();
+    const snap = index.snapshot();
+    // The root note (ROOT_NOTE_PATH): offered as a parent besides the MOCs (task 12.3).
+    const root = rootPath
+      ? snap.nodes.find((n) => n.level === 0 && n.file === rootPath)
+      : undefined;
+    return { ...snap, root: root?.id ?? null };
   });
 
   registerSearch(app, index);
@@ -609,7 +733,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (repo.worktreeBlocked) {
         return reply.code(503).send(blockedBody(repo.blockReason));
       }
-      const { kind, title: typed, now: nowText, device, roam } = req.body;
+      const { kind, title: typed, now: nowText, device, roam, parent } = req.body;
+      if (roam && parent) return reply.code(400).send({ error: 'send either roam or parent' });
       if (!isTemplateKind(kind)) return reply.code(400).send({ error: 'unknown template' });
       const problem = titleProblem(kind, typed);
       if (problem) {
@@ -622,6 +747,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       while (index.node(id)) id = randomUUID();
       const note = renderTemplate(kind, { title: typed, now, id });
       let also: CreateAlso | undefined;
+      let text = note.text;
+      if (parent) {
+        // Created already linked (task 12.3): the note's parent line and the MOC's entry.
+        const moc = index.node(parent.mocId);
+        if (!moc) return reply.code(404).send({ error: 'not found' });
+        if (!canParent(moc)) return reply.code(400).send({ error: 'not a MOC' });
+        const rev = index.rev;
+        if (rev === null) return reply.code(503).send({ error: 'stale', message: NOTE_STALE });
+        const isRoot = moc.file === rootPath;
+        const heading = targetHeading(isRoot, isMocText(note.text));
+        text = linkNoteText(note.text, { id: moc.id, title: moc.title }, isRoot);
+        also = {
+          path: moc.file,
+          baseRev: rev,
+          edit: (base) => addMocEntry(base, heading, { id, title: note.title }),
+        };
+      }
       if (roam) {
         const source = index.node(roam.sourceId);
         if (!source) return reply.code(404).send({ error: 'not found' });
@@ -634,7 +776,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       try {
         let res: CreateResult | null = null;
         try {
-          res = await repo.create(note.path, note.text, { device, ...(also ? { also } : {}) });
+          res = await repo.create(note.path, text, { device, ...(also ? { also } : {}) });
         } finally {
           // Stopped: no more index work; the process exits once this answer is out.
           if (repo.halted) fatalAfter(reply.raw);
@@ -673,6 +815,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               ...others,
             });
           case 'source-changed':
+            if (parent) {
+              return reply
+                .code(409)
+                .send({ error: 'parent-changed', message: PARENT_CHANGED, ...others });
+            }
             return reply.code(409).send({ error: 'source-changed', ...others });
           case 'unreachable':
             return reply
@@ -792,6 +939,139 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         }
         throw err;
       }
+    },
+  );
+
+  /** The answer for a link or undo result (task 12.2). */
+  const linkAnswer = (reply: FastifyReply, res: LinkResult, words: LinkWords) => {
+    const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+    switch (res.status) {
+      case 'linked':
+      case 'undone':
+        return reply
+          .code(200)
+          .send({ status: res.status, rev: res.rev, paths: res.paths, ...others });
+      case 'already-linked':
+        return reply
+          .code(409)
+          .send({ error: 'already-linked', message: words.already ?? words.changed, ...others });
+      case 'changed':
+        return reply.code(409).send({ error: 'changed', message: words.changed, ...others });
+      case 'not-a-link':
+        return reply.code(400).send({ error: 'not-a-link', ...others });
+      case 'not-utf8':
+        return reply
+          .code(409)
+          .send({ error: 'not-utf8', path: res.path, message: linkNotUtf8(res.path), ...others });
+      case 'busy':
+        return reply.code(503).send({ error: 'busy', message: words.busy, ...others });
+      case 'unreachable':
+        return reply
+          .code(502)
+          .send({ error: 'unreachable', cause: res.cause, message: res.message, ...others });
+      case 'uncertain':
+        return reply
+          .code(504)
+          .send({ error: 'uncertain', cause: res.cause, message: words.uncertain, ...others });
+    }
+  };
+
+  /** Runs a link write: the index refreshed after it (or the stop armed), errors as for a create. */
+  const runLinkWrite = async (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    write: () => Promise<LinkResult>,
+    words: LinkWords,
+  ) => {
+    try {
+      let res: LinkResult | null = null;
+      try {
+        res = await write();
+      } finally {
+        // Stopped: no more index work; the process exits once this answer is out.
+        if (repo.halted) fatalAfter(reply.raw);
+        else await refreshQuietly(repo, index, req.log);
+      }
+      return linkAnswer(reply, res, words);
+    } catch (err) {
+      if (err instanceof SaveError || err instanceof PathError) {
+        return reply.code(400).send({ error: err.message });
+      }
+      if (err instanceof WorktreeBlockedError) {
+        return reply.code(503).send(blockedBody(err.reason));
+      }
+      if (err instanceof CreateNotSentError) {
+        req.log.error({ err: logSafe(err.cause) }, 'link write failed before sending');
+        return reply.code(500).send({ error: 'not-created', message: words.notSent });
+      }
+      throw err;
+    }
+  };
+
+  app.post<{ Body: LinkBody }>('/api/link', { schema: { body: LINK_BODY } }, async (req, reply) => {
+    if (!writes.enabled) {
+      return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+    }
+    if (repo.worktreeBlocked) return reply.code(503).send(blockedBody(repo.blockReason));
+    const { noteId, mocId, baseRev, device } = req.body;
+    const note = index.node(noteId);
+    const moc = index.node(mocId);
+    if (!note || !moc) return reply.code(404).send({ error: 'not found' });
+    if (note.level !== 0) return reply.code(400).send({ error: 'not a file note' });
+    // Spec "Cannot be its own parent": checked before anything else is said about the MOC.
+    if (note.id === moc.id || note.file === moc.file) {
+      return reply.code(409).send({ error: 'self', message: LINK_SELF });
+    }
+    if (!canParent(moc)) return reply.code(400).send({ error: 'not a MOC' });
+    const isRoot = moc.file === rootPath;
+    const ids = {
+      note: { id: note.id, title: note.title },
+      moc: { id: moc.id, title: moc.title },
+      parentIsRoot: isRoot,
+    };
+    return runLinkWrite(
+      req,
+      reply,
+      () =>
+        repo.link(
+          {
+            paths: [note.file, moc.file],
+            baseRev,
+            plan: ([noteText, mocText]) => {
+              // Conservative reading (open item): a note whose parent is already
+              // this MOC is refused, whatever the MOC lists.
+              if (parentIdOf(noteText) === moc.id) return { refuse: 'already-linked' };
+              const out = linkTexts({ noteText, mocText }, ids);
+              return [out.noteText, out.mocText];
+            },
+          },
+          { device },
+        ),
+      {
+        already: linkAlready(moc.title),
+        changed: LINK_CHANGED,
+        busy: LINK_BUSY,
+        uncertain: LINK_UNCERTAIN,
+        notSent: LINK_NOT_SENT,
+      },
+    );
+  });
+
+  app.post<{ Body: UndoBody }>(
+    '/api/link/undo',
+    { schema: { body: UNDO_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) return reply.code(503).send(blockedBody(repo.blockReason));
+      const { rev, device } = req.body;
+      return runLinkWrite(req, reply, () => repo.undoLink(rev, { device }), {
+        changed: UNDO_CHANGED,
+        busy: UNDO_BUSY,
+        uncertain: UNDO_UNCERTAIN,
+        notSent: UNDO_NOT_SENT,
+      });
     },
   );
 

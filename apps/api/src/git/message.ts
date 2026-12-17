@@ -22,6 +22,8 @@ export interface CommitTrailers {
   device?: string | undefined;
   /** Offline-queue entry id, for idempotent replay. */
   queueId?: string | undefined;
+  /** What the commit does, when Pocket must recognise it later (`link`: an undoable link to a MOC). */
+  action?: 'link' | 'undo-link' | undefined;
 }
 
 /** A trailer value on one line, without control characters. */
@@ -45,6 +47,7 @@ export function commitMessage(
   const body: string[] = [];
   if (trailers.queueId) body.push(`Pocket-Queue-Id: ${trailerValue(trailers.queueId)}`);
   if (trailers.device) body.push(`Pocket-Device: ${trailerValue(trailers.device)}`);
+  if (trailers.action) body.push(`Pocket-Action: ${trailers.action}`);
   return body.length ? `${subject}\n\n${body.join('\n')}\n` : `${subject}\n`;
 }
 
