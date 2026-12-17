@@ -80,6 +80,9 @@ export class QueueWriteError extends Error {
 }
 
 export const QUEUE_SENDING = 'This entry is being sent. Try again when it is done.';
+/** A replay that got no answer (review round 1, PJ): it may have been added; the same id goes again. */
+export const QUEUE_NO_ANSWER =
+  'No answer from the server, so it may already be added. The next try sends it with the same id; it is never added twice.';
 export const QUEUE_DELETE_FAILED = 'This device could not delete the entry. It is still queued.';
 
 export type Persistence = 'unknown' | 'granted' | 'denied' | 'unsupported';
@@ -101,7 +104,7 @@ export interface FlushOutcome {
   sent: number;
   /** It stopped at an entry that could not be written (kept, with its reason). */
   failed: QueueEntry | null;
-  /** It stopped because the network gave no answer (entries kept, no reason). */
+  /** It stopped because the network gave no answer (the entry kept, with QUEUE_NO_ANSWER). */
   offline: boolean;
   /** Conflicts the server's pulls recorded meanwhile (they show as Conflict). */
   otherConflictIds: string[];
@@ -432,14 +435,13 @@ export class JournalQueue {
       out.sent += 1;
       return 'next';
     }
-    if (res.kind === 'offline') {
-      this.set({ sending: null });
-      out.offline = true;
-      return 'stop';
-    }
+    // No answer at all: delivery is uncertain, so it is recorded (Not synced
+    // lists it) and the entry keeps its id for the next try (PJ).
+    if (res.kind === 'offline') out.offline = true;
+    const message = res.kind === 'offline' ? QUEUE_NO_ANSWER : journalMessage(res);
     const failed: QueueEntry = {
       ...entry,
-      failure: { message: journalMessage(res), at: this.clock().toISOString() },
+      failure: { message, at: this.clock().toISOString() },
     };
     // Never writes back an entry that is no longer on the device.
     const kept = await idbReplaceIfPresent('queue', entry.id, failed).catch(() => true);

@@ -11,6 +11,7 @@ import { installFakeIdb } from '../test-utils';
 import { idbAllStrict } from './idb';
 import {
   JournalQueue,
+  QUEUE_NO_ANSWER,
   QueueWriteError,
   localStamp,
   requestOf,
@@ -241,14 +242,23 @@ describe('flush (11.3)', () => {
     expect((await again).sent).toBe(2);
   });
 
-  it('no answer: it stops, the entry stays (no reason recorded)', async () => {
+  it('no answer (review round 1, PJ): it stops, the entry stays with its id and an uncertain-delivery reason', async () => {
     const q = new JournalQueue(clock, storage(true).manager);
-    await q.add({ date: '2026-12-14', text: 'One' });
+    const e = await q.add({ date: '2026-12-14', text: 'One' });
     const s = scripted();
     const run = q.flush(s.api);
     (await s.next()).answer({ kind: 'offline' });
-    expect(await run).toMatchObject({ sent: 0, failed: null, offline: true });
-    expect(q.snapshot().entries[0]?.failure).toBeUndefined();
+    expect(await run).toMatchObject({ sent: 0, offline: true });
+    expect(q.snapshot().entries[0]?.id).toBe(e.id);
+    expect(q.snapshot().entries[0]?.failure?.message).toBe(QUEUE_NO_ANSWER);
+    const [kept] = await idbAllStrict<QueueEntry>('queue');
+    expect(kept?.failure?.message).toBe(QUEUE_NO_ANSWER);
+    // The next try sends the same id.
+    const again = q.flush(s.api);
+    const retry = await s.next();
+    expect(retry.body.queueId).toBe(e.id);
+    retry.answer(written());
+    expect((await again).sent).toBe(1);
   });
 
   it('never starts while another write is out (never in parallel with another write)', async () => {
