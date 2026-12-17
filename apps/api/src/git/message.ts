@@ -1,7 +1,9 @@
 /**
  * Commit messages (`sync-and-conflict` "Commit identity and message"; design D5):
- * subject `#pocket: UPDATE <file name[, file name]> - <YYYY-MM-DD HH:MM AM/PM>`
- * in server time, optional trailers in the body.
+ * subject `#pocket: <VERB> <file name[, file name]> - <YYYY-MM-DD HH:MM AM/PM>`
+ * in server time, optional trailers in the body. The verb is `CREATE` when the
+ * commit adds a file its parent does not have (Q113), else `UPDATE`; the
+ * caller decides it from the parent tree (NotesRepo.verbFor).
  */
 export const COMMIT_TAG = 'pocket';
 export const COMMIT_PREFIX = `#${COMMIT_TAG}: `;
@@ -16,6 +18,9 @@ export function formatCommitTime(d: Date): string {
     d.getMinutes(),
   )} ${h < 12 ? 'AM' : 'PM'}`;
 }
+
+/** `CREATE` for a commit that adds a file (Q113), `UPDATE` for one that only edits. */
+export type CommitVerb = 'CREATE' | 'UPDATE';
 
 export interface CommitTrailers {
   /** Device label, e.g. iPhone, iPad or Browser. */
@@ -47,9 +52,10 @@ export function commitMessage(
   files: readonly string[],
   when: Date,
   trailers: CommitTrailers = {},
+  verb: CommitVerb = 'UPDATE',
 ): string {
   const names = files.map((f) => f.slice(f.lastIndexOf('/') + 1)).join(', ');
-  const subject = `${COMMIT_PREFIX}UPDATE ${names} - ${formatCommitTime(when)}`;
+  const subject = `${COMMIT_PREFIX}${verb} ${names} - ${formatCommitTime(when)}`;
   const body: string[] = [];
   if (trailers.queueId) body.push(`Pocket-Queue-Id: ${trailerValue(trailers.queueId)}`);
   if (trailers.device) body.push(`Pocket-Device: ${trailerValue(trailers.device)}`);

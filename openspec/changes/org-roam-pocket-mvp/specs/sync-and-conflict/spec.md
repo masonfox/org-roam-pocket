@@ -18,11 +18,15 @@ The system SHALL write by fetching the remote, applying the change on top of the
 - **THEN** the app repeats fetch and rebase up to three times before reporting Not synced
 
 ### Requirement: Commit identity and message
-The system SHALL commit as a configured app identity (not the maintainer's account) with a message starting `#pocket: ` followed by `UPDATE <file name> - <YYYY-MM-DD HH:MM AM/PM>`, mirroring the Emacs auto-commit format.
+The system SHALL commit as a configured app identity (not the maintainer's account) with a message starting `#pocket: ` followed by `<VERB> <file name[, file name]> - <YYYY-MM-DD HH:MM AM/PM>`, mirroring the Emacs auto-commit format. The verb is `CREATE` when the commit creates a file (a file absent in its parent commit), also when it edits other files too, and `UPDATE` when it only edits.
 
 #### Scenario: Message format
 - **WHEN** a note named `sample_note.org` is saved at 9:41 AM on 2026-12-13
 - **THEN** the commit message is `#pocket: UPDATE sample_note.org - 2026-12-13 09:41 AM`
+
+#### Scenario: Message format for a created file
+- **WHEN** a commit creates `sample_new.org` (a new note, a new journal day, a note created from a missing link or under a parent MOC, or Restore mine of a deleted note) at 9:41 AM on 2026-12-13, whatever other files it edits
+- **THEN** the commit message starts `#pocket: CREATE sample_new.org` and ends ` - 2026-12-13 09:41 AM`, naming every file it writes as an `UPDATE` would
 
 #### Scenario: Multi-file commit
 - **WHEN** a link-to-MOC changes two files
@@ -101,6 +105,10 @@ The system SHALL show Not synced on a failed push, keep the committed work local
 #### Scenario: Error state on a screen
 - **WHEN** the user opens Not synced
 - **THEN** a detail screen explains in one plain sentence what failed, lists the files not yet pushed, and offers Retry now, and the status stays until a push succeeds
+
+#### Scenario: Creates, links and resolutions are all or nothing
+- **WHEN** a create, a link to a MOC or a conflict resolution ("Keep mine", "Merge by hand", "Restore mine") cannot be pushed
+- **THEN** nothing is written and nothing is left unpushed, every file stays as it was, the refusal says nothing was created, linked or saved, and the user can try again; only an edit's save is kept locally as Not synced
 
 ### Requirement: Local state is never lost
 The system SHALL keep unsynced commits and drafts until they are pushed or the user discards them, even across restarts of the app or the container.

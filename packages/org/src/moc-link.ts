@@ -229,3 +229,19 @@ export function linkTexts(
     mocText: addMocEntry(input.mocText, heading, ids.note),
   };
 }
+
+/**
+ * What linking `note` to `moc` writes (spec "Missing entry repaired", Q155):
+ * when the note's parent is already this MOC, only the MOC's missing entry
+ * (the note unchanged), and `already-linked` when the MOC lists it too;
+ * otherwise both sides as `linkTexts` makes them.
+ */
+export function linkPlan(
+  input: { noteText: string; mocText: string },
+  ids: { note: LinkTarget; moc: LinkTarget; parentIsRoot: boolean },
+): { noteText: string; mocText: string } | 'already-linked' {
+  if (parentIdOf(input.noteText) !== ids.moc.id) return linkTexts(input, ids);
+  if (mocLinksTo(input.mocText, ids.note.id)) return 'already-linked';
+  const heading = targetHeading(ids.parentIsRoot, isMocText(input.noteText));
+  return { noteText: input.noteText, mocText: addMocEntry(input.mocText, heading, ids.note) };
+}

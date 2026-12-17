@@ -65,7 +65,7 @@
  *   roam    { sourceId, baseRev, ordinal, raw } (task 8.4): also rewrite the tapped `roam:`
  *           link (site `ordinal` in render order, written `raw`, in the source note's
  *           text at `baseRev`) as an id link to the new note, in the same commit.
- *   The server generates the ID (UUID v4). One commit `#pocket: UPDATE <file>[, <source>]`,
+ *   The server generates the ID (UUID v4). One commit `#pocket: CREATE <file>[, <source>]` (Q113),
  *   pushed fast-forward only, under the same git queue as saves.
  *   201 { status: 'created', id, title, path, rev }: written and pushed. A create is
  *       never left unpushed: every 4xx, 502, 503 and the 500 `not-created` wrote nothing.
@@ -90,7 +90,7 @@
  *
  * POST /api/journal (task 9.1) adds to the day `date` (the device's local date when the user
  * acted, design D12: the server never decides the day) through the create path's machinery
- * (NotesRepo.journal): pull first, one `#pocket: UPDATE <date>.org` commit touching only the
+ * (NotesRepo.journal): pull first, one `#pocket: UPDATE <date>.org` commit (`CREATE` for a new day, Q113) touching only the
  * day's file, built beside the branch and moved forward only on a confirmed push.
  *   date    YYYY-MM-DD. The file is `journal/<date>.org`, else a file the index has with the
  *           date as ID; when there is none, a topic creates `journal/<date>.org`.
@@ -118,10 +118,12 @@
  * path's machinery (NotesRepo.link). Either both files change or neither does.
  *   baseRev the commit the client read the note at; an overlapping edit since is refused.
  *   200 { status: 'linked', rev, paths }: written and pushed (`paths`: the files changed; the
- *       MOC is left out when it already lists the note). Its commit carries
+ *       MOC is left out when it already lists the note; the note is left out when its parent
+ *       is already that MOC and only the MOC's entry was missing, Q155). Its commit carries
  *       `Pocket-Action: link`, so it can be undone.
  *   409 { error: 'self', message }: the note and the MOC are one note; nothing written.
- *   409 { error: 'already-linked', message }: the note's parent is already that MOC.
+ *   409 { error: 'already-linked', message }: the note's parent is already that MOC and the
+ *       MOC already lists the note.
  *   409 { error: 'changed', message }: a file is gone or changed where the link writes.
  *   400 not a MOC or not a file-level note; 404 unknown note or MOC; 409 not-utf8, 403,
  *   502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as
@@ -147,10 +149,9 @@ import {
   indexFile,
   isDayId,
   isMocText,
+  linkPlan,
   linkNoteText,
-  linkTexts,
   MOC_TAG,
-  parentIdOf,
   targetHeading,
   isTemplateKind,
   JOURNAL_PROBLEMS,
@@ -1226,10 +1227,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               ) {
                 return { refuse: 'changed' };
               }
-              // Conservative reading (open item): a note whose parent is already
-              // this MOC is refused, whatever the MOC lists.
-              if (parentIdOf(noteText) === moc.id) return { refuse: 'already-linked' };
-              const out = linkTexts({ noteText, mocText }, ids);
+              // Q155: a note whose parent is already this MOC gets the MOC's
+              // missing entry back (the note unchanged, so the commit holds
+              // the MOC only); with the entry there too it is refused.
+              const out = linkPlan({ noteText, mocText }, ids);
+              if (out === 'already-linked') return { refuse: 'already-linked' };
               return [out.noteText, out.mocText];
             },
           },

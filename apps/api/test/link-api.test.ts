@@ -45,6 +45,7 @@ const ROOT = id('01');
 const HERB = id('02');
 const KITCHEN = id('03');
 const SPICE = id('06');
+const SAUCE = id('07');
 const BASIL = id('11');
 const MINT = id('12');
 const SOUP = id('13');
@@ -55,6 +56,7 @@ const P = {
   herb: 'maps/herb_garden.org',
   kitchen: 'maps/kitchen_map.org',
   spice: 'maps/spice_rack.org',
+  sauce: 'maps/sauce_shelf.org',
   basil: 'permanent/basil_cuttings.org',
   mint: 'permanent/mint_runners.org',
   soup: 'permanent/soup_stock.org',
@@ -260,6 +262,74 @@ describe('POST /api/link: both sides in one commit', () => {
   });
 });
 
+describe('POST /api/link: a missing MOC entry is repaired (Q155)', () => {
+  it('spec: Missing entry repaired: the parent is already the MOC, the MOC does not list it: a one-file UPDATE commit adds the entry, the note unchanged', async () => {
+    await start();
+    const base = await repo.head();
+    const sauce = await blobAt(base, P.sauce);
+    const root = (await blobAt(base, P.root)) as string;
+    expect(sauce).toContain(`#+parent: [[id:${ROOT}][Sample Index]]`);
+    expect(root).not.toContain(SAUCE);
+    const res = await link({ noteId: SAUCE, mocId: ROOT, baseRev: base, device: 'iPhone' });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(res.json()).toEqual({ status: 'linked', rev: head, paths: [P.root] });
+    const info = await commitInfo(r, head);
+    expect(info.parents).toEqual([base]);
+    expect(info.subject).toBe('#pocket: UPDATE sample_root.org - 2027-01-02 03:04 AM');
+    // Still a link commit naming both participants, so Undo can check both.
+    expect(await git(r.bare, ['log', '-1', '--format=%b', head])).toBe(
+      `Pocket-Device: iPhone\nPocket-Action: link\nPocket-Link-Note: ${P.sauce}\nPocket-Link-Moc: ${P.root}`,
+    );
+    expect(await filesOf(head)).toEqual([P.root]);
+    expect(await blobAt(head, P.sauce)).toBe(sauce);
+    expect(await blobAt(head, P.root)).toBe(
+      root.replace(
+        `- [[id:${id('05')}][Pantry Staples (MOC)]]\n`,
+        `- [[id:${id('05')}][Pantry Staples (MOC)]]\n- [[id:${SAUCE}][Sauce Shelf (MOC)]]\n`,
+      ),
+    );
+    expect(index.backlinksOf(SAUCE).map((b) => b.sourceId)).toContain(ROOT);
+    // Linking again: both sides in place, refused.
+    const again = await link({ noteId: SAUCE, mocId: ROOT, baseRev: head });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toEqual({
+      error: 'already-linked',
+      message: 'This note is already linked to “Sample Index”.',
+    });
+    await nothingWritten(head);
+  });
+
+  it('Undo of a repair removes only the added entry; the note is checked, not written', async () => {
+    await start();
+    const base = await repo.head();
+    const rev = (
+      (await link({ noteId: SAUCE, mocId: ROOT, baseRev: base })).json() as { rev: string }
+    ).rev;
+    const res = await undo(rev);
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(res.json()).toEqual({ status: 'undone', rev: head, paths: [P.root] });
+    expect(await filesOf(head)).toEqual([P.root]);
+    expect(await git(r.bare, ['diff', '--stat', base, head])).toBe('');
+  });
+
+  it('Undo of a repair is refused when the note changed since (both participants checked)', async () => {
+    await start();
+    const base = await repo.head();
+    const rev = (
+      (await link({ noteId: SAUCE, mocId: ROOT, baseRev: base })).json() as { rev: string }
+    ).rev;
+    await r.emacs.pull();
+    await r.emacs.commit(P.sauce, `${r.emacs.read(P.sauce)}A line from Emacs.\n`);
+    const emacsHead = await remoteHead(r);
+    const res = await undo(rev);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: UNDO_CHANGED });
+    await nothingWritten(emacsHead);
+  });
+});
+
 describe('POST /api/link: refusals (nothing written)', () => {
   it('spec: Self link: 409 with the message, nothing written', async () => {
     await start();
@@ -271,7 +341,7 @@ describe('POST /api/link: refusals (nothing written)', () => {
     await nothingWritten(base);
   });
 
-  it('already linked to that MOC: 409 saying so (conservative reading, open item)', async () => {
+  it('already linked to that MOC, and the MOC lists the note: 409 saying so (Q155)', async () => {
     await start();
     const base = await repo.head();
     const res = await link({ noteId: MINT, mocId: HERB, baseRev: base });
@@ -332,7 +402,9 @@ describe('POST /api/link: refusals (nothing written)', () => {
     await nothingWritten(await remoteHead(r));
   });
 
-  it('every push rejected: nothing is written, neither side anywhere (503 busy; the spec scenario Push rejected is pending Q156)', async () => {
+  it('spec: Push rejected', async () => {
+    // Q156: every push rejected: nothing is written, neither side anywhere, and
+    // the refusal (503 busy) says the user can try again.
     let raced = 0;
     await start({
       hooks: {
@@ -494,7 +566,7 @@ describe('POST /api/notes with a parent (task 12.3)', () => {
   const create = (payload: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: '/api/notes', payload });
 
-  it('spec: Create a person under a MOC: #+parent in the new file, the MOC lists it under * Notes, one commit', async () => {
+  it('spec: Create a person under a MOC: #+parent in the new file, the MOC lists it under * Notes, one CREATE commit (Q113)', async () => {
     await start();
     const base = await repo.head();
     const res = await create({
@@ -509,6 +581,9 @@ describe('POST /api/notes with a parent (task 12.3)', () => {
     expect(rev).toBe(await remoteHead(r));
     expect((await commitInfo(r, rev)).parents).toEqual([base]);
     expect(await filesOf(rev)).toEqual([P.herb, path].sort());
+    expect((await commitInfo(r, rev)).subject).toBe(
+      '#pocket: CREATE robin_sample.org, herb_garden.org - 2027-01-02 03:04 AM',
+    );
     const person = (await blobAt(rev, path)) as string;
     expect(person).toContain(`#+filetags: :person:\n#+parent: [[id:${HERB}][Herb Garden (MOC)]]\n`);
     const herb = (await blobAt(rev, P.herb)) as string;

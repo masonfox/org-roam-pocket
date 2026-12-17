@@ -105,7 +105,7 @@ function gitSpy(fake: (args: readonly string[]) => GitResult | Promise<GitResult
 }
 
 describe('POST /api/journal: a new day', () => {
-  it('spec: New journal file text (one #pocket: commit touching only the new day)', async () => {
+  it('spec: New journal file text (one #pocket: CREATE commit touching only the new day, Q113)', async () => {
     await start();
     const before = await remoteHead(r);
     const res = await post({
@@ -126,7 +126,7 @@ describe('POST /api/journal: a new day', () => {
     const info = await commitInfo(r, head);
     expect(info.parents).toEqual([before]);
     // The server's clock is in the subject (D5); the day is the client's.
-    expect(info.subject).toBe('#pocket: UPDATE 2026-12-05.org - 2027-01-02 03:04 AM');
+    expect(info.subject).toBe('#pocket: CREATE 2026-12-05.org - 2027-01-02 03:04 AM');
     expect(await filesOf(head)).toEqual(['journal/2026-12-05.org']);
     expect(await blobAt(head, 'journal/2026-12-05.org')).toBe(
       newJournalText('2026-12-05', { heading: 'Sample topic', body: 'A first line.' }),
@@ -152,7 +152,7 @@ describe('POST /api/journal: a new day', () => {
     await nothingWritten(before);
   });
 
-  it('Emacs created the day meanwhile (the app showed it empty): the topic goes at its end', async () => {
+  it('Emacs created the day meanwhile (the app showed it empty): the topic goes at its end, an UPDATE (Q113)', async () => {
     await start();
     const emacsText = newJournalText('2026-12-07', { heading: 'From Emacs' });
     await r.emacs.commit('journal/2026-12-07.org', emacsText);
@@ -161,6 +161,10 @@ describe('POST /api/journal: a new day', () => {
     expect(res.json()).toMatchObject({ created: false, id: '2026-12-07' });
     expect(await blobAt(await remoteHead(r), 'journal/2026-12-07.org')).toBe(
       `${emacsText}* From the phone\n`,
+    );
+    // The verb follows what the commit does: the day existed at its parent.
+    expect((await commitInfo(r, await remoteHead(r))).subject).toMatch(
+      /^#pocket: UPDATE 2026-12-07\.org - /u,
     );
   });
 
@@ -947,6 +951,13 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     expect(await blobAt(await remoteHead(r), DAY)).toBe(
       `${newJournalText('2026-12-13', { heading: 'Reading' })}** Q\n`,
     );
+    // Creates the day: CREATE, as any write that adds the file (review decisions 9 to 12);
+    // the queue id in the body, never the subject.
+    const head = await remoteHead(r);
+    expect((await commitInfo(r, head)).subject).toMatch(/^#pocket: CREATE 2026-12-13\.org - /u);
+    const body = await git(r.bare, ['log', '-1', '--format=%B', head]);
+    expect(body).toMatch(new RegExp(`^Pocket-Queue-Id: ${ID}$`, 'mu'));
+    expect((await commitInfo(r, head)).subject).not.toContain(ID);
   });
 
   it('400 for a queue id with other characters or a fallback that is no topic', async () => {

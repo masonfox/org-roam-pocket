@@ -130,7 +130,7 @@ describe('POST /api/notes: each template', () => {
     ['person', 'Sam Example', 'people/sam_example.org'],
   ];
   for (const [kind, title, path] of cases) {
-    it(`${kind}: writes ${path} from the template, one #pocket: commit touching only that file`, async () => {
+    it(`${kind}: writes ${path} from the template, one #pocket: CREATE commit touching only that file (Q113)`, async () => {
       await start();
       const before = await remoteHead(r);
       const res = await create({ kind, title, device: 'iPhone' });
@@ -143,7 +143,7 @@ describe('POST /api/notes: each template', () => {
       const info = await commitInfo(r, head);
       // Exactly one commit, fast-forward on the previous head.
       expect(info.parents).toEqual([before]);
-      expect(info.subject).toBe(`#pocket: UPDATE ${path.split('/')[1]} - 2026-12-13 09:05 PM`);
+      expect(info.subject).toBe(`#pocket: CREATE ${path.split('/')[1]} - 2026-12-13 09:05 PM`);
       expect(info.author).toBe(`${APP_AUTHOR.name} <${APP_AUTHOR.email}>`);
       expect(await filesOf(head)).toEqual([path]);
       // The bytes are the template's, with the server's ID and the client's time.
@@ -341,7 +341,7 @@ describe('POST /api/notes with roam (task 8.4)', () => {
     return { baseRev: await repo.head() };
   }
 
-  it('spec: Create from a missing link: the note and the rewritten source in one commit', async () => {
+  it('spec: Create from a missing link: the note and the rewritten source in one CREATE commit (Q113)', async () => {
     const { baseRev } = await withSource();
     const sites = roamLinkSites(parseOrgDocument(SOURCE_TEXT));
     expect(sites).toHaveLength(2);
@@ -356,7 +356,7 @@ describe('POST /api/notes with roam (task 8.4)', () => {
     expect((await commitInfo(r, head)).parents).toEqual([baseRev]);
     expect(await filesOf(head)).toEqual(['permanent/roam_source.org', 'permanent/worm_bin.org']);
     expect((await commitInfo(r, head)).subject).toBe(
-      '#pocket: UPDATE worm_bin.org, roam_source.org - 2026-12-13 09:05 PM',
+      '#pocket: CREATE worm_bin.org, roam_source.org - 2026-12-13 09:05 PM',
     );
     // Only the tapped (second) link changed, byte for byte.
     expect(await repo.readAt(head, SOURCE)).toBe(
