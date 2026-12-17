@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WriteAccess } from '../src/config';
+import { FileConflictStore } from '../src/git/conflicts';
 import { MemoryConflictSink, NotesRepo, REPLAY_REF } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { buildApp, refreshIndex, startup } from '../src/server';
@@ -307,8 +308,70 @@ describe('conflict resolution routes (task 10.2)', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toBe('conflict');
     expect(await remoteHead(r)).toBe(before);
+    // The replacement holds the choice; the record it replaced is retired (round 1, JF).
     const ids = (await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts;
-    expect(ids).toHaveLength(2);
+    expect(ids.map((c: { id: string }) => c.id)).toEqual([res.json().conflictId]);
+  });
+
+  it('round 1, JF: a resolution whose push is rejected by a newer Emacs edit is Conflict again; resolving the replacement leaves no conflict after a restart', async () => {
+    const store = join(r.root, 'conflicts');
+    let armed = false;
+    let emacsTip = '';
+    let theirs2 = '';
+    const repo = newRepo({
+      conflicts: new FileConflictStore(store),
+      hooks: {
+        beforePush: async () => {
+          if (!armed) return;
+          armed = false;
+          theirs2 = `${r.emacs.read(IDEA)}- Emacs again, during the push\n`;
+          emacsTip = await r.emacs.commit(IDEA, theirs2);
+        },
+      },
+    });
+    const { app, index } = await serve(repo);
+    const base = await git(r.appDir, ['rev-parse', 'HEAD']);
+    const original = appText(IDEA);
+    await r.emacs.commit(IDEA, original.replace('An idea that', 'An Emacs idea that'));
+    const id = index.snapshot().nodes.find((n) => n.file === IDEA && n.level === 0)!.id;
+    const saved = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/save`,
+      payload: { text: original.replace('An idea that', 'A phone idea that'), baseRev: base },
+    });
+    expect(saved.statusCode).toBe(409);
+    const first = saved.json().conflictId as string;
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${first}` })).json();
+    // Merge by hand, then Emacs pushes the same note while ours is on its way.
+    const merged = original.replace('An idea that', 'A phone and Emacs idea that');
+    armed = true;
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/resolve`,
+      payload: { text: merged, theirsRev: one.theirsRev, kind: 'merged', conflictId: first },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(armed).toBe(false);
+    // The new remote tip is untouched, and the replacement holds both exact versions.
+    expect(await remoteHead(r)).toBe(emacsTip);
+    expect(await blobAt(emacsTip, IDEA)).toBe(theirs2.trimEnd());
+    const second = res.json().conflictId as string;
+    const two = (await app.inject({ method: 'GET', url: `/api/conflicts/${second}` })).json();
+    expect(two.mine).toBe(merged);
+    expect(two.theirs).toBe(theirs2);
+    const list = (await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts;
+    expect(list.map((c: { id: string }) => c.id)).toEqual([second]);
+    // Resolve the replacement; after a restart (a new server on the same store) nothing is open.
+    const done = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${id}/resolve`,
+      payload: { text: merged, theirsRev: two.theirsRev, kind: 'merged', conflictId: second },
+    });
+    expect(done.statusCode).toBe(200);
+    const again = await serve(newRepo({ conflicts: new FileConflictStore(store) }));
+    expect((await again.app.inject({ method: 'GET', url: '/api/conflicts' })).json()).toEqual({
+      conflicts: [],
+    });
   });
 
   it('Merge by hand: text still holding a marker line is refused (400), nothing written', async () => {

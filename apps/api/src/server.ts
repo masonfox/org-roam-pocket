@@ -1019,6 +1019,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
             await refreshQuietly(repo, index, req.log);
             return { status: 'resolved', rev: res.rev, changed: res.changed, ...others };
           case 'conflict':
+            // The replacement is stored (capture returned): the record it
+            // replaces is retired, so resolving the new one closes the note
+            // (round 1, JF). The pull before it may have moved HEAD.
+            if (recordId && recordId !== res.conflictId) {
+              await repo.conflicts.remove(recordId).catch(() => undefined);
+            }
+            await refreshQuietly(repo, index, req.log);
             return reply.code(409).send({
               error: 'conflict',
               conflictId: res.conflictId,
