@@ -17,6 +17,7 @@ import type { JournalRequest, JournalResult, NotesApi } from '../src/api/client'
 import { App, createApp } from '../src/App';
 import { OfflineCache } from '../src/offline/cache';
 import { JournalQueue } from '../src/offline/queue';
+import { beginWrite } from '../src/editor/pending-saves';
 import { QUEUE_EMPTY } from '../src/offline/QueueScreen';
 import { ADD_INSTEAD, EDIT_OFFLINE } from '../src/read/NoteScreen';
 import { CREATE_NEEDS_CONNECTION } from '../src/editor/create-note';
@@ -243,6 +244,36 @@ describe('adding text never retries a failed head (review round 1, PH)', () => {
     await t.results();
     expect(t.sent).toHaveLength(1);
     rmSync(hook(), { force: true });
+  });
+});
+
+describe('a trigger that waited for another write is not lost (review round 2, QF)', () => {
+  it('a failed head: the foreground flush deferred by a write goes when that write ends', async () => {
+    now = new Date(2027, 0, 10, 7, 0);
+    writeFileSync(hook(), '#!/bin/sh\necho "pushes are closed" >&2\nexit 1\n', { mode: 0o755 });
+    const q = new JournalQueue(clock);
+    await q.add({ date: '2027-01-10', text: 'Waited for a write' });
+    const t = tracked();
+    const app = await mount('#/', t.api, q);
+    await waitFor(() => expect(app.queue.snapshot().entries[0]?.failure).toBeTruthy(), WAIT);
+    await t.results();
+    expect(t.sent).toHaveLength(1);
+    rmSync(hook(), { force: true });
+    // Another write is out (a slow create); the app returns to the foreground.
+    const end = beginWrite('note-save');
+    act(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await new Promise<void>((r) => setTimeout(r, 50));
+    expect(t.sent).toHaveLength(1);
+    act(() => end());
+    await waitFor(() => expect(app.queue.snapshot().entries).toEqual([]), WAIT);
+    await t.results();
+    expect(t.sent).toHaveLength(2);
+    expect(blob('journal/2027-01-10.org')).toBe(
+      newJournalText('2027-01-10', { heading: 'Waited for a write' }),
+    );
   });
 });
 

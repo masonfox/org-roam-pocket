@@ -121,7 +121,7 @@ interface Screens {
   /** The device's journal queue (batch 11), its state, and a flush (new entries, Retry). */
   queue: JournalQueue;
   queueState: QueueState;
-  flushQueue: () => Promise<FlushOutcome>;
+  flushQueue: (from?: 'add') => Promise<FlushOutcome>;
   /** Retry everything owed: pull and push, then the queue. */
   retryAll: () => Promise<void>;
   /** The device's read caches (batch 11), for More. */
@@ -793,7 +793,7 @@ export function TodayArea({ date }: { date: string | null }) {
       queueState={s.queueState}
       // A failed head waits for Retry or a lifecycle trigger (review round 1, PH).
       onQueued={() => {
-        if (!s.queue.snapshot().entries[0]?.failure) void s.flushQueue();
+        if (!s.queue.snapshot().entries[0]?.failure) void s.flushQueue('add');
       }}
     />
   );

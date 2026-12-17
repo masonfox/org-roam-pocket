@@ -111,6 +111,8 @@ export interface FlushOutcome {
   offline: boolean;
   /** Conflicts the server's pulls recorded meanwhile (they show as Conflict). */
   otherConflictIds: string[];
+  /** It stopped before sending because another write was out (round 2, QF). */
+  deferred?: true;
 }
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
@@ -415,7 +417,11 @@ export class JournalQueue {
     }
     this.set({ entries });
     const entry = entries[0];
-    if (!entry || anyWriteOut()) return 'stop';
+    if (!entry) return 'stop';
+    if (anyWriteOut()) {
+      out.deferred = true;
+      return 'stop';
+    }
     const end = beginWrite('queue');
     this.set({ sending: entry.id });
     let res: JournalResult;
