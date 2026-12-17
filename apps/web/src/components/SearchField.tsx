@@ -10,7 +10,7 @@ interface SearchFieldProps {
   autoFocus?: boolean;
 }
 
-/** Search input with a leading icon and a 44px clear button. */
+/** Search input with a leading icon and a 44px clear button: a raised pill with a 1px border, about 46px tall. */
 export function SearchField({
   value,
   onChange,
@@ -38,13 +38,13 @@ export function SearchField({
         value={value}
         placeholder={placeholder ?? label}
         onChange={(e) => onChange(e.target.value)}
-        className="min-h-11 w-full appearance-none rounded-md border border-solid border-border bg-sunken py-2.5 pr-12 pl-10 type-ui text-ink placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+        className="min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised py-3 pr-12 pl-10 type-ui text-ink placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button
           type="button"
           aria-label="Clear search"
-          className="absolute right-0 flex size-11 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted"
+          className="absolute right-0 flex size-11 cursor-pointer items-center justify-center rounded-pill border-0 bg-transparent text-muted"
           onClick={() => {
             onChange('');
             input.current?.focus();
