@@ -69,11 +69,20 @@ export type Segment =
   { kind: 'same'; lines: string[] } | { kind: 'changed'; mine: string[]; theirs: string[] };
 
 /**
+ * The most cells the line diff's table may have (round 1, JK): about 16 MB
+ * and a few million comparisons, comfortable on a phone. Above it the middle
+ * between the shared start and end is one changed block.
+ */
+export const MAX_DIFF_CELLS = 4_000_000;
+
+/**
  * A line diff of `mine` against `theirs` (longest common subsequence, after
  * trimming the shared start and end). Joining every segment's lines (mine
  * side) gives `mine` back byte for byte; the theirs side gives `theirs`.
+ * When the middle's table would pass `maxCells`, the middle is one changed
+ * block instead (still exact on both sides).
  */
-export function diffLines(mine: string, theirs: string): Segment[] {
+export function diffLines(mine: string, theirs: string, maxCells = MAX_DIFF_CELLS): Segment[] {
   const a = linesOf(mine);
   const b = linesOf(theirs);
   let pre = 0;
@@ -91,6 +100,13 @@ export function diffLines(mine: string, theirs: string): Segment[] {
   // LCS table over the middle only.
   const n = am.length;
   const m = bm.length;
+  if ((n + 1) * (m + 1) > maxCells) {
+    const segs: Segment[] = [];
+    if (pre > 0) segs.push({ kind: 'same', lines: a.slice(0, pre) });
+    segs.push({ kind: 'changed', mine: am, theirs: bm });
+    if (post > 0) segs.push({ kind: 'same', lines: a.slice(a.length - post) });
+    return segs;
+  }
   const w = m + 1;
   const dp = new Uint32Array((n + 1) * w);
   const at = (i: number, j: number) => dp[i * w + j] ?? 0;

@@ -3,6 +3,7 @@ import {
   changedSections,
   diffLines,
   hasMarkers,
+  MAX_DIFF_CELLS,
   lineBreakOf,
   linesOf,
   markerText,
@@ -113,5 +114,39 @@ describe('Merge by hand text', () => {
     expect(hasMarkers('a ======= b\n')).toBe(false);
     expect(hasMarkers('========\n')).toBe(false);
     expect(hasMarkers('<<<<<<<x\n')).toBe(false);
+  });
+});
+
+describe('round 1, JK: the diff table is bounded', () => {
+  /** `count` numbered lines, changed near both ends on one side. */
+  const big = (count: number, tag: string) =>
+    Array.from({ length: count }, (_, i) =>
+      i === 1 || i === count - 2 ? `line ${i} ${tag}\n` : `line ${i}\n`,
+    ).join('');
+
+  it('above the cap: one changed middle block between the shared start and end, exact on both sides', () => {
+    const mine = big(5000, 'mine');
+    const theirs = big(5000, 'theirs');
+    const segs = diffLines(mine, theirs, 1_000_000);
+    expect(segs.map((s) => s.kind)).toEqual(['same', 'changed', 'same']);
+    const join = (side: 'mine' | 'theirs') =>
+      segs.map((s) => (s.kind === 'same' ? s.lines : s[side]).join('')).join('');
+    expect(join('mine')).toBe(mine);
+    expect(join('theirs')).toBe(theirs);
+  });
+
+  it('a 10,000-line note changed near both ends is past the default cap: one block, no huge table', () => {
+    const mine = big(10_000, 'mine');
+    const theirs = big(10_000, 'theirs');
+    expect(9_999 * 9_999).toBeGreaterThan(MAX_DIFF_CELLS);
+    expect(diffLines(mine, theirs).filter((s) => s.kind === 'changed')).toHaveLength(1);
+    expect(changedSections(mine, theirs)).toHaveLength(1);
+  });
+
+  it('below the cap: the full line diff, each changed place on its own', () => {
+    const mine = big(200, 'mine');
+    const theirs = big(200, 'theirs');
+    const segs = diffLines(mine, theirs);
+    expect(segs.filter((s) => s.kind === 'changed')).toHaveLength(2);
   });
 });
