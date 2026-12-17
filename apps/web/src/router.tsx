@@ -3,6 +3,8 @@ import { createRootRouteWithContext, createRoute, createRouter } from '@tanstack
 import type { NotesApi } from './api/client';
 import { isDayId, isTemplateKind } from '@org-roam-pocket/org';
 import type { Clock } from './journal/clock';
+import type { OfflineCache } from './offline/cache';
+import type { JournalQueue } from './offline/queue';
 import {
   AppFrame,
   AreaScreen,
@@ -11,6 +13,7 @@ import {
   ConflictRouteScreen,
   NoteRouteScreen,
   NotSyncedRouteScreen,
+  QueueRouteScreen,
   TodayArea,
   useLegacyLocation,
 } from './shell/AppFrame';
@@ -44,6 +47,10 @@ export interface RouterContext {
    * earlier batches leave it off, so they make no request they did not make before.
    */
   live?: boolean;
+  /** The device's journal queue (batch 11); one per app. */
+  queue?: JournalQueue;
+  /** The device's read caches (batch 11); `api` already reads through them. */
+  cache?: OfflineCache;
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -161,9 +168,18 @@ const notSyncedRoute = createRoute({
   component: NotSyncedRouteScreen,
 });
 
+/** The queued journal text on this device (batch 11). */
+const queueRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/queue',
+  staticData: { detail: 'queue' },
+  component: QueueRouteScreen,
+});
+
 const routeTree = rootRoute.addChildren([
   conflictRoute,
   notSyncedRoute,
+  queueRoute,
   indexRoute,
   area('today'),
   todayDateRoute,
@@ -210,6 +226,6 @@ declare module '@tanstack/react-router' {
     area?: Route;
     note?: true;
     /** A full-screen detail with Back and no current tab (batch 10). */
-    detail?: 'conflict' | 'not-synced';
+    detail?: 'conflict' | 'not-synced' | 'queue';
   }
 }

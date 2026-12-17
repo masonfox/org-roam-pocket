@@ -31,6 +31,11 @@
  * heading), at bytes computed here, and every other blob stays the same; Undo
  * restores the whole tree, for the fixture set as stored, CRLF and mixed. Q155:
  * repairing a missing MOC entry changes only that entry in the MOC.
+ * Batch 11: replayed queue entries (as the queue sends them), as stored, CRLF
+ * and mixed: a topic and a subtopic change only their added bytes, a replay
+ * seen before (already applied) changes nothing, a day file Emacs created
+ * meanwhile keeps its bytes with the entry after them, and an entry whose
+ * topic is gone adds only the fallback topic at the end.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,6 +77,7 @@ import {
 import { ConflictScreen, type KeptTheirs } from '../src/sync/ConflictScreen';
 import { linesOf, markerText } from '../src/sync/conflict-text';
 import { renderWithQuery } from '../src/test-utils';
+import { requestOf, type QueueEntry } from '../src/offline/queue';
 import { createElement } from 'react';
 
 const FIXTURES = join(import.meta.dirname, '..', '..', '..', 'fixtures');
@@ -1237,6 +1243,181 @@ describe('byte preservation through link to MOC and Undo (batch 12)', () => {
           `- [[id:${ID('07')}][Sauce Shelf (MOC)]]${eolOf(m)}`,
         ),
       ]);
+    },
+  );
+});
+
+describe('byte preservation through replayed queue entries (batch 11)', () => {
+  const runs: { set: string; variant: Variant; fx: FixtureApi }[] = [];
+  const cleanups: (() => void)[] = [];
+  beforeAll(async () => {
+    for (const set of [EDGE_NOTES, READ_VIEW]) {
+      for (const v of API_VARIANTS) {
+        const copy = variantCopy(set, v.make);
+        cleanups.push(copy.cleanup);
+        const fx = await startFixtureApi(copy.dir);
+        runs.push({ set: basename(set), variant: v, fx });
+      }
+    }
+  }, 120_000);
+  afterAll(async () => {
+    for (const r of runs) await r.fx.close();
+    for (const c of cleanups) c();
+  });
+
+  const DAYS: Record<string, { date: string; topic: string; name: string; lastLine: string }> = {
+    'edge-notes': {
+      date: '2026-12-13',
+      topic: '* Reading',
+      name: 'Reading',
+      lastLine: 'books.example.com/sample-novel.',
+    },
+    'read-view': {
+      date: '2026-12-10',
+      topic: '* Garden',
+      name: 'Garden',
+      lastLine: 'compost]] bays.',
+    },
+  };
+  const CASES = [EDGE_NOTES, READ_VIEW].flatMap((dir) =>
+    API_VARIANTS.map((v) => ({ set: basename(dir), variant: v.name })),
+  );
+  let n = 0;
+  /** A queued entry as the device stores it (11.2). */
+  const entry = (date: string, text: string, under?: QueueEntry['under']): QueueEntry => ({
+    v: 1,
+    id: `byte-check-${(n += 1)}`,
+    capturedAt: '2027-02-01T08:00:00',
+    date,
+    target: under ? 'journal-under-topic' : 'journal-new-topic',
+    text,
+    ...(under ? { under } : {}),
+    device: 'Browser',
+    order: n,
+  });
+
+  it.for(CASES)(
+    '$set ($variant): each replayed entry changes only its added bytes; a replay seen before changes nothing',
+    { timeout: 120_000 },
+    async (c) => {
+      const run = runs.find((r) => r.set === c.set && r.variant.name === c.variant);
+      expect(run).toBeDefined();
+      if (!run) return;
+      const { fx, set, variant } = run;
+      const where = `${set} (${variant.name})`;
+      const day = DAYS[set]!;
+      const file = `journal/${day.date}.org`;
+      const blobOf = (path: string) =>
+        execFileSync('git', ['-C', fx.remote.bare, 'show', `main:${path}`]).toString('utf8');
+      const headOf = () =>
+        execFileSync('git', ['-C', fx.remote.bare, 'rev-parse', 'main'], {
+          encoding: 'utf8',
+        }).trim();
+      const eolOf = (s: string) => /\r?\n/.exec(s)?.[0] ?? '\n';
+      /** Replays `e` as the queue does, then checks that only `changed` differs and reads `want`. */
+      const replay = async (
+        what: string,
+        e: QueueEntry,
+        status: number,
+        changed: string | null,
+        want?: (old: string | undefined) => string,
+      ) => {
+        const at = `${where} ${what}`;
+        const before = treeOf(fx.remote.bare);
+        const old = changed && before.has(changed) ? blobOf(changed) : undefined;
+        const res = await fx.app.inject({
+          method: 'POST',
+          url: '/api/journal',
+          payload: requestOf(e),
+        });
+        expect(res.statusCode, `${at}: ${res.body}`).toBe(status);
+        const after = treeOf(fx.remote.bare);
+        if (changed === null) {
+          expect(after, at).toEqual(before);
+          return res.json() as { status?: string };
+        }
+        expect(
+          [...after.keys()].filter((p) => !before.has(p)),
+          at,
+        ).toEqual(old === undefined ? [changed] : []);
+        for (const [path, blob] of before) {
+          if (path !== changed) expect(after.get(path), `${at} ${path}`).toBe(blob);
+        }
+        expect(blobOf(changed), at).toBe(want!(old));
+        return res.json() as { status?: string };
+      };
+
+      // A new topic on the existing day: only its bytes, in the file's line break.
+      const topic = entry(day.date, 'Queued topic\nQueued body.');
+      await replay('topic', topic, 200, file, (old = '') => {
+        const eol = eolOf(old);
+        const sep = old.endsWith('\n') ? '' : eol;
+        return `${old}${sep}* Queued topic${eol}Queued body.${eol}`;
+      });
+      // The same entry again (a crash after push): already applied, nothing changes.
+      expect(await replay('topic again', topic, 200, null)).toMatchObject({
+        status: 'already-applied',
+      });
+
+      // Under the day's topic: after its last line, every other byte kept.
+      const target = journalHeadings(blobOf(file)).find(
+        (h) => h.line.replace(/\r$/, '') === day.topic,
+      );
+      expect(target, where).toBeDefined();
+      await replay(
+        'under',
+        entry(day.date, 'Queued under\nIts text.', {
+          ordinal: target!.ordinal,
+          line: target!.line,
+          baseRev: headOf(),
+          name: day.name,
+        }),
+        200,
+        file,
+        (old = '') => {
+          const end = old.indexOf(day.lastLine);
+          expect(end, where).toBeGreaterThan(0);
+          const lineEnd = old.indexOf('\n', end) + 1;
+          const eol = eolOf(old);
+          return `${old.slice(0, lineEnd)}** Queued under${eol}Its text.${eol}${old.slice(lineEnd)}`;
+        },
+      );
+
+      // The day's file created by Emacs while the device was offline (in
+      // this variant's line breaks): the entry is appended after its bytes.
+      const made = '2027-02-01';
+      const madePath = `journal/${made}.org`;
+      const emacsDay = variant.make(
+        `:PROPERTIES:\n:ID:       ${made}\n:END:\n#+title: February, 01 2027 (Mon)\n* Weather\nGrey and still.\n`,
+      );
+      const queuedForMade = entry(made, 'Queued offline');
+      await fx.remote.emacs.commit(madePath, emacsDay);
+      await replay('day created meanwhile', queuedForMade, 200, madePath, (old = '') => {
+        expect(old, where).toBe(emacsDay);
+        const eol = eolOf(old);
+        const sep = old.endsWith('\n') ? '' : eol;
+        return `${old}${sep}* Queued offline${eol}`;
+      });
+
+      // The under-topic target is gone (Emacs renamed it meanwhile): a new
+      // topic named after the original, the line under it, at the end.
+      const weather = journalHeadings(blobOf(madePath)).find(
+        (h) => h.line.replace(/\r$/, '') === '* Weather',
+      );
+      expect(weather, where).toBeDefined();
+      const gone = entry(made, 'Rain later\nIts text.', {
+        ordinal: weather!.ordinal,
+        line: weather!.line,
+        baseRev: headOf(),
+        name: 'Weather',
+      });
+      await fx.remote.emacs.commit(madePath, blobOf(madePath).replace('* Weather', '* Sky'));
+      await replay('under-topic target gone', gone, 200, madePath, (old = '') => {
+        expect(old.includes('* Weather'), where).toBe(false);
+        const eol = eolOf(old);
+        const sep = old.endsWith('\n') ? '' : eol;
+        return `${old}${sep}* Weather${eol}** Rain later${eol}Its text.${eol}`;
+      });
     },
   );
 });

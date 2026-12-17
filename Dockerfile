@@ -22,7 +22,7 @@ RUN npm run build -w @org-roam-pocket/api
 # The PWA (batch 14 follow-up): served from /app/public by the API (apps/api/src/static.ts).
 FROM deps AS web
 COPY apps/web/index.html apps/web/vite.config.ts apps/web/vite.shared.ts \
-     apps/web/tsconfig.json apps/web/tsconfig.node.json apps/web/
+     apps/web/sw-plugin.ts apps/web/tsconfig.json apps/web/tsconfig.node.json apps/web/
 COPY apps/web/scripts/api-proxy.ts apps/web/scripts/
 COPY apps/web/src apps/web/src
 RUN npm run build -w @org-roam-pocket/web
@@ -40,8 +40,9 @@ RUN apk add --no-cache git openssh-client tini \
 COPY deploy/github_known_hosts /etc/ssh/ssh_known_hosts
 WORKDIR /app
 COPY --from=build /src/apps/api/dist/server.mjs /app/server.mjs
-# The app page and its hashed assets only (not the component stories page).
+# The app page, the service worker (batch 11) and the hashed assets only (not the component stories page).
 COPY --from=web /src/apps/web/dist/index.html /app/public/index.html
+COPY --from=web /src/apps/web/dist/sw.js /app/public/sw.js
 COPY --from=web /src/apps/web/dist/assets /app/public/assets
 ENV NODE_ENV=production \
     DATA_DIR=/data \

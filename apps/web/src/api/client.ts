@@ -27,6 +27,8 @@ export interface IndexSnapshot {
   links: { source: string; dest: string; type: string }[];
   /** The root note (ROOT_NOTE_PATH), a parent besides the MOCs (batch 12); absent or null when unset. */
   root?: string | null;
+  /** Read from this device's cache, not the server (batch 11): when it was cached (ISO time). */
+  fromCache?: string;
 }
 
 export interface BacklinkRowData {
@@ -41,6 +43,20 @@ export interface NoteResponse extends IndexNode {
   rev: string;
   text: string;
   backlinks: BacklinkRowData[];
+  /** Read from this device's cache, not the server (batch 11): when it was cached (ISO time). */
+  fromCache?: string;
+}
+
+/**
+ * `GET /api/offline` (batch 11): the device's copy of every note file at the
+ * index's commit, and each node's backlinks (only nodes that have some).
+ */
+export interface OfflineCopy {
+  rev: string | null;
+  files: Record<string, string>;
+  /** The index's nodes at `rev`: which ID each file had (review round 1, PD). */
+  nodes: IndexNode[];
+  backlinks: Record<string, BacklinkRowData[]>;
 }
 
 /** A run of snippet text; `mark` runs are the matched words (rendered as `<mark>`). */
@@ -83,6 +99,8 @@ export interface SearchResponse {
   groups: SearchGroup[];
   /** The query has fewer than two letters or digits: nothing was searched. */
   tooShort?: true;
+  /** Searched in this device's copy, not on the server (batch 11): the copy's time. */
+  fromCache?: string;
 }
 
 export class ApiError extends Error {
@@ -194,12 +212,22 @@ export type JournalRequest = {
   /** The device-local day the entry was captured on, `YYYY-MM-DD` (D12). */
   date: string;
   device?: string;
-  /** An offline-queue entry id (batch 11; written as `Pocket-Queue-Id`). */
+  /**
+   * An offline-queue entry id (batch 11; written as `Pocket-Queue-Id`): the
+   * server answers `already-applied` when its history has it.
+   */
   queueId?: string;
 } & (
   | { topic: { heading: string; body?: string }; under?: never }
   | {
-      under: { ordinal: number; line: string; baseRev: string; text: string };
+      under: {
+        ordinal: number;
+        line: string;
+        baseRev: string;
+        text: string;
+        /** The topic's name: a new topic with it when the topic cannot take the text (batch 11). */
+        fallback?: string;
+      };
       topic?: never;
     }
 );
@@ -233,6 +261,8 @@ export const JOURNAL_UNCERTAIN =
  */
 export type JournalResult = (
   | { kind: 'written'; created: boolean; id: string | null; path: string; rev: string }
+  /** The entry's queue id is in the history: it was written before (batch 11). */
+  | { kind: 'already-applied'; rev: string }
   | { kind: 'topic-changed'; message: string }
   | { kind: 'unreachable'; message: string }
   | { kind: 'busy'; message: string }
@@ -367,7 +397,15 @@ export type LinkResult = (
 
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
+  /** One note from the server (never from the device: an editing base, a check, a comparison). */
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
+  /**
+   * One note to show (batch 11 round 1, PC): the server's, or the device's
+   * copy (marked `fromCache`) when the network gives no answer. Display only.
+   */
+  readNote?(id: string, signal?: AbortSignal): Promise<NoteResponse>;
+  /** The device's copy of every note (batch 11). Throws ApiError or a network error. */
+  offlineCopy?(signal?: AbortSignal): Promise<OfflineCopy>;
   /** Full-text search: up to 50 notes from `offset` (counted in notes). */
   search(q: string, offset: number, signal?: AbortSignal): Promise<SearchResponse>;
   /** Saves a note's whole text. Never throws for an HTTP or network failure. */
@@ -566,6 +604,9 @@ function journalResultOf(res: Response, body: Record<string, unknown> | null): J
     const id = str(body.id) ?? null;
     return { kind: 'written', created: body.created === true, id, path, rev };
   }
+  if (res.status === 200 && body?.status === 'already-applied' && rev) {
+    return { kind: 'already-applied', rev };
+  }
   if (res.status === 409 && body?.error === 'topic-changed') {
     return { kind: 'topic-changed', message: str(body.message) ?? 'This topic changed elsewhere.' };
   }
@@ -691,6 +732,7 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         signal,
       ),
     getIndex: (signal) => get<IndexSnapshot>('/api/index', signal),
+    offlineCopy: (signal) => get<OfflineCopy>('/api/offline', signal),
     getNote: (id, signal) => get<NoteResponse>(`/api/notes/${encodeURIComponent(id)}`, signal),
     search: (q, offset, signal) =>
       get<SearchResponse>(

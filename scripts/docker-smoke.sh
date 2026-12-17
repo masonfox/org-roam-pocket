@@ -154,6 +154,10 @@ for _ in $(seq 1 60); do
         curl -fsS -I "http://127.0.0.1:$port$asset" | grep -qi '^cache-control:.*immutable' \
           || { echo "smoke: FAIL $asset is not served as immutable" >&2; exit 1; }
         echo "pwa: / serves the app page; $asset is immutable"
+        # The service worker (batch 11): served from the image, never cached by HTTP.
+        curl -fsS -i "http://127.0.0.1:$port/sw.js" | grep -qi '^cache-control: no-cache' \
+          || { echo "smoke: FAIL GET /sw.js is missing or cacheable" >&2; exit 1; }
+        echo "pwa: /sw.js is served, no-cache"
         docker logs "$name" 2>&1 | grep -q 'ready on port 8080' \
           || { echo "smoke: FAIL no ready line in the logs" >&2; docker logs "$name" >&2; exit 1; }
         echo "smoke: /healthz ok"

@@ -19,7 +19,10 @@ const DOT: Record<SyncStatusKind, string> = {
 
 interface StatusIndicatorProps {
   status: SyncStatus;
-  /** Opens the conflict view or the Not synced detail; only used for those two states. */
+  /**
+   * Opens the conflict view, the Not synced detail, or (batch 11) the queued
+   * items for N queued; Saved and Saving are no buttons.
+   */
   onOpen?: (status: SyncStatus) => void;
   className?: string;
 }
@@ -27,7 +30,8 @@ interface StatusIndicatorProps {
 /**
  * The sync status chip. Saved is a 6px dot and nothing more (its label is for
  * screen readers only); the other states show the dot and their label. Conflict
- * and Not synced are buttons when `onOpen` is given, with a 44px hit area.
+ * and Not synced are buttons when `onOpen` is given, with a 44px hit area; so
+ * is N queued (batch 11), which opens the queued items.
  * This component is not a live region: `StatusAnnouncer` announces changes once.
  */
 export function StatusIndicator({ status, onOpen, className = '' }: StatusIndicatorProps) {
@@ -44,14 +48,15 @@ export function StatusIndicator({ status, onOpen, className = '' }: StatusIndica
   );
   const base = `inline-flex min-h-11 items-center gap-2 ${TEXT[status.kind]} ${className}`;
 
-  if (onOpen && isActionable(status)) {
+  const queued = status.kind === 'queued';
+  if (onOpen && (isActionable(status) || queued)) {
     return (
       <button
         type="button"
         data-status={status.kind}
         className={`${base} min-w-11 cursor-pointer justify-center rounded-full border-0 bg-transparent px-2`}
         onClick={() => onOpen(status)}
-        aria-label={`Sync status: ${label}. Show details`}
+        aria-label={`Sync status: ${label}. ${queued ? 'Show queued items' : 'Show details'}`}
       >
         {content}
       </button>

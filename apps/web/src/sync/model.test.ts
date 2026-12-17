@@ -55,6 +55,21 @@ describe('deriveStatus (task 10.1: one status from every pending thing)', () => 
   });
 });
 
+describe('the offline queue in the status (batch 11)', () => {
+  it('a queued entry being sent is Saving; one whose replay failed is Not synced; else N queued', () => {
+    expect(deriveStatus({ ...NO_INPUTS, queued: 2, queueSending: true })).toEqual({
+      kind: 'saving',
+    });
+    expect(deriveStatus({ ...NO_INPUTS, queued: 2, queueFailed: 1 })).toEqual({
+      kind: 'not-synced',
+    });
+    expect(deriveStatus({ ...NO_INPUTS, queued: 2 })).toEqual({ kind: 'queued', count: 2 });
+    expect(deriveStatus({ ...NO_INPUTS, queued: 2, queueFailed: 1, serverConflicts: 1 })).toEqual({
+      kind: 'conflict',
+    });
+  });
+});
+
 describe('device drafts', () => {
   it('reads every orp-draft: entry and skips unreadable ones and other keys', () => {
     const store = new Map<string, string>([

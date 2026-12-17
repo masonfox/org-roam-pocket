@@ -31,6 +31,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import {
+  appendFallbackTopic,
   appendTopic,
   appendUnderTopic,
   fileIdOf,
@@ -39,6 +40,7 @@ import {
   journalPath,
   newJournalText,
   relocateTopic,
+  topicSubtree,
   type TopicEntry,
   type TopicTarget,
 } from '@org-roam-pocket/org';
@@ -48,6 +50,12 @@ import { SerialQueue } from './queue';
 
 /** Lossy decoding, as the indexer reads committed files (readNotesAt). */
 const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
+
+/**
+ * An offline-queue entry id (batch 11): letters, digits and hyphens (the app
+ * sends a random UUID), so it is safe inside a `git log --grep` pattern.
+ */
+export const QUEUE_ID = /^[A-Za-z0-9-]{1,64}$/u;
 
 export type FailureCause =
   'rejected' | 'authentication' | 'network' | 'repository unavailable' | 'read-only' | 'unknown';
@@ -394,7 +402,19 @@ export interface CreateAlso {
  */
 export type JournalEntry =
   | { kind: 'topic'; entry: TopicEntry }
-  | { kind: 'under'; target: TopicTarget; baseRev: string; text: string };
+  | {
+      kind: 'under';
+      target: TopicTarget;
+      baseRev: string;
+      text: string;
+      /**
+       * A queued entry's topic name (batch 11, offline-queue "Under-topic
+       * target is gone"): when the topic cannot take the text as it would
+       * have (gone, renamed, or its last lines changed elsewhere), the text is
+       * appended as a new topic with this name instead of being refused.
+       */
+      fallback?: string;
+    };
 
 export interface JournalWrite {
   /** The day the device captured the entry on, `YYYY-MM-DD` (D12: never the server's). */
@@ -427,6 +447,12 @@ export type JournalResult =
    * edits are never joined). Nothing written; the client keeps the text.
    */
   | ({ status: 'topic-changed' } & OtherConflicts)
+  /**
+   * A queued entry (batch 11) whose `Pocket-Queue-Id` the pulled history
+   * already has (design D5, offline-queue "Crash after push"): nothing
+   * appended again; `rev` is the commit that carries it.
+   */
+  | ({ status: 'already-applied'; rev: string } & OtherConflicts)
   /**
    * The day's file is not UTF-8 text (its bytes do not survive decoding):
    * never rewritten, nothing written (round 1, security-4).
@@ -965,6 +991,29 @@ export class NotesRepo {
   }
 
   /**
+   * The commit of HEAD's history whose message carries the trailer
+   * `Pocket-Queue-Id: <id>` (batch 11, design D5), or null. The whole history
+   * of HEAD is searched (git stops at the first match; ids are random UUIDs,
+   * so an old commit can never match by chance), and a match is accepted only
+   * when its final trailer block really holds that exact id.
+   */
+  private async queueEntryCommit(id: string): Promise<string | null> {
+    if (!QUEUE_ID.test(id)) return null;
+    const out = await this.gitOk([
+      'log',
+      '-E',
+      `--grep=^Pocket-Queue-Id: ${id}$`,
+      '--format=%H',
+      'HEAD',
+    ]);
+    for (const sha of out.split('\n').filter((l) => /^[0-9a-f]{40,64}$/u.test(l))) {
+      const message = await this.gitOk(['log', '-1', '--format=%B', sha]);
+      if (finalTrailers(message)?.get('Pocket-Queue-Id')?.includes(id)) return sha;
+    }
+    return null;
+  }
+
+  /**
    * The files of HEAD (other than `except`) whose file-level ID is `id`, in
    * path order. Every tracked file the indexer would read (filesAt, no
    * filters, no binary heuristics: `-diff` or `binary` attributes change
@@ -1117,6 +1166,22 @@ export class NotesRepo {
       const notUtf8 = (at: string): { result: JournalResult } => ({
         result: { status: 'not-utf8', path: at, ...others() },
       });
+      // A replay of a queued entry already in the pulled history (a crash or
+      // a lost answer after the push): nothing appended again (design D5).
+      if (opts.queueId !== undefined) {
+        const applied = await this.queueEntryCommit(opts.queueId);
+        if (applied !== null) {
+          return { result: { status: 'already-applied', rev: applied, ...others() } };
+        }
+      }
+      // A queued subtopic whose topic cannot take it: a new topic named after it.
+      const fallbackTo = (at: string, day: string | null) => {
+        if (entry.kind !== 'under' || entry.fallback === undefined) return null;
+        const t = appendFallbackTopic(day, dayId, entry.fallback, entry.text);
+        if (t === null) return null;
+        written = { path: at, text: t, created: day === null };
+        return { files: [{ path: at, text: t }] };
+      };
       // The day's file at the latest HEAD (pulled on this attempt): its path,
       // else a file with the date as ID (the index's, else any: never a second
       // file with that ID, even when one moved since the index was built).
@@ -1134,11 +1199,13 @@ export class NotesRepo {
       // Bytes a decoded text would not give back: never rewritten.
       if (current === 'not-utf8') return notUtf8(file);
       if (current === null) {
-        // Only a new topic creates the day, and never over a case variant.
-        if (entry.kind === 'under') return changed();
+        // Only a new topic (or a queued subtopic's fallback topic) creates
+        // the day, and never over a case variant.
+        if (entry.kind === 'under' && entry.fallback === undefined) return changed();
         const existing = await this.existingAtHead(path);
         if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
         if (await this.ignored(path)) return { result: { status: 'ignored', path, ...others() } };
+        if (entry.kind === 'under') return fallbackTo(path, null) ?? changed();
         written = { path, text: newJournalText(dayId, entry.entry), created: true };
         return { files: [{ path, text: written.text }] };
       }
@@ -1150,16 +1217,29 @@ export class NotesRepo {
       } else {
         const base = await this.readUtf8At(entry.baseRev, file);
         if (base === 'not-utf8') return notUtf8(file);
-        if (base === null) return changed();
+        if (base === null) return fallbackTo(file, current) ?? changed();
         const mine = appendUnderTopic(base, entry.target, entry.text);
-        if (mine === null) return changed();
+        if (mine === null) return fallbackTo(file, current) ?? changed();
         if (current === base) {
           text = mine;
         } else {
           const at = relocateTopic(base, current, entry.target);
           const direct = at ? appendUnderTopic(current, at, entry.text) : null;
-          const merged = await this.mergeText(base, mine, current);
-          if (direct === null || merged === null || merged !== direct) return changed();
+          // A queued subtopic (batch 11) whose topic reads the same, subtree
+          // and all, as when it was typed: its place is the same, whatever
+          // changed outside the topic meanwhile (a topic added after it, often
+          // this device's own queued one). Placed directly; never merged.
+          const unchanged =
+            entry.fallback !== undefined &&
+            at !== null &&
+            direct !== null &&
+            topicSubtree(base, entry.target) === topicSubtree(current, at);
+          const merged = unchanged ? direct : await this.mergeText(base, mine, current);
+          // Never joined with a change at the same place: refused, or for a
+          // queued entry appended as a new topic at the end (batch 11).
+          if (direct === null || merged === null || merged !== direct) {
+            return fallbackTo(file, current) ?? changed();
+          }
           text = merged;
         }
       }

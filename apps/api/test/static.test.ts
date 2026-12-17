@@ -16,6 +16,7 @@ import { APP_AUTHOR, BRANCH, makeRemote, type Remote } from './bare-remote';
 
 const HTML = '<!doctype html><html><head><title>org-roam-pocket</title></head></html>';
 const JS = 'console.log("app");';
+const SW = 'self.addEventListener("fetch", () => {});';
 
 let web: string;
 let r: Remote;
@@ -25,6 +26,7 @@ beforeAll(() => {
   web = mkdtempSync(join(tmpdir(), 'orp-web-'));
   mkdirSync(join(web, 'assets'));
   writeFileSync(join(web, 'index.html'), HTML);
+  writeFileSync(join(web, 'sw.js'), SW);
   writeFileSync(join(web, 'assets', 'main-AbC123.js'), JS);
   writeFileSync(join(web, 'assets', 'inter-latin-400-normal-X1.woff2'), Buffer.from([0x77, 0x4f]));
   mkdirSync(join(web, 'assets', 'nested'));
@@ -87,6 +89,17 @@ describe('static PWA serving', () => {
     });
     expect(font.statusCode).toBe(200);
     expect(font.headers['content-type']).toBe('font/woff2');
+  });
+
+  it('serves the service worker at /sw.js with no-cache (batch 11: a new deploy is found on the next open)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/sw.js' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe(SW);
+    expect(res.headers['cache-control']).toBe(INDEX_CACHE);
+    expect(res.headers['content-type']).toBe('text/javascript; charset=utf-8');
+    for (const url of ['/sw.js/', '/sw.js/../secret.txt', '/assets/sw.js', '/sw.jsx']) {
+      expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
+    }
   });
 
   it('refuses path traversal and serves nothing outside the build', async () => {

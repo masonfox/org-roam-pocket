@@ -67,7 +67,8 @@ export function TemplateCards({ online, onChoose, onJournal }: TemplateCardsProp
       )}
       {onJournal && (
         <div className="mt-6 flex flex-col items-start">
-          <Button variant="quiet" disabled={!online} onClick={onJournal} className="-ml-4">
+          {/* Offline too: the text is queued (batch 11, offline-queue "Create note offline"). */}
+          <Button variant="quiet" onClick={onJournal} className="-ml-4">
             Or add a topic to today&rsquo;s journal
           </Button>
         </div>

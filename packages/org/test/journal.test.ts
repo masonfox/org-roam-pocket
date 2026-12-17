@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  appendFallbackTopic,
+  topicSubtree,
   addDays,
   appendTopic,
   appendUnderTopic,
@@ -22,6 +24,8 @@ import {
   nodeTypes,
   parseDayId,
   relocateTopic,
+  JOURNAL_LIMITS,
+  journalLengthProblem,
   topicProblem,
   subtopicOf,
   headingSections,
@@ -198,14 +202,69 @@ describe('spec: Add under an existing topic (a subtopic: Mason, 2026-12-16)', ()
     expect(findTopic(TWO_TOPICS, { ordinal: 1, line: '* Second topic' })?.level).toBe(1);
   });
 
-  it('relocating a topic in a newer text: the same occurrence of the same line', () => {
-    const base = '* G\na\n* G\nb\n';
-    const current = '* New\n* G\na\n* G\nb\n';
-    expect(relocateTopic(base, current, { ordinal: 1, line: '* G' })).toEqual({
+  it('relocating a topic in a newer text: the one heading with the same path', () => {
+    const base = '* G\na\n* H\nb\n';
+    const current = '* New\n* G\na\n* H\nb\n';
+    expect(relocateTopic(base, current, { ordinal: 1, line: '* H' })).toEqual({
       ordinal: 2,
-      line: '* G',
+      line: '* H',
     });
-    expect(relocateTopic(base, '* G\na\n', { ordinal: 1, line: '* G' })).toBeNull();
+    expect(relocateTopic(base, '* G\na\n', { ordinal: 1, line: '* H' })).toBeNull();
+    // A unique path stays found when the same line is added elsewhere.
+    expect(
+      relocateTopic('* Garden\n** Tasks\n', '* Shed\n** Tasks\n* Garden\n** Tasks\n', {
+        ordinal: 1,
+        line: '** Tasks',
+      }),
+    ).toEqual({ ordinal: 3, line: '** Tasks' });
+  });
+
+  it('a heading path that repeats is never told apart by its order (review round 2, QB)', () => {
+    // Repeated in base: even an unchanged-looking shift is not trusted.
+    expect(
+      relocateTopic('* G\na\n* G\nb\n', '* New\n* G\na\n* G\nb\n', { ordinal: 1, line: '* G' }),
+    ).toBeNull();
+    // Two Plot parents reordered: counts and ancestry match, the place does not.
+    const north = '* Plot\nnorth\n** Tasks\n';
+    const south = '* Plot\nsouth\n** Tasks\n';
+    expect(
+      relocateTopic(`${north}${south}`, `${south}${north}`, { ordinal: 1, line: '** Tasks' }),
+    ).toBeNull();
+    // The first Tasks deleted, a new one appended.
+    expect(
+      relocateTopic(
+        '* Tasks\n* Garden\n* Tasks\n* Shed\n',
+        '* Garden\n* Tasks\n* Shed\n* Tasks\n',
+        {
+          ordinal: 0,
+          line: '* Tasks',
+        },
+      ),
+    ).toBeNull();
+    // Unique in base, repeated now: not told either.
+    expect(
+      relocateTopic('* Tasks\n* Garden\n', '* Tasks\n* Garden\n* Tasks\n', {
+        ordinal: 0,
+        line: '* Tasks',
+      }),
+    ).toBeNull();
+  });
+
+  it('never a guess between identical headings (review round 1, PF)', () => {
+    const base = '* Garden\n** Tasks\n* Kitchen\n** Tasks\n';
+    // The first Tasks's subtree deleted: the other one is not it.
+    expect(
+      relocateTopic(base, '* Kitchen\n** Tasks\n', { ordinal: 1, line: '** Tasks' }),
+    ).toBeNull();
+    // Moved under another heading: not the same place either.
+    expect(
+      relocateTopic('* Garden\n** Tasks\n', '* Shed\n** Tasks\n', { ordinal: 1, line: '** Tasks' }),
+    ).toBeNull();
+    // Unchanged around it: found.
+    expect(relocateTopic(base, `* New\n${base}`, { ordinal: 3, line: '** Tasks' })).toEqual({
+      ordinal: 4,
+      line: '** Tasks',
+    });
   });
 });
 
@@ -528,5 +587,71 @@ describe('linkIdOf (Q108: a journal day is linked by its date)', () => {
     );
     expect(linkIdOf({ id: uuid, file: 'journal/notes.org', level: 0 })).toBe(uuid);
     expect(linkIdOf({ id: uuid, file: 'permanent/2026-12-11.org', level: 0 })).toBe(uuid);
+  });
+});
+
+describe("topicSubtree (batch 11: a queued subtopic's place)", () => {
+  it('the topic and everything beneath it, to the end of its last non-blank line (without its break)', () => {
+    const text = '#+title: Day\n* One\nText.\n** Child\nMore.\n\n* Two\nOther.\n';
+    expect(topicSubtree(text, { ordinal: 0, line: '* One' })).toBe('* One\nText.\n** Child\nMore.');
+    expect(topicSubtree(text, { ordinal: 2, line: '* Two' })).toBe('* Two\nOther.');
+    expect(topicSubtree(text, { ordinal: 0, line: '* Gone' })).toBeNull();
+    // A topic added after it, or a final newline added, leaves it the same.
+    const two = { ordinal: 0, line: '* Two' };
+    expect(topicSubtree('* Two\nOther.\n* Three\n', two)).toBe('* Two\nOther.');
+    expect(topicSubtree('* Two\nOther.', two)).toBe('* Two\nOther.');
+    // A line added beneath it does not.
+    expect(topicSubtree('* Two\nOther.\nMore.\r\n', two)).toBe('* Two\nOther.\nMore.');
+  });
+});
+
+describe('appendFallbackTopic (batch 11: a queued subtopic whose topic is gone)', () => {
+  const day = newJournalText('2026-12-13', { heading: 'Garden', body: 'Watered.' });
+
+  it('a new topic named after the original, the text as its subtopic, every earlier byte kept', () => {
+    const out = appendFallbackTopic(day, '2026-12-13', 'Market', 'Bought chard\nTwo bunches.');
+    expect(out).toBe(`${day}* Market\n** Bought chard\nTwo bunches.\n`);
+    expect(out?.startsWith(day)).toBe(true);
+  });
+
+  it('no final newline and CRLF are kept as the other appends keep them', () => {
+    expect(appendFallbackTopic('* A\nx', '2026-12-13', 'B', 'c')).toBe('* A\nx\n* B\n** c\n');
+    expect(appendFallbackTopic('* A\r\nx\r\n', '2026-12-13', 'B', 'c')).toBe(
+      '* A\r\nx\r\n* B\r\n** c\r\n',
+    );
+  });
+
+  it('no day yet: the standard header, then the topic and its subtopic', () => {
+    expect(appendFallbackTopic(null, '2026-12-05', 'Market', 'Bought chard')).toBe(
+      `${newJournalText('2026-12-05', { heading: 'Market' })}** Bought chard\n`,
+    );
+  });
+
+  it('a day ending in an unclosed block (not a block to org): the topic is still the last heading', () => {
+    const out = appendFallbackTopic('* A\n#+begin_src sh\necho\n', '2026-12-13', 'B', 'c') ?? '';
+    expect(out).toBe('* A\n#+begin_src sh\necho\n* B\n** c\n');
+    expect(journalHeadings(out).map((h) => h.line)).toEqual(['* A', '* B', '** c']);
+  });
+
+  it('refuses text that would change the outline, or an empty name', () => {
+    expect(() => appendFallbackTopic(day, '2026-12-13', 'B', 'x\n* y')).toThrow();
+    expect(() => appendFallbackTopic(day, '2026-12-13', ' ', 'x')).toThrow();
+  });
+});
+
+describe('the journal route limits (review round 1, PI)', () => {
+  it('each part at its limit passes; one character over says which', () => {
+    const at = (n: number) => 'x'.repeat(n);
+    const L = JOURNAL_LIMITS;
+    expect(journalLengthProblem({ heading: at(L.heading), body: at(L.body) })).toBeNull();
+    expect(journalLengthProblem({ heading: at(L.heading + 1) })).toMatch(/^The first line/u);
+    expect(journalLengthProblem({ body: at(L.body + 1) })).toMatch(/^The text is too long/u);
+    expect(journalLengthProblem({ under: at(L.under + 1) })).toMatch(/^The text is too long/u);
+    expect(journalLengthProblem({ line: `* ${at(L.line)}` })).toMatch(
+      /^The heading it goes under/u,
+    );
+    expect(journalLengthProblem({ fallback: at(L.fallback + 1) })).toMatch(/^The heading/u);
+    // Counted in characters, as the route's schema counts them.
+    expect(journalLengthProblem({ heading: '🌱'.repeat(L.heading) })).toBeNull();
   });
 });

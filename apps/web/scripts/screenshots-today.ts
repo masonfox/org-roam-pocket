@@ -157,13 +157,13 @@ const STATES: State[] = [
   {
     slug: 'offline',
     shows:
-      'Today with the device offline: the day still reads, the pencils and pluses disabled, the composer\'s add button disabled, and "Adding to or editing the journal needs a connection"',
+      'Today with the device offline (batch 11): the day reads from the device, the pencils disabled, new text is queued, and "Offline. Reading from cache; new journal text is queued."',
     hash: '#/',
     run: async (page, ctx) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
       await page.locator('[data-topic]').first().waitFor();
       await ctx.setOffline(true);
-      await page.getByText('Adding to or editing the journal needs a connection').waitFor();
+      await page.getByText('Offline. Reading from cache; new journal text is queued.').waitFor();
     },
   },
 ];

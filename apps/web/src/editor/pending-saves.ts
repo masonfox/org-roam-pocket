@@ -58,6 +58,29 @@ export function beginWrite(key: string): () => void {
   return beginSave(`\0${key}`);
 }
 
+/** The offline queue's replay (batch 11): `beginWrite('queue')`. */
+const QUEUE = '\0queue';
+
+/**
+ * While the queue's replay is out, a promise that resolves once it is not;
+ * else null (no wait, not even a tick). Review round 1, PK: every writer
+ * registers here first (`beginSave` / `beginWrite`), then awaits this (when
+ * not null) before sending: the queue never starts while any write is
+ * registered, and no write is sent while the queue's is out, so the two are
+ * never in flight together.
+ */
+export function queueSettled(): Promise<void> | null {
+  if (!saving.has(QUEUE)) return null;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (saving.has(QUEUE)) return;
+      listeners.delete(check);
+      resolve();
+    };
+    listeners.add(check);
+  });
+}
+
 /** True while any save or other write is in flight anywhere in the page. */
 export function anyWriteOut(): boolean {
   return saving.size > 0;
@@ -66,4 +89,17 @@ export function anyWriteOut(): boolean {
 /** `anyWriteOut()`, re-rendering when it changes (the periodic pull waits on it). */
 export function useAnyWriteOut(): boolean {
   return useSyncExternalStore(subscribe, anyWriteOut, anyWriteOut);
+}
+
+/** True while a save or write other than `beginWrite(key)`'s is in flight (batch 11). */
+export function writesOutExcept(key: string): boolean {
+  const own = `\0${key}`;
+  for (const id of saving.keys()) if (id !== own) return true;
+  return false;
+}
+
+/** `writesOutExcept(key)`, re-rendering when it changes (the queue waits on other writes). */
+export function useWritesOutExcept(key: string): boolean {
+  const get = useCallback(() => writesOutExcept(key), [key]);
+  return useSyncExternalStore(subscribe, get, get);
 }

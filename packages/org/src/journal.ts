@@ -150,6 +150,51 @@ export const JOURNAL_PROBLEMS: Readonly<Record<JournalProblem, string>> = {
     'A line cannot start with “* ” or “#+”: it would change the outline of the day. Nothing was added.',
 };
 
+/**
+ * The journal route's length limits (`POST /api/journal`'s schema uses
+ * these), in characters (code points, as the schema counts). The app checks
+ * a request against them before sending or queuing it (review round 1, PI):
+ * an entry the server would always refuse never blocks the queue.
+ */
+export const JOURNAL_LIMITS = {
+  /** A new topic's heading (its first line). */
+  heading: 1000,
+  /** A new topic's text below its heading. */
+  body: 200_000,
+  /** The line of the heading a subtopic goes under. */
+  line: 4000,
+  /** A subtopic's text, heading line included. */
+  under: 200_000,
+  /** A queued subtopic's fallback topic name. */
+  fallback: 1000,
+} as const;
+
+const chars = (s: string) => [...s].length;
+const count = (n: number) => n.toLocaleString('en-US');
+
+/** Why the journal route would refuse these parts for their length, or null. */
+export function journalLengthProblem(parts: {
+  heading?: string;
+  body?: string;
+  line?: string;
+  under?: string;
+  fallback?: string;
+}): string | null {
+  const L = JOURNAL_LIMITS;
+  if (parts.heading !== undefined && chars(parts.heading) > L.heading)
+    return `The first line is too long: at most ${count(L.heading)} characters. Nothing was added.`;
+  if (parts.body !== undefined && chars(parts.body) > L.body)
+    return `The text is too long: at most ${count(L.body)} characters. Nothing was added.`;
+  if (parts.under !== undefined && chars(parts.under) > L.under)
+    return `The text is too long: at most ${count(L.under)} characters. Nothing was added.`;
+  if (
+    (parts.line !== undefined && chars(parts.line) > L.line) ||
+    (parts.fallback !== undefined && chars(parts.fallback) > L.fallback)
+  )
+    return 'The heading it goes under is too long to add below. Nothing was added.';
+  return null;
+}
+
 // eslint-disable-next-line no-control-regex -- control characters never belong in a heading
 const HEADING_CONTROL = /[\u0000-\u001f\u007f]/u;
 // eslint-disable-next-line no-control-regex -- tabs are fine in body text, other controls are not
@@ -248,6 +293,41 @@ export function appendTopic(text: string, entry: TopicEntry): string {
   const problem = topicProblem(entry);
   if (problem) throw new Error(`invalid entry: ${problem}`);
   return joinAfter(text, topicLines(entry), lineEndingOf(text));
+}
+
+/**
+ * Batch 11 (offline-queue "Under-topic target is gone"): a queued subtopic
+ * whose topic can no longer take it is appended as a new topic named after
+ * the original topic, with the queued text as its subtopic: `* <name>` at the
+ * end of the day (or a new day, `dayId`, when `text` is null), then the
+ * subtopic one level below it. Built from `appendTopic` / `newJournalText`
+ * and `appendUnderTopic`, so every earlier byte is kept exactly as they keep
+ * it. Null when the parser does not read the appended line as the day's last
+ * heading (the day ends inside an open block): nothing is guessed. Throws
+ * when the name or the text is invalid.
+ */
+export function appendFallbackTopic(
+  text: string | null,
+  dayId: string,
+  name: string,
+  add: string,
+): string | null {
+  const problem = underProblem(add);
+  if (problem) throw new Error(`invalid entry: ${problem}`);
+  const topic: TopicEntry = { heading: name };
+  const withTopic = text === null ? newJournalText(dayId, topic) : appendTopic(text, topic);
+  const heads = journalHeadings(withTopic);
+  const last = heads[heads.length - 1];
+  const lines = sourceLines(withTopic);
+  if (
+    !last ||
+    last.level !== 1 ||
+    last.line !== `* ${cleanHeading(name)}` ||
+    last.lineNo !== lines.length - 1
+  ) {
+    return null;
+  }
+  return appendUnderTopic(withTopic, { ordinal: last.ordinal, line: last.line }, add);
 }
 
 /** A line of the file with its byte range (the line break excluded from `text`). */
@@ -352,10 +432,28 @@ export function findTopic(text: string, target: TopicTarget): TopicSite | null {
   return site && site.line === target.line ? site : null;
 }
 
+/** The lines of the headings `heads[i]` sits under, outermost first. */
+function ancestry(heads: readonly TopicSite[], i: number): string[] {
+  const out: string[] = [];
+  let level = (heads[i] as TopicSite).level;
+  for (let j = i - 1; j >= 0 && level > 1; j--) {
+    const h = heads[j] as TopicSite;
+    if (h.level < level) {
+      out.unshift(h.line);
+      level = h.level;
+    }
+  }
+  return out;
+}
+
 /**
- * Where `target` (read in `base`) is in `current`: the heading with the same
- * line that is the same occurrence of that line (the second `* Garden` stays
- * the second), or null when `current` has fewer.
+ * Where `target` (read in `base`) is in `current`: the one heading whose
+ * path (its line and the lines of the headings it sits under) is the
+ * target's, or null when it cannot be told for certain. Heading paths that
+ * repeat, in `base` or in `current`, are never told apart by their order
+ * (review round 2, QB): two `* Plot` subtrees reordered, or one `* Tasks`
+ * deleted and another added, keep every count and every ancestry, and the
+ * nth match is then a guess. The caller falls back (a new topic).
  */
 export function relocateTopic(
   base: string,
@@ -365,9 +463,15 @@ export function relocateTopic(
   const before = journalHeadings(base);
   const site = before[target.ordinal];
   if (!site || site.line !== target.line) return null;
-  const nth = before.slice(0, target.ordinal).filter((h) => h.line === target.line).length;
-  const found = journalHeadings(current).filter((h) => h.line === target.line)[nth];
-  return found ? { ordinal: found.ordinal, line: found.line } : null;
+  const path = (heads: readonly TopicSite[], h: TopicSite) =>
+    [...ancestry(heads, h.ordinal), h.line].join('\n');
+  const want = path(before, site);
+  if (before.filter((h) => h.line === site.line && path(before, h) === want).length !== 1) {
+    return null;
+  }
+  const now = journalHeadings(current);
+  const found = now.filter((h) => h.line === site.line && path(now, h) === want);
+  return found.length === 1 ? { ordinal: (found[0] as TopicSite).ordinal, line: site.line } : null;
 }
 
 /**
@@ -393,6 +497,28 @@ export function appendUnderTopic(text: string, target: TopicTarget, add: string)
   const at = (lines[last] as SourceLine).end;
   const sub = topicLines(subtopicOf(add), site.level + 1);
   return joinAfter(text.slice(0, at), sub, lineEndingOf(text)) + text.slice(at);
+}
+
+/**
+ * The source text of the topic `target` names and its subtree, from its
+ * heading line to the end of the last non-blank line beneath it, without
+ * that line's break (`appendUnderTopic` adds after it), or null when the file has no such topic. Two
+ * texts whose subtree reads the same byte for byte give a subtopic the same
+ * place (batch 11: a queued subtopic replayed after other changes).
+ */
+export function topicSubtree(text: string, target: TopicTarget): string | null {
+  const site = findTopic(text, target);
+  if (!site) return null;
+  const lines = sourceLines(text);
+  let last = site.lineNo;
+  for (let n = site.endLine - 1; n > site.lineNo; n--) {
+    if ((lines[n]?.text ?? '').trim() !== '') {
+      last = n;
+      break;
+    }
+  }
+  const end = lines[last] as SourceLine;
+  return text.slice((lines[site.lineNo] as SourceLine).start, end.start + end.text.length);
 }
 
 /** The file-level `:ID:` of an org file, or null. */

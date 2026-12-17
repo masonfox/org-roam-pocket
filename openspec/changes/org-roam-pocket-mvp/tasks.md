@@ -82,10 +82,10 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 11. Batch 11: offline cache and queue
 
-- [ ] 11.1 Service worker precache and IndexedDB stores for index snapshot, note cache and full-text cache. Verify: Playwright test reading notes with the network disabled.
-- [ ] 11.2 Queue entries for journal text with captured local date; offline UI states including disabled Edit and New templates and the add-instead action with prefilled link. Verify: Playwright tests.
-- [ ] 11.3 Flush triggers, idempotent replay via commit body id, under-topic fallback. Verify: tests that crash between push and clear.
-- [ ] 11.4 Persistent storage request and queue item delete. Verify: component tests.
+- [x] 11.1 Service worker precache and IndexedDB stores for index snapshot, note cache and full-text cache. Verify: Playwright test reading notes with the network disabled.
+- [x] 11.2 Queue entries for journal text with captured local date; offline UI states including disabled Edit and New templates and the add-instead action with prefilled link. Verify: Playwright tests.
+- [x] 11.3 Flush triggers, idempotent replay via commit body id, under-topic fallback. Verify: tests that crash between push and clear.
+- [x] 11.4 Persistent storage request and queue item delete. Verify: component tests.
 
 ## 12. Batch 12: link to MOC
 

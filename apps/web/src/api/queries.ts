@@ -45,6 +45,7 @@ export const indexQuery = (api: NotesApi) =>
 export const noteQuery = (api: NotesApi, id: string) =>
   queryOptions({
     queryKey: queryKeys.note(id),
-    queryFn: ({ signal }) => api.getNote(id, signal),
+    // Shown, so the device's copy may answer offline (`fromCache`, PC).
+    queryFn: ({ signal }) => (api.readNote ? api.readNote(id, signal) : api.getNote(id, signal)),
     gcTime: 0,
   });

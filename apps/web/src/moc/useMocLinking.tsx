@@ -18,7 +18,7 @@ import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
 import { Toast } from '../components/Toast';
 import { currentDevice } from '../editor/device';
-import { isSaving, NOTE_STILL_SAVING } from '../editor/pending-saves';
+import { beginWrite, queueSettled, isSaving, NOTE_STILL_SAVING } from '../editor/pending-saves';
 import type { Viewed } from '../read/recent';
 import type { ClaimStatus } from '../sync/status-owner';
 
@@ -107,11 +107,16 @@ export function useMocLinking(input: MocLinkingInput): {
       }
       busy.current = true;
       let res: LinkResult;
+      // One admission with every other write and the queue's replay (PK).
+      const end = beginWrite('link');
+      const settled = queueSettled();
+      if (settled) await settled;
       try {
         res = await send();
       } catch {
         res = { kind: 'refused', status: 0, code: null, message: LINK_FAILED };
       } finally {
+        end();
         busy.current = false;
       }
       if (claim) {

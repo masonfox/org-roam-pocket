@@ -472,6 +472,27 @@ describe('the history adapter (routerPath)', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Not synced' })).toBeTruthy());
   });
 
+  it('batch 11: #/queue opens the queued list on reload, on a hash change and on Back', async () => {
+    window.history.replaceState(null, '', '#/queue');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    expect(app.router.state.location.pathname).toBe('/queue');
+    expect(await screen.findByRole('heading', { name: 'Queued on this device' })).toBeTruthy();
+    act(() => {
+      window.location.hash = '#/more';
+    });
+    await waitFor(() => expect(app.router.state.location.pathname).toBe('/more'));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/queue'));
+    expect(await screen.findByRole('heading', { name: 'Queued on this device' })).toBeTruthy();
+  });
+
   it('the index route takes its search as typed too: #/?q=abc opens Today, on reload and Back', async () => {
     // Reload: the app opens on the address.
     window.history.replaceState(null, '', '#/?q=abc');

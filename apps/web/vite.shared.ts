@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import type { PluginOption } from 'vite';
+import { serviceWorker } from './sw-plugin.ts';
 import { PREPAINT_SCRIPT } from './src/theme/prepaint.ts';
 
 /** The web app's root directory (apps/web). */
@@ -24,9 +25,9 @@ function prepaintTheme(): PluginOption {
   };
 }
 
-/** The plugin list, in order. */
+/** The plugin list, in order. The service worker (batch 11) is emitted on `vite build` only. */
 export function sharedPlugins(): PluginOption[] {
-  return [prepaintTheme(), react(), tailwindcss()];
+  return [prepaintTheme(), react(), tailwindcss(), serviceWorker()];
 }
 
 /** The build mode that also bundles the component story page (`vite build --mode stories`). */

@@ -398,14 +398,19 @@ export function isPending(draft: Draft): boolean {
  * server serves its own unpushed commit, so equal text proves nothing);
  * any other draft is offered for restoring (whatever its base, so the
  * server's three-way merge decides on save).
+ *
+ * A note from the device's copy (`fromCache`) proves nothing about the
+ * server's text (batch 11 round 2, QA): a draft equal to it is kept and
+ * reported as `none`, to be classified once the server's note arrives.
  */
 export function classifyDraft(
   storage: DraftStorage | null,
-  note: { id: string; text: string },
+  note: { id: string; text: string; fromCache?: string | undefined },
 ): DraftRestore {
   const draft = readDraft(storage, note.id);
   if (!draft) return { kind: 'none' };
   if (draft.text === note.text && draft.conflictId === undefined && !isPending(draft)) {
+    if (note.fromCache !== undefined) return { kind: 'none' };
     deleteDraft(storage, note.id);
     return { kind: 'identical' };
   }

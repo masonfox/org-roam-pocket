@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { CopyMeta, OfflineCache } from '../../offline/cache';
+import type { JournalQueue, Persistence, QueueState } from '../../offline/queue';
 import type { SyncDetails, SyncOutcome } from '../../api/client';
 import { Button } from '../../components/Button';
 import { StatusIndicator } from '../../sync/StatusIndicator';
@@ -49,6 +51,25 @@ export interface MoreScreenProps {
   syncing?: boolean;
   /** Opens the conflict view or the Not synced detail from the status. */
   onOpenStatus?: (status: SyncStatus) => void;
+  /** The offline queue and read caches (batch 11). */
+  queue?: Pick<JournalQueue, 'checkPersistence' | 'requestPersistence'>;
+  queueState?: QueueState;
+  cache?: Pick<OfflineCache, 'copyMeta'> | null;
+}
+
+/** What More says about the browser keeping this device's storage (batch 11, task 11.4). */
+export const PERSISTENCE_TEXT: Record<Persistence, string> = {
+  granted: 'Kept: the browser will not clear it',
+  denied: 'May be cleared by the browser when space runs low',
+  unsupported: 'This browser cannot promise to keep it',
+  unknown: 'Not asked yet (asked with the first queued text)',
+};
+
+/** The offline copy's line in More. */
+export function copyLine(meta: CopyMeta | null): string {
+  if (!meta) return 'Not on this device yet';
+  const left = meta.skipped > 0 ? `, ${meta.skipped} left out (too large)` : '';
+  return `${meta.files} notes${left}, ${when(meta.at)}`;
 }
 
 /**
@@ -63,8 +84,24 @@ export function MoreScreen({
   onSyncNow,
   syncing = false,
   onOpenStatus,
+  queue,
+  queueState,
+  cache = null,
 }: MoreScreenProps) {
   const [result, setResult] = useState<string | null>(null);
+  const [copy, setCopy] = useState<CopyMeta | null>(null);
+  useEffect(() => {
+    void queue?.checkPersistence();
+    let alive = true;
+    void cache?.copyMeta().then((m) => {
+      if (alive) setCopy(m);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [queue, cache]);
+  const queued = queueState?.entries.length ?? 0;
+  const persistence = queueState?.persistence ?? 'unknown';
   const disabled = writesLine(details);
   return (
     <>
@@ -91,7 +128,19 @@ export function MoreScreen({
             <span className="font-code">{short(details?.remoteHead)}</span>
           </Detail>
           <Detail term="Not pushed">{details ? String(details.unpushed) : '—'}</Detail>
-          <Detail term="Queued">0</Detail>
+          <Detail term="Queued">
+            {queued > 0 && onOpenStatus ? (
+              <button
+                type="button"
+                onClick={() => onOpenStatus({ kind: 'queued', count: queued })}
+                className="type-ui -my-2 min-h-11 cursor-pointer border-0 bg-transparent p-0 text-accent"
+              >
+                {queued} · Show
+              </button>
+            ) : (
+              String(queued)
+            )}
+          </Detail>
           <Detail term="Last error">{details?.lastError?.message ?? 'None'}</Detail>
         </dl>
         {disabled && (
@@ -128,6 +177,21 @@ export function MoreScreen({
             </p>
           )}
         </div>
+      </Section>
+      <Section title="Offline">
+        <dl className="m-0 border-0 border-t border-solid border-border">
+          <Detail term="Notes on this device">{copyLine(copy)}</Detail>
+          <Detail term="Storage">
+            <span data-persistence={persistence}>{PERSISTENCE_TEXT[persistence]}</span>
+          </Detail>
+        </dl>
+        {queue && persistence !== 'granted' && persistence !== 'unsupported' && (
+          <div className="mt-4">
+            <Button variant="secondary" onClick={() => void queue.requestPersistence()}>
+              Ask the browser to keep it
+            </Button>
+          </div>
+        )}
       </Section>
       <Section title="About">
         <dl className="m-0 border-0 border-t border-solid border-border">

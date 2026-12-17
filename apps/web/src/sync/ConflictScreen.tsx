@@ -25,8 +25,9 @@
  * (round 2, MA), hidden from the status, and goes with the server record when the 4-second
  * Undo has passed (`onKeepTheirs`); a reload meanwhile shows it again.
  */
+import { useOnline } from '../api/useOnline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
@@ -50,13 +51,21 @@ import {
   pushedLabel,
   yourSideLabel,
 } from './conflict-text';
-import { beginSave, beginWrite } from '../editor/pending-saves';
+import { beginSave, beginWrite, queueSettled } from '../editor/pending-saves';
 import { deviceDrafts } from './model';
 import { syncKeys } from './useSync';
+import { isNetworkError } from '../offline/cache';
+
+/** A conflict's sides are read from the server only (review round 1, PC). */
+export const CONFLICT_NEEDS_CONNECTION =
+  'Comparing needs a connection. This conflict opens again when you are online.';
 
 const MergeEditor = lazy(() => import('./MergeEditor'));
 
 /** What the view needs, from a server record or a device draft. */
+/** Offline (batch 11): resolving waits for a connection; both versions stay. */
+export const CONFLICT_OFFLINE = 'Resolving a conflict needs a connection. Both versions are kept.';
+
 export interface ConflictData {
   /** The server record (null for a conflict found on this device). */
   recordId: string | null;
@@ -293,11 +302,29 @@ function Side({ label, detail, lines }: { label: string; detail?: string; lines:
 export function ConflictScreen(props: ConflictScreenProps) {
   const { api, id } = props;
   const load = useConflict(api, id);
+  const online = useOnline();
+  const { refetch, status } = load;
+  // Read again from the server once when the connection returns (PC); a
+  // read that fails while online waits for Retry, never a loop (round 2, QE).
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const back = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (back && status === 'error') void refetch();
+  }, [online, status, refetch]);
   if (load.status === 'pending') {
     return (
       <p role="status" className="type-ui text-muted">
         Loading conflict…
       </p>
+    );
+  }
+  if (load.status === 'error' && isNetworkError(load.error)) {
+    return (
+      <EmptyState
+        message={CONFLICT_NEEDS_CONNECTION}
+        action={<Button onClick={() => void load.refetch()}>Retry</Button>}
+      />
     );
   }
   if (load.status === 'error' || !load.data) {
@@ -331,7 +358,10 @@ function ConflictView({
   const pushed = data.theirsTime ? pushedLabel(data.theirsTime, now()) : '';
   const [mode, setMode] = useState<Mode>('section');
   const [merging, setMerging] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyState, setBusy] = useState(false);
+  // Offline (batch 11): every action waits, nothing is half-sent.
+  const online = useOnline();
+  const busy = busyState || !online;
   const [error, setError] = useState<string | null>(null);
   const hunks = useMemo(() => changedSections(data.mine, data.theirs), [data]);
 
@@ -342,6 +372,8 @@ function ConflictView({
     // Out like a save of the note (round 1, JH): no pull meanwhile.
     const end = beginSave(data.noteId);
     try {
+      const settled = queueSettled();
+      if (settled) await settled;
       const res = await api.resolveNote(data.noteId, {
         text,
         theirsRev: data.theirsRev,
@@ -419,7 +451,8 @@ function ConflictView({
         <MergeEditor
           title={data.title}
           initial={merging}
-          busy={busy}
+          busy={busyState}
+          offline={!online}
           error={error}
           onDone={(text) => void resolve(text, 'merged')}
           onCancel={() => {
@@ -480,6 +513,11 @@ function ConflictView({
           />
         </div>
       )}
+      {!online && (
+        <p data-why className="type-ui m-0 text-muted">
+          {CONFLICT_OFFLINE}
+        </p>
+      )}
       {error && (
         <p role="alert" className="type-ui m-0 text-status-error">
           {error}
@@ -494,7 +532,7 @@ function ConflictView({
           Merge by hand
         </Button>
         <Button variant="primary" disabled={busy} onClick={() => void resolve(data.mine, 'mine')}>
-          {busy ? 'Saving…' : 'Keep mine'}
+          {busyState ? 'Saving…' : 'Keep mine'}
         </Button>
         <Button variant="secondary" disabled={busy} onClick={keepTheirs}>
           Keep {other}
@@ -525,7 +563,10 @@ function DeletedView({
   const mineLabel = yourSideLabel(device);
   const other = otherSideLabel(data.theirsSubject);
   const pushed = data.theirsTime ? pushedLabel(data.theirsTime, now()) : '';
-  const [busy, setBusy] = useState(false);
+  const [busyState, setBusy] = useState(false);
+  // Offline (batch 11): every action waits, nothing is half-sent.
+  const online = useOnline();
+  const busy = busyState || !online;
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -547,6 +588,8 @@ function DeletedView({
     setError(null);
     const end = beginWrite(data.recordId ? `conflict:${data.recordId}` : `restore:${data.path}`);
     try {
+      const settled = queueSettled();
+      if (settled) await settled;
       const body = { text: data.mine, theirsRev: data.theirsRev, device };
       // A device draft's own deletion has no record (round 3, NA): by path.
       const res = data.recordId
@@ -587,6 +630,8 @@ function DeletedView({
     setError(null);
     const end = beginWrite(data.recordId ? `conflict:${data.recordId}` : `restore:${data.path}`);
     try {
+      const settled = queueSettled();
+      if (settled) await settled;
       // A device draft's own deletion (round 3, NA) has no record to drop:
       // only the draft goes, exactly as shown (`closed`).
       const res = data.recordId
@@ -623,6 +668,11 @@ function DeletedView({
         </p>
       </header>
       <Side label={mineLabel} lines={linesOf(data.mine)} />
+      {!online && (
+        <p data-why className="type-ui m-0 text-muted">
+          {CONFLICT_OFFLINE}
+        </p>
+      )}
       {error && (
         <p role="alert" className="type-ui m-0 text-status-error">
           {error}
@@ -645,7 +695,7 @@ function DeletedView({
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" disabled={busy} onClick={() => void restore()}>
-            {busy ? 'Saving…' : 'Restore mine'}
+            {busyState ? 'Saving…' : 'Restore mine'}
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => setConfirming(true)}>
             Accept deletion
