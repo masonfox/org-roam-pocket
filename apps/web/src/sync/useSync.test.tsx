@@ -303,3 +303,49 @@ describe('save reports (sync-and-conflict: push failure state)', () => {
     expect(s.onPushFailed).not.toHaveBeenCalled();
   });
 });
+
+describe('round 1, JD: a confirmed push reconciles drafts that only waited for it', () => {
+  it('a stored draft at its 202 commit goes; a device-only draft and newer typing stay', async () => {
+    const base = {
+      v: 1 as const,
+      file: 'permanent/sample_idea.org',
+      baseRev: 'r2',
+      baseText: 'b\n',
+      updatedAt: 1,
+      notSynced: true as const,
+    };
+    writeDraft(localStorage, { ...base, noteId: 'pushed', text: 'b\n', committed: 'r2' });
+    writeDraft(localStorage, { ...base, noteId: 'newer', text: 'c\n', committed: 'r2' });
+    writeDraft(localStorage, { ...base, noteId: 'device', text: 'd\n' });
+    const s = stub({ unpushed: 1 });
+    const confirmed = vi.fn();
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const h = renderHook(
+      () =>
+        useSync({
+          api: s.api,
+          live: true,
+          activity: { kind: 'saved' },
+          onPushFailed: vi.fn(),
+          onPushConfirmed: confirmed,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(h.result.current.device.notSynced).toHaveLength(3));
+    expect(confirmed).not.toHaveBeenCalled();
+    s.setOutcome({ kind: 'synced', changed: false, details: { ...DETAILS, unpushed: 0 } });
+    await act(async () => {
+      await h.result.current.syncNow();
+    });
+    expect(confirmed).toHaveBeenCalledWith(false);
+    await waitFor(() =>
+      expect(h.result.current.device.notSynced.map((d) => d.noteId).sort()).toEqual([
+        'device',
+        'newer',
+      ]),
+    );
+    h.unmount();
+  });
+});

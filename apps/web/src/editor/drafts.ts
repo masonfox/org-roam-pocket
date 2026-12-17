@@ -36,6 +36,12 @@ export interface Draft {
    */
   unverified?: { rev: string; sent: string };
   /**
+   * The commit a save answered 202 for (committed, not pushed; review round
+   * 1, JD). Once a push is confirmed, a draft still at that commit's text
+   * (`baseRev` is it and `text` equals `baseText`) owes nothing more.
+   */
+  committed?: string;
+  /**
    * The session (save flow) that wrote it: a later session's is higher. A
    * save's late outcome never overwrites a draft of a newer session (round 2,
    * GC). Absent in drafts written before.
@@ -84,6 +90,7 @@ function isDraft(v: unknown, noteId: string): v is Draft {
     (d.conflictId === undefined || typeof d.conflictId === 'string') &&
     (d.notSynced === undefined || d.notSynced === true) &&
     (d.unverified === undefined || isUnverified(d.unverified)) &&
+    (d.committed === undefined || typeof d.committed === 'string') &&
     (d.gen === undefined || typeof d.gen === 'number') &&
     (d.writer === undefined || typeof d.writer === 'string')
   );
@@ -298,6 +305,22 @@ export function createDraftWriter(opts: DraftWriterOptions): DraftWriter {
       timer = null;
     },
   };
+}
+
+/**
+ * True when `d` only waited for its commit to be pushed (review round 1,
+ * JD): a 202's commit is its base, nothing was typed since, no refresh is
+ * owed and it is no conflict. After a confirmed push it owes nothing.
+ */
+export function onlyAwaitedPush(d: Draft): boolean {
+  return (
+    d.notSynced === true &&
+    d.committed !== undefined &&
+    d.unverified === undefined &&
+    d.conflictId === undefined &&
+    d.baseRev === d.committed &&
+    d.text === d.baseText
+  );
 }
 
 /** What `classifyDraft` found for a note being opened. */

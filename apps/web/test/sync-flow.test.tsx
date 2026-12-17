@@ -12,7 +12,8 @@ import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { focusManager } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotesApi, SyncOutcome } from '../src/api/client';
@@ -525,5 +526,34 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     expect(
       execFileSync('git', ['-C', fx.remote.bare, 'rev-parse', 'main'], { encoding: 'utf8' }),
     ).toBe(head);
+  });
+});
+
+describe('round 1, JD: a confirmed Retry clears Not synced on this device', () => {
+  const MAP = 'maps/garden_sample.org';
+  const hook = () => join(fx.remote.bare, 'hooks', 'pre-receive');
+  afterEach(() => rmSync(hook(), { force: true }));
+
+  it('an editor save answered 202, then Retry pushes it: the indicator goes to Saved and no draft is owed', async () => {
+    const id = await idOf(MAP);
+    await openLive(`#/note/${id}`);
+    await userEvent.click(await screen.findByRole('radio', { name: 'Edit' }));
+    const content = await screen.findByRole('textbox', { name: 'Note text' });
+    const view = EditorView.findFromDOM(content)!;
+    writeFileSync(hook(), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const end = view.state.doc.length;
+    act(() => view.dispatch({ changes: { from: end, insert: 'Pushed on Retry.\n' } }));
+    const typed = view.state.doc.toString();
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    await settled();
+    expect(await screen.findByText(PUSH_FAILED)).toBeTruthy();
+    await waitFor(() => expect(statusShown()).toBe('not-synced'));
+    expect(blob(MAP)).not.toBe(typed);
+    rmSync(hook(), { force: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settled();
+    await waitFor(() => expect(statusShown()).toBe('saved'));
+    expect(blob(MAP)).toBe(typed);
+    expect(localStorage.getItem(draftKey(id))).toBeNull();
   });
 });

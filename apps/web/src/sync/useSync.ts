@@ -19,7 +19,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { NotesApi, SyncDetails, SyncOutcome } from '../api/client';
 import { queryKeys } from '../api/queries';
-import { defaultStorage } from '../editor/drafts';
+import { defaultStorage, deleteDraftIf, onlyAwaitedPush } from '../editor/drafts';
+import { confirmPushed } from '../editor/push-confirmed';
 import { beginWrite, useAnyWriteOut } from '../editor/pending-saves';
 import { deriveStatus, deviceDrafts, draftConditions, type SyncInputs } from './model';
 import type { SyncStatus } from './status';
@@ -58,11 +59,17 @@ export function useSync({
   live,
   activity,
   onPushFailed,
+  onPushConfirmed,
 }: {
   api: NotesApi;
   live: boolean;
   activity: SyncStatus;
   onPushFailed: () => void;
+  /**
+   * The server has no unpushed commit left (round 1, JD): every save flow
+   * reconciled what it committed; `owed` is true when one still owes a save.
+   */
+  onPushConfirmed?: (owed: boolean) => void;
 }): SyncState {
   const queryClient = useQueryClient();
   const on = live && !!api.syncDetails && !!api.sync;
@@ -81,10 +88,23 @@ export function useSync({
     queryFn: ({ signal }) => (api.listConflicts as NonNullable<NotesApi['listConflicts']>)(signal),
     enabled: on && !!api.listConflicts,
   });
+  const [scan, setScan] = useState(0);
   const after = useCallback(
     (res: SyncOutcome) => {
       if (res.kind === 'offline') return;
       if (res.details) queryClient.setQueryData(syncKeys.details, res.details);
+      if (res.details && res.details.unpushed === 0) {
+        // Every commit a 202 answered is on the remote (round 1, JD): the
+        // live save flows reconcile theirs, and a stored draft that only
+        // waited for that push owes nothing more.
+        const owed = confirmPushed();
+        const storage = defaultStorage();
+        for (const d of deviceDrafts(storage as Storage | null)) {
+          if (onlyAwaitedPush(d)) deleteDraftIf(storage, d);
+        }
+        setScan((n) => n + 1);
+        onPushConfirmed?.(owed);
+      }
       if (res.kind === 'conflict' || (res.details?.conflicts ?? 0) > 0) {
         void queryClient.invalidateQueries({ queryKey: syncKeys.conflicts });
       }
@@ -93,7 +113,7 @@ export function useSync({
         void queryClient.invalidateQueries({ queryKey: queryKeys.index });
       }
     },
-    [queryClient],
+    [queryClient, onPushConfirmed],
   );
   useQuery({
     queryKey: syncKeys.pull,
@@ -137,7 +157,6 @@ export function useSync({
 
   // Device drafts: read again whenever the status moves, the window gets a
   // storage event (another tab), or a screen asks.
-  const [scan, setScan] = useState(0);
   const rescan = useCallback(() => setScan((n) => n + 1), []);
   useEffect(() => {
     const onStorage = () => rescan();

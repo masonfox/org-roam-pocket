@@ -197,7 +197,15 @@ export function AppFrame() {
     () => (live ? withPushToast(baseApi, onPushFailed) : baseApi),
     [baseApi, live, onPushFailed],
   );
-  const sync = useSync({ api: baseApi, live, activity, onPushFailed });
+  // A confirmed push with no save still owed (round 1, JD): a Not synced
+  // left by a save flow no longer on screen is Saved again.
+  const onPushConfirmed = useCallback(
+    (owed: boolean) => {
+      if (!owed) owner.set((s) => (s.kind === 'not-synced' ? { kind: 'saved' } : s));
+    },
+    [owner],
+  );
+  const sync = useSync({ api: baseApi, live, activity, onPushFailed, onPushConfirmed });
   const status = sync.status;
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
