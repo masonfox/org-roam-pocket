@@ -1107,9 +1107,10 @@ uses 123 to 149).
      _Look:_ goldens `fixtures/moc-link/before/` vs `fixtures/moc-link/notes/`.
 151. **Changing the parent** replaces the first `#+parent:` header line whole (with the new
      MOC's ID and title) and leaves any later `#+parent:` lines alone. OK?
-152. **`top` and `nest`.** Only on files tagged `moc`, and only the first `#+filetags:` line:
-     `top` or `nest` is removed and the right one appended last (`:moc:kitchen:top:`), the
-     spacing before the value kept. Other tags are never touched. OK?
+152. **`top` and `nest`.** Only on files tagged `moc`: `top` or `nest` is removed from every
+     `#+filetags:` line that has one and the right one appended once, at the end of the last
+     `#+filetags:` line (`:moc:kitchen:top:`), the spacing before the value kept. Other tags are
+     never touched, and a line with no level tag (other than the last) keeps its bytes. OK?
 153. **Where the entry goes.** Under the first heading (any level, no TODO keyword) whose text
      is exactly `Notes` (or, in the root, `Maps of Content` / `Other Higher-Order Notes`): after
      the last non-blank line of that heading's own text, so before a subheading such as

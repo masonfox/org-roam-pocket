@@ -332,7 +332,7 @@ describe('POST /api/link: refusals (nothing written)', () => {
     await nothingWritten(await remoteHead(r));
   });
 
-  it('spec: Push rejected: both files stay together, never one side only (503 busy, nothing written)', async () => {
+  it('every push rejected: nothing is written, neither side anywhere (503 busy; the spec scenario Push rejected is pending Q156)', async () => {
     let raced = 0;
     await start({
       hooks: {

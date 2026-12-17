@@ -88,7 +88,7 @@ branch, moved forward only on a confirmed push, stop and restart, the draft guar
 | AC | Test |
 | --- | --- |
 | AC1 | `packages/org/test/moc-link.test.ts` (27 tests: the goldens byte for byte, the CRLF goldens really CRLF, both-direction edges, and the `spec:` tests below); `npm run conformance` step "link-to-MOC goldens" (`--notes-dir fixtures/moc-link/notes`: files=14 nodes=14 links=21, 0 mismatches) |
-| AC2 | `moc-link.test.ts` › "spec: No parent yet…", "spec: Change the parent…", "spec: Previous MOC is not edited (golden)…", "spec: Append to Notes…", "spec: Missing heading…", "spec: Already listed…", "spec: Link a MOC under root…", "spec: Link a plain note under root…", "spec: MOC under root becomes top…", "spec: Relink top MOC under another MOC…", "spec: Non-MOC tags are left alone…"; `apps/api/test/link-api.test.ts` › "spec: Multi-file commit (sync-and-conflict)…", "spec: Previous MOC is not edited…", "spec: Self link…", "spec: Push rejected…", "spec: Undo…", "spec: Create a person under a MOC…"; `apps/web/test/moc-link-flow.test.tsx` › "spec: Picker restriction…" (2), "spec: Already linked…", "spec: Self link…", "spec: Undo…", "spec: MVP scope…", "spec: Add a note to a map…", "spec: Create a person under a MOC (through the screen)…" |
+| AC2 | `moc-link.test.ts` › "spec: No parent yet…", "spec: Change the parent…", "spec: Previous MOC is not edited (golden)…", "spec: Append to Notes…", "spec: Missing heading…", "spec: Already listed…", "spec: Link a MOC under root…", "spec: Link a plain note under root…", "spec: MOC under root becomes top…", "spec: Relink top MOC under another MOC…", "spec: Non-MOC tags are left alone…"; `apps/api/test/link-api.test.ts` › "spec: Multi-file commit (sync-and-conflict)…", "spec: Previous MOC is not edited…", "spec: Self link…", "spec: Undo…", "spec: Create a person under a MOC…"; `apps/web/test/moc-link-flow.test.tsx` › "spec: Picker restriction…" (2), "spec: Already linked…", "spec: Self link…", "spec: Undo…", "spec: MVP scope…", "spec: Add a note to a map…", "spec: Create a person under a MOC (through the screen)…" |
 | AC3 | `link-api.test.ts` (21 tests: also already linked 409, 400/404/403, no `ROOT_NOTE_PATH` 400, index names the root, an Emacs edit elsewhere merged, an overlapping edit 409, push throws 504, undo after a change 409, undo twice / not a link, undo with the note only, a MOC under root on create, parent invalid 400) |
 | AC4 | `apps/web/test/byte-preservation.test.ts` › "byte preservation through link to MOC and Undo (batch 12)" (3 tests: as stored, CRLF, mixed; four links each — no parent, missing heading, new parent into a file with no final newline, a MOC under root — each undone and redone; expected bytes computed in the test) |
 | AC5 | `apps/web/test/review-mode.test.ts` › "link to MOC and its Undo (batch 12) land in the temp remote as #pocket: commits" and the rejected variants (`/api/link/`, `?x=1`, `//link`, `%2F`, `/api/link/undo/x`, `/api/links`, `..`, other methods, non-JSON, override header); `api-proxy.test.ts` › "default proxy is GET/HEAD only (save, create, journal and link paths included)" |
@@ -100,7 +100,9 @@ branch, moved forward only on a confirmed push, stop and restart, the draft guar
   synced"): built like note creation, as the brief asked: the commit is built beside the branch
   and dropped when the push is rejected repeatedly; nothing is written and the answer is 503
   "The notes repository kept changing while linking. Nothing was linked. Try again." Both sides
-  are still always together. Review question 156.
+  are still always together. Review question 156: the spec scenario "Push rejected" is
+  **pending Q156** (Mason decides); the test is named for what it checks ("every push rejected:
+  nothing is written…").
 - **Already linked** is refused (409) when the note's parent is already the chosen MOC, even if
   the MOC does not list the note (question 155).
 - **Undo** is limited to Pocket's own link commits and refuses when either file changed since
@@ -127,12 +129,15 @@ that part only.
 
 1. (150) Where `#+parent:` goes in a note without one.
 2. (151) Changing the parent replaces only the first `#+parent:` line.
-3. (152) `top`/`nest`: only `moc` files, only the first `#+filetags:` line, appended last.
+3. (152) `top`/`nest`: only `moc` files; removed from every `#+filetags:` line, the new one
+   appended once at the end of the last line (review round 1, KE).
 4. (153) The entry's heading match (first heading, any level, no keyword, exact text) and place
    (before subheadings); a missing heading appended after one blank line as `* <heading>`.
 5. (154) Entry text, and line breaks in the file's first break.
 6. (155) Already linked: refused, or mend the MOC?
-7. (156) Push rejected: nothing written (built) vs the spec's local "Not synced".
+7. (156) Push rejected: nothing written (built) vs the spec's local "Not synced". The spec
+   scenario "Push rejected" is pending Q156: no test claims it; `link-api.test.ts` checks only
+   that nothing is written when every push is rejected.
 8. (157) The root note only from `ROOT_NOTE_PATH`.
 9. (158) "Add a note to this map" only on `moc` notes and the root.
 10. (159) Undo: toast only, Pocket link commits only, refused after a change.
@@ -140,6 +145,38 @@ that part only.
 12. (161) Offline until batch 11.
 13. (162) Wording.
 14. Q76 is built as briefed but stays open in the review doc (batch 10 writes its decisions).
+
+## Review round 1 fixes (2026-12-16)
+
+Findings in `.multi-review/r1/`; one commit per item, each with a regression test.
+
+- **KA** (correctness-1, spec-1, maintainability-2): parent-on-create reads both versions of the
+  MOC with the round-trip guard (`readUtf8At`) and refuses the whole create (409 `not-utf8`,
+  nothing written) when either is not lossless UTF-8. `CreateResult` gained `not-utf8`.
+- **KB** (correctness-2, security-1, spec-2, maintainability-1): a plan refused on the read text
+  but writing on the latest one is `changed`; every file changed since the read that the link
+  writes must merge (read plan into latest) to the wanted text, also when the read plan left it
+  alone.
+- **KC** (correctness-3, -5, security-2, spec-3, maintainability-3): each attempt parses both
+  latest texts with the indexer (file ID, and `moc` tag or root path for the parent) and refuses
+  `changed`; parent-on-create checks the MOC the same way (`CreateAlso.check`) and refuses
+  `parent-changed` when the merged MOC differs from `addMocEntry` on the latest text.
+- **KD** (correctness-4, security-3, -4, spec-4, maintainability-4, tests-2): link commits carry
+  `Pocket-Link-Note` and `Pocket-Link-Moc`; Undo reads only the final trailer block strictly,
+  checks both files against the link revision and restores only those the link changed. Trailer
+  values strip C1 controls and U+2028/U+2029. A link commit made before this fix cannot be undone
+  (none was ever deployed).
+- **KE** (correctness-6, maintainability-6): level tags across every `#+filetags` line (golden
+  `maps/sauce_shelf.org`).
+- **KF** (correctness-8, spec-6, maintainability-5): one reload generation in `NoteScreen` for
+  editor exits, links and Undo; a superseded answer is dropped.
+- **KG** (spec-5, maintainability-7): the root note outside `maps/` without the `moc` tag shows
+  "Add a note to this map" after its body.
+- **KH** (tests-3, tests-4): a competing Emacs item at the MOC append point; Undo at 3999 ms and
+  not at 4000 ms on a fake clock.
+- **Q156** (correctness-7, tests-1): behaviour unchanged, pending Mason; the test is renamed.
+- Known debt: the new note's `#+parent` description and the MOC entry use the titles the index
+  had (an Emacs retitle in the race keeps the old title in the link text; IDs are checked).
 
 ## Decision log
 
