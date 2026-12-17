@@ -216,9 +216,7 @@ Per task:
 
 - The copy is fetched whole (every note file's text) when the index moved and 15 minutes passed;
   an incremental copy is future work.
-- Two tabs may both send the same entry; the server's id check keeps it to one write (the second
-  is "already applied"), but there is no lock between tabs.
-- The note cache's trim reads every cached note (fine at 300).
+- (Fixed in review round 1, PA and PM: one lock between tabs; the trim walks a key cursor.)
 - The id check reads the whole history with `git log --grep`; on a very long history this costs
   one log walk per replay.
 
@@ -264,3 +262,38 @@ Per task:
   when the subtree is unchanged (from the Playwright run).
 - 2026-12-17: persistence asked with the first queued text; delete refused while sending.
 - 2026-12-17: merged `origin/main` 31cf3f5 (CREATE/UPDATE verbs): replays use the same builder.
+- 2026-12-17: review round 1 fixes (below).
+
+## Review round 1 fixes (findings in `.multi-review/r1`)
+
+One commit per item, each with a regression test (fail-before lines in the coordinator's report).
+
+- PA: add, delete, and pick-and-send take one lock shared by the tabs (`src/offline/lock.ts`:
+  `navigator.locks`, else a page-wide chain) and read the entries from IndexedDB under it; the
+  lock is held through a send and its settlement (another tab's delete waits); a failure update
+  never writes back a deleted row; tabs announce changes over a BroadcastChannel.
+- PB: Reload reloads only the tab that chose it; other tabs keep the offer. A tab holding Today
+  text not added yet, or with a write out, refuses Reload with a reason (blocked, not persisted).
+- PC: `getNote` is network-only; `readNote` (the note query only) falls back to the device. A
+  conflict opened offline says comparing needs a connection and reads again on reconnect.
+- PD: `GET /api/offline` sends the nodes at the copy's commit; the device answers a copied note
+  only under an ID the copy had, reading meta, node and text in one transaction.
+- PE: offline, or on the device's copy, a restored draft waits (Read: under "Editing needs a
+  connection"; Today: as unsaved); an open editor starts no write offline (Not synced).
+- PF: `relocateTopic` refuses when the count of identical heading lines or the occurrence's
+  ancestry changed (fallback topic for a queued subtopic).
+- PG: a composer draft keeps its attempt id while its day, place and text stay the same.
+- PH: the flush after new queued text runs only when the head has no failure.
+- PI: `JOURNAL_LIMITS` (packages/org) drives the route's schema and the composers' check.
+- PJ: a replay with no answer records an uncertain-delivery reason and keeps the id.
+- PK: creates, journal sends and links register in `pending-saves` like saves, resolutions and
+  Sync; every writer waits while the queue's replay is out (`queueSettled`).
+- PL: tests only (transaction abort after a put; going offline with merge/deletion confirm open).
+- PM: offline search reads in one transaction, 200 files a step, and stops on abort; eviction
+  counts and walks a key cursor on a new `at` index (database version 2).
+- PN: offline hit ordinals come from the read view's parse.
+
+Known debt from round 1 (threat model: one user, one or two tabs): the queue lock is held while
+a replay request is out, so a delete in another tab waits for that request (bounded by the fetch);
+without `navigator.locks` the lock only covers one page; a reload refused for held text is not
+persisted for the user.
