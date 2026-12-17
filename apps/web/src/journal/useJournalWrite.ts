@@ -15,7 +15,7 @@ import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
 import type { ClaimStatus } from '../sync/status-owner';
 
-/** Offline (no queue until batch 11): the same treatment as creating a note. */
+/** Offline with no queue on the device (batch 11 queues the text where it can). */
 export const JOURNAL_NEEDS_CONNECTION = 'Adding to the journal needs a connection';
 export const JOURNAL_UNREACHABLE = 'Could not reach the notes repository. Nothing was added.';
 export const JOURNAL_REFUSED = 'Could not add to the journal. Nothing was added.';
@@ -28,6 +28,8 @@ export type JournalWriteState =
 /** What a write that wrote nothing (or may not have) tells the user. */
 export function journalMessage(res: Exclude<JournalResult, { kind: 'written' }>): string {
   switch (res.kind) {
+    case 'already-applied':
+      return '';
     case 'offline':
       return JOURNAL_NEEDS_CONNECTION;
     case 'unreachable':
@@ -54,9 +56,16 @@ export function useJournalWrite(api: NotesApi, claimStatus: ClaimStatus | undefi
   }, []);
   const busy = useRef(false);
 
-  /** Sends `request` as built (its day is never recomputed). True once written. */
+  /**
+   * Sends `request` as built (its day is never recomputed). True once written,
+   * or once `opts.offline` took the text (batch 11: a request that got no
+   * answer is queued; it returns null when queued, else why it could not be).
+   */
   const send = useCallback(
-    async (request: JournalRequest): Promise<boolean> => {
+    async (
+      request: JournalRequest,
+      opts: { offline?: () => Promise<string | null> } = {},
+    ): Promise<boolean> => {
       if (busy.current) return false;
       const claim = claimStatus?.({ kind: 'saving' });
       if (claim === null) {
@@ -84,13 +93,20 @@ export function useJournalWrite(api: NotesApi, claimStatus: ClaimStatus | undefi
           claim.set(res.kind === 'written' && wasSaved ? { kind: 'saved' } : claim.before);
         } else claim.end();
       }
-      if (res.kind !== 'written') {
+      if (res.kind === 'offline' && opts.offline) {
+        // No answer at all: queued with the same id, so a replay is idempotent.
+        const why = await opts.offline();
+        if (alive.current)
+          setState(why === null ? { kind: 'idle' } : { kind: 'error', message: why });
+        return why === null;
+      }
+      if (res.kind !== 'written' && res.kind !== 'already-applied') {
         if (alive.current) setState({ kind: 'error', message: journalMessage(res) });
         return false;
       }
       // The day may be new: the index first (its own request, after the write).
       await queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
-      if (res.id !== null) {
+      if (res.kind === 'written' && res.id !== null) {
         try {
           const note = await api.getNote(res.id);
           if (alive.current) queryClient.setQueryData(queryKeys.note(res.id), note);

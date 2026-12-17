@@ -1,6 +1,8 @@
 import {
+  linkIdOf,
   MOC_TAG,
   mocEntries,
+  orgIdLink,
   outlineOf,
   parseOrgDocument,
   roamLinkSites,
@@ -42,6 +44,8 @@ import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
+import { NotCachedError } from '../offline/cache';
+import { relativeTime } from '../search/relative-time';
 
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
 const EditorScreen = lazy(() => import('../editor/EditorScreen'));
@@ -55,6 +59,13 @@ export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted o
 export const NOTE_CREATED_RECONNECTING = 'Note created. Reconnecting to the server…';
 /** Any other read while the server restarts (Q92). */
 export const SERVER_RESTARTING = 'The server is restarting. Try again in a moment.';
+/** Offline, and this note is not on the device (offline-queue "Not yet cached"). */
+export const NOT_CACHED = 'This note is not available offline.';
+export const NOT_CACHED_DETAIL =
+  'It was added after this device last synced, so it is not on this device yet. It opens once you are online.';
+/** Offline (offline-queue "Edit disabled offline"). */
+export const EDIT_OFFLINE = 'Editing needs a connection';
+export const ADD_INSTEAD = "Add to today's journal instead";
 
 interface NoteScreenProps {
   id: string;
@@ -104,6 +115,11 @@ interface NoteScreenProps {
    * than the note's reloads it (sync-and-conflict "Emacs edit appears").
    */
   pullHead?: string | null;
+  /**
+   * "Add to today's journal instead" (batch 11): Today's field opens with
+   * the note's link, `[[id:<ID>][<title>]]`.
+   */
+  onAddToToday?: (link: string) => void;
 }
 
 const NO_TAGS: readonly string[] = [];
@@ -137,6 +153,7 @@ export function NoteScreen({
   onOpenedInEdit,
   onCreated,
   pullHead = null,
+  onAddToToday,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   const noteLoad = useQuery(noteQuery(api, id));
@@ -385,6 +402,24 @@ export function NoteScreen({
     // proxy meanwhile), never an editor on missing text.
     const reconnecting =
       justCreated && !(err instanceof ApiError && err.status >= 400 && err.status < 500);
+    // Just created, the batch 8 sentence wins: the note exists, the server is coming back.
+    if (err instanceof NotCachedError && !reconnecting) {
+      return (
+        <EmptyState
+          message={NOT_CACHED}
+          detail={NOT_CACHED_DETAIL}
+          action={
+            <Button
+              onClick={() => {
+                void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+              }}
+            >
+              Retry
+            </Button>
+          }
+        />
+      );
+    }
     return (
       <EmptyState
         message={
@@ -512,7 +547,11 @@ export function NoteScreen({
   return (
     <OrgProvider
       lookup={lookup}
-      actions={{ onMissingRoam: openMissing, onMissingId: () => setToast(NOTE_NOT_FOUND) }}
+      actions={{
+        onMissingRoam: openMissing,
+        // Offline, a link to a note this device has not got yet (batch 11).
+        onMissingId: () => setToast(online ? NOTE_NOT_FOUND : `${NOT_CACHED} ${NOT_CACHED_DETAIL}`),
+      }}
     >
       {editing ? (
         <Suspense
@@ -561,6 +600,12 @@ export function NoteScreen({
                 <ReadEditToggle mode={mode} onChange={changeMode} />
               </div>,
             )}
+            {note.fromCache && (
+              <p data-from-cache className="type-ui m-0 mb-4 text-muted">
+                From cache · saved on this device{' '}
+                {relativeTime(new Date(note.fromCache), new Date())}
+              </p>
+            )}
             {mode === 'read' && mocLinking.noteActions}
             {mode === 'read' ? (
               <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
@@ -569,9 +614,23 @@ export function NoteScreen({
               </div>
             ) : (
               <EmptyState
-                message="Editing needs a connection"
-                detail="Adding to today's journal needs a connection too, until offline capture arrives."
-                action={<Button onClick={() => changeMode('read')}>Back to Read</Button>}
+                message={EDIT_OFFLINE}
+                detail="New text for today's journal is queued on this device and added when you are online."
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {onAddToToday && (
+                      <Button
+                        variant="primary"
+                        onClick={() =>
+                          onAddToToday(orgIdLink({ id: linkIdOf(note), description: title }))
+                        }
+                      >
+                        {ADD_INSTEAD}
+                      </Button>
+                    )}
+                    <Button onClick={() => changeMode('read')}>Back to Read</Button>
+                  </div>
+                }
               />
             )}
           </article>

@@ -155,7 +155,8 @@ export function FindScreen({
     () => (nodes && needsTitles ? titleSearch(nodes, q, filter, { now: new Date() }) : null),
     [nodes, needsTitles, q, filter],
   );
-  const textOn = mode === 'text' && online && q !== '';
+  // Offline too (batch 11): the API answers from this device's copy of the notes.
+  const textOn = mode === 'text' && q !== '';
   const { result: text, showMore, retry } = useFullText(api, q, textOn);
   // A Show more whose page came back empty (a rebuild removed every match)
   // unmounts the results and the trigger with them: if focus went with it,
@@ -203,7 +204,7 @@ export function FindScreen({
         {...(onCreate ? { onCreate } : {})}
       />
     );
-  } else if (!online) {
+  } else if (text.state === 'error' && text.notCached) {
     announce = NEEDS_CONNECTION;
     body = (
       <EmptyState
@@ -300,6 +301,11 @@ export function FindScreen({
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {spoken}
       </p>
+      {mode === 'text' && q !== '' && text.state === 'ready' && text.fromCache && (
+        <p data-from-cache className="type-ui m-0 mt-2 text-muted">
+          From cache · updated {relativeTime(new Date(text.fromCache), new Date())}
+        </p>
+      )}
       {!online && mode === 'titles' && index && (
         <p data-from-cache className="type-ui m-0 mt-2 text-muted">
           From cache · updated {relativeTime(new Date(index.builtAt), new Date())}

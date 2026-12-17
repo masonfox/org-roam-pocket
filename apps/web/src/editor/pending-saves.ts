@@ -67,3 +67,16 @@ export function anyWriteOut(): boolean {
 export function useAnyWriteOut(): boolean {
   return useSyncExternalStore(subscribe, anyWriteOut, anyWriteOut);
 }
+
+/** True while a save or write other than `beginWrite(key)`'s is in flight (batch 11). */
+export function writesOutExcept(key: string): boolean {
+  const own = `\0${key}`;
+  for (const id of saving.keys()) if (id !== own) return true;
+  return false;
+}
+
+/** `writesOutExcept(key)`, re-rendering when it changes (the queue waits on other writes). */
+export function useWritesOutExcept(key: string): boolean {
+  const get = useCallback(() => writesOutExcept(key), [key]);
+  return useSyncExternalStore(subscribe, get, get);
+}

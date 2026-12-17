@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   appendFallbackTopic,
+  topicSubtree,
   addDays,
   appendTopic,
   appendUnderTopic,
@@ -529,6 +530,21 @@ describe('linkIdOf (Q108: a journal day is linked by its date)', () => {
     );
     expect(linkIdOf({ id: uuid, file: 'journal/notes.org', level: 0 })).toBe(uuid);
     expect(linkIdOf({ id: uuid, file: 'permanent/2026-12-11.org', level: 0 })).toBe(uuid);
+  });
+});
+
+describe("topicSubtree (batch 11: a queued subtopic's place)", () => {
+  it('the topic and everything beneath it, to the end of its last non-blank line (without its break)', () => {
+    const text = '#+title: Day\n* One\nText.\n** Child\nMore.\n\n* Two\nOther.\n';
+    expect(topicSubtree(text, { ordinal: 0, line: '* One' })).toBe('* One\nText.\n** Child\nMore.');
+    expect(topicSubtree(text, { ordinal: 2, line: '* Two' })).toBe('* Two\nOther.');
+    expect(topicSubtree(text, { ordinal: 0, line: '* Gone' })).toBeNull();
+    // A topic added after it, or a final newline added, leaves it the same.
+    const two = { ordinal: 0, line: '* Two' };
+    expect(topicSubtree('* Two\nOther.\n* Three\n', two)).toBe('* Two\nOther.');
+    expect(topicSubtree('* Two\nOther.', two)).toBe('* Two\nOther.');
+    // A line added beneath it does not.
+    expect(topicSubtree('* Two\nOther.\nMore.\r\n', two)).toBe('* Two\nOther.\nMore.');
   });
 });
 

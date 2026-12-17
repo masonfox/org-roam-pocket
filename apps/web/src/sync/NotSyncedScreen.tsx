@@ -4,8 +4,12 @@
  * its `CAUSE_MESSAGES`), the files not yet pushed, and Retry now. The status
  * stays until a push succeeds. Saves kept only on this device (they never
  * reached the server) are listed too, each with Open: the editor sends them
- * again on Save (C07: never retried silently).
+ * again on Save (C07: never retried silently). Batch 11: queued journal text
+ * whose replay failed is listed with its reason ("Failed replay surfaces");
+ * Retry now also replays the queue.
  */
+import { journalTitle } from '@org-roam-pocket/org';
+import { splitEntry, type QueueEntry } from '../offline/queue';
 import type { Draft } from '../editor/drafts';
 import type { SyncDetails, SyncOutcome } from '../api/client';
 import { Button } from '../components/Button';
@@ -23,6 +27,9 @@ export interface NotSyncedScreenProps {
   onRetry: () => Promise<SyncOutcome | null>;
   syncing: boolean;
   onOpenNote: (noteId: string) => void;
+  /** Queued entries whose last replay failed (batch 11). */
+  queueFailed?: readonly QueueEntry[];
+  onOpenQueue?: () => void;
 }
 
 /** One sentence for what failed. */
@@ -40,10 +47,16 @@ export function NotSyncedScreen({
   onRetry,
   syncing,
   onOpenNote,
+  queueFailed = [],
+  onOpenQueue,
 }: NotSyncedScreenProps) {
   const [result, setResult] = useState<string | null>(null);
   const files = [...new Set((details?.unpushedCommits ?? []).flatMap((c) => c.files))];
-  const nothing = files.length === 0 && deviceDrafts.length === 0 && (details?.unpushed ?? 0) === 0;
+  const nothing =
+    files.length === 0 &&
+    deviceDrafts.length === 0 &&
+    queueFailed.length === 0 &&
+    (details?.unpushed ?? 0) === 0;
   if (nothing && details) {
     return (
       <EmptyState
@@ -59,7 +72,11 @@ export function NotSyncedScreen({
       <h1 id="not-synced-title" className="type-display m-0 text-ink">
         Not synced
       </h1>
-      <p className="type-body m-0 text-ink">{causeSentence(details)}</p>
+      <p className="type-body m-0 text-ink">
+        {queueFailed.length > 0 && files.length === 0 && deviceDrafts.length === 0
+          ? (queueFailed[0]?.failure?.message ?? causeSentence(details))
+          : causeSentence(details)}
+      </p>
       {files.length > 0 && (
         <section>
           <h2 className="type-label m-0 mb-2 text-muted uppercase">
@@ -102,6 +119,32 @@ export function NotSyncedScreen({
             ))}
           </ul>
           <p className="type-ui m-0 mt-2 text-muted">Open a note and tap Save to send it again.</p>
+        </section>
+      )}
+      {queueFailed.length > 0 && (
+        <section>
+          <h2 className="type-label m-0 mb-2 text-muted uppercase">
+            Queued on this device, not added yet
+          </h2>
+          <ul className="m-0 list-none border-0 border-t border-solid border-border p-0">
+            {queueFailed.map((e) => (
+              <li
+                key={e.id}
+                data-queue-failed={e.id}
+                className="flex min-h-11 flex-col justify-center border-0 border-b border-solid border-border py-1"
+              >
+                <span className="type-ui text-ink">{splitEntry(e.text).heading}</span>
+                <span className="type-ui text-muted">
+                  {journalTitle(e.date)} · {e.failure?.message}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {onOpenQueue && (
+            <Button variant="quiet" className="-ml-4" onClick={onOpenQueue}>
+              Show queued items
+            </Button>
+          )}
         </section>
       )}
       <div className="flex flex-wrap items-center gap-3">

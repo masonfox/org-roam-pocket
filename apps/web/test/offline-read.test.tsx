@@ -1,0 +1,204 @@
+/** @vitest-environment jsdom */
+/**
+ * Batch 11, task 11.1: reading with no connection, against the REAL API (a
+ * local bare remote seeded from fixtures/read-view and fixtures/journal-days)
+ * and a fake IndexedDB. "Offline" is the fixture API's dropped connection
+ * (every request rejects like fetch does) plus `navigator.onLine` false.
+ * Each app is a fresh mount: what it shows offline comes from the device,
+ * never from the previous app's memory. Waits are on signals (the copy in
+ * IndexedDB, the screen), never on time.
+ */
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ApiError, type NotesApi } from '../src/api/client';
+import { App, createApp } from '../src/App';
+import { NotCachedError, OfflineCache, withOfflineCache } from '../src/offline/cache';
+import { NOT_CACHED, NOT_CACHED_DETAIL } from '../src/read/NoteScreen';
+import { TODAY_OFFLINE } from '../src/journal/TodayScreen';
+import {
+  appReady,
+  installDialogPolyfill,
+  installFakeIdb,
+  installMatchMedia,
+  type FakeDarkQuery,
+} from '../src/test-utils';
+import { ThemeProvider } from '../src/theme/ThemeProvider';
+import { JOURNAL_DAYS, READ_VIEW, startFixtureApi, type FixtureApi } from './fixture-api';
+
+let fx: FixtureApi;
+let mq: FakeDarkQuery;
+let restoreDialog: () => void;
+let idb: Awaited<ReturnType<typeof installFakeIdb>>;
+const now = new Date(2026, 11, 14, 9, 30);
+const WAIT = { timeout: 30_000 };
+
+beforeAll(async () => {
+  fx = await startFixtureApi([READ_VIEW, JOURNAL_DAYS]);
+});
+afterAll(async () => {
+  await fx.close();
+});
+beforeEach(async () => {
+  window.localStorage.clear();
+  mq = installMatchMedia(false);
+  restoreDialog = installDialogPolyfill();
+  idb = await installFakeIdb();
+  setOnline(true);
+});
+afterEach(async () => {
+  cleanup();
+  fx.setOffline(false);
+  await fx.settled();
+  await idb.restore();
+  mq.restore();
+  restoreDialog();
+  setOnline(true);
+  window.location.hash = '';
+});
+
+function setOnline(on: boolean) {
+  Object.defineProperty(navigator, 'onLine', { value: on, configurable: true });
+  window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+}
+
+function goOffline() {
+  fx.setOffline(true);
+  act(() => setOnline(false));
+}
+
+async function mount(hash: string, cache = new OfflineCache(() => now)) {
+  act(() => {
+    window.location.hash = hash;
+  });
+  const app = createApp(fx.api, () => now, false, { cache });
+  render(
+    <ThemeProvider>
+      <App app={app} />
+    </ThemeProvider>,
+  );
+  await appReady();
+  return { app, cache };
+}
+
+const noteHash = (title: string) => `#/note/${encodeURIComponent(fx.idOf(title))}`;
+
+/** Opens the app online once and waits for the device's copy of the notes. */
+async function syncCopy(hash = noteHash('Pat Sample')) {
+  const { cache } = await mount(hash);
+  await waitFor(async () => {
+    if (!(await cache.copyMeta())) throw new Error('no copy yet');
+  }, WAIT);
+  await fx.settled();
+  cleanup();
+  return cache;
+}
+
+describe('spec: Offline read cache', () => {
+  it('spec: Airplane mode read (a cached note, then a link to a note never opened, both "From cache")', async () => {
+    await syncCopy();
+    goOffline();
+    await mount(noteHash('Pat Sample'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pat Sample' }, WAIT)).toBeTruthy();
+    expect(document.querySelector('[data-from-cache]')?.textContent).toMatch(
+      /^From cache · saved on this device/u,
+    );
+    // Backlinks come with it.
+    expect(document.querySelector('[data-backlinks]')?.textContent).toContain(
+      'A Sample Garden Book',
+    );
+    const body = document.querySelector('[data-note-body]') as HTMLElement;
+    const user = userEvent.setup();
+    await user.click(within(body).getByRole('link', { name: 'compost' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Compost basics' }, WAIT),
+    ).toBeTruthy();
+    expect(document.querySelector('[data-from-cache]')?.textContent).toMatch(/^From cache/u);
+  });
+
+  it('spec: Not yet cached (a link to a note added after the last sync says it is not available offline)', async () => {
+    await syncCopy();
+    goOffline();
+    await mount('#/note/00000000-0000-4000-8000-000000000abc');
+    expect(await screen.findByText(NOT_CACHED, {}, WAIT)).toBeTruthy();
+    expect(screen.getByText(NOT_CACHED_DETAIL)).toBeTruthy();
+  });
+
+  it('Today offline: the day reads from the device, with the offline sentence', async () => {
+    await syncCopy('#/');
+    goOffline();
+    await mount('#/');
+    expect(await screen.findByText(/Hard frost overnight/u, {}, WAIT)).toBeTruthy();
+    expect(screen.getByText(TODAY_OFFLINE)).toBeTruthy();
+  });
+
+  it('Find offline: full text from the device copy, marked "From cache"', async () => {
+    const cache = await syncCopy();
+    const found = await cache.search('compost', 0);
+    expect(found?.groups.map((g) => g.title)).toContain('Compost basics');
+    expect(found?.fromCache).toBeTruthy();
+    goOffline();
+    const api = withOfflineCache(fx.api, cache);
+    const res = await api.search('compost', 0);
+    expect(res.fromCache).toBe(found?.fromCache);
+    expect(res.groups.map((g) => g.title)).toContain('Compost basics');
+  });
+});
+
+describe('the device caches (11.1)', () => {
+  it('only a request with no answer is answered from the device: HTTP errors are not', async () => {
+    const cache = new OfflineCache(() => now);
+    const failing = (err: unknown): NotesApi =>
+      ({
+        ...fx.api,
+        getNote: () => Promise.reject(err),
+        search: () => Promise.reject(err),
+      }) as NotesApi;
+    const id = fx.idOf('Pat Sample');
+    await cache.putNote(await fx.api.getNote(id));
+    await expect(
+      withOfflineCache(failing(new ApiError(404, 'x')), cache).getNote(id),
+    ).rejects.toBeInstanceOf(ApiError);
+    const fromDevice = await withOfflineCache(
+      failing(new TypeError('Failed to fetch')),
+      cache,
+    ).getNote(id);
+    expect(fromDevice.title).toBe('Pat Sample');
+    expect(fromDevice.fromCache).toBeTruthy();
+    await expect(
+      withOfflineCache(failing(new TypeError('Failed to fetch')), cache).getNote('missing-id'),
+    ).rejects.toBeInstanceOf(NotCachedError);
+    // No copy on the device: full text needs a connection.
+    await expect(
+      withOfflineCache(failing(new TypeError('Failed to fetch')), cache).search('compost', 0),
+    ).rejects.toBeInstanceOf(NotCachedError);
+  });
+
+  it('size limits (OPEN ITEM): the note cache keeps the most recent; the copy leaves out files past its limit', async () => {
+    let t = now.getTime();
+    const cache = new OfflineCache(() => new Date((t += 1000)), { notes: 2, chars: 400 });
+    const ids = ['Pat Sample', 'Compost basics', 'Raised bed layout'].map((n) => fx.idOf(n));
+    for (const id of ids) await cache.putNote(await fx.api.getNote(id));
+    const kept = await Promise.all(ids.map((id) => cache.note(id)));
+    expect(kept.map((n) => n?.title ?? null)).toEqual([
+      null,
+      'Compost basics',
+      'Raised bed layout',
+    ]);
+    const copy = await fx.api.offlineCopy!();
+    await cache.storeCopy(copy);
+    const meta = await cache.copyMeta();
+    expect(meta?.skipped).toBeGreaterThan(0);
+    expect((meta?.files ?? 0) + (meta?.skipped ?? 0)).toBe(Object.keys(copy.files).length);
+  });
+
+  it('no IndexedDB on the device: nothing is fetched for a copy, reads stay network-only', async () => {
+    await idb.restore();
+    const cache = new OfflineCache(() => now);
+    const before = fx.calls.length;
+    await cache.refreshCopy(fx.api, 'any-rev');
+    expect(fx.calls.slice(before).filter((c) => c.url.startsWith('/api/offline'))).toEqual([]);
+    expect(await cache.note(fx.idOf('Pat Sample'))).toBeNull();
+    idb = await installFakeIdb();
+  });
+});

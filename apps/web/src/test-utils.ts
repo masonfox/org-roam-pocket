@@ -104,3 +104,32 @@ export async function appReady(): Promise<void> {
 export async function flushQueued(): Promise<void> {
   await act(async () => new Promise<void>((r) => setTimeout(r, 0)));
 }
+
+/**
+ * A fresh, empty IndexedDB for one test (batch 11: the offline caches and
+ * the queue). `restore` closes the app's database and removes it again, so
+ * tests without it keep a device with no offline storage.
+ */
+export async function installFakeIdb(): Promise<{
+  factory: IDBFactory;
+  restore: () => Promise<void>;
+}> {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { closeDbForTests } = await import('./offline/idb');
+  await closeDbForTests();
+  const factory = new IDBFactory();
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  Object.defineProperty(globalThis, 'indexedDB', {
+    value: factory,
+    configurable: true,
+    writable: true,
+  });
+  return {
+    factory,
+    restore: async () => {
+      await closeDbForTests();
+      if (had) Object.defineProperty(globalThis, 'indexedDB', had);
+      else delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
+    },
+  };
+}

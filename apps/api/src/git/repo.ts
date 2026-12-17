@@ -40,6 +40,7 @@ import {
   journalPath,
   newJournalText,
   relocateTopic,
+  topicSubtree,
   type TopicEntry,
   type TopicTarget,
 } from '@org-roam-pocket/org';
@@ -1224,7 +1225,16 @@ export class NotesRepo {
         } else {
           const at = relocateTopic(base, current, entry.target);
           const direct = at ? appendUnderTopic(current, at, entry.text) : null;
-          const merged = await this.mergeText(base, mine, current);
+          // A queued subtopic (batch 11) whose topic reads the same, subtree
+          // and all, as when it was typed: its place is the same, whatever
+          // changed outside the topic meanwhile (a topic added after it, often
+          // this device's own queued one). Placed directly; never merged.
+          const unchanged =
+            entry.fallback !== undefined &&
+            at !== null &&
+            direct !== null &&
+            topicSubtree(base, entry.target) === topicSubtree(current, at);
+          const merged = unchanged ? direct : await this.mergeText(base, mine, current);
           // Never joined with a change at the same place: refused, or for a
           // queued entry appended as a new topic at the end (batch 11).
           if (direct === null || merged === null || merged !== direct) {

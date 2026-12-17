@@ -57,7 +57,7 @@ export interface AppLocation {
   /** `#/note/<id>?h=<n>`: open the note scrolled to its heading number n (0-based). */
   heading?: number;
   /** A full-screen detail (batch 10): the conflict view or the Not synced detail. */
-  detail?: 'conflict' | 'not-synced';
+  detail?: 'conflict' | 'not-synced' | 'queue';
 }
 
 export function parseLocation(hash: string): AppLocation {
@@ -158,6 +158,8 @@ export function routerPath(hash: string): string {
   const conflict = /^#\/conflict\/([^/?#]+)$/u.exec(hash);
   if (conflict) return `/conflict/${conflict[1]}`;
   if (hash === '#/not-synced') return '/not-synced';
+  // `#/queue` (batch 11): the queued items. Read as Today by the old parser.
+  if (hash === '#/queue') return '/queue';
   // `#/today/<YYYY-MM-DD>` (batch 9): a journal day. The old parser reads it as
   // Today; the router has a route of its own for a real date (design.md D14
   // rule 2). Anything else after `#/today/` stays Today.

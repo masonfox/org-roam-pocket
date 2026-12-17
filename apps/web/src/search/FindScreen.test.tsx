@@ -5,6 +5,7 @@
  * fixture remote with an in-memory FTS store), except where a test needs a
  * shape the fixtures do not have (60 notes, a failing server).
  */
+import { NotCachedError } from '../offline/cache';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -904,13 +905,13 @@ describe('offline (AC20)', () => {
     expect(screen.queryByText(/^From cache/u)).toBeNull();
   });
 
-  it('offline: full text needs a connection', async () => {
+  it('offline with no copy of the notes on this device (batch 11): full text needs a connection', async () => {
     setOnline(false);
-    const { user } = renderFind();
+    // The API (createApp's offline cache) has no copy to search: NotCachedError.
+    const { user } = renderFind({ ...fx.api, search: () => Promise.reject(new NotCachedError()) });
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'roadmap');
-    expect(screen.getByText(NEEDS_CONNECTION, ON_SCREEN)).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 300));
+    expect(await screen.findByText(NEEDS_CONNECTION, ON_SCREEN)).toBeTruthy();
     expect(searchCalls()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Search titles' }));
     expect(document.activeElement).toBe(field());

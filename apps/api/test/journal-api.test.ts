@@ -908,6 +908,32 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     );
   });
 
+  it("topics added after the topic meanwhile (this device's own queued ones): the subtopic still goes under it, never a second topic", async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    // The last topic; the queue replays a topic first, which lands right after it.
+    const reading = { ordinal: 2, line: '* Reading' };
+    expect(old.endsWith('sample-novel.\n')).toBe(true);
+    const first = await post({
+      date: '2026-12-13',
+      topic: { heading: 'Queued first' },
+      queueId: 'q-first',
+    });
+    expect(first.statusCode).toBe(200);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ...reading, baseRev: base, text: 'Queued under', fallback: 'Reading' },
+      queueId: ID,
+    });
+    expect(res.statusCode).toBe(200);
+    const after = appendTopic(old, { heading: 'Queued first' });
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      appendUnderTopic(after, reading, 'Queued under'),
+    );
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${old}** Queued under\n* Queued first\n`);
+  });
+
   it('the whole day was deleted meanwhile: the fallback topic creates the day', async () => {
     await start();
     const base = await remoteHead(r);

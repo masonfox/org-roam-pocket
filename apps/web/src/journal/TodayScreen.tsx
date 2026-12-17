@@ -64,14 +64,31 @@ import { useKeyboardOpen } from '../editor/keyboard';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
 import { captureDay, topicRequest, underRequest } from './requests';
-import { JOURNAL_NEEDS_CONNECTION, useJournalWrite } from './useJournalWrite';
+import { useJournalWrite } from './useJournalWrite';
+import {
+  newEntryId,
+  QueueWriteError,
+  splitEntry,
+  type JournalQueue,
+  type QueueEntry,
+  type QueueInput,
+  type QueueState,
+} from '../offline/queue';
+import { queuedMarker } from '../offline/QueueScreen';
 
 /** The section field: CodeMirror and the save flow load with the first pencil tap. */
 const SectionEditor = lazy(() => import('./SectionEditor'));
 
 export const EMPTY_TODAY = 'Nothing written today yet';
-/** Offline on Today: adding and editing both wait for a connection (until batch 11). */
-export const TODAY_OFFLINE = 'Adding to or editing the journal needs a connection';
+/**
+ * Offline on Today (batch 11, offline-queue "Offline with two queued items"):
+ * the day is read from the device and new text is queued.
+ */
+export const TODAY_OFFLINE = 'Offline. Reading from cache; new journal text is queued.';
+/** Offline, the pencils wait (offline-queue "Edit disabled offline"). */
+export const TODAY_EDIT_OFFLINE = 'Editing needs a connection.';
+/** Under a subtopic composer while offline: what Add does. */
+export const QUEUE_HINT = 'Offline: it is queued and added when the app is online.';
 /** A day with a stored draft the section field cannot show (changes in several sections). */
 export const DAY_DRAFT_ELSEWHERE =
   'This day has unsaved changes on this device in more than one place. Open it as a note to see them.';
@@ -124,6 +141,11 @@ export interface TodayScreenProps {
   drafts?: TodayDraftsState;
   /** The shell's sync status, told by the section field's save flow. */
   onStatus?: (status: StatusUpdate, message: string | null) => void;
+  /** The device's journal queue (batch 11): offline text goes there. */
+  queue?: Pick<JournalQueue, 'add'>;
+  queueState?: QueueState;
+  /** An entry was queued while online (the shell flushes). */
+  onQueued?: () => void;
 }
 
 /** A heading's section open for editing. */
@@ -201,7 +223,7 @@ let sessionCount = 0;
 const newSession = () => ++sessionCount;
 /** A new composer draft instance number (unique for the page's life). */
 let draftCount = 0;
-const newDraftGen = () => ++draftCount;
+export const newDraftGen = () => ++draftCount;
 
 /**
  * The draft after its send `sent` settled (`written` or not): cleared when it
@@ -317,7 +339,33 @@ export function TodayScreen(props: TodayScreenProps) {
     topicSending ||
     Object.values(drafts.unders).some((u) => u.sending !== null);
   const queryClient = useQueryClient();
-  const [topicFocused, setTopicFocused] = useState(false);
+  // Batch 11: offline, or while entries wait (captured order: nothing
+  // overtakes them), new text goes to the queue.
+  const queuedAll = props.queueState?.entries ?? [];
+  const queueing = !online || queuedAll.length > 0;
+  const [queueError, setQueueError] = useState<{ from: 'topic' | 'under'; message: string } | null>(
+    null,
+  );
+  /** Stores `input` on the device; null once queued, else why not (the text stays). */
+  const enqueue = async (input: QueueInput, from: 'topic' | 'under'): Promise<string | null> => {
+    setQueueError(null);
+    if (!props.queue) {
+      const message = 'This device cannot queue text. Nothing was added; your text is kept.';
+      setQueueError({ from, message });
+      return message;
+    }
+    try {
+      await props.queue.add(input);
+    } catch (err) {
+      const message =
+        err instanceof QueueWriteError ? err.message : 'This device could not keep the text.';
+      setQueueError({ from, message });
+      return message;
+    }
+    if (navigator.onLine) props.onQueued?.();
+    return null;
+  };
+  const [topicFocused, onTopicFocus, onTopicBlur] = useFocusedAfterPress();
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
   const underRef = useRef<HTMLTextAreaElement | null>(null);
   // Which composer the last write came from (its message shows there).
@@ -484,19 +532,28 @@ export function TodayScreen(props: TodayScreenProps) {
   const topicProblemNow = underProblem(topicText);
   const topicLabel = isToday ? 'New topic for today' : `New topic for ${journalTitle(day)}`;
   const topicPlaceholder = isToday ? 'Add to today…' : `Add to ${shortDay(day)}…`;
-  const canSendTopic = online && !pending && editing === null && topicProblemNow === null;
+  const canSendTopic = !pending && editing === null && topicProblemNow === null;
   const submitTopic = async () => {
     if (!canSendTopic) return;
     const target = topicDay ?? captureTarget();
     const sent: Sending = { gen: topic.gen, text: topicText, day: target, target: 'topic' };
-    const request = topicRequest(target, topicEntry.heading, topicEntry.body ?? '');
+    // One id per entry: an online send that gets no answer is queued with it (batch 11).
+    const id = newEntryId();
+    const request = {
+      ...topicRequest(target, topicEntry.heading, topicEntry.body ?? ''),
+      queueId: id,
+    };
+    const input: QueueInput = { id, date: target, text: topicText };
     // The field is read-only meanwhile (kept with the shell's draft); it
     // empties only if it is still the instance that was sent.
     setTopic((t) => (t.gen === sent.gen ? { ...t, sending: sent } : t));
     setSentFrom('topic');
+    setQueueError(null);
     let written = false;
     try {
-      written = await write.send(request);
+      written = queueing
+        ? (await enqueue(input, 'topic')) === null
+        : await write.send(request, { offline: () => enqueue(input, 'topic') });
     } finally {
       setTopic((t) => settleSend(t, sent, written, NO_TOPIC) ?? NO_TOPIC);
     }
@@ -536,7 +593,7 @@ export function TodayScreen(props: TodayScreenProps) {
   };
   const underProblemNow = under ? underProblem(underText) : null;
   const submitUnder = async () => {
-    if (!under || !online || pending || underProblemNow !== null) return;
+    if (!under || pending || underProblemNow !== null) return;
     const from = under;
     const sent: Sending = {
       gen: from.gen,
@@ -544,14 +601,29 @@ export function TodayScreen(props: TodayScreenProps) {
       day: from.day,
       target: `${from.site.ordinal}:${from.site.line}`,
     };
-    const request = underRequest(from.day, from.site, from.rev, from.text);
+    const id = newEntryId();
+    const request = { ...underRequest(from.day, from.site, from.rev, from.text), queueId: id };
+    const input: QueueInput = {
+      id,
+      date: from.day,
+      text: from.text,
+      under: {
+        ordinal: from.site.ordinal,
+        line: from.site.line,
+        baseRev: from.rev,
+        name: from.name,
+      },
+    };
     // The field is read-only meanwhile (kept with the shell's draft); it
     // closes only if it is still the instance that was sent.
     setUnderOn(sent.day, (u) => (u?.gen === sent.gen ? { ...u, sending: sent } : u));
     setSentFrom('under');
+    setQueueError(null);
     let written = false;
     try {
-      written = await write.send(request);
+      written = queueing
+        ? (await enqueue(input, 'under')) === null
+        : await write.send(request, { offline: () => enqueue(input, 'under') });
     } finally {
       setUnderOn(sent.day, (u) => settleSend(u, sent, written, null));
     }
@@ -560,11 +632,29 @@ export function TodayScreen(props: TodayScreenProps) {
   const problemText = (p: ReturnType<typeof underProblem>) =>
     p && p !== 'empty-heading' && p !== 'empty-text' ? JOURNAL_PROBLEMS[p] : null;
   const writeError = (from: 'topic' | 'under') =>
-    write.state.kind === 'error' && sentFrom === from ? (
+    queueError?.from === from ? (
+      <p role="alert" className="type-ui m-0 text-status-error">
+        {queueError.message}
+      </p>
+    ) : write.state.kind === 'error' && sentFrom === from ? (
       <p role="alert" className="type-ui m-0 text-status-error">
         {write.state.message}
       </p>
     ) : null;
+
+  // The shown day's queued entries (batch 11): subtopics under their heading
+  // when this text has it where the entry saw it, everything else after the day.
+  const queuedHere = queuedAll.filter((e) => e.date === day);
+  const placedQueued = (site: TopicSite) =>
+    queuedHere.filter(
+      (e) => e.under && e.under.ordinal === site.ordinal && e.under.line === site.line,
+    );
+  const headingHere = (e: QueueEntry) =>
+    e.under !== undefined &&
+    outline !== null &&
+    note.data?.id === node?.id &&
+    outline.heads.some((h) => h.ordinal === e.under?.ordinal && h.line === e.under.line);
+  const queuedAfter = queuedHere.filter((e) => !headingHere(e));
 
   /** The subtopic composer, where the new heading will land: indented one level deeper, its stars in the margin. */
   const underComposer = (site: TopicSite) => {
@@ -615,18 +705,14 @@ export function TodayScreen(props: TodayScreenProps) {
         </p>
         {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!online || pending || underProblemNow !== null}
-          >
+          <Button type="submit" variant="primary" disabled={pending || underProblemNow !== null}>
             {underSending ? 'Adding…' : 'Add'}
           </Button>
           <Button variant="quiet" onClick={closeUnder} disabled={pending}>
             Cancel
           </Button>
         </div>
-        {!online && <p className="type-ui m-0 text-muted">{JOURNAL_NEEDS_CONNECTION}</p>}
+        {!online && <p className="type-ui m-0 text-muted">{QUEUE_HINT}</p>}
         {writeError('under')}
       </form>
     );
@@ -725,18 +811,26 @@ export function TodayScreen(props: TodayScreenProps) {
       outline.sections.some(
         (x) => x.ordinal === editing.target.ordinal && x.line === editing.target.line,
       );
-    const free = online && !pending && editing === null && !underHeld;
+    // Adding works offline (queued, batch 11); editing a section needs a connection.
+    const free = !pending && editing === null && !underHeld;
     content = (
       <>
         {editing && !placed && sectionEditor(null)}
         <DayBody
           outline={outline ?? dayOutline(note.data.text)}
           rev={note.data.rev}
-          composer={underComposer}
+          composer={(site) => (
+            <>
+              {placedQueued(site).map((e) => (
+                <QueuedItem key={e.id} entry={e} level={site.level + 1} />
+              ))}
+              {underComposer(site)}
+            </>
+          )}
           onAdd={openUnder}
           canAdd={free && draftNotice === null}
           onEdit={openSection}
-          canEdit={free && draftNotice === null && !daySaving}
+          canEdit={online && free && draftNotice === null && !daySaving}
           editor={(x) => (placed ? sectionEditor(x) : null)}
         />
       </>
@@ -797,8 +891,8 @@ export function TodayScreen(props: TodayScreenProps) {
                     },
               );
             }}
-            onFocus={() => setTopicFocused(true)}
-            onBlur={() => setTopicFocused(false)}
+            onFocus={onTopicFocus}
+            onBlur={onTopicBlur}
             onKeyDown={composerKeys(
               () => void submitTopic(),
               (field) => field.blur(),
@@ -847,9 +941,10 @@ export function TodayScreen(props: TodayScreenProps) {
           onHeld={showHeld}
         />
         {composer}
-        {!online && !editing && (
-          <p id={whyId} data-why className="type-ui -mt-2 mb-6 text-muted">
+        {!online && (
+          <p id={whyId} data-why data-offline className="type-ui -mt-2 mb-6 text-muted">
             {TODAY_OFFLINE}
+            {node && <span className="block">{TODAY_EDIT_OFFLINE}</span>}
           </p>
         )}
         {blockedBy && (
@@ -873,6 +968,13 @@ export function TodayScreen(props: TodayScreenProps) {
         )}
         {strandedComposer}
         {content}
+        {queuedAfter.length > 0 && (
+          <section aria-label="Queued for this day" data-queued-list className="org-body mt-6">
+            {queuedAfter.map((e) => (
+              <QueuedItem key={e.id} entry={e} level={1} />
+            ))}
+          </section>
+        )}
         {isToday && props.recent && props.recent.length > 0 && (
           <div className="mt-8">
             <RowList label="Recently edited">
@@ -889,6 +991,78 @@ export function TodayScreen(props: TodayScreenProps) {
         )}
       </div>
     </OrgProvider>
+  );
+}
+
+/**
+ * The composer's focus, for its height (three rows while focused). When a
+ * press (mouse, pen or touch) takes the focus away, the field shrinks only
+ * once that press is over: shrinking at once moved whatever was pressed
+ * below or beside it (Add, a plus) from under the pointer before its click,
+ * so the click did nothing (found by the batch 11 browser tests).
+ */
+function useFocusedAfterPress(): [boolean, () => void, () => void] {
+  const [focused, setFocused] = useState(false);
+  const pressing = useRef(false);
+  const waiting = useRef(false);
+  useEffect(() => {
+    const down = () => {
+      pressing.current = true;
+    };
+    const up = () => {
+      // After this press's click, which the browser sends in the same task.
+      setTimeout(() => {
+        pressing.current = false;
+        if (waiting.current) {
+          waiting.current = false;
+          setFocused(false);
+        }
+      }, 0);
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('pointerup', up, true);
+      document.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
+  const onFocus = () => {
+    waiting.current = false;
+    setFocused(true);
+  };
+  const onBlur = () => {
+    if (pressing.current) waiting.current = true;
+    else setFocused(false);
+  };
+  return [focused, onFocus, onBlur];
+}
+
+/**
+ * A queued entry shown in the day (batch 11, offline-queue "Queue a topic",
+ * "Queue under an existing topic"): its heading at the level it will have,
+ * its text, and the marker `queued` or `queued · under <topic>`. Not part
+ * of the day's text until it is added; muted, never a control.
+ */
+function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
+  const { heading, body } = splitEntry(entry.text);
+  const stars = { '--org-line': '28px' } as CSSProperties;
+  return (
+    <div
+      data-queued={entry.id}
+      data-level={level}
+      className={`mt-3 flex flex-col gap-1 ${level > 1 ? 'pl-(--org-indent)' : ''}`}
+    >
+      <p className="relative m-0 font-semibold text-ink opacity-80">
+        <span aria-hidden="true" className="org-stars" data-org="stars" style={stars}>
+          {'*'.repeat(level)}
+        </span>
+        {heading}
+      </p>
+      {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap text-ink opacity-80">{body}</p>}
+      <span className="type-ui text-[13px] text-status-queued">{queuedMarker(entry)}</span>
+    </div>
   );
 }
 

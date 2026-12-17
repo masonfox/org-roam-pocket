@@ -22,7 +22,14 @@ import { queryKeys } from '../api/queries';
 import { defaultStorage, deleteDraftIf, onlyAwaitedPush } from '../editor/drafts';
 import { confirmPushed } from '../editor/push-confirmed';
 import { beginWrite, useAnyWriteOut } from '../editor/pending-saves';
-import { deriveStatus, deviceDrafts, draftConditions, type SyncInputs } from './model';
+import {
+  deriveStatus,
+  deviceDrafts,
+  draftConditions,
+  NO_QUEUE,
+  type QueueReport,
+  type SyncInputs,
+} from './model';
 import type { SyncStatus } from './status';
 
 /** The pull interval while visible (sync-and-conflict "Pull on open and on a schedule"). */
@@ -60,10 +67,13 @@ export function useSync({
   activity,
   onPushFailed,
   onPushConfirmed,
+  queue = NO_QUEUE,
 }: {
   api: NotesApi;
   live: boolean;
   activity: SyncStatus;
+  /** The offline queue's count, failures and send (batch 11). */
+  queue?: QueueReport;
   onPushFailed: () => void;
   /**
    * The server has no unpushed commit left (round 1, JD): every save flow
@@ -204,7 +214,7 @@ export function useSync({
     serverConflicts: serverConflicts.filter((id) => !deviceConflictIds.has(id)).length,
     deviceConflicts: device.conflicts.filter((d) => !hidden.has(d.conflictId ?? '')).length,
     deviceNotSynced: device.notSynced.length,
-    queued: 0,
+    ...queue,
   };
   return {
     status: deriveStatus(inputs),

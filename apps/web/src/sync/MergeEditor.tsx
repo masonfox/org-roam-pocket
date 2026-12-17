@@ -16,6 +16,8 @@ export interface MergeEditorProps {
   title: string;
   initial: string;
   busy: boolean;
+  /** Offline (batch 11): Done waits for a connection; the text stays here. */
+  offline?: boolean;
   error: string | null;
   onDone: (text: string) => void;
   onCancel: () => void;
@@ -28,6 +30,7 @@ export default function MergeEditor({
   title,
   initial,
   busy,
+  offline = false,
   error,
   onDone,
   onCancel,
@@ -74,7 +77,7 @@ export default function MergeEditor({
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
-          disabled={markers || busy}
+          disabled={markers || busy || offline}
           aria-describedby={hintId}
           onClick={() => onDone(view.current?.state.doc.toString() ?? text)}
         >
@@ -84,6 +87,11 @@ export default function MergeEditor({
           Cancel
         </Button>
       </div>
+      {offline && (
+        <p data-why className="type-ui m-0 text-muted">
+          Resolving a conflict needs a connection. Both versions are kept.
+        </p>
+      )}
     </section>
   );
 }

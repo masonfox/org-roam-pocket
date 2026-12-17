@@ -36,6 +36,7 @@ import {
   TOUCH_COMPOSER_HINT,
   subtopicLabel,
   TODAY_OFFLINE,
+  TODAY_EDIT_OFFLINE,
   DAY_DRAFT_ELSEWHERE,
   DAY_DRAFT_CONFLICT,
   sectionUnsaved,
@@ -55,6 +56,7 @@ import { markOpenedEntry } from '../src/shell/history';
 import {
   appReady,
   installDialogPolyfill,
+  installFakeIdb,
   installMatchMedia,
   type FakeDarkQuery,
 } from '../src/test-utils';
@@ -968,7 +970,17 @@ describe("touch: Return is a new line, the Add button adds (Mason's decision on 
 });
 
 describe('offline, and the New tab shortcut', () => {
-  it('offline: Add and the pencils are disabled with "Adding to or editing the journal needs a connection" (no queue yet)', async () => {
+  /** The device's IndexedDB for this test (the queue lives there). */
+  let idb: Awaited<ReturnType<typeof installFakeIdb>> | null = null;
+  afterEach(async () => {
+    await idb?.restore();
+    idb = null;
+  });
+  const queuedItems = () => [...document.querySelectorAll<HTMLElement>('[data-queued]')];
+  const marker = (el: HTMLElement) => el.querySelector('.text-status-queued')?.textContent;
+
+  it('offline (batch 11): the pencils are disabled; Add and the pluses stay on, they queue', async () => {
+    idb = await installFakeIdb();
     await openApp('#/');
     await screen.findByText(/Hard frost overnight/u);
     act(() => setOnline(false));
@@ -977,14 +989,154 @@ describe('offline, and the New tab shortcut', () => {
     await user.keyboard('Typed offline');
     expect(
       (screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    ).toBe(false);
     expect(screen.getByText(TODAY_OFFLINE)).toBeTruthy();
+    expect(screen.getByText(TODAY_EDIT_OFFLINE)).toBeTruthy();
     expect(
       (screen.getByRole('button', { name: 'Add under Frost' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       (screen.getByRole('button', { name: 'Edit “Frost”' }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  it('spec: Queue a topic (it shows in Today marked queued, the count goes up by one)', async () => {
+    idb = await installFakeIdb();
+    const t = tracked();
+    const app = await openApp('#/', t.api);
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
+    await user.keyboard('Sample topic');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(1));
+    const item = queuedItems()[0] as HTMLElement;
+    expect(item.textContent).toContain('Sample topic');
+    expect(marker(item)).toBe('queued');
+    expect(item.dataset.level).toBe('1');
+    expect(app.queue.snapshot().entries.map((e) => [e.target, e.date, e.text])).toEqual([
+      ['journal-new-topic', '2026-12-14', 'Sample topic'],
+    ]);
+    expect(
+      (
+        await screen.findAllByRole('button', { name: 'Sync status: 1 queued. Show queued items' })
+      )[0],
+    ).toBeTruthy();
+    // The composer let go of the text: it is on the device. Nothing was sent.
+    expect(
+      (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement).value,
+    ).toBe('');
+    expect(t.sent).toEqual([]);
+  });
+
+  it('spec: Queue under an existing topic (shown under it, marked "queued · under <topic>")', async () => {
+    idb = await installFakeIdb();
+    const t = tracked();
+    const app = await openApp('#/', t.api);
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Frost' }));
+    await user.keyboard('Fleece{Shift>}{Enter}{/Shift}Checked at noon.');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(1));
+    const item = queuedItems()[0] as HTMLElement;
+    expect(marker(item)).toBe('queued · under Frost');
+    expect(item.dataset.level).toBe('2');
+    // Inside Frost's section, after its own text.
+    const frost = screen.getByRole('heading', { name: /^Frost/u }).closest('section');
+    expect(frost?.contains(item)).toBe(true);
+    const [entry] = app.queue.snapshot().entries;
+    expect(entry?.target).toBe('journal-under-topic');
+    expect(entry?.under).toMatchObject({
+      ordinal: 0,
+      line: '* Frost :garden:weather:',
+      name: 'Frost',
+    });
+    expect(entry?.text).toBe('Fleece\nChecked at noon.');
+    expect(t.sent).toEqual([]);
+  });
+
+  it('spec: Offline with two queued items (the chip reads "2 queued", the header says so)', async () => {
+    idb = await installFakeIdb();
+    await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    for (const text of ['First sample', 'Second sample']) {
+      await user.click(field);
+      await user.keyboard(text);
+      await user.click(screen.getByRole('button', { name: 'Add to today' }));
+      await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''));
+    }
+    expect(
+      (
+        await screen.findAllByRole('button', { name: 'Sync status: 2 queued. Show queued items' })
+      )[0],
+    ).toBeTruthy();
+    expect(
+      screen.getByText('Offline. Reading from cache; new journal text is queued.'),
+    ).toBeTruthy();
+    // In captured order.
+    expect(
+      queuedItems().map((el) => el.querySelector('p')?.textContent?.replace(/^\*+/u, '')),
+    ).toEqual(['First sample', 'Second sample']);
+    // No blocking banner.
+    expect(document.querySelector('[data-banner]')).toBeNull();
+  });
+
+  it('the device refuses to keep queued text: it stays in the composer with the reason (never lost silently)', async () => {
+    // No IndexedDB on this device.
+    await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    await user.click(field);
+    await user.keyboard('Kept here');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /^This device could not keep the text.*It is still here; nothing was queued\.$/u,
+    );
+    expect((field as HTMLTextAreaElement).value).toBe('Kept here');
+    expect(queuedItems()).toEqual([]);
+  });
+
+  it('back online: the queue flushes in captured order to the captured day, and the markers go', async () => {
+    idb = await installFakeIdb();
+    now = new Date(2027, 0, 5, 8, 0);
+    const path = 'journal/2027-01-05.org';
+    expect(blob(path)).toBeNull();
+    const t = tracked();
+    const app = await openApp('#/', t.api);
+    await screen.findByText(EMPTY_TODAY);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    for (const text of ['Seed order{Shift>}{Enter}{/Shift}Beans and peas.', 'Tool shed']) {
+      await user.click(field);
+      await user.keyboard(text);
+      await user.click(screen.getByRole('button', { name: 'Add to today' }));
+      await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''));
+    }
+    const ids = app.queue.snapshot().entries.map((e) => e.id);
+    expect(ids).toHaveLength(2);
+    act(() => setOnline(true));
+    await waitFor(() => expect(app.queue.snapshot().entries).toEqual([]), WAIT);
+    await t.written();
+    expect(t.sent.map((r) => r.queueId)).toEqual(ids);
+    expect(blob(path)).toBe(
+      appendTopic(
+        newJournalText('2027-01-05', { heading: 'Seed order', body: 'Beans and peas.' }),
+        {
+          heading: 'Tool shed',
+        },
+      ),
+    );
+    expect(await screen.findByRole('heading', { name: 'Tool shed' }, WAIT)).toBeTruthy();
+    await waitFor(() => expect(queuedItems()).toEqual([]));
   });
 
   it('New tab: "Or add a topic to today\'s journal" opens Today with the new-topic field focused', async () => {
@@ -1539,5 +1691,29 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     expect(JSON.parse(window.localStorage.getItem('orp-draft:2026-12-15') ?? '{}').text).toContain(
       'Bought red onion',
     );
+  });
+});
+
+describe('the composer and a press elsewhere (found by the batch 11 browser tests)', () => {
+  it('a press that takes the focus away shrinks the composer only once it is over, so what was pressed stays put', async () => {
+    await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    const field = screen.getByRole('textbox', {
+      name: 'New topic for today',
+    }) as HTMLTextAreaElement;
+    const plus = screen.getByRole('button', { name: 'Add under Kitchen' });
+    act(() => field.focus());
+    expect(field.rows).toBe(3);
+    // Pressed: the field loses its focus, and keeps its height until the press ends.
+    fireEvent.pointerDown(plus);
+    act(() => field.blur());
+    expect(field.rows).toBe(3);
+    fireEvent.pointerUp(plus);
+    await waitFor(() => expect(field.rows).toBe(1));
+    // Without a press (a key, a script): at once.
+    act(() => field.focus());
+    expect(field.rows).toBe(3);
+    act(() => field.blur());
+    expect(field.rows).toBe(1);
   });
 });

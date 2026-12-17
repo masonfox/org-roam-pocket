@@ -25,6 +25,7 @@
  * (round 2, MA), hidden from the status, and goes with the server record when the 4-second
  * Undo has passed (`onKeepTheirs`); a reload meanwhile shows it again.
  */
+import { useOnline } from '../api/useOnline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
@@ -57,6 +58,9 @@ import { syncKeys } from './useSync';
 const MergeEditor = lazy(() => import('./MergeEditor'));
 
 /** What the view needs, from a server record or a device draft. */
+/** Offline (batch 11): resolving waits for a connection; both versions stay. */
+export const CONFLICT_OFFLINE = 'Resolving a conflict needs a connection. Both versions are kept.';
+
 export interface ConflictData {
   /** The server record (null for a conflict found on this device). */
   recordId: string | null;
@@ -331,7 +335,10 @@ function ConflictView({
   const pushed = data.theirsTime ? pushedLabel(data.theirsTime, now()) : '';
   const [mode, setMode] = useState<Mode>('section');
   const [merging, setMerging] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyState, setBusy] = useState(false);
+  // Offline (batch 11): every action waits, nothing is half-sent.
+  const online = useOnline();
+  const busy = busyState || !online;
   const [error, setError] = useState<string | null>(null);
   const hunks = useMemo(() => changedSections(data.mine, data.theirs), [data]);
 
@@ -419,7 +426,8 @@ function ConflictView({
         <MergeEditor
           title={data.title}
           initial={merging}
-          busy={busy}
+          busy={busyState}
+          offline={!online}
           error={error}
           onDone={(text) => void resolve(text, 'merged')}
           onCancel={() => {
@@ -480,6 +488,11 @@ function ConflictView({
           />
         </div>
       )}
+      {!online && (
+        <p data-why className="type-ui m-0 text-muted">
+          {CONFLICT_OFFLINE}
+        </p>
+      )}
       {error && (
         <p role="alert" className="type-ui m-0 text-status-error">
           {error}
@@ -494,7 +507,7 @@ function ConflictView({
           Merge by hand
         </Button>
         <Button variant="primary" disabled={busy} onClick={() => void resolve(data.mine, 'mine')}>
-          {busy ? 'Saving…' : 'Keep mine'}
+          {busyState ? 'Saving…' : 'Keep mine'}
         </Button>
         <Button variant="secondary" disabled={busy} onClick={keepTheirs}>
           Keep {other}
@@ -525,7 +538,10 @@ function DeletedView({
   const mineLabel = yourSideLabel(device);
   const other = otherSideLabel(data.theirsSubject);
   const pushed = data.theirsTime ? pushedLabel(data.theirsTime, now()) : '';
-  const [busy, setBusy] = useState(false);
+  const [busyState, setBusy] = useState(false);
+  // Offline (batch 11): every action waits, nothing is half-sent.
+  const online = useOnline();
+  const busy = busyState || !online;
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -623,6 +639,11 @@ function DeletedView({
         </p>
       </header>
       <Side label={mineLabel} lines={linesOf(data.mine)} />
+      {!online && (
+        <p data-why className="type-ui m-0 text-muted">
+          {CONFLICT_OFFLINE}
+        </p>
+      )}
       {error && (
         <p role="alert" className="type-ui m-0 text-status-error">
           {error}
@@ -645,7 +666,7 @@ function DeletedView({
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" disabled={busy} onClick={() => void restore()}>
-            {busy ? 'Saving…' : 'Restore mine'}
+            {busyState ? 'Saving…' : 'Restore mine'}
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => setConfirming(true)}>
             Accept deletion

@@ -430,6 +430,28 @@ export function appendUnderTopic(text: string, target: TopicTarget, add: string)
   return joinAfter(text.slice(0, at), sub, lineEndingOf(text)) + text.slice(at);
 }
 
+/**
+ * The source text of the topic `target` names and its subtree, from its
+ * heading line to the end of the last non-blank line beneath it, without
+ * that line's break (`appendUnderTopic` adds after it), or null when the file has no such topic. Two
+ * texts whose subtree reads the same byte for byte give a subtopic the same
+ * place (batch 11: a queued subtopic replayed after other changes).
+ */
+export function topicSubtree(text: string, target: TopicTarget): string | null {
+  const site = findTopic(text, target);
+  if (!site) return null;
+  const lines = sourceLines(text);
+  let last = site.lineNo;
+  for (let n = site.endLine - 1; n > site.lineNo; n--) {
+    if ((lines[n]?.text ?? '').trim() !== '') {
+      last = n;
+      break;
+    }
+  }
+  const end = lines[last] as SourceLine;
+  return text.slice((lines[site.lineNo] as SourceLine).start, end.start + end.text.length);
+}
+
 /** The file-level `:ID:` of an org file, or null. */
 export function fileIdOf(text: string): string | null {
   return parseOrgDocument(text).fileProps.get('ID') ?? null;
