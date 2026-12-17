@@ -215,3 +215,17 @@ focus back to the opener) already passed; the tests now hold it.
   Edit at 1024 px, 100% and 200%: the text column is at least 18rem, the Read and Edit control
   fits inside it, the side column does not overlap it (beside it at 100%, below or hidden at
   200%), and the layout checks pass. Question 200.
+
+## Follow-up: review r2, correctness-1 (2026-12-17)
+
+- **Finding** (high): at 1280 px and 200% text the side column stacked, but the Read outline's
+  wrapper was `hidden rail:block`, so the outline was not shown at all (read-view "Desktop read
+  view"; question 200 said it goes below the note). The editor's side column was hidden the same
+  way, which the note-editor requirement "Desktop and iPad editing layout" (outline and backlinks
+  from 1024 px) does not allow either.
+- **Fix**: `rail` keeps the grid, the sticky side column and its top margin; whether the outline
+  (Read) and the side column (Edit) are shown is `lg` again (`hidden lg:block`). From 1024 px they
+  are always shown: beside the note when it keeps 18rem, below it otherwise.
+- **Test**: the dynamic type note-view test now runs at 1024 and 1280 px, Read and Edit, 100% and
+  200%, and asserts the Outline navigation and Linked from are shown in the side column, below
+  the article at 200% (it fails on `54196cc`). Question 200 reworded.

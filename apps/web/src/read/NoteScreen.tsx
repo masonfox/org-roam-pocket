@@ -670,7 +670,7 @@ export function NoteScreen({
               className="mt-10 rail:sticky rail:top-24 rail:mt-0 rail:max-h-[calc(100dvh-8rem)] rail:overflow-y-auto"
             >
               {outline.length > 0 && (
-                <div className="hidden rail:block">
+                <div className="hidden lg:block">
                   <Outline headings={outline} onJump={jump} />
                 </div>
               )}

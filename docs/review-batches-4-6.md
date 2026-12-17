@@ -1621,7 +1621,8 @@ README.
      (`max-w-2xl lg:max-w-4xl`), the 1280 px captures in `docs/screenshots/batch13/`.
 200. **The note view at large text.** The outline and Linked from sit beside the note only while
      the note keeps at least 18 of the user's text-size units (40 for the whole view). At 200% text
-     on a 1024 or 1280 px screen they now go below the note (Read), and the editor's side column is
-     not shown (Edit), as on a phone; before, Read and Edit were squeezed into about 32 px at
-     1024 px. At the default text size nothing changes. OK? _Look:_ the `rail` variant in
+     on a 1024 or 1280 px screen they go below the note, in Read and in Edit (the note-editor spec
+     asks for the outline and backlinks from 1024 px, so Edit keeps them too); before, Read and Edit
+     were squeezed into about 32 px at 1024 px. Below 1024 px nothing changes (no outline, as
+     before), and at the default text size nothing changes. OK? _Look:_ the `rail` variant in
      `apps/web/src/app.css`, `13-read-note-desktop-1280-light-text200.png`.

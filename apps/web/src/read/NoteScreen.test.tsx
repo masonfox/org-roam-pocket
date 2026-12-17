@@ -40,7 +40,7 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     await renderNote();
     const outline = screen.getByRole('navigation', { name: 'Outline' });
     expect(outline.parentElement!.className).toMatch(/(^|\s)hidden(\s|$)/u);
-    expect(outline.parentElement!.className).toContain('rail:block');
+    expect(outline.parentElement!.className).toContain('lg:block');
     const items = within(outline).getAllByRole('button');
     expect(items.map((b) => [b.textContent, b.style.paddingLeft])).toEqual([
       ['Plants', '8px'],
