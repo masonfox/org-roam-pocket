@@ -7,6 +7,7 @@
  * and moved forward only on a confirmed push. Either both files change or
  * neither does; an overlapping edit is never joined; Undo is a new commit.
  */
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { linkTexts } from '@org-roam-pocket/org';
@@ -504,5 +505,55 @@ describe('POST /api/notes with a parent (task 12.3)', () => {
     });
     expect(both.statusCode).toBe(400);
     await nothingWritten(base);
+  });
+});
+
+describe('review round 1 (batch 12)', () => {
+  const create = (payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: '/api/notes', payload });
+  /** Emacs commits `bytes` as they are (a Buffer through the same commit helper). */
+  const commitBytes = (path: string, bytes: Buffer) =>
+    r.emacs.commit(path, bytes as unknown as string);
+  /** The MOC with a Latin-1 "é" (0xE9) in its body: not UTF-8. */
+  const latin1Herb = () =>
+    Buffer.concat([
+      Buffer.from(r.emacs.read(P.herb), 'utf8'),
+      Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]),
+    ]);
+  const rawAt = (rev: string, path: string) =>
+    execFileSync('git', ['cat-file', 'blob', `${rev}:${path}`], { cwd: r.bare });
+
+  it('KA: a create under a MOC that is not UTF-8 (at the read): 409 not-utf8, nothing written', async () => {
+    await commitBytes(P.herb, latin1Herb());
+    await start();
+    const before = await remoteHead(r);
+    const bytes = rawAt(before, P.herb);
+    const res = await create({
+      kind: 'note',
+      title: 'Seed trays',
+      now: '2026-12-16T09:30',
+      parent: { mocId: HERB },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'not-utf8', path: P.herb });
+    await nothingWritten(before);
+    expect(rawAt(await remoteHead(r), P.herb).equals(bytes)).toBe(true);
+  });
+
+  it('KA: a create under a MOC that became non-UTF-8 after the read: 409 not-utf8, nothing written', async () => {
+    await start();
+    await commitBytes(P.herb, latin1Herb());
+    const before = await remoteHead(r);
+    const bytes = rawAt(before, P.herb);
+    const res = await create({
+      kind: 'note',
+      title: 'Seed trays',
+      now: '2026-12-16T09:30',
+      parent: { mocId: HERB },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'not-utf8', path: P.herb });
+    await nothingWritten(before);
+    expect(rawAt(await remoteHead(r), P.herb).equals(bytes)).toBe(true);
   });
 });

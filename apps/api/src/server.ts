@@ -553,6 +553,10 @@ export const linkNotUtf8 = (path: string) =>
 export const PARENT_CHANGED =
   'The MOC changed elsewhere where the new note would be listed. Nothing was created. Try again.';
 
+/** A create's second file (the parent MOC, a roam source) is not UTF-8 text. */
+export const createNotUtf8 = (path: string) =>
+  `This file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was created.`;
+
 /** The create failed before anything was sent (open item 25). */
 export const CREATE_NOT_SENT = 'Could not create the note. Nothing was created.';
 
@@ -821,6 +825,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
                 .send({ error: 'parent-changed', message: PARENT_CHANGED, ...others });
             }
             return reply.code(409).send({ error: 'source-changed', ...others });
+          case 'not-utf8':
+            return reply.code(409).send({
+              error: 'not-utf8',
+              path: res.path,
+              message: createNotUtf8(res.path),
+              ...others,
+            });
           case 'unreachable':
             return reply
               .code(502)

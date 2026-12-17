@@ -292,6 +292,11 @@ export type CreateResult =
     /** The second file's edit cannot be applied to its latest text (task 8.4). */
     | { status: 'source-changed' }
     /**
+     * The second file is not UTF-8 text at the read or the latest commit (its
+     * bytes do not survive decoding): never rewritten, nothing written.
+     */
+    | { status: 'not-utf8'; path: string }
+    /**
      * Nothing written: the first fetch failed (the duplicate check cannot see
      * the latest remote), or git reported the branch refused (`!`, not a
      * non-fast-forward) for the push.
@@ -1181,21 +1186,27 @@ export class NotesRepo {
     const alsoBase = await notSent(async () => {
       if (!also) return null;
       await this.assertKnownCommit(also.baseRev);
-      return await this.readAt(also.baseRev, also.path);
+      // Both versions are read losslessly, as a save reads them: a decoded
+      // text written back would change bytes nobody asked to change.
+      return await this.readUtf8At(also.baseRev, also.path);
     });
     if (also && alsoBase === null) return { status: 'source-changed' };
+    if (also && alsoBase === 'not-utf8') return { status: 'not-utf8', path: also.path };
     return this.commitBeside<CreateResult>(async (pulled, others) => {
       const existing = await this.existingAtHead(path);
       if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
 
       const files: { path: string; text: string }[] = [{ path, text }];
-      if (also && alsoBase !== null) {
+      if (also && alsoBase !== null && alsoBase !== 'not-utf8') {
         // An unpushed edit to the source that conflicted upstream: refuse.
         if (pulled.some((c) => c.path === also.path)) {
           return { result: { status: 'source-changed', ...others() } };
         }
+        const current = await this.readUtf8At('HEAD', also.path);
+        if (current === 'not-utf8') {
+          return { result: { status: 'not-utf8', path: also.path, ...others() } };
+        }
         const mine = also.edit(alsoBase);
-        const current = await this.readAt('HEAD', also.path);
         if (mine === null || current === null)
           return { result: { status: 'source-changed', ...others() } };
         const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
