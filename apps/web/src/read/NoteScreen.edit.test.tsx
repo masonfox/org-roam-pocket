@@ -107,8 +107,9 @@ describe('connection drops mid-edit', () => {
       });
     });
     fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
-    await waitFor(() => expect(mem.saves).toHaveLength(1));
+    // Offline it starts no write (review round 1, PE): Not synced, the text kept.
     expect(await screen.findByText(/No connection/u)).toBeTruthy();
+    expect(mem.saves).toHaveLength(0);
     expect(screen.queryByText('Editing needs a connection')).toBeNull();
     const typed = view.state.doc.toString();
     expect(typed).toContain('Typed offline.');
@@ -116,7 +117,7 @@ describe('connection drops mid-edit', () => {
     mem.state.offline = false;
     setOnline(true);
     await waitFor(() => expect(mem.current().text).toBe(typed));
-    expect(mem.saves).toHaveLength(2);
+    expect(mem.saves).toHaveLength(1);
     expect(await editorView()).toBe(view);
     expect(view.state.doc.toString()).toBe(typed);
     expect(view.hasFocus).toBe(true);
