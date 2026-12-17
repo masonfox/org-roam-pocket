@@ -35,6 +35,12 @@ export interface Draft {
    * base. Kept on opening like `notSynced`.
    */
   unverified?: { rev: string; sent: string };
+  /**
+   * The session (save flow) that wrote it: a later session's is higher. A
+   * save's late outcome never overwrites a draft of a newer session (round 2,
+   * GC). Absent in drafts written before.
+   */
+  gen?: number;
 }
 
 /** The part of `Storage` drafts need (injectable for tests). */
@@ -72,7 +78,8 @@ function isDraft(v: unknown, noteId: string): v is Draft {
     typeof d.updatedAt === 'number' &&
     (d.conflictId === undefined || typeof d.conflictId === 'string') &&
     (d.notSynced === undefined || d.notSynced === true) &&
-    (d.unverified === undefined || isUnverified(d.unverified))
+    (d.unverified === undefined || isUnverified(d.unverified)) &&
+    (d.gen === undefined || typeof d.gen === 'number')
   );
 }
 
@@ -87,6 +94,18 @@ export function readDraft(storage: DraftStorage | null, noteId: string): Draft |
   } catch {
     return null;
   }
+}
+
+/** The highest session number handed out in this page. */
+let lastGen = 0;
+
+/**
+ * A number for a new session of `noteId`'s drafts: above every one handed out
+ * in this page and above the stored draft's (from an earlier page).
+ */
+export function newDraftGeneration(storage: DraftStorage | null, noteId: string): number {
+  lastGen = Math.max(lastGen, readDraft(storage, noteId)?.gen ?? 0) + 1;
+  return lastGen;
 }
 
 export function writeDraft(storage: DraftStorage | null, draft: Draft): StorageResult {

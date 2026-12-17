@@ -56,6 +56,7 @@ import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup, NoteSummary } from '../read/lookup';
 import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
+import { isSaving, NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import type { SectionClose } from './SectionEditor';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
@@ -221,6 +222,9 @@ export function TodayScreen(props: TodayScreenProps) {
   const hint = touch ? TOUCH_COMPOSER_HINT : COMPOSER_HINT;
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
+  // A save of the day's note still out (this screen's field before a remount,
+  // or the editor's): no field opens on it until it settles (round 2, GC).
+  const daySaving = useNoteSaving(node?.id ?? null);
   const write = useJournalWrite(api, props.claimStatus);
   const whyId = useId();
   const pending = write.state.kind === 'pending';
@@ -267,7 +271,7 @@ export function TodayScreen(props: TodayScreenProps) {
     () => (loadedText === undefined ? null : dayOutline(loadedText)),
     [loadedText],
   );
-  if (loaded && checkedFor !== loaded.id) {
+  if (loaded && checkedFor !== loaded.id && !daySaving) {
     setCheckedFor(loaded.id);
     const storage = defaultStorage();
     const found = storage ? classifyDraft(storage, loaded) : ({ kind: 'none' } as const);
@@ -288,7 +292,7 @@ export function TodayScreen(props: TodayScreenProps) {
     }
   }
   const openSection = (s: Section, name: string) => {
-    if (!loaded) return;
+    if (!loaded || isSaving(loaded.id)) return;
     // One composer or section at a time: an empty composer closes.
     closeUnder();
     setEditing({
@@ -561,7 +565,7 @@ export function TodayScreen(props: TodayScreenProps) {
           onAdd={openUnder}
           canAdd={free && draftNotice === null}
           onEdit={openSection}
-          canEdit={free && draftNotice === null}
+          canEdit={free && draftNotice === null && !daySaving}
           editor={(x) => (placed ? sectionEditor(x) : null)}
         />
       </>
@@ -671,6 +675,11 @@ export function TodayScreen(props: TodayScreenProps) {
         {blockedBy && (
           <p data-why className="type-ui -mt-2 mb-6 text-muted">
             {blockedBy}
+          </p>
+        )}
+        {daySaving && !editing && node && (
+          <p role="status" className="type-ui -mt-2 mb-6 text-muted">
+            {NOTE_STILL_SAVING}
           </p>
         )}
         {draftNotice && node && (

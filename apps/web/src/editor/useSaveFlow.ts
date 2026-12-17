@@ -19,12 +19,14 @@ import {
   defaultStorage,
   deleteDraft,
   isPending,
+  newDraftGeneration,
   readDraft,
   type Draft,
   type DraftRestore,
   type DraftStorage,
   type DraftWriter,
 } from './drafts';
+import { beginSave } from './pending-saves';
 
 /** Idle time after the last change before a save starts. */
 export const IDLE_SAVE_MS = 5000;
@@ -135,7 +137,8 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.conflictId === b.conflictId &&
     a.notSynced === b.notSynced &&
     a.unverified?.rev === b.unverified?.rev &&
-    a.unverified?.sent === b.unverified?.sent
+    a.unverified?.sent === b.unverified?.sent &&
+    a.gen === b.gen
   );
 }
 
@@ -210,6 +213,8 @@ export class SaveController {
   private readonly idleMs: number;
   private readonly manual: boolean;
   private readonly writer: DraftWriter;
+  /** This session's draft generation (see `Draft.gen`). */
+  private readonly gen: number;
 
   /** The commit and text the next save is based on. */
   private base: { rev: string; text: string };
@@ -264,6 +269,7 @@ export class SaveController {
     this.manual = opts.manual ?? false;
     this.base = { rev: opts.note.rev, text: opts.note.text };
     this.savedText = opts.note.text;
+    this.gen = newDraftGeneration(this.storage, opts.note.id);
     this.writer = createDraftWriter({
       storage: this.storage,
       noteId: opts.note.id,
@@ -327,6 +333,7 @@ export class SaveController {
       ...(conflictId === null ? {} : { conflictId }),
       ...(this.needsRetry ? { notSynced: true as const } : {}),
       ...(this.unverified ? { unverified: { ...this.unverified } } : {}),
+      gen: this.gen,
     };
   };
 
@@ -334,6 +341,21 @@ export class SaveController {
   private persistNow(): boolean {
     this.writer.schedule(this.buildDraft);
     return this.writer.flush();
+  }
+
+  /**
+   * A save's outcome (Not synced, Conflict, a 202's commit, Saved with typing
+   * since) stored with the draft, unless a newer session of this note has
+   * stored its own draft meanwhile: that one is never overwritten (round 2,
+   * GC). A late outcome then only updates this flow's state.
+   */
+  private persistOutcome(): void {
+    const stored = readDraft(this.storage, this.note.id);
+    if ((stored?.gen ?? 0) > this.gen) {
+      this.writer.cancel();
+      return;
+    }
+    this.persistNow();
   }
 
   /**
@@ -439,8 +461,11 @@ export class SaveController {
       return this.inFlight;
     }
     if (!this.dirty) return Promise.resolve();
+    // The note is owned by this save until it settles, on any screen (GC).
+    const end = beginSave(this.note.id);
     const run = this.loop(opts.keepalive ?? false).finally(() => {
       this.inFlight = null;
+      end();
     });
     this.inFlight = run;
     return run;
@@ -495,7 +520,7 @@ export class SaveController {
         if (res.rev) {
           this.needsRetry = true;
           this.unverified = { rev: res.rev, sent };
-          this.persistNow();
+          this.persistOutcome();
           if ((await this.adopt(sent, res.rev)) === 'conflict') return;
         }
         return this.notSynced(res.message, sentEdits);
@@ -521,7 +546,7 @@ export class SaveController {
     this.clearIdle();
     this.unverified = null;
     this.set({ status: { kind: 'conflict' }, message: null, readOnly: true, conflictId });
-    this.persistNow();
+    this.persistOutcome();
   }
 
   /** `edits`: the edit count when the failed save took its text. */
@@ -529,7 +554,7 @@ export class SaveController {
     this.needsRetry = true;
     this.failedAt = edits;
     this.set({ status: { kind: 'not-synced' }, message });
-    this.persistNow();
+    this.persistOutcome();
   }
 
   /**
@@ -620,7 +645,7 @@ export class SaveController {
       this.deleteOwnDraft();
       if (this.state.draftFailed) this.set({ draftFailed: false });
     } else {
-      this.persistNow();
+      this.persistOutcome();
     }
   }
 

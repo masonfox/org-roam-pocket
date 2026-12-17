@@ -44,6 +44,7 @@ import {
 } from '../src/journal/TodayScreen';
 import { useJournalWrite } from '../src/journal/useJournalWrite';
 import { writeDraft } from '../src/editor/drafts';
+import { NOTE_STILL_SAVING } from '../src/editor/pending-saves';
 import { DRAFT_NOT_KEPT, IDLE_SAVE_MS } from '../src/editor/useSaveFlow';
 import { CONFLICT_PLACEHOLDER } from '../src/editor/EditorScreen';
 import { markOpenedEntry } from '../src/shell/history';
@@ -1100,6 +1101,75 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     const draft = JSON.parse(window.localStorage.getItem('orp-draft:2026-12-15') ?? 'null');
     expect(draft?.conflictId).toBeTruthy();
     expect(draft?.text).toContain('a bag of grit, typed.');
+  });
+
+  /** Saves wait for `release()`, then come back as a conflict (a late 409). */
+  function lateConflict() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const s = savesOf({
+      ...fx.api,
+      async saveNote() {
+        await gate;
+        return { kind: 'conflict', conflictId: 'late-409' };
+      },
+    });
+    return { ...s, release };
+  }
+  const stored = (id: string) =>
+    JSON.parse(window.localStorage.getItem(`orp-draft:${id}`) ?? 'null');
+
+  it('one owner per note while a save is out: back on the day nothing opens on it, on any screen; a late conflict keeps A (round 2, GC)', async () => {
+    const before = blob('journal/2026-11-21.org') as string;
+    const late = lateConflict();
+    await openApp('#/today/2026-11-21', late.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Shed”' }));
+    typeAtEnd(await sectionView('Shed'), '\nText A.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    // Step away and back while the save is out.
+    await user.click(screen.getByRole('button', { name: /^Previous day/u }));
+    await waitFor(() => expect(dayTitle()).toBe('November, 20 2026 (Fri)'));
+    await user.click(screen.getByRole('button', { name: /^Next day/u }));
+    await waitFor(() => expect(dayTitle()).toBe('November, 21 2026 (Sat)'));
+    // Refused: the draft does not reopen, the pencils wait, and Today says why.
+    expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Edit “Shed”' })).toBeNull();
+    for (const name of ['Edit “Shed”', 'Edit “Seed trays”']) {
+      const pencil = (await screen.findByRole('button', { name }, WAIT)) as HTMLButtonElement;
+      expect(pencil.disabled, name).toBe(true);
+    }
+    // The editor on another screen is refused too.
+    act(() => {
+      window.location.hash = '#/note/2026-11-21';
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Edit' }, WAIT));
+    expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
+    // The late conflict: nothing newer, so the stored draft is A with it.
+    late.release();
+    await late.saved();
+    expect(stored('2026-11-21')).toMatchObject({ conflictId: 'late-409' });
+    expect(stored('2026-11-21')?.text).toContain('Text A.');
+    expect(blob('journal/2026-11-21.org')).toBe(before);
+  });
+
+  it('a late outcome never overwrites a newer session’s draft (round 2, GC)', async () => {
+    const late = lateConflict();
+    await openApp('#/today/2026-11-21', late.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Shed”' }));
+    typeAtEnd(await sectionView('Shed'), '\nText A.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(stored('2026-11-21')?.text).toContain('Text A.'));
+    // A newer session (another tab, or a page reloaded) stores B meanwhile.
+    const a = stored('2026-11-21');
+    const newer = { ...a, text: a.text.replace('Text A.', 'Text B.'), gen: a.gen + 1 };
+    window.localStorage.setItem('orp-draft:2026-11-21', JSON.stringify(newer));
+    late.release();
+    await late.saved();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(CONFLICT_PLACEHOLDER));
+    expect(stored('2026-11-21')).toEqual(newer);
   });
 
   it('a section draft survives a reload: the field opens again with it', async () => {
