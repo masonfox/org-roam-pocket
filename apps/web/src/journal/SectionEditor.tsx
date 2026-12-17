@@ -7,7 +7,9 @@
  * synced, Conflict) saves the whole note with that section spliced in, only on
  * Save (`manual`: no idle save and nothing sent on leaving, so Cancel discards
  * what was typed and a draft left behind waits on this device). Every byte outside the section is the text the
- * flow holds. Loaded lazily, like the editor, so Today does not carry
+ * flow holds. A field whose draft this device could not keep (storage full or
+ * failing) never closes on its own: it keeps the text with Save again and an
+ * explicit Discard (round 2, GB). Loaded lazily, like the editor, so Today does not carry
  * CodeMirror until a pencil is tapped.
  */
 import { EditorView } from '@codemirror/view';
@@ -19,7 +21,7 @@ import type { Draft } from '../editor/drafts';
 import { CONFLICT_PLACEHOLDER } from '../editor/EditorScreen';
 import { REMOTE } from '../editor/id-lock';
 import { createEditorState } from '../editor/setup';
-import { useSaveFlow } from '../editor/useSaveFlow';
+import { DRAFT_NOT_KEPT, useSaveFlow } from '../editor/useSaveFlow';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 
 export interface SectionEditorProps {
@@ -127,32 +129,40 @@ export default function SectionEditor({
   const save = useCallback(() => {
     const f = flowRef.current;
     if (f.current().status.kind === 'conflict') {
-      onClose({ kind: 'kept', conflict: true });
+      // Close (or Save again when the draft was not kept): only once this
+      // device holds the conflict draft.
+      if (f.keepDraft()) onClose({ kind: 'kept', conflict: true });
       return;
     }
     setBusy(true);
     void f.saveNow().then(() => {
       setBusy(false);
-      // A conflict stays open, so it is seen. Saved closes with the text;
-      // a draft that could not be sent closes kept (Today then points to it).
-      const kind = f.current().status.kind;
-      if (kind === 'saved') onClose({ kind: 'saved', text: getText() });
-      else if (kind !== 'conflict') onClose({ kind: 'kept', conflict: false });
+      // A conflict stays open, so it is seen. Saved closes with the text; a
+      // draft that could not be sent closes kept (Today then points to it),
+      // unless this device could not keep it: then the field is its only copy.
+      const live = f.current();
+      if (live.status.kind === 'saved') onClose({ kind: 'saved', text: getText() });
+      else if (live.status.kind !== 'conflict' && !live.draftFailed) {
+        onClose({ kind: 'kept', conflict: false });
+      }
     });
   }, [getText, onClose]);
-  const cancel = () => {
+  /** Cancel, or the explicit Discard of a draft this device could not keep. */
+  const discard = () => {
     const f = flowRef.current;
-    const live = f.current();
-    // A conflict draft stays until the conflict view (batch 10): Cancel only closes.
-    if (live.readOnly || live.conflictId !== null) {
-      onClose({ kind: 'kept', conflict: true });
-      return;
-    }
-    // Refused while a save is in flight (its text may be pushed): stay open.
+    // Refused while a save is in flight (its text may be pushed), and for a
+    // kept conflict draft: stay open.
     if (!f.discardDraft({ rev: note.rev, text: note.text })) return;
     full.current = note.text;
     discarded.current = true;
     onClose({ kind: 'discarded' });
+  };
+  const cancel = () => {
+    const live = flowRef.current.current();
+    // A conflict draft stays until the conflict view (batch 10): Close only
+    // closes, once the draft is kept on this device.
+    if (live.readOnly || live.conflictId !== null) save();
+    else discard();
   };
 
   useEffect(() => {
@@ -213,26 +223,42 @@ export default function SectionEditor({
         data-editor
         className="rounded-md border border-solid border-border bg-sunken px-3"
       />
-      {flow.status.kind === 'not-synced' && flow.message && (
+      {flow.draftFailed && (
+        <p role="alert" className="type-ui m-0 text-ink">
+          {DRAFT_NOT_KEPT}
+        </p>
+      )}
+      {flow.status.kind === 'not-synced' && flow.message && !flow.draftFailed && (
         <p role="status" className="type-ui m-0 text-muted">
           {flow.message}
         </p>
       )}
-      {conflict && (
+      {conflict && !flow.draftFailed && (
         <p id={messageId} role="alert" className="type-ui m-0 text-ink">
           {CONFLICT_PLACEHOLDER}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {!conflict && (
+      {flow.draftFailed ? (
+        <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? 'Saving…' : 'Save again'}
           </Button>
-        )}
-        <Button variant="quiet" onClick={cancel} disabled={busy}>
-          {conflict ? 'Close' : 'Cancel'}
-        </Button>
-      </div>
+          <Button variant="quiet" onClick={discard} disabled={busy}>
+            Discard
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {!conflict && (
+            <Button type="submit" variant="primary" disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          )}
+          <Button variant="quiet" onClick={cancel} disabled={busy}>
+            {conflict ? 'Close' : 'Cancel'}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

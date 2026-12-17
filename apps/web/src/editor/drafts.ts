@@ -119,6 +119,8 @@ export interface DraftWriterOptions {
   onError?: (error: unknown) => void;
   /** Called after a write succeeds. */
   onWritten?: (draft: Draft) => void;
+  /** Called after any write or delete succeeds: storage holds what was asked for. */
+  onKept?: () => void;
 }
 
 export interface DraftWriter {
@@ -161,6 +163,7 @@ export function createDraftWriter(opts: DraftWriterOptions): DraftWriter {
     }
     build = null;
     if (draft) opts.onWritten?.(draft);
+    opts.onKept?.();
     return true;
   }
 

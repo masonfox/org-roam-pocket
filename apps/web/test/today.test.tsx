@@ -44,7 +44,7 @@ import {
 } from '../src/journal/TodayScreen';
 import { useJournalWrite } from '../src/journal/useJournalWrite';
 import { writeDraft } from '../src/editor/drafts';
-import { IDLE_SAVE_MS } from '../src/editor/useSaveFlow';
+import { DRAFT_NOT_KEPT, IDLE_SAVE_MS } from '../src/editor/useSaveFlow';
 import { CONFLICT_PLACEHOLDER } from '../src/editor/EditorScreen';
 import { markOpenedEntry } from '../src/shell/history';
 import {
@@ -1021,6 +1021,85 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     expect(draft?.text).toContain('And the gutter.');
     expect(draft?.notSynced).toBe(true);
     expect(blob('journal/2026-11-21.org')).toBe(before);
+  });
+
+  /** Draft writes fail as a full device does, until the returned switch turns them back on. */
+  function storageFull(): { works: () => void } {
+    let full = true;
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (full && key.startsWith('orp-draft:')) {
+        throw new DOMException('quota', 'QuotaExceededError');
+      }
+      real.call(this, key, value);
+    });
+    return { works: () => (full = false) };
+  }
+
+  it('a failed Save whose draft this device cannot keep: the field stays open with its text, Save again and Discard (round 2, GB)', async () => {
+    const before = blob('journal/2026-11-21.org') as string;
+    storageFull();
+    const failing = savesOf(fx.api, true);
+    await openApp('#/today/2026-11-21', failing.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Shed”' }));
+    const view = await sectionView('Shed');
+    typeAtEnd(view, '\nAnd the gutter.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await failing.saved();
+    await fx.settled();
+    // Never closed: the field is the only copy.
+    expect(await screen.findByText(DRAFT_NOT_KEPT)).toBeTruthy();
+    expect((await sectionView('Shed')).state.doc.toString()).toContain('And the gutter.');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(window.localStorage.getItem('orp-draft:2026-11-21')).toBeNull();
+    // Save again tries again (still offline): still open.
+    await user.click(screen.getByRole('button', { name: 'Save again' }));
+    await failing.saved();
+    expect(screen.getByText(DRAFT_NOT_KEPT)).toBeTruthy();
+    expect((await sectionView('Shed')).state.doc.toString()).toContain('And the gutter.');
+    // Only an explicit Discard ends it.
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit “Shed”' })).toBeNull());
+    expect(screen.queryByText(DRAFT_NOT_KEPT)).toBeNull();
+    expect(screen.queryByText(sectionUnsaved('Shed'))).toBeNull();
+    expect(blob('journal/2026-11-21.org')).toBe(before);
+  });
+
+  it('a Conflict whose draft this device cannot keep: Close keeps the field open until Save again keeps it (round 2, GB)', async () => {
+    const storage = storageFull();
+    const s = savesOf();
+    await openApp('#/today/2026-12-15', s.api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit “Market”' }));
+    const view = await sectionView('Market');
+    const current = blob(DAY15) as string;
+    await fx.remote.emacs.commit(DAY15, current.replace('a bag of grit.', 'a bag of grit, Emacs.'));
+    const text = view.state.doc.toString();
+    act(() => {
+      const at = text.indexOf('a bag of grit.');
+      view.dispatch({
+        changes: { from: at, to: at + 'a bag of grit.'.length, insert: 'a bag of grit, typed.' },
+      });
+    });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await s.saved();
+    // The conflict could not be kept: no Close, the field stays with its text.
+    expect(await screen.findByText(DRAFT_NOT_KEPT, {}, WAIT)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect((await sectionView('Market')).state.doc.toString()).toContain('typed.');
+    expect(window.localStorage.getItem('orp-draft:2026-12-15')).toBeNull();
+    // Storage back: Save again keeps the conflict draft, then the field closes.
+    storage.works();
+    await user.click(screen.getByRole('button', { name: 'Save again' }));
+    expect(await screen.findByText(DAY_DRAFT_CONFLICT)).toBeTruthy();
+    const draft = JSON.parse(window.localStorage.getItem('orp-draft:2026-12-15') ?? 'null');
+    expect(draft?.conflictId).toBeTruthy();
+    expect(draft?.text).toContain('a bag of grit, typed.');
   });
 
   it('a section draft survives a reload: the field opens again with it', async () => {
