@@ -334,10 +334,15 @@ async function startApi() {
         conflict = body.conflictId;
       },
       dropConflict: async () => {
+        const url = `/api/conflicts/${encodeURIComponent(conflict ?? '')}`;
+        const shown = (await server.inject({ method: 'GET', url })).json() as {
+          path: string;
+          theirsRev: string;
+        };
         const res = await server.inject({
           method: 'POST',
-          url: `/api/conflicts/${encodeURIComponent(conflict ?? '')}/discard`,
-          payload: {},
+          url: `${url}/discard`,
+          payload: { path: shown.path, theirsRev: shown.theirsRev },
         });
         if (res.statusCode !== 200) throw new Error(`discard failed: ${res.statusCode}`);
       },

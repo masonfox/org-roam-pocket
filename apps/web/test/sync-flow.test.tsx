@@ -14,10 +14,11 @@ import { join } from 'node:path';
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotesApi, SyncOutcome } from '../src/api/client';
 import { App, createApp } from '../src/App';
 import { markOpenedEntry } from '../src/shell/history';
+import { TOAST_MS } from '../src/components/Toast';
 import { PUSH_FAILED } from '../src/sync/useSync';
 import { appReady, installMatchMedia, type FakeDarkQuery } from '../src/test-utils';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
@@ -243,5 +244,84 @@ describe('blocked (Q94)', () => {
     expect(banner.textContent).toBe(
       'The server needs attention, so saving is paused. You can still read your notes.',
     );
+  });
+});
+
+/**
+ * The toast's 4-second timer under the test's control: `expire()` runs the
+ * pending toast timeouts now (every other timer is real).
+ */
+function toastClock() {
+  const pending: (() => void)[] = [];
+  const real = window.setTimeout.bind(window);
+  const spy = vi.spyOn(window, 'setTimeout').mockImplementation(((
+    fn: () => void,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    if (ms === TOAST_MS) {
+      pending.push(fn);
+      return 0;
+    }
+    return real(fn, ms, ...rest);
+  }) as typeof window.setTimeout);
+  return {
+    pending: () => pending.length,
+    expire: () =>
+      act(() => {
+        for (const fn of pending.splice(0)) fn();
+      }),
+    restore: () => spy.mockRestore(),
+  };
+}
+
+/** Emacs and this device change the same line of `file`: a server conflict record. */
+async function serverConflict(file: string, word: string) {
+  const id = await idOf(file);
+  const note = await fx.api.getNote(id);
+  const line = note.text.split('\n').findIndex((l) => l.startsWith('#+title:'));
+  const edit = (tag: string) =>
+    note.text
+      .split('\n')
+      .map((l, i) => (i === line ? `${l} ${tag}` : l))
+      .join('\n');
+  const theirs = edit(`${word}-theirs`);
+  const mine = edit(`${word}-mine`);
+  await fx.remote.emacs.commit(file, theirs);
+  const res = await fx.api.saveNote(id, { text: mine, baseRev: note.rev, device: 'Browser' });
+  expect(res.kind).toBe('conflict');
+  const conflictId = res.kind === 'conflict' ? res.conflictId : '';
+  return { id, note, mine, theirs, conflictId };
+}
+
+describe('round 1: Keep the other side', () => {
+  let clock: ReturnType<typeof toastClock> | null = null;
+  afterEach(async () => {
+    clock?.restore();
+    clock = null;
+    // Leave no record behind for the next test.
+    for (const c of (await fx.api.listConflicts!()) ?? []) {
+      const r = await fx.api.getConflict!(c.id);
+      await fx.api.discardConflict!(c.id, { path: r.path, theirsRev: r.theirsRev });
+    }
+  });
+
+  it('JE: a refused discard (blocked) keeps the record and says so', async () => {
+    const c = await serverConflict(COMPOST, 'je');
+    const refusal = 'The notes checkout needs attention. Nothing was saved.';
+    const api: NotesApi = {
+      ...fx.api,
+      discardConflict: async () => ({ ok: false, message: refusal }),
+    };
+    clock = toastClock();
+    await openLive(`#/conflict/${c.conflictId}`, api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Keep Emacs · desktop' }));
+    expect(await screen.findByText('Kept Emacs · desktop.')).toBeTruthy();
+    await clock.expire();
+    expect(await screen.findByText(refusal)).toBeTruthy();
+    expect((await fx.api.listConflicts!()).map((x) => x.id)).toEqual([c.conflictId]);
+    await settled();
+    await waitFor(() => expect(statusShown()).toBe('conflict'));
   });
 });

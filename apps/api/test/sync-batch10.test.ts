@@ -168,8 +168,102 @@ describe('conflict resolution routes (task 10.2)', () => {
     });
     expect(res.statusCode).toBe(409);
     const conflictId = res.json().conflictId as string;
-    return { app, repo, id, conflictId, mine, theirs, original };
+    return { app, repo, index, id, conflictId, mine, theirs, original, base };
   }
+
+  it('round 1, JE: discard and resolve are refused while writes are disabled or the checkout is blocked; the record stays', async () => {
+    const c = await conflicted();
+    const one = (
+      await c.app.inject({ method: 'GET', url: `/api/conflicts/${c.conflictId}` })
+    ).json();
+    const discard = { path: IDEA, theirsRev: one.theirsRev };
+    const resolve = {
+      text: c.mine,
+      theirsRev: one.theirsRev,
+      kind: 'mine',
+      conflictId: c.conflictId,
+    };
+    const disabled = buildApp({
+      repo: c.repo,
+      index: c.index,
+      writes: {
+        enabled: false,
+        reason: 'no deploy key',
+        message: 'Writes disabled: no deploy key',
+      },
+    });
+    await disabled.ready();
+    apps.push(disabled);
+    const head = await remoteHead(r);
+    const d = await disabled.inject({
+      method: 'POST',
+      url: `/api/conflicts/${c.conflictId}/discard`,
+      payload: discard,
+    });
+    expect(d.statusCode).toBe(403);
+    const k = await disabled.inject({
+      method: 'POST',
+      url: `/api/notes/${c.id}/resolve`,
+      payload: resolve,
+    });
+    expect(k.statusCode).toBe(403);
+    // Blocked (Q94): a change in no commit.
+    writeFileSync(join(r.appDir, 'permanent', 'stray.org'), '#+title: Stray words\n');
+    await c.app.inject({ method: 'POST', url: '/api/sync' });
+    expect(c.repo.worktreeBlocked).toBe(true);
+    const b = await c.app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${c.conflictId}/discard`,
+      payload: discard,
+    });
+    expect(b.statusCode).toBe(503);
+    expect(b.json().error).toBe('blocked');
+    const list = (await c.app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts;
+    expect(list.map((x: { id: string }) => x.id)).toEqual([c.conflictId]);
+    expect(await remoteHead(r)).toBe(head);
+  });
+
+  it('round 1, JE: a resolution or discard naming another note or version is refused; that record stays', async () => {
+    const c = await conflicted();
+    // A second record, on another note.
+    const topic = appText(TOPIC);
+    await r.emacs.commit(TOPIC, topic.replace('#+title:', '#+title: Emacs'));
+    const t = await c.app.inject({
+      method: 'POST',
+      url: `/api/notes/${c.index.snapshot().nodes.find((n) => n.file === TOPIC && n.level === 0)!.id}/save`,
+      payload: { text: topic.replace('#+title:', '#+title: Phone'), baseRev: c.base },
+    });
+    expect(t.statusCode).toBe(409);
+    const other = t.json().conflictId as string;
+    const one = (
+      await c.app.inject({ method: 'GET', url: `/api/conflicts/${c.conflictId}` })
+    ).json();
+    const head = await remoteHead(r);
+    // Note A's resolution naming B's record: refused before anything is written.
+    const res = await c.app.inject({
+      method: 'POST',
+      url: `/api/notes/${c.id}/resolve`,
+      payload: { text: c.mine, theirsRev: one.theirsRev, kind: 'mine', conflictId: other },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('conflict mismatch');
+    expect(await remoteHead(r)).toBe(head);
+    // A discard of B with A's path, or of A against a revision before its own.
+    const wrongPath = await c.app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${other}/discard`,
+      payload: { path: IDEA, theirsRev: one.theirsRev },
+    });
+    expect(wrongPath.statusCode).toBe(400);
+    const older = await c.app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${c.conflictId}/discard`,
+      payload: { path: IDEA, theirsRev: c.base },
+    });
+    expect(older.statusCode).toBe(400);
+    const ids = (await c.app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts;
+    expect(ids.map((x: { id: string }) => x.id).sort()).toEqual([c.conflictId, other].sort());
+  });
 
   it('GET /api/conflicts lists it; GET /api/conflicts/:id gives both versions, the note and the other commit', async () => {
     const { app, conflictId, mine, theirs, id } = await conflicted();
@@ -241,14 +335,20 @@ describe('conflict resolution routes (task 10.2)', () => {
   it('discard (Keep the other side after Undo) removes the record and writes nothing', async () => {
     const { app, conflictId } = await conflicted();
     const head = await remoteHead(r);
-    const res = await app.inject({ method: 'POST', url: `/api/conflicts/${conflictId}/discard` });
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();
+    const payload = { path: IDEA, theirsRev: one.theirsRev };
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${conflictId}/discard`,
+      payload,
+    });
     expect(res.statusCode).toBe(200);
     expect(await remoteHead(r)).toBe(head);
     expect((await app.inject({ method: 'GET', url: '/api/conflicts' })).json().conflicts).toEqual(
       [],
     );
     expect(
-      (await app.inject({ method: 'POST', url: `/api/conflicts/${conflictId}/discard` }))
+      (await app.inject({ method: 'POST', url: `/api/conflicts/${conflictId}/discard`, payload }))
         .statusCode,
     ).toBe(404);
   });
@@ -360,7 +460,7 @@ describe('a failing local bare remote (task 10.3)', () => {
 });
 
 describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
-  it('index, note reads and search work; saves, creates, journal writes and resolutions refuse; /healthz 503', async () => {
+  it('index, note reads and search work; saves, creates, journal writes, resolutions and discards refuse; /healthz 503', async () => {
     const repo = newRepo();
     const { app } = await serve(repo);
     // A change in no commit blocks the checkout (review round 7).
@@ -388,6 +488,11 @@ describe('Q94: a blocked server serves its notes read-only from HEAD', () => {
       {
         url: `/api/notes/${node.id}/resolve`,
         payload: { text: 'x\n', theirsRev: rev, kind: 'mine' },
+      },
+      // Keep the other side's discard is a write too (round 1, JE).
+      {
+        url: '/api/conflicts/20261216T090000Z-0123abcd/discard',
+        payload: { path: IDEA, theirsRev: rev },
       },
     ];
     for (const w of writes) {

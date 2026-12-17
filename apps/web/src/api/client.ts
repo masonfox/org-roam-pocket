@@ -213,6 +213,10 @@ export const RESTARTING_JOURNAL =
 export const RESOLVE_UNCERTAIN =
   'Could not confirm whether your choice was saved. If it was, it appears after the next sync.';
 
+/** Keep <other side> could not drop the record (round 1, JE): both versions stay. */
+export const DISCARD_OFFLINE = 'No connection. The conflict is kept; both versions are kept.';
+export const DISCARD_REFUSED = 'The conflict could not be closed. Both versions are kept.';
+
 /** The text may or may not have been added (the server's 504, or an unreadable answer). */
 export const JOURNAL_UNCERTAIN =
   'Could not confirm whether the text was added. If it was, it appears after the next sync.';
@@ -275,6 +279,14 @@ export interface ConflictRecord extends ConflictSummary {
   theirsRev: string;
 }
 
+/** Which record a discard drops (round 1, JE). */
+export interface DiscardRequest {
+  path: string;
+  theirsRev: string;
+}
+
+export type DiscardResult = { ok: true } | { ok: false; message: string };
+
 /** The body of `POST /api/notes/:id/resolve` (Keep mine, Merge by hand). */
 export interface ResolveRequest {
   text: string;
@@ -315,8 +327,12 @@ export interface NotesApi {
   sync?(opts: { push: boolean }): Promise<SyncOutcome>;
   listConflicts?(signal?: AbortSignal): Promise<ConflictSummary[]>;
   getConflict?(id: string, signal?: AbortSignal): Promise<ConflictRecord>;
-  /** Drops a conflict record ("Keep <other side>" once its Undo passed). Never throws. */
-  discardConflict?(id: string): Promise<boolean>;
+  /**
+   * Drops a conflict record ("Keep <other side>" once its Undo passed), named
+   * with the note path and the revision it was shown against. Never throws:
+   * a refusal (blocked, writes disabled, offline) carries its message.
+   */
+  discardConflict?(id: string, shown: DiscardRequest): Promise<DiscardResult>;
   /** Keep mine / Merge by hand. Never throws for an HTTP or network failure. */
   resolveNote?(id: string, body: ResolveRequest): Promise<ResolveResult>;
   /** The note's last commit (a local conflict's label). */
@@ -529,9 +545,12 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
       (await get<{ conflicts: ConflictSummary[] }>('/api/conflicts', signal)).conflicts,
     getConflict: (id, signal) =>
       get<ConflictRecord>(`/api/conflicts/${encodeURIComponent(id)}`, signal),
-    async discardConflict(id) {
-      const res = await post(`/api/conflicts/${encodeURIComponent(id)}/discard`, {});
-      return res !== null && (res.status === 200 || res.status === 404);
+    async discardConflict(id, shown) {
+      const res = await post(`/api/conflicts/${encodeURIComponent(id)}/discard`, shown);
+      if (!res) return { ok: false, message: DISCARD_OFFLINE };
+      if (res.status === 200 || res.status === 404) return { ok: true };
+      const json = await jsonOrNull(res);
+      return { ok: false, message: str(json?.message) ?? DISCARD_REFUSED };
     },
     async resolveNote(id, body) {
       const res = await post(`/api/notes/${encodeURIComponent(id)}/resolve`, body);

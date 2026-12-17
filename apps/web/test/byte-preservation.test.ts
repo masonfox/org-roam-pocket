@@ -1014,7 +1014,9 @@ describe('byte preservation through conflict resolution (batch 10)', () => {
       expect((await fx.api.getConflict!(two.conflictId)).mine).toBe(two.mine);
       cleanup();
       deleteDraft(localStorage, id);
-      expect(await fx.api.discardConflict!(two.conflictId)).toBe(true);
+      expect(
+        await fx.api.discardConflict!(two.conflictId, { path: FILE, theirsRev: two.theirsRev }),
+      ).toEqual({ ok: true });
       expect(blob().toString('utf8')).toBe(two.theirs);
 
       // Merge by hand: marker lines in the file's own line breaks; the user

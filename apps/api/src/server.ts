@@ -191,6 +191,22 @@ interface ResolveBody {
   device?: string;
 }
 
+/** Which record a discard drops: its note's path and the revision it was shown against. */
+const DISCARD_BODY = {
+  type: 'object',
+  required: ['path', 'theirsRev'],
+  additionalProperties: false,
+  properties: {
+    path: { type: 'string', minLength: 1, maxLength: 1000 },
+    theirsRev: { type: 'string', pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' },
+  },
+} as const;
+
+interface DiscardBody {
+  path: string;
+  theirsRev: string;
+}
+
 const SYNC_BODY = {
   type: ['object', 'null'],
   additionalProperties: false,
@@ -474,6 +490,9 @@ export const RESOLVE_OVERTAKEN =
   'This note changed again while you were choosing. Nothing was saved; choose again.';
 export const RESOLVE_MARKERS =
   'Remove every conflict marker line (<<<<<<<, =======, >>>>>>>) before saving.';
+/** A resolution or discard naming a record of another note or version (round 1, JE). */
+export const CONFLICT_MISMATCH =
+  'This conflict belongs to another note or version. Nothing was changed.';
 export const RESOLVE_BUSY =
   'The notes repository kept changing while saving. Nothing was saved. Try again.';
 export const RESOLVE_UNREACHABLE =
@@ -913,13 +932,38 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     },
   );
 
-  // "Keep <other side>" once its Undo has passed: the record goes, nothing is written.
-  app.post<{ Params: { id: string } }>(
+  /**
+   * The stored record `id`, checked against what the client resolved or
+   * discarded (round 1, JE): the same note path, and a revision at or after
+   * the one the record was captured against. 'missing' when there is none.
+   */
+  const verifiedRecord = async (id: string, path: string, theirsRev: string) => {
+    const c = await repo.conflicts.get(id);
+    if (!c) return 'missing' as const;
+    if (c.path !== path) return 'mismatch' as const;
+    if (c.theirsRev !== theirsRev && (await repo.ancestry(c.theirsRev, theirsRev)) !== 'present') {
+      return 'mismatch' as const;
+    }
+    return c;
+  };
+  const MISMATCH = { error: 'conflict mismatch', message: CONFLICT_MISMATCH };
+
+  // "Keep <other side>" once its Undo has passed: the record goes, nothing is
+  // written. A write like any other (Q94, round 1 JE): refused while writes
+  // are disabled or the checkout is blocked, and only for the record shown.
+  app.post<{ Params: { id: string }; Body: DiscardBody }>(
     '/api/conflicts/:id/discard',
-    { schema: { params: ID_PARAM } },
+    { schema: { params: ID_PARAM, body: DISCARD_BODY } },
     async (req, reply) => {
-      const c = await repo.conflicts.get(req.params.id);
-      if (!c) return reply.code(404).send({ error: 'not found' });
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) {
+        return reply.code(503).send(blockedBody(repo.blockReason));
+      }
+      const c = await verifiedRecord(req.params.id, req.body.path, req.body.theirsRev);
+      if (c === 'missing') return reply.code(404).send({ error: 'not found' });
+      if (c === 'mismatch') return reply.code(400).send(MISMATCH);
       await repo.conflicts.remove(c.id);
       return { status: 'discarded' };
     },
@@ -962,12 +1006,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       }
       const node = index.node(req.params.id);
       if (!node) return reply.code(404).send({ error: 'not found' });
+      // The record named is this note's, shown against this revision (round 1, JE).
+      const record = conflictId ? await verifiedRecord(conflictId, node.file, theirsRev) : null;
+      if (record === 'mismatch') return reply.code(400).send(MISMATCH);
+      const recordId = record && record !== 'missing' ? record.id : null;
       try {
         const res = await repo.resolve(node.file, text, theirsRev, { device });
         const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
         switch (res.status) {
           case 'resolved':
-            if (conflictId) await repo.conflicts.remove(conflictId).catch(() => undefined);
+            if (recordId) await repo.conflicts.remove(recordId).catch(() => undefined);
             await refreshQuietly(repo, index, req.log);
             return { status: 'resolved', rev: res.rev, changed: res.changed, ...others };
           case 'conflict':

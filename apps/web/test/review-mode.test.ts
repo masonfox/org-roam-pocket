@@ -328,7 +328,18 @@ describe('review mode', () => {
         conflicts: { id: string }[];
       }
     ).conflicts;
-    expect((await post(`/api/conflicts/${second!.id}/discard`)).status).toBe(200);
+    const shown = (await (await fetch(`${server.webUrl}/api/conflicts/${second!.id}`)).json()) as {
+      path: string;
+      theirsRev: string;
+    };
+    expect(
+      (
+        await post(`/api/conflicts/${second!.id}/discard`, {
+          path: shown.path,
+          theirsRev: shown.theirsRev,
+        })
+      ).status,
+    ).toBe(200);
     expect(await (await fetch(`${server.webUrl}/api/conflicts`)).json()).toEqual({ conflicts: [] });
 
     // Not synced on demand: the temp remote refuses pushes, a save is kept unpushed.

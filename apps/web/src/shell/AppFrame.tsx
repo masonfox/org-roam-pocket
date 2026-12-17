@@ -19,7 +19,7 @@ import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { Toast } from '../components/Toast';
-import { defaultStorage, writeDraft } from '../editor/drafts';
+import { defaultStorage, readDraft, writeDraft } from '../editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
 import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
@@ -413,7 +413,17 @@ export function AppFrame() {
           settled = true;
           if (!k.recordId || !baseApi.discardConflict) return;
           const id = k.recordId;
-          void baseApi.discardConflict(id).then(() => {
+          void baseApi.discardConflict(id, { path: k.path, theirsRev: k.theirsRev }).then((res) => {
+            if (!res.ok) {
+              // Refused (blocked, writes disabled, offline): the record and the
+              // draft stay, and the conflict shows again (round 1, JE).
+              const storage = defaultStorage();
+              if (k.draft && !readDraft(storage, k.noteId)) writeDraft(storage, k.draft);
+              hideConflict(id, false);
+              rescan();
+              showToast({ message: res.message });
+              return;
+            }
             void queryClient
               .invalidateQueries({ queryKey: syncKeys.conflicts })
               .then(() => hideConflict(id, false));

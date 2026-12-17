@@ -46,6 +46,8 @@ export interface ConflictData {
   /** The server record (null for a conflict found on this device). */
   recordId: string | null;
   noteId: string;
+  /** The note's file (a discard names it, round 1 JE). */
+  path: string;
   title: string;
   mine: string;
   theirs: string;
@@ -79,6 +81,9 @@ export interface KeptTheirs {
   routeId: string;
   recordId: string | null;
   noteId: string;
+  /** What the record was shown as: a discard names it (round 1, JE). */
+  path: string;
+  theirsRev: string;
   label: string;
   /** The draft exactly as stored, written back on Undo. */
   draft: Draft | null;
@@ -101,6 +106,7 @@ function useConflict(api: NotesApi, id: string) {
         return {
           recordId: draft.conflictId.startsWith('local:') ? null : draft.conflictId,
           noteId,
+          path: draft.file,
           title: note.title || noteId,
           mine: draft.text,
           theirs: note.text,
@@ -124,6 +130,7 @@ function useConflict(api: NotesApi, id: string) {
       return {
         recordId: record.id,
         noteId,
+        path: record.path,
         title: record.title ?? record.path,
         mine: draft?.text ?? record.mine,
         theirs: record.theirs ?? '',
@@ -265,6 +272,8 @@ function ConflictView({
       routeId: id,
       recordId: data.recordId,
       noteId: data.noteId,
+      path: data.path,
+      theirsRev: data.theirsRev,
       label: other,
       draft,
     });

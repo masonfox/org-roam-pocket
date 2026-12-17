@@ -369,6 +369,8 @@ describe('conflict view (task 10.2)', () => {
       routeId: 'c1',
       recordId: 'c1',
       noteId: 'n1',
+      path: 'permanent/sample_idea.org',
+      theirsRev: expect.any(String) as string,
       label: 'Emacs · desktop',
       draft: expect.objectContaining({ text: MINE, conflictId: 'c1' }) as Draft,
     });
