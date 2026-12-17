@@ -7,8 +7,10 @@ const READ_METHODS = new Set(['GET', 'HEAD']);
 export interface ApiProxyOptions {
   /**
    * Review mode only (`npm run review`, batch 6 decision R1): also forward
-   * `POST /api/notes/<id>/save`, (batch 8) `POST /api/notes` (create) and
-   * (batch 9) `POST /api/journal` with a JSON body. Never set by vite.config.ts.
+   * `POST /api/notes/<id>/save`, (batch 8) `POST /api/notes` (create),
+   * (batch 9) `POST /api/journal` and (batch 10) `POST /api/sync`,
+   * `POST /api/notes/<id>/resolve` and `POST /api/conflicts/<id>/discard`
+   * with a JSON body. Never set by vite.config.ts.
    */
   allowSave?: boolean;
 }
@@ -19,6 +21,12 @@ export interface ApiProxyOptions {
  * and any ".." are refused separately.
  */
 const SAVE_URL = /^\/api\/notes\/([A-Za-z0-9._:-]{1,200})\/save$/;
+/** A conflict resolution (batch 10): the same id shape as a save. */
+const RESOLVE_URL = /^\/api\/notes\/([A-Za-z0-9._:-]{1,200})\/resolve$/;
+/** Dropping a conflict record (batch 10): the store's ids are a stamp and hex. */
+const DISCARD_URL = /^\/api\/conflicts\/([A-Za-z0-9-]{1,100})\/discard$/;
+/** Sync now, Retry and the periodic pull (batch 10), exactly. */
+const SYNC_URL = '/api/sync';
 const JSON_TYPE = /^application\/json\s*(;\s*charset=[A-Za-z0-9._-]+\s*)?$/i;
 const METHOD_OVERRIDE = ['x-http-method-override', 'x-http-method', 'x-method-override'];
 
@@ -45,12 +53,39 @@ export function isSaveUrl(url: string): boolean {
   return id !== undefined && !id.includes('..') && id !== '.';
 }
 
-/** True when `url` is exactly one of the write paths review mode forwards. */
-function isWriteUrl(url: string): boolean {
-  return isSaveUrl(url) || isCreateUrl(url) || isJournalUrl(url);
+/** True when `url` is exactly a resolve path (the id as for a save). */
+export function isResolveUrl(url: string): boolean {
+  const id = RESOLVE_URL.exec(url)?.[1];
+  return id !== undefined && !id.includes('..') && id !== '.';
 }
 
-/** The writes review mode lets through: POST to a save, create or journal path with a JSON body. */
+/** True when `url` is exactly a conflict discard path. */
+export function isDiscardUrl(url: string): boolean {
+  return DISCARD_URL.test(url);
+}
+
+/** True when `url` is exactly the sync path. */
+export function isSyncUrl(url: string): boolean {
+  return url === SYNC_URL;
+}
+
+/** True when `url` is exactly one of the write paths review mode forwards. */
+function isWriteUrl(url: string): boolean {
+  return (
+    isSaveUrl(url) ||
+    isCreateUrl(url) ||
+    isJournalUrl(url) ||
+    isSyncUrl(url) ||
+    isResolveUrl(url) ||
+    isDiscardUrl(url)
+  );
+}
+
+/**
+ * The writes review mode lets through: POST to a save, create, journal, sync,
+ * resolve or discard path with a JSON body. All of them reach only the review
+ * API, whose remote is the temporary fixture remote.
+ */
 function isAllowedSave(req: IncomingMessage): boolean {
   if (req.method !== 'POST') return false;
   const raw = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
@@ -66,8 +101,10 @@ function isAllowedSave(req: IncomingMessage): boolean {
  *
  * With `{ allowSave: true }` (review mode, scripts/review.ts) it also forwards
  * `POST /api/notes/<id>/save`, `POST /api/notes` (create, batch 8) and
- * `POST /api/journal` (batch 9) with `content-type: application/json`; every
- * other write (sync, index, other paths, other methods, method-override
+ * `POST /api/journal` (batch 9), and `POST /api/sync`, `POST
+ * /api/notes/<id>/resolve` and `POST /api/conflicts/<id>/discard` (batch 10)
+ * with `content-type: application/json`; every
+ * other write (index, other paths, other methods, method-override
  * headers) still gets 405 from the proxy and never reaches the API.
  */
 export function apiProxy(target: string, options: ApiProxyOptions = {}): ProxyOptions {

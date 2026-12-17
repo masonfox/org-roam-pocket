@@ -29,6 +29,8 @@ import {
   API_RELOADED,
   assertConfined,
   EMACS_ALIAS,
+  KIT_CONFLICT_FILE,
+  KIT_DEVICE_LINE,
   FIXTURES,
   lanUrls,
   liveRootsSnapshot,
@@ -166,7 +168,22 @@ describe('review mode', () => {
     const id = encodeURIComponent(server.notes[0]!.id);
     const json = { 'content-type': 'application/json' };
     const paths = [
-      '/api/sync',
+      // Batch 10: sync, resolve and discard pass only as exactly these paths.
+      '/api/sync/',
+      '/api/sync?x=1',
+      '/api//sync',
+      '/api/sync%2F',
+      '/api/sync/now',
+      `/api/notes/${id}/resolve/x`,
+      `/api/notes/${id}/resolve?x=1`,
+      '/api/notes/../resolve',
+      '/api/notes/..%2Fsync/resolve',
+      '/api/conflicts/abc/discard/x',
+      '/api/conflicts/abc/discard?x=1',
+      '/api/conflicts/../discard',
+      '/api/conflicts/a.b/discard',
+      '/api/conflicts/abc',
+      '/api/conflicts',
       '/api/index',
       `/api/notes/${id}`,
       `/api/notes/${id}/save/x`,
@@ -196,6 +213,9 @@ describe('review mode', () => {
       cases.push({ method, path: `/api/notes/${id}/save`, headers: json });
       cases.push({ method, path: '/api/notes', headers: json });
       cases.push({ method, path: '/api/journal', headers: json });
+      cases.push({ method, path: '/api/sync', headers: json });
+      cases.push({ method, path: `/api/notes/${id}/resolve`, headers: json });
+      cases.push({ method, path: '/api/conflicts/abc/discard', headers: json });
     }
     const save = `/api/notes/${id}/save`;
     cases.push(
@@ -217,6 +237,15 @@ describe('review mode', () => {
       { method: 'POST', path: '/api/journal', headers: { 'content-type': 'text/plain' } },
       { method: 'POST', path: '/api/journal', headers: {} },
       { method: 'POST', path: '/api/journal', headers: { ...json, 'x-http-method': 'DELETE' } },
+      { method: 'POST', path: '/api/sync', headers: { 'content-type': 'text/plain' } },
+      { method: 'POST', path: '/api/sync', headers: {} },
+      { method: 'POST', path: '/api/sync', headers: { ...json, 'x-http-method-override': 'PUT' } },
+      { method: 'POST', path: `/api/notes/${id}/resolve`, headers: {} },
+      {
+        method: 'POST',
+        path: '/api/conflicts/abc/discard',
+        headers: { 'content-type': 'text/plain' },
+      },
     );
     const head = await remoteHead();
     apiSeen.length = 0;
@@ -230,6 +259,101 @@ describe('review mode', () => {
     expect(failures).toEqual([]);
     expect(apiSeen).toEqual([]);
     expect(await remoteHead()).toBe(head);
+  });
+
+  it('batch 10: Sync, a kit-made conflict resolved by Keep mine, and Not synced on demand, all on the temp remote only', async () => {
+    const note = server.notes.find((n) => n.file === KIT_CONFLICT_FILE)!;
+    const json = { 'content-type': 'application/json' };
+    const post = (path: string, body: unknown = {}) =>
+      fetch(`${server.webUrl}${path}`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify(body),
+      });
+
+    // Sync through the proxy: a pull that pushes nothing.
+    const pulled = await post('/api/sync', { push: false });
+    expect(pulled.status).toBe(200);
+
+    // The kit page, and its conflict control.
+    const page = await fetch(`${server.webUrl}/__kit`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Make a conflict');
+    expect((await fetch(`${server.webUrl}/__kit/conflict`)).status).toBe(405);
+    const headBefore = await remoteHead();
+    const made = await fetch(`${server.webUrl}/__kit/conflict`, { method: 'POST' });
+    expect(made.status, await made.clone().text()).toBe(200);
+    const list = (
+      (await (await fetch(`${server.webUrl}/api/conflicts`)).json()) as {
+        conflicts: {
+          id: string;
+          path: string;
+          theirsSubject: string;
+        }[];
+      }
+    ).conflicts;
+    expect(list).toHaveLength(1);
+    expect(list[0]!.path).toBe(KIT_CONFLICT_FILE);
+    expect(list[0]!.theirsSubject).toBe(`#desktop: UPDATE ${KIT_CONFLICT_FILE}`);
+    // Only "Emacs" pushed: one #desktop: commit on the temp remote.
+    const desktop = await git(server.paths.bare, ['log', '--format=%s', `${headBefore}..main`]);
+    expect(desktop).toBe(`#desktop: UPDATE ${KIT_CONFLICT_FILE}`);
+
+    // Keep mine through the proxy: one #pocket: commit with exactly mine.
+    const record = (await (
+      await fetch(`${server.webUrl}/api/conflicts/${list[0]!.id}`)
+    ).json()) as { mine: string; theirsRev: string };
+    expect(record.mine).toContain(KIT_DEVICE_LINE);
+    const head = await remoteHead();
+    const kept = await post(`/api/notes/${encodeURIComponent(note.id)}/resolve`, {
+      text: record.mine,
+      theirsRev: record.theirsRev,
+      kind: 'mine',
+      conflictId: list[0]!.id,
+      device: 'Browser',
+    });
+    expect(kept.status).toBe(200);
+    const log = await git(server.paths.bare, ['log', '--format=%s', `${head}..main`]);
+    expect(log).toMatch(/^#pocket: UPDATE compost_basics\.org - /);
+    const blob = await runGit(['cat-file', 'blob', `main:${KIT_CONFLICT_FILE}`], {
+      cwd: server.paths.bare,
+    });
+    expect(blob.stdout).toBe(record.mine);
+    expect(await (await fetch(`${server.webUrl}/api/conflicts`)).json()).toEqual({ conflicts: [] });
+
+    // A second kit conflict, dropped through the proxy (Keep the other side).
+    expect((await fetch(`${server.webUrl}/__kit/conflict`, { method: 'POST' })).status).toBe(200);
+    const [second] = (
+      (await (await fetch(`${server.webUrl}/api/conflicts`)).json()) as {
+        conflicts: { id: string }[];
+      }
+    ).conflicts;
+    expect((await post(`/api/conflicts/${second!.id}/discard`)).status).toBe(200);
+    expect(await (await fetch(`${server.webUrl}/api/conflicts`)).json()).toEqual({ conflicts: [] });
+
+    // Not synced on demand: the temp remote refuses pushes, a save is kept unpushed.
+    expect((await fetch(`${server.webUrl}/__kit/pushes-off`, { method: 'POST' })).status).toBe(200);
+    const current = (await (
+      await fetch(`${server.webUrl}/api/notes/${encodeURIComponent(note.id)}`)
+    ).json()) as { text: string; rev: string };
+    const refusedHead = await remoteHead();
+    const save = await post(`/api/notes/${encodeURIComponent(note.id)}/save`, {
+      text: `${current.text}A line saved while pushes are refused.\n`,
+      baseRev: current.rev,
+      device: 'Browser',
+    });
+    expect(save.status).toBe(202);
+    expect(await remoteHead()).toBe(refusedHead);
+    const details = (await (await fetch(`${server.webUrl}/api/sync`)).json()) as {
+      unpushed: number;
+    };
+    expect(details.unpushed).toBe(1);
+    // Accept again: Sync now pushes it.
+    expect((await fetch(`${server.webUrl}/__kit/pushes-on`, { method: 'POST' })).status).toBe(200);
+    const pushed = await post('/api/sync');
+    expect(pushed.status).toBe(200);
+    expect(await remoteHead()).not.toBe(refusedHead);
+    expect(existsSync(join(server.paths.bare, 'hooks', 'pre-receive'))).toBe(false);
   });
 
   it('clone refuses non-file protocols', async () => {

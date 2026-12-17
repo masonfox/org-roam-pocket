@@ -118,6 +118,20 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
     });
     expect(journal.status).toBe(405);
     expect(journal.headers.get('allow')).toBe('GET, HEAD');
+    // And the batch 10 writes: sync, resolve and discard.
+    for (const path of [
+      '/api/sync',
+      '/api/notes/sample/resolve',
+      '/api/conflicts/20261216-abcd1234/discard',
+    ]) {
+      const res = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(res.status, path).toBe(405);
+      expect(res.headers.get('allow')).toBe('GET, HEAD');
+    }
     expect(seen).toEqual([]);
   });
 });
