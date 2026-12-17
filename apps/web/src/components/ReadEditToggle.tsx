@@ -19,8 +19,9 @@ interface ReadEditToggleProps {
  */
 export function ReadEditToggle({ mode, onChange }: ReadEditToggleProps) {
   return (
-    <div className="w-44">
+    <div className="w-max min-w-44">
       <SegmentedControl
+        compact
         label="Note mode"
         name="note-mode"
         options={OPTIONS}
