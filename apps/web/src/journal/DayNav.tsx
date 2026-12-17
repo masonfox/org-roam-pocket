@@ -23,7 +23,7 @@ export function canShowPicker(): boolean {
 }
 
 const SEGMENT =
-  'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-[8px] border-0 bg-transparent px-2.5 type-ui sm:px-3 whitespace-nowrap motion-safe:transition-colors';
+  'inline-flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-pill border-0 bg-transparent px-2.5 type-ui sm:px-3 whitespace-nowrap motion-safe:transition-colors';
 const QUIET_ICON =
   'inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted hover:text-ink';
 
@@ -64,7 +64,7 @@ export function DayNav({
   };
   return (
     <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-1">
-      <div className="flex min-w-0 flex-wrap rounded-md bg-sunken p-1" data-day-stepper>
+      <div className="flex min-w-0 flex-wrap rounded-pill bg-sunken p-1" data-day-stepper>
         <button
           type="button"
           className={`${SEGMENT} text-muted hover:text-ink`}
@@ -76,11 +76,7 @@ export function DayNav({
         </button>
         <button
           type="button"
-          className={`${SEGMENT} ${
-            isToday
-              ? 'bg-raised text-ink shadow-[0_1px_2px_var(--border)]'
-              : 'text-muted hover:text-ink'
-          }`}
+          className={`${SEGMENT} ${isToday ? 'bg-raised text-ink' : 'text-muted hover:text-ink'}`}
           aria-current={isToday ? 'date' : undefined}
           onClick={() => onDay(null)}
         >
