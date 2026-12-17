@@ -48,6 +48,8 @@ const INLINE = '[data-inline]';
 const CLOCK = new Date(2026, 11, 14, 9, 30);
 const CONFLICT_FILE = 'permanent/raised_beds.org';
 const UNPUSHED_FILE = 'permanent/seed_starting.org';
+/** The note "Emacs" deletes after an unpushed save (round 1, JC). */
+const DELETED_FILE = 'literature/garden_book.org';
 
 interface View {
   width: number;
@@ -218,6 +220,19 @@ const STATES: State[] = [
       await page.locator('[data-banner="blocked"]').waitFor();
     },
   },
+  {
+    slug: 'conflict-deleted',
+    task: '10.2 (round 1, JC)',
+    setup: async (api) => {
+      await api.makeDeletedConflict();
+    },
+    shows:
+      'A conflict whose note "Emacs" deleted after a save this device had not pushed: "This note was deleted in Emacs · desktop while you were editing", your version in full, Restore mine and Accept deletion',
+    hash: (api) => `#/conflict/${api.deletedConflictId()}`,
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Restore mine' }).waitFor();
+    },
+  },
 ];
 
 interface Shot {
@@ -307,6 +322,7 @@ async function startApi() {
         payload: { text, baseRev, device: 'iPhone' },
       });
     let conflict: string | null = null;
+    let deleted: string | null = null;
     const hook = join(remote.bare, 'hooks', 'pre-receive');
     const started = { server, fts };
     return {
@@ -353,6 +369,40 @@ async function startApi() {
         const note = await getNote(id);
         const res = await save(id, `${note.text}Sowed a second tray of sample seeds.\n`, note.rev);
         if (res.statusCode !== 202) throw new Error(`expected 202, got ${res.statusCode}`);
+      },
+      deletedConflictId: () => {
+        if (!deleted) throw new Error('no deleted-note conflict made yet');
+        return deleted;
+      },
+      /**
+       * Pushes accepted again (the waiting save goes), then a save of
+       * `DELETED_FILE` the remote refuses, which "Emacs" then deletes: the
+       * pull captures mine with the other side deleted (round 1, JC).
+       */
+      makeDeletedConflict: async () => {
+        rmSync(hook, { force: true });
+        await server.inject({ method: 'POST', url: '/api/sync', payload: { push: true } });
+        writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+        const id = idOfFile(DELETED_FILE);
+        const note = await getNote(id);
+        const res = await save(
+          id,
+          `${note.text}A note on sowing depth, typed offline.\n`,
+          note.rev,
+        );
+        rmSync(hook, { force: true });
+        if (res.statusCode !== 202) throw new Error(`expected 202, got ${res.statusCode}`);
+        await remote.emacs.remove(DELETED_FILE);
+        const pull = await server.inject({
+          method: 'POST',
+          url: '/api/sync',
+          payload: { push: false },
+        });
+        const ids = (pull.json() as { conflictIds?: string[] }).conflictIds ?? [];
+        if (pull.statusCode !== 409 || !ids[0]) {
+          throw new Error(`expected a deleted-note conflict, got ${pull.statusCode}`);
+        }
+        deleted = ids[0];
       },
       head: () =>
         execFileSync('git', ['--git-dir', remote.bare, 'rev-parse', BRANCH], {
