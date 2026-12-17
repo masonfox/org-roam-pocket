@@ -1087,6 +1087,46 @@ describe('offline, and the New tab shortcut', () => {
     expect(document.querySelector('[data-banner]')).toBeNull();
   });
 
+  it('a lost answer: Add again sends the same id (added once); a changed text gets a new id (review round 1, PG)', async () => {
+    now = new Date(2027, 0, 6, 8, 0);
+    const path = 'journal/2027-01-06.org';
+    let lose = true;
+    const t = tracked({
+      ...fx.api,
+      async addToJournal(body) {
+        const res = await (fx.api.addToJournal as NonNullable<NotesApi['addToJournal']>)(body);
+        if (!lose) return res;
+        lose = false;
+        // Written and pushed, but the answer never arrived.
+        return { kind: 'uncertain', message: 'The answer was lost. Try again.' };
+      },
+    });
+    await openApp('#/', t.api);
+    await screen.findByText(EMPTY_TODAY, {}, WAIT);
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    await user.click(field);
+    await user.keyboard('Seed list');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    expect((await screen.findByRole('alert', {}, WAIT)).textContent).toBe(
+      'The answer was lost. Try again.',
+    );
+    expect((field as HTMLTextAreaElement).value).toBe('Seed list');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''), WAIT);
+    await t.written();
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent[1]?.queueId).toBe(t.sent[0]?.queueId);
+    expect(blob(path)?.split('* Seed list').length).toBe(2);
+    // Another text: another id.
+    await user.click(field);
+    await user.keyboard('Tool list');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''), WAIT);
+    await t.written();
+    expect(t.sent[2]?.queueId).not.toBe(t.sent[0]?.queueId);
+  });
+
   it('the device refuses to keep queued text: it stays in the composer with the reason (never lost silently)', async () => {
     // No IndexedDB on this device.
     await openApp('#/');

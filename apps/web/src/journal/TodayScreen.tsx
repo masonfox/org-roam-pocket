@@ -182,6 +182,23 @@ export interface Sending {
   target: string;
 }
 
+/**
+ * The id a send went out with, and what it sent (review round 1, PG): the
+ * same text to the same place goes again with the same id (a lost answer or
+ * a refused queue write never makes it two entries); anything changed gets a
+ * new one.
+ */
+export interface Attempt {
+  id: string;
+  /** The day, place and text sent. */
+  key: string;
+}
+
+/** The id for sending `key`: the draft's last one when it sent exactly this, else a new one. */
+export function attemptFor(last: Attempt | undefined, key: string): Attempt {
+  return last?.key === key ? last : { id: newEntryId(), key };
+}
+
 /** The "Add to today…" composer: its text, and the day captured when it first held text. */
 export interface TopicDraft {
   text: string;
@@ -189,6 +206,7 @@ export interface TopicDraft {
   /** This draft instance (a new one each time the composer starts holding text). */
   gen: number;
   sending: Sending | null;
+  attempt?: Attempt;
 }
 
 /** The open subtopic composer: under which heading, on which day and rev, and its text. */
@@ -201,6 +219,7 @@ export interface Under {
   /** This composer instance (each plus opens a new one). */
   gen: number;
   sending: Sending | null;
+  attempt?: Attempt;
 }
 
 /**
@@ -567,8 +586,10 @@ export function TodayScreen(props: TodayScreenProps) {
     if (!canSendTopic) return;
     const target = topicDay ?? captureTarget();
     const sent: Sending = { gen: topic.gen, text: topicText, day: target, target: 'topic' };
-    // One id per entry: an online send that gets no answer is queued with it (batch 11).
-    const id = newEntryId();
+    // One id per entry: an online send that gets no answer is queued with it
+    // (batch 11), and the same draft sent again keeps it (PG).
+    const attempt = attemptFor(topic.attempt, JSON.stringify(['topic', target, topicText]));
+    const id = attempt.id;
     const request = {
       ...topicRequest(target, topicEntry.heading, topicEntry.body ?? ''),
       queueId: id,
@@ -576,7 +597,7 @@ export function TodayScreen(props: TodayScreenProps) {
     const input: QueueInput = { id, date: target, text: topicText };
     // The field is read-only meanwhile (kept with the shell's draft); it
     // empties only if it is still the instance that was sent.
-    setTopic((t) => (t.gen === sent.gen ? { ...t, sending: sent } : t));
+    setTopic((t) => (t.gen === sent.gen ? { ...t, sending: sent, attempt } : t));
     setSentFrom('topic');
     setQueueError(null);
     let written = false;
@@ -631,7 +652,11 @@ export function TodayScreen(props: TodayScreenProps) {
       day: from.day,
       target: `${from.site.ordinal}:${from.site.line}`,
     };
-    const id = newEntryId();
+    const attempt = attemptFor(
+      from.attempt,
+      JSON.stringify(['under', from.day, from.site.ordinal, from.site.line, from.rev, from.text]),
+    );
+    const id = attempt.id;
     const request = { ...underRequest(from.day, from.site, from.rev, from.text), queueId: id };
     const input: QueueInput = {
       id,
@@ -646,7 +671,7 @@ export function TodayScreen(props: TodayScreenProps) {
     };
     // The field is read-only meanwhile (kept with the shell's draft); it
     // closes only if it is still the instance that was sent.
-    setUnderOn(sent.day, (u) => (u?.gen === sent.gen ? { ...u, sending: sent } : u));
+    setUnderOn(sent.day, (u) => (u?.gen === sent.gen ? { ...u, sending: sent, attempt } : u));
     setSentFrom('under');
     setQueueError(null);
     let written = false;
