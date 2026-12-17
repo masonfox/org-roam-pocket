@@ -139,6 +139,7 @@ import { readdirSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import {
   addMocEntry,
+  indexFile,
   isDayId,
   isMocText,
   linkNoteText,
@@ -566,6 +567,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** A note that can be a parent (moc-linking "Choose a MOC"): a file note tagged moc, or the root note. */
   const canParent = (n: { level: number; tags: string[]; file: string }) =>
     n.level === 0 && (n.tags.includes(MOC_TAG) || (rootPath !== '' && n.file === rootPath));
+  /**
+   * True when `text` (a file's latest text, at `path`) is still the file note
+   * `id` and, with `parent`, can still be a parent. Parsed by the indexer, so a
+   * file replaced or retagged since the index was read is caught (round 1, KC).
+   */
+  const stillNote = (text: string, path: string, id: string, parent = false) => {
+    const f = indexFile(text, path);
+    if (f.fileNodeId !== id) return false;
+    return !parent || f.fileTags.includes(MOC_TAG) || (rootPath !== '' && path === rootPath);
+  };
   const app = Fastify({
     logger: deps.logger ?? false,
     bodyLimit: 4 * 1024 * 1024,
@@ -766,6 +777,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           path: moc.file,
           baseRev: rev,
           edit: (base) => addMocEntry(base, heading, { id, title: note.title }),
+          // The MOC's latest text is still that MOC, and the merged entry is
+          // where it would go on that text (a renamed heading is refused).
+          check: (current, merged) =>
+            stillNote(current, moc.file, moc.id, true) &&
+            merged === addMocEntry(current, heading, { id, title: note.title }),
         };
       }
       if (roam) {
@@ -1049,6 +1065,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
             paths: [note.file, moc.file],
             baseRev,
             plan: ([noteText, mocText]) => {
+              // Both files are still the notes chosen, the MOC still a parent.
+              if (
+                !stillNote(noteText, note.file, note.id) ||
+                !stillNote(mocText, moc.file, moc.id, true)
+              ) {
+                return { refuse: 'changed' };
+              }
               // Conservative reading (open item): a note whose parent is already
               // this MOC is refused, whatever the MOC lists.
               if (parentIdOf(noteText) === moc.id) return { refuse: 'already-linked' };

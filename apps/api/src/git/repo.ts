@@ -322,6 +322,11 @@ export interface CreateAlso {
   path: string;
   baseRev: string;
   edit: (base: string) => string | null;
+  /**
+   * Checked on every attempt against the latest text and the merged result
+   * that would be committed: false refuses the creation (`source-changed`).
+   */
+  check?: (current: string, merged: string) => boolean;
 }
 
 /**
@@ -373,7 +378,9 @@ export type JournalResult =
 /**
  * Both sides of a link to a MOC (task 12.2): the files (the note, then the
  * MOC) and `plan`, which turns their texts into the wanted texts, or
- * refuses with a reason (the note already has this parent).
+ * refuses with a reason (the note already has this parent, or a file is no
+ * longer the note the client chose: `changed`). It runs on the latest texts
+ * on every attempt.
  */
 export interface LinkWrite {
   paths: readonly [string, string];
@@ -381,7 +388,7 @@ export interface LinkWrite {
   baseRev: string;
   plan: (
     texts: readonly [string, string],
-  ) => readonly [string, string] | { refuse: 'already-linked' };
+  ) => readonly [string, string] | { refuse: 'already-linked' | 'changed' };
 }
 
 /**
@@ -1220,7 +1227,9 @@ export class NotesRepo {
         if (mine === null || current === null)
           return { result: { status: 'source-changed', ...others() } };
         const merged = current === alsoBase ? mine : await this.mergeText(alsoBase, mine, current);
-        if (merged === null) return { result: { status: 'source-changed', ...others() } };
+        if (merged === null || (also.check && !also.check(current, merged))) {
+          return { result: { status: 'source-changed', ...others() } };
+        }
         if (merged !== current) files.push({ path: also.path, text: merged });
       }
       // A path the clone's ignore rules exclude is never written: `git add`

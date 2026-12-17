@@ -21,6 +21,7 @@ import {
   LINK_BUSY,
   LINK_CHANGED,
   LINK_SELF,
+  PARENT_CHANGED,
   refreshIndex,
   UNDO_CHANGED,
 } from '../src/server';
@@ -591,5 +592,85 @@ describe('review round 1 (batch 12): the overlap guard (KB)', () => {
     expect(res.json()).toEqual({ error: 'changed', message: LINK_CHANGED });
     await nothingWritten(emacsHead);
     expect(await blobAt(emacsHead, P.herb)).toBe(removed);
+  });
+});
+
+describe('review round 1 (batch 12): identities on the pulled text (KC)', () => {
+  const create = (payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: '/api/notes', payload });
+  const OTHER = id('98');
+  /** Emacs edits `path` after the server read its index (a stale index). */
+  async function emacsEdit(path: string, edit: (text: string) => string): Promise<string> {
+    const text = r.emacs.read(path);
+    const next = edit(text);
+    expect(next).not.toBe(text);
+    await r.emacs.commit(path, next);
+    return remoteHead(r);
+  }
+
+  it('the MOC file now holds another ID: 409 changed, nothing written', async () => {
+    await start();
+    const base = await repo.head();
+    const head = await emacsEdit(P.herb, (t) =>
+      t.replace(`:ID:       ${HERB}`, `:ID:       ${OTHER}`),
+    );
+    const res = await link({ noteId: BASIL, mocId: HERB, baseRev: base });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: LINK_CHANGED });
+    await nothingWritten(head);
+  });
+
+  it('the note file now holds another ID: 409 changed, nothing written', async () => {
+    await start();
+    const base = await repo.head();
+    const head = await emacsEdit(P.basil, (t) =>
+      t.replace(`:ID:       ${BASIL}`, `:ID:       ${OTHER}`),
+    );
+    const res = await link({ noteId: BASIL, mocId: HERB, baseRev: base });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: LINK_CHANGED });
+    await nothingWritten(head);
+  });
+
+  it('the MOC lost its moc tag: no longer a parent, 409 changed, nothing written', async () => {
+    await start();
+    const base = await repo.head();
+    const head = await emacsEdit(P.herb, (t) =>
+      t.replace('#+filetags: :moc:', '#+filetags: :garden:'),
+    );
+    const res = await link({ noteId: BASIL, mocId: HERB, baseRev: base });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'changed', message: LINK_CHANGED });
+    await nothingWritten(head);
+  });
+
+  it('create under a MOC whose file now holds another ID: 409 parent-changed, nothing written', async () => {
+    await start();
+    const head = await emacsEdit(P.herb, (t) =>
+      t.replace(`:ID:       ${HERB}`, `:ID:       ${OTHER}`),
+    );
+    const res = await create({
+      kind: 'note',
+      title: 'Seed trays',
+      now: '2026-12-16T09:30',
+      parent: { mocId: HERB },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'parent-changed', message: PARENT_CHANGED });
+    await nothingWritten(head);
+  });
+
+  it('create under a MOC whose Notes heading was renamed in Emacs: 409 parent-changed, nothing written', async () => {
+    await start();
+    const head = await emacsEdit(P.herb, (t) => t.replace('* Notes\n', '* Archive\n'));
+    const res = await create({
+      kind: 'note',
+      title: 'Seed trays',
+      now: '2026-12-16T09:30',
+      parent: { mocId: HERB },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'parent-changed', message: PARENT_CHANGED });
+    await nothingWritten(head);
   });
 });
