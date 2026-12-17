@@ -814,7 +814,9 @@ clean, Codex) on af262f6..6b91bd6.
     moment." and Retry; the editor never opens on old or missing text. Anything else sent during
     the restart is refused ("The server is restarting. Try again in a moment."; a create says
     "Nothing was created").
-29. **An interrupted sync needs a manual abort on the NAS** (round 9, for Mason). If the server
+29. ~~**An interrupted sync needs a manual abort on the NAS**~~ **Closed in batch 10** (Q93,
+    `review-decisions-8.md`): the sync rebuilds beside the branch, so a kill never leaves a rebase
+    and there is no manual step; a foreign operation still blocks. Was (round 9, for Mason): If the server
     is killed while it rebases unpushed saves onto the remote (rare: a reboot, power loss or a
     container stop just then), it keeps the clone as it is and refuses saves, creates and syncs
     ("A git operation in the notes checkout on the server was interrupted. ... Someone must finish

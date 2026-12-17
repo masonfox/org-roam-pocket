@@ -496,13 +496,70 @@ brassicas.`, Enter: `** Fleece` with that line goes after Netting. Nothing else 
       23:50 and sent at 00:10 goes to the earlier day; with no form open, Today turns over at
       local midnight (question 102).
 
+## 4f. Batch 10: sync status, conflict view, error states
+
+Start the kit with `npm run dev` (section 1). The app now syncs live: it pulls when it opens, when
+you come back to it, and every 60 seconds while visible. A pull never pushes. The kit prints a
+second address, `/__kit`, with three buttons that act on the kit's temporary remote only:
+**Make a conflict**, **Refuse pushes** and **Accept pushes**.
+
+Screenshots: `docs/screenshots/batch10/` (390, 820 and 1280 px, Light and Dark; harness captures).
+
+### Status (task 10.1)
+
+- [ ] With nothing pending, the header (phone) or sidebar (wide) shows only the dot: Saved.
+- [ ] Edit a Today section and tap Save: the status shows Saving, then the dot. No toast.
+- [ ] With a screen reader on: Saving and Saved are read politely; Conflict and Not synced are
+      read at once (assertive), once each time the status becomes one of them.
+- [ ] "N queued" has nothing behind it until batch 11 (the story page shows it).
+
+### Conflict view (task 10.2)
+
+- [ ] Open `/__kit` and tap **Make a conflict**. Back in the app (switch tabs or wait up to a
+      minute): the status shows Conflict. Tap it: the conflict view for "Compost basics".
+- [ ] The heading reads "This note changed in Emacs · desktop while you were editing", with
+      "pushed <time>". **Changed section** shows the place that differs; **Whole file** shows both.
+- [ ] **Keep Emacs · desktop**: the note opens with the Emacs text and a 4-second toast "Kept
+      Emacs · desktop." with Undo. Tap **Undo**: the conflict view is back with your text intact.
+- [ ] **Keep mine**: the note opens with your text; `git log` on the temp remote shows one new
+      `#pocket: UPDATE compost_basics.org - …` commit.
+- [ ] Make another conflict, tap **Merge by hand**: the editor shows both versions between
+      marker lines. **Done** stays disabled until every marker line is gone; then Done commits
+      exactly the text left.
+- [ ] Make a conflict, then before choosing, run the desktop-edit alias on the same file (section 1) and tap Keep mine: the app shows Conflict again (never a silent merge).
+- [ ] From the editor: a save that conflicts shows "Open the conflict".
+
+### Not synced (task 10.3)
+
+- [ ] On `/__kit` tap **Refuse pushes**, then save a note: the toast "Couldn't push to the repo."
+      with Retry appears, and the status shows Not synced.
+- [ ] Tap the status: the Not synced detail names the cause in one sentence ("The repository
+      rejected the push."), lists the file not pushed yet, and offers **Retry now**.
+- [ ] Reload the page: still Not synced, and nothing is sent until you tap Retry (the temp
+      remote's `git log` does not move).
+- [ ] On `/__kit` tap **Accept pushes**, then **Retry now** (or the toast's Retry): pushed, the
+      dot returns.
+
+### More (task 10.4)
+
+- [ ] More shows Last pull, Last push, Branch head, Remote head, Not pushed, Queued, Last error
+      and **Sync now**.
+- [ ] With no deploy key the server reports it and More says "Writes disabled: no deploy key"
+      (the kit always has writes on; see the component test).
+
+### Blocked server (Q94)
+
+- [ ] Only on a real server: leave a change in no commit in the server's clone and restart it.
+      Notes still open and search works; a banner says "The server needs attention, so saving is
+      paused. You can still read your notes."; saves are refused; `/healthz` answers 503.
+
 ## 4z. Batch 14: deployment (reference compose file, image publication)
 
 Nothing in the app's screens changed. The image now also serves the PWA at `/` (follow-up for
 question D1). What to check (no real values in the repo; use your own copies):
 
 - [ ] Read the README section **Deployment**: run steps, volume layout, read-only mode, restart
-      policy, `/healthz`, tunnel and Access, the manual `rebase --abort` (until batch 10) and
+      policy, `/healthz`, tunnel and Access, interrupted sync (no manual abort since batch 10) and
       the 14.3 hand-off checklist.
 - [ ] Read `deploy/compose.yaml` and `.env.example`: placeholders only (`example-tunnel`,
       `git@github.com:example/notes.git`), no `ports:`, `restart: unless-stopped`.
@@ -520,8 +577,6 @@ question D1). What to check (no real values in the repo; use your own copies):
 
 - Creating a note under a MOC ("Create a person under a MOC", task 12.3).
 - Adding to the journal offline, including "Add to today's journal instead" (batch 11).
-- The conflict view (batch 10): a conflict shows a placeholder and keeps your text.
-- Sync / pull UI and Sync now (batch 10); review mode blocks `POST /api/sync`.
 - "Add a note to this map" on a MOC (batch 12).
 - Emacs-style tag column alignment (tags are appended with one space).
 - The offline queue and cached full text (batch 11).
@@ -548,7 +603,7 @@ These need your eyes and hands:
 - Today on a real iPhone: that one tap on **Add to today** from launch opens the keyboard in the
   new-topic field (the harness counts the tap and the focus, not the keyboard).
 
-## 7. Open product questions (batches 4 to 9)
+## 7. Open product questions (batches 4 to 10)
 
 Each is a question for you, with what the app did when it was asked and where to look. Mason
 decided them on 2026-12-15: each question has its decision below it (_Now:_ is the behaviour
@@ -838,67 +893,91 @@ the table, what was built and the tests. Only question 16 is still open.
 
 ### From batch 8 (note creation)
 
-Not decided yet. Each matches an open item in `batch8-decision.md`.
+Mason decided them on 2026-12-16 ("Agreed, go with your recommendations"): each question has its decision below it, and `openspec/changes/org-roam-pocket-mvp/review-decisions-8.md` has the table, what was built and the tests. Questions 67 and 68 are still open.
 
 65. **Clock and zone for `#+created`.** The device's local wall clock at the moment you tap
     Create, sent by the app; the server does not convert. OK? _Look:_ the preview in 4d.
+    _Decided 2026-12-16:_ Keep: the device clock at the tap, not converted.
 66. **Title rule.** Trimmed only. Refused: empty, a line break, a tab or other control character, no
     letter or digit (`🌱`, `???`), over 200 characters, or a file name over 255 bytes. Everything
     else kept as typed. OK? _Look:_ 4d "Titles that cannot be created".
+    _Decided 2026-12-16:_ Keep: trimmed only, with the refusals listed.
 67. **Bytes the spec does not pin.** One blank line between the header and the body; `#+source:`
     with no trailing space; `* Notes` with one final newline; Note, Literature and Person end with
     the blank line after the header and no body. Same as your capture templates? _Look:_ the four
     goldens in 4d.
+    _Decided 2026-12-16:_ **Open**: Mason compares the four goldens with his Emacs capture templates byte for byte.
 68. **Folder for Note:** `permanent/`. OK? (proposal question 1.)
+    _Decided 2026-12-16:_ **Open**.
 69. **Journal shortcut** is a disabled stub until batch 9. OK?
+    _Decided 2026-12-16:_ Keep (moot: batch 9 wired the journal shortcut).
 70. **Back after create.** From New, Back goes to the cards (the title step is replaced); from a
     missing link, Back goes to the source note; from the picker you stay in the editor. OK?
+    _Decided 2026-12-16:_ Keep.
 71. **MOC suffix.** Recognised only when typed exactly as ` (MOC)` at the end; `x (moc)` becomes
     `x (moc) (MOC)` (file `maps/x_moc.org`). Spaces before a recognised suffix go. OK?
+    _Decided 2026-12-16:_ Keep.
 72. **Only the tapped roam link is rewritten**, to `[[id:<new>][<description or path>]]`. Emacs'
     `org-roam-link-replace-all` would rewrite every roam link to that title on save. Tapped only,
     or all of them?
+    _Decided 2026-12-16:_ Keep: only the tapped link is rewritten.
 73. **All or nothing.** The rewrite is in the create commit; if the source changed elsewhere in the
     same place, or the link cannot be told apart, nothing is created, also when the change arrives
     while the app is pushing (the create runs again). Or create the note anyway and leave the link?
+    _Decided 2026-12-16:_ Keep: all or nothing.
 74. **Remote unreachable:** nothing is created (a save would commit locally). OK?
+    _Decided 2026-12-16:_ Keep.
 75. **Duplicate check ignores case.** OK?
+    _Decided 2026-12-16:_ Keep.
 76. **Duplicate from the picker:** "Open “X”" opens the existing note rather than linking it. Link
     it instead?
+    _Decided 2026-12-16:_ **Later, batch 12**: the picker offers "Link to “X”", which inserts `[[id:<id>][X]]` for the existing note and stays in the editor.
 77. **Wording:** the duplicate sentence, the title-problem sentences, "Could not reach the notes
     repository. Nothing was created.", "The note with this link changed elsewhere. Nothing was
     created. Open it again and retry.", "This note is still saving. Try again in a moment.". OK?
+    _Decided 2026-12-16:_ Keep.
 78. **Parent MOC on create** waits for task 12.3. OK?
+    _Decided 2026-12-16:_ Keep.
 79. **Commit message** for a missing-link create: `#pocket: UPDATE <new>.org, <source>.org - <time>`
     (one commit). Or a `CREATE` verb?
+    _Decided 2026-12-16:_ Keep: `UPDATE`, one commit.
 80. **Preview ID** shows `(new ID on create)`. OK?
+    _Decided 2026-12-16:_ Keep.
 81. **Cards disabled offline** as well as Create. OK?
+    _Decided 2026-12-16:_ Keep.
 82. **A roam link whose text also appears outside a link in the same paragraph** (for example in
     `~code~`) is refused rather than guessed. OK?
+    _Decided 2026-12-16:_ Keep.
 83. **Writes disabled** (no deploy key): the create buttons look enabled and a tap is refused with
     the server's message, as saves are. Disable them up front instead?
+    _Decided 2026-12-16:_ Keep.
 84. **Card names and order.** The New tab shows **Note**, **Literature**, **Map of content**,
     **Person**, in that order; the spec lists "Note (permanent), Person, MOC and Literature". The
     labels and order come from the `TEMPLATES` table in `packages/org/src/templates.ts` (its
     `label` fields and row order); the missing-link sheet says "Create as Note (permanent)". Keep,
     or use the spec's names and order? _Look:_ 4d "New tab".
+    _Decided 2026-12-16:_ Keep: Note, Literature, Map of content, Person.
 85. **Opening a note keeps Not synced / Conflict.** An editor with nothing of its own pending no
     longer shows Saved on opening while an unpushed commit or a conflict exists; the status stays
     until a save or sync changes it. OK? _Look:_ the test "Not synced from an earlier save stays
     when another note opens in Edit" in `apps/web/src/editor/EditorScreen.test.tsx`.
+    _Decided 2026-12-16:_ Keep.
 86. **Conflicts found by a create's pull** (for earlier unpushed saves) turn the status to
     Conflict after the create, also when the create itself was refused. OK?
+    _Decided 2026-12-16:_ Keep.
 87. **Under heavy contention a create fails rather than queues.** A create is never left
     unpushed: if the notes repository keeps changing through the first push and three retries,
     nothing is created and the app says "The notes repository kept changing while creating.
     Nothing was created. Try again." (a save would instead commit on the device and show Not
     synced). OK, or should a create wait and retry like a save? _Look:_ tests "every push
     rejected: a create is never left unpushed (review H)" in `apps/api/test/create-api.test.ts`.
+    _Decided 2026-12-16:_ Keep.
 88. **Status after creating.** The spec says the status shows Saving then Saved. If Conflict, Not
     synced or a queued count was showing before (or the editor was saving), that comes back after
     the create's Saving instead of Saved, since it is still true, and the new note's editor does
     not cover it either (also a queued count or another note's save still running). OK? _Look:_
     `apps/web/test/create-status.test.tsx`.
+    _Decided 2026-12-16:_ Keep.
 89. **A create the app cannot confirm.** The app says "Nothing was created" only when it is
     sure: the create failed before sending, or the notes repository refused it. For any other push
     failure (it timed out, the connection dropped, git failed, a wrong push address or key) the
@@ -909,11 +988,14 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     that a misconfigured push shows this rather than "Nothing was created"? _Look:_ the table in
     "Review round 4 fixes" in `openspec/changes/org-roam-pocket-mvp/batch8-decision.md` and the
     tests "(review P)" and "(review U)" in `apps/api/test/create-api.test.ts`.
+    _Decided 2026-12-16:_ Keep.
 90. **One create at a time.** While a note is being created (also from a sheet you already
     closed), any other create is refused with "Another note is still being created. Nothing was
     sent. Try again when it is done."; the buttons stay enabled. OK, or disable them instead?
+    _Decided 2026-12-16:_ Keep.
 91. **A file name the repository ignores** (in `.gitignore`) is refused: "The notes repository
     ignores this file name (path). Nothing was created." OK?
+    _Decided 2026-12-16:_ Keep.
 92. **A note created just before the server restarts.** The note is created. If the server's
     copy of the notes cannot take the new commit straight away (rare: a local file lock), the
     server answers that the note was created and then restarts itself, which pulls the note in.
@@ -931,6 +1013,7 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     server's clone needs attention, a save or create shows "The notes checkout on the server has
     changes that are in no commit. Nothing was saved or created." (not "not found"). _Look:_
     "Review round 8 fixes" in the same decision record.
+    _Decided 2026-12-16:_ **Changed in batch 10**: opening the new note shows "Note created. Reconnecting to the server…" with Retry (no detail line); any other read shows "The server is restarting. Try again in a moment." (a create adds "Nothing was created.").
 93. **An interrupted sync needs a manual abort on the NAS.** If the server is stopped while it
     is putting saves it could not push yet on top of the notes repository (rare: a reboot, power
     loss or a container stop at that moment), it never undoes that itself. It keeps its copy of
@@ -941,11 +1024,19 @@ Not decided yet. Each matches an open item in `batch8-decision.md`.
     `docker restart <container>`; the restarted server sends those saves again. Is a manual step
     acceptable here? _Look:_ open item 29 and "Review round 9 fixes" in
     `openspec/changes/org-roam-pocket-mvp/batch8-decision.md`.
+    _Decided 2026-12-16:_ **Changed in batch 10**: the sync rebuilds unpushed saves beside the branch (merge-tree and commit-tree) and moves the branch only when done, so a kill never leaves a rebase; there is no manual abort (open item 29 closed). A git operation the server did not start still blocks.
+94. **Blocked server.** While the server's notes checkout needs a person (changes in no commit, or
+    a git operation it did not start), should notes still be readable? _Before:_ nothing was
+    served (no index). _Look:_ the banner screenshots in `docs/screenshots/batch10/`.
+    _Decided 2026-12-16:_ **Changed in batch 10**: notes are served read-only from HEAD (index,
+    search, note reads); saves, creates, journal writes and resolutions stay refused with the
+    blocked message; a banner says "The server needs attention, so saving is paused. You can still
+    read your notes."; `/healthz` stays 503.
 
 ### From batch 9 (journal and Today)
 
-Not decided yet. Each matches an open item in `batch9-decision.md`. Question 94 is reserved for the
-batch 8 blocked-server question (the batch 10 and 12 briefs).
+Not decided yet. Each matches an open item in `batch9-decision.md`. Question 94 (the blocked
+server) is with batch 8 above.
 
 95. **Appending keeps every byte.** A new topic goes right after the file's last byte: trailing
     blank lines stay and no blank line is added before it (Emacs `org-capture` with
@@ -1029,6 +1120,68 @@ batch 8 blocked-server question (the batch 10 and 12 briefs).
       field holds text ("Adds to <day>."), and moves on once nothing is held. OK?
 122.  **"Open as note" on phones** is an icon (named "Open as note") so the row fits on one line at
       390 px; the words show from 640 px. OK?
+
+### From batch 10 (sync status, conflict view, error states)
+
+Not decided yet. Each matches an open item in `batch10-decision.md`. Batch 12 uses 150 and up.
+
+123. **Status priority.** One status from everything pending: Conflict, then Saving, then Not
+     synced, then N queued, then Saved. Saving shows over Not synced while a write is out. OK?
+124. **A pull never pushes.** The periodic pull (open, foreground, 60 s) only fetches and merges;
+     unpushed saves wait for Retry, Sync now or the next save (rule 7). Startup still pushes
+     (spec "Container restart"). OK?
+125. **Keep the other side and reloads.** The choice commits nothing; your text leaves this
+     device at once and is held in memory for Undo, and the server's copy is dropped when the
+     4-second toast ends. A reload during those 4 seconds brings a server conflict back; a
+     conflict found only on this device (rare) is gone with your text. OK?
+126. **Resolutions are all or nothing.** Keep mine and Merge by hand use their own route and never
+     leave a commit unpushed: with no connection, "Nothing was saved; both versions are kept."
+     (not Not synced). OK?
+127. **Overtaken resolutions.** If the note changed again since the conflict view loaded, even in
+     another part of the file, the choice becomes a new conflict rather than a merge. OK?
+128. **The app's own tag.** A conflict with another device of this app (`#pocket:`) is labelled
+     "Pocket". OK?
+129. **Pushed time.** 24-hour, "pushed 9:41"; on another day "pushed Dec 14, 9:41". OK?
+130. **Merge by hand at the end of a file.** A side whose last line has no line break gets one
+     before the next marker line; deleting only the markers keeps it. OK?
+131. **What counts as a marker line.** Exactly seven `<`, `=` or `>` at the start of a line, then
+     a space, tab or the line end. A note that really has such a line cannot be merged by hand
+     (Keep mine still works). OK?
+132. **Changed section context.** Two shared lines before and after each changed place. OK?
+133. **Where the status shows.** Only the shell's indicator (header on phones, sidebar on wide
+     screens), which every screen that writes has; no second indicator inside screens. OK?
+134. **When the error toast shows.** After a save the server committed but could not push, and
+     after Sync now or Retry leaves saves unpushed. A save that never reached the server shows
+     Not synced without a toast. OK?
+135. **Retry in the toast** closes it at once; failing again shows a new toast. OK?
+136. **Saves kept only on this device** (they never reached the server) are listed on Not synced
+     with Open; the app does not resend them by itself. OK?
+137. **The Not synced sentence.** In order: the blocked message, "Writes disabled: …", the
+     server's last push error, "The last push did not complete. Your changes are kept.", or, when
+     the server cannot be reached, "This device could not reach the server. Your changes are kept
+     here." OK?
+138. **The last error stays** through pulls while saves are unpushed; it clears when a push
+     succeeds. OK?
+139. **More's rows.** A Remote head row was added; Queued shows 0 until batch 11; times use the
+     device's date and time format. OK?
+140. **Writes disabled** shows the server's own sentence, "Writes disabled: <reason>". OK?
+141. **The blocked banner** shows on every screen, and the status shows Not synced while blocked.
+     OK?
+142. **An open note follows a pull** in Read mode (refetched once when the branch head moves);
+     Edit mode is left to the save flow. OK?
+143. **Where Undo's bytes live.** Your exact text is the draft object held in memory during the
+     toast, and the server's conflict record keeps it until the toast ends. OK?
+144. **The kit's `/__kit` page** is reachable over `--lan` like the app; it acts on the temporary
+     remote only. OK?
+145. **The editor after a conflict** stays read-only with "Open the conflict"; it does not open the
+     conflict view by itself. OK?
+146. **Kill points (Q93).** The rebuild is made, the branch moved, then pushed; the kill tests are
+     after the rebuild, after the worktree switch and after the branch moved (before the push),
+     rather than "after push". OK?
+147. **Bundle size.** The main chunk grew from 225.71 kB to 250.92 kB (83.36 kB gzip); the
+     conflict view is in it, Merge by hand loads on demand. OK?
+148. **Address of a conflict found on this device** is `#/conflict/note:<id>` (a server conflict
+     uses its record id). OK?
 
 ### From batch 14 (deployment)
 

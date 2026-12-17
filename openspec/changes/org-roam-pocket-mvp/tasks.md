@@ -75,10 +75,10 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 10. Batch 10: sync status, conflict view and error states
 
-- [ ] 10.1 Status state machine (Saved, Saving, N queued, Conflict, Not synced) and the indicator everywhere. Verify: state tests and ARIA announcements.
-- [ ] 10.2 Conflict view with changed-section and whole-file modes, Keep mine, Keep other side with Undo, Merge by hand with marker guard. Verify: tests for each action; label tests for `#desktop:`, unknown tag and no tag.
-- [ ] 10.3 Not synced detail screen and error toast with Retry; periodic pull (open, foreground, 60 s). Verify: tests with a failing remote.
-- [ ] 10.4 More tab: sync details and Sync now. Verify: component test.
+- [x] 10.1 Status state machine (Saved, Saving, N queued, Conflict, Not synced) and the indicator everywhere. Verify: state tests and ARIA announcements.
+- [x] 10.2 Conflict view with changed-section and whole-file modes, Keep mine, Keep other side with Undo, Merge by hand with marker guard. Verify: tests for each action; label tests for `#desktop:`, unknown tag and no tag.
+- [x] 10.3 Not synced detail screen and error toast with Retry; periodic pull (open, foreground, 60 s). Verify: tests with a failing remote.
+- [x] 10.4 More tab: sync details and Sync now. Verify: component test.
 
 ## 11. Batch 11: offline cache and queue
 
