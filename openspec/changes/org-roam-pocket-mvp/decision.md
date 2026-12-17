@@ -136,3 +136,7 @@ _Decided 2026-12-15: see `review-decisions-4-7.md` (review questions 1 to 7)._
 - What "Recent" / "Recently edited" should mean (viewed on this device versus last edited in git).
 - Empty MOC wording ("This map has no notes yet.") is a placeholder choice.
 - The Edit placeholder and the disabled "Add a note to this map" and create actions are stubs for batches 6, 7, 8 and 12.
+
+## UI conformance decisions (2026-12-17)
+
+A UI conformance audit of the shipped app against the design document produced findings C01 to C40 (the report is private and not in this repository). Mason's decisions on them, the design pages the shipped app deliberately supersedes and the conformance batch that carries each code change are recorded in [`conformance-decisions.md`](conformance-decisions.md), and reflected in the specs. Phase-2 task 15.4 (drawer folding and short IDs in the editor) was added to `tasks.md`.
