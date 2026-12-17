@@ -976,6 +976,11 @@ export class NotesRepo {
     return found.sort();
   }
 
+  /** True when `rev` has an entry at `path`; any git error throws. Unqueued read. */
+  async existsAt(rev: string, path: string): Promise<boolean> {
+    return (await this.gitOk(['ls-tree', '--name-only', rev, '--', path])).trim() !== '';
+  }
+
   /** Text of `path` at `rev`, or null when it does not exist there. */
   async readAt(rev: string, path: string): Promise<string | null> {
     const r = await this.git(['cat-file', 'blob', `${rev}:${path}`]);

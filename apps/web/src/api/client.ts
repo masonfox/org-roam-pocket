@@ -281,6 +281,11 @@ export interface ConflictRecord extends ConflictSummary {
   mine: string;
   theirs: string | null;
   theirsRev: string;
+  /**
+   * The other side deleted the note (round 2, MC): also when it was deleted
+   * after the capture, against the current revision (`theirsRev`).
+   */
+  deleted?: boolean;
 }
 
 /** The body of `POST /api/conflicts/:id/restore` (round 1, JC). */

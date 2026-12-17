@@ -160,8 +160,9 @@ function useConflict(api: NotesApi, id: string) {
       }
       const draft =
         deviceDrafts(storage as Storage | null).find((d) => d.conflictId === record.id) ?? null;
-      if (record.theirs === null) {
-        // The other side deleted the note (round 1, JC).
+      if (record.theirs === null || record.deleted === true) {
+        // The other side deleted the note (round 1, JC), also after the
+        // capture (round 2, MC: the server checks the path at HEAD).
         const mine = draft?.text ?? record.mine;
         return {
           deleted: true,

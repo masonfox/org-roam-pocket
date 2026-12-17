@@ -375,6 +375,27 @@ describe('conflict resolution routes (task 10.2)', () => {
     });
   });
 
+  it('round 2, MC: an edit/edit record whose note is deleted upstream after capture is a deletion conflict at the current revision; Restore mine writes exactly mine', async () => {
+    const { app, conflictId, mine } = await conflicted();
+    await r.emacs.pull();
+    await git(r.emacs.dir, ['rm', '--quiet', '--', IDEA]);
+    await git(r.emacs.dir, ['commit', '--quiet', '-m', '#desktop: DELETE sample_idea.org']);
+    await git(r.emacs.dir, ['push', '--quiet', 'origin', `${BRANCH}:${BRANCH}`]);
+    const deleted = await remoteHead(r);
+    await app.inject({ method: 'POST', url: '/api/sync', payload: { push: false } });
+    const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();
+    expect(one).toMatchObject({ deleted: true, theirs: null, theirsRev: deleted, mine });
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/conflicts/${conflictId}/restore`,
+      payload: { text: mine, theirsRev: one.theirsRev },
+    });
+    expect(res.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(await git(r.bare, ['rev-parse', `${head}^`])).toBe(deleted);
+    expect(await blobAt(head, IDEA)).toBe(mine.trimEnd());
+  });
+
   it('Merge by hand: text still holding a marker line is refused (400), nothing written', async () => {
     const { app, conflictId, id } = await conflicted();
     const one = (await app.inject({ method: 'GET', url: `/api/conflicts/${conflictId}` })).json();

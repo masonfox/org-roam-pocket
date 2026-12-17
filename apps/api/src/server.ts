@@ -1241,6 +1241,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { conflicts: out };
   });
 
+  /**
+   * A record captured while the other version existed whose path is gone at
+   * HEAD now (round 2, MC): the deletion against the current revision, so it
+   * is shown (and restored or accepted) as a deletion conflict. Null otherwise.
+   */
+  const deletedSince = async (c: { theirs: string | null; path: string }) => {
+    if (c.theirs === null || !repo.cloned) return null;
+    const rev = await repo.head();
+    if (await repo.existsAt(rev, c.path)) return null;
+    const last = await repo.lastChange(rev, c.path);
+    return { rev, subject: last?.subject ?? '', time: last?.time ?? '' };
+  };
+
   app.get<{ Params: { id: string } }>(
     '/api/conflicts/:id',
     { schema: { params: ID_PARAM } },
@@ -1248,6 +1261,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const c = await repo.conflicts.get(req.params.id);
       if (!c) return reply.code(404).send({ error: 'not found' });
       const node = index.snapshot().nodes.find((n) => n.level === 0 && n.file === c.path);
+      const gone = await deletedSince(c);
       return {
         id: c.id,
         path: c.path,
@@ -1256,10 +1270,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         createdAt: c.createdAt,
         base: c.base,
         mine: c.mine,
-        theirs: c.theirs,
-        theirsRev: c.theirsRev,
-        theirsSubject: c.theirsSubject,
-        theirsTime: c.theirsTime,
+        theirs: gone ? null : c.theirs,
+        theirsRev: gone?.rev ?? c.theirsRev,
+        theirsSubject: gone?.subject ?? c.theirsSubject,
+        theirsTime: gone?.time ?? c.theirsTime,
+        deleted: c.theirs === null || gone !== null,
       };
     },
   );
@@ -1453,7 +1468,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (!c) return reply.code(404).send({ error: 'not found' });
       const record = await verifiedRecord(c.id, c.path, req.body.theirsRev);
       if (record === 'missing') return reply.code(404).send({ error: 'not found' });
-      if (record === 'mismatch' || c.theirs !== null) return reply.code(400).send(MISMATCH);
+      if (record === 'mismatch') return reply.code(400).send(MISMATCH);
+      if (c.theirs !== null && !(await deletedSince(c))) return reply.code(400).send(MISMATCH);
       // Bound to the stored deletion revision, never the caller's (round 2,
       // ME); the queued write checks the path is still absent on each attempt.
       return answerResolve(req, reply, c.path, req.body.text, c.theirsRev, req.body.device, c.id, {
