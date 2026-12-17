@@ -50,12 +50,12 @@ export function SegmentedControl<T extends string>({
           return (
             <label
               key={opt.value}
-              className={`group relative flex min-h-11 flex-1 cursor-pointer items-center justify-center ${
+              className={`relative flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-pill has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
                 compact ? '-my-1' : 'basis-[5.5em]'
               }`}
             >
               <span
-                className={`flex w-full items-center justify-center rounded-pill px-3 type-ui whitespace-nowrap motion-safe:transition-colors group-has-[:focus-visible]:outline-2 group-has-[:focus-visible]:outline-offset-2 group-has-[:focus-visible]:outline-accent ${
+                className={`flex w-full items-center justify-center rounded-pill px-3 type-ui whitespace-nowrap motion-safe:transition-colors ${
                   compact ? 'min-h-8' : 'min-h-11'
                 } ${checked ? 'bg-raised text-ink' : 'text-muted'}`}
               >
