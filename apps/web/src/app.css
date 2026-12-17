@@ -36,6 +36,18 @@
   font-size: calc(--value(integer) * var(--type-unit));
 }
 
+/* The note view's side column (outline, Linked from) beside the text: on a wide screen (lg)
+ * and only while the text keeps at least 18rem beside it, a note container (`@container/note`)
+ * of 40rem (18 + 3 gap + 19 side column). rem follows the user's text size, so at large text the
+ * side column goes below the text instead of squeezing it (review r1, correctness-1). */
+@custom-variant rail {
+  @media (width >= 64rem) {
+    @container note (width >= 40rem) {
+      @slot;
+    }
+  }
+}
+
 /* Safe-area helpers (app-shell spec, "Notch and home indicator"). */
 @utility pt-safe {
   padding-top: env(safe-area-inset-top, 0px);

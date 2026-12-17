@@ -167,7 +167,7 @@ describe('editor screen', () => {
     const aside = screen.getByRole('complementary', { name: 'About this note' });
     expect(within(aside).getByRole('navigation', { name: 'Outline' })).toBeTruthy();
     expect(within(aside).getByText(/Linked from/u)).toBeTruthy();
-    expect(aside.className).toContain('lg:block');
+    expect(aside.className).toContain('rail:block');
   });
 
   it('outline click moves the cursor to the heading', async () => {

@@ -579,104 +579,106 @@ export function NoteScreen({
         onMissingId: () => setToast(online ? NOTE_NOT_FOUND : `${NOT_CACHED} ${NOT_CACHED_DETAIL}`),
       }}
     >
-      {editing ? (
-        <Suspense
-          fallback={
-            <p role="status" className="type-ui text-muted">
-              Loading editor…
-            </p>
-          }
-        >
-          <EditorScreen
-            note={note}
-            api={api}
-            tags={tags}
-            restored={restored}
-            verified={serverNote}
-            header={(exit, done) =>
-              header(
-                <div ref={toggleRef} className="flex items-center gap-2">
-                  <ReadEditToggle
-                    mode="edit"
-                    onChange={(m) => (m === 'read' ? exit() : undefined)}
-                  />
-                  {done}
-                </div>,
-              )
-            }
-            backlinks={<Backlinks rows={note.backlinks} onOpen={onOpen} />}
-            onExit={exitEditor}
-            {...(onStatus ? { onStatus } : {})}
-            index={index}
-            indexError={indexError}
-            {...(onRetryIndex ? { onRetryIndex } : {})}
-            {...(viewed ? { viewed } : {})}
-            createNote={createNote ?? createFromPicker}
-            cursorAtEnd={cursorAtEnd}
-          />
-        </Suspense>
-      ) : (
-        <div
-          data-note={note.type}
-          className="lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-12"
-        >
-          <article ref={article} className="min-w-0">
-            {header(
-              <div ref={toggleRef}>
-                <ReadEditToggle mode={mode} onChange={changeMode} />
-              </div>,
-            )}
-            {note.fromCache && (
-              <p data-from-cache className="type-ui m-0 mb-4 text-muted">
-                From cache · saved on this device{' '}
-                {relativeTime(new Date(note.fromCache), new Date())}
+      <div className="@container/note">
+        {editing ? (
+          <Suspense
+            fallback={
+              <p role="status" className="type-ui text-muted">
+                Loading editor…
               </p>
-            )}
-            {mode === 'read' && mocLinking.noteActions}
-            {mode === 'read' ? (
-              <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
-                <OrgBlocks blocks={doc.blocks} replace={replace} />
-                {mocEmpty}
-              </div>
-            ) : (
-              <EmptyState
-                message={EDIT_OFFLINE}
-                detail={
-                  restored
-                    ? DRAFT_WAITS_OFFLINE
-                    : "New text for today's journal is queued on this device and added when you are online."
-                }
-                action={
-                  <div className="flex flex-wrap justify-center gap-2">
-                    {onAddToToday && (
-                      <Button
-                        variant="primary"
-                        onClick={() =>
-                          onAddToToday(orgIdLink({ id: linkIdOf(note), description: title }))
-                        }
-                      >
-                        {ADD_INSTEAD}
-                      </Button>
-                    )}
-                    <Button onClick={() => changeMode('read')}>Back to Read</Button>
-                  </div>
-                }
-              />
-            )}
-          </article>
-          <aside
-            aria-label="About this note"
-            className="mt-10 lg:sticky lg:top-24 lg:mt-0 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto"
+            }
           >
-            {outline.length > 0 && (
-              <div className="hidden lg:block">
-                <Outline headings={outline} onJump={jump} />
-              </div>
-            )}
-            <Backlinks rows={note.backlinks} onOpen={onOpen} />
-          </aside>
-        </div>
-      )}
+            <EditorScreen
+              note={note}
+              api={api}
+              tags={tags}
+              restored={restored}
+              verified={serverNote}
+              header={(exit, done) =>
+                header(
+                  <div ref={toggleRef} className="flex items-center gap-2">
+                    <ReadEditToggle
+                      mode="edit"
+                      onChange={(m) => (m === 'read' ? exit() : undefined)}
+                    />
+                    {done}
+                  </div>,
+                )
+              }
+              backlinks={<Backlinks rows={note.backlinks} onOpen={onOpen} />}
+              onExit={exitEditor}
+              {...(onStatus ? { onStatus } : {})}
+              index={index}
+              indexError={indexError}
+              {...(onRetryIndex ? { onRetryIndex } : {})}
+              {...(viewed ? { viewed } : {})}
+              createNote={createNote ?? createFromPicker}
+              cursorAtEnd={cursorAtEnd}
+            />
+          </Suspense>
+        ) : (
+          <div
+            data-note={note.type}
+            className="rail:grid rail:grid-cols-[minmax(0,1fr)_19rem] rail:items-start rail:gap-12"
+          >
+            <article ref={article} className="min-w-0">
+              {header(
+                <div ref={toggleRef}>
+                  <ReadEditToggle mode={mode} onChange={changeMode} />
+                </div>,
+              )}
+              {note.fromCache && (
+                <p data-from-cache className="type-ui m-0 mb-4 text-muted">
+                  From cache · saved on this device{' '}
+                  {relativeTime(new Date(note.fromCache), new Date())}
+                </p>
+              )}
+              {mode === 'read' && mocLinking.noteActions}
+              {mode === 'read' ? (
+                <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
+                  <OrgBlocks blocks={doc.blocks} replace={replace} />
+                  {mocEmpty}
+                </div>
+              ) : (
+                <EmptyState
+                  message={EDIT_OFFLINE}
+                  detail={
+                    restored
+                      ? DRAFT_WAITS_OFFLINE
+                      : "New text for today's journal is queued on this device and added when you are online."
+                  }
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {onAddToToday && (
+                        <Button
+                          variant="primary"
+                          onClick={() =>
+                            onAddToToday(orgIdLink({ id: linkIdOf(note), description: title }))
+                          }
+                        >
+                          {ADD_INSTEAD}
+                        </Button>
+                      )}
+                      <Button onClick={() => changeMode('read')}>Back to Read</Button>
+                    </div>
+                  }
+                />
+              )}
+            </article>
+            <aside
+              aria-label="About this note"
+              className="mt-10 rail:sticky rail:top-24 rail:mt-0 rail:max-h-[calc(100dvh-8rem)] rail:overflow-y-auto"
+            >
+              {outline.length > 0 && (
+                <div className="hidden rail:block">
+                  <Outline headings={outline} onJump={jump} />
+                </div>
+              )}
+              <Backlinks rows={note.backlinks} onOpen={onOpen} />
+            </aside>
+          </div>
+        )}
+      </div>
       <MissingLinkSheet
         link={missing}
         online={online}

@@ -256,6 +256,68 @@ test.describe('dynamic type', () => {
       await big.context().close();
     }
   });
+
+  // Review r1, correctness-1: at 1024 px and 200% text a 19rem side column left
+  // about 32 px for Read and Edit. The side column now goes below the text when
+  // the text would keep less than 18rem beside it.
+  test('note view at 1024 px and 200% text: the text keeps a usable width, the side column does not overlap it', async ({
+    browser,
+  }) => {
+    const measure = (page: Page) =>
+      page.evaluate(() => {
+        const box = (el: Element | null) => {
+          const r = el?.getBoundingClientRect();
+          return r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom } : null;
+        };
+        const article = document.querySelector('[data-note] > article');
+        // The Read and Edit control (a fieldset of two radios).
+        const toggle =
+          [...(article?.querySelectorAll('fieldset') ?? [])].find((f) =>
+            /Read[\s\S]*Edit/u.test(f.textContent ?? ''),
+          ) ?? null;
+        return {
+          rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+          article: box(article),
+          toggle: box(toggle),
+          aside: box(document.querySelector('[data-note] > aside')),
+          // The editor's side column is not shown when it cannot sit beside the text (as on a phone).
+          asideShown:
+            getComputedStyle(document.querySelector('[data-note] > aside') ?? document.body)
+              .display !== 'none',
+        };
+      });
+    const overlap = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const slug of ['read-note', 'edit']) {
+      for (const big of [false, true]) {
+        const page = await show(browser, byId(slug), { width: 1024, big });
+        const m = await measure(page);
+        const where = `${slug} at 1024px${big ? ', 200%' : ''}`;
+        expect(m.article, where).not.toBeNull();
+        expect(m.aside, where).not.toBeNull();
+        const { article, aside, toggle } = m as {
+          rem: number;
+          article: { left: number; right: number; top: number; bottom: number };
+          aside: { left: number; right: number; top: number; bottom: number };
+          toggle: { left: number; right: number; top: number; bottom: number } | null;
+        };
+        // At least 18rem of text (18 root ems at the user's text size).
+        expect.soft(article.right - article.left, where).toBeGreaterThanOrEqual(18 * m.rem - 1);
+        if (m.asideShown) expect.soft(overlap(article, aside), where).toBe(false);
+        // Read and Edit fit inside the text column.
+        expect.soft(toggle, where).not.toBeNull();
+        if (toggle) expect.soft(toggle.right, where).toBeLessThanOrEqual(article.right + 1);
+        // 100%: side by side as before. 200%: the side column below the text (Read)
+        // or not shown (Edit, as on a phone).
+        if (!big) expect.soft(aside.left, where).toBeGreaterThan(article.right);
+        else if (m.asideShown) expect.soft(aside.top, where).toBeGreaterThanOrEqual(article.bottom);
+        expect.soft(await layoutProblems(page), where).toEqual([]);
+        await page.context().close();
+      }
+    }
+  });
 });
 
 // Every screen last: the remote moves on (conflict, then Not synced) as the list goes.

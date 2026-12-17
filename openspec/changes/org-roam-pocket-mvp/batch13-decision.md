@@ -155,7 +155,7 @@ focus back to the opener) already passed; the tests now hold it.
 - **The e2e harness is not batch 11's harness**, to avoid depending on code still in review;
   one file each, no shared state.
 
-## OPEN ITEMS (product questions, in the review doc as 190 to 199)
+## OPEN ITEMS (product questions, in the review doc as 190 to 200)
 
 1. Q190 text follows the device text size (Dynamic Type on iOS).
 2. Q191 icons do not grow with text.
@@ -167,7 +167,8 @@ focus back to the opener) already passed; the tests now hold it.
 8. Q197 `e2e` as the eighth required check (Mason adds it to the ruleset).
 9. Q198 heading order fixes (nothing to decide unless the look changed).
 10. Q199 wider columns from the root text size fix.
-11. axe raised no contrast finding on any frozen status or org-syntax colour (none to record).
+11. Q200 at large text the note view's side column goes below the note (review r1, correctness-1).
+12. axe raised no contrast finding on any frozen status or org-syntax colour (none to record).
 
 ## Hand checks (Mason)
 
@@ -198,3 +199,19 @@ focus back to the opener) already passed; the tests now hold it.
   break anywhere, as on New.
 - `npm run screenshots` now also runs batch 11's `scripts/screenshots-offline.ts` (its README said
   so, but the chain did not include it).
+
+## Follow-up: review r1, correctness-1 (2026-12-17)
+
+- **Finding**: at 1024 px and 200% text, the side column (19rem, so 608 px) left about 32 px for the
+  note, Read and Edit included (reproduced with the new test before the fix: 32 px).
+- **Fix**: a `rail` variant (`apps/web/src/app.css`): lg **and** a note container
+  (`@container/note`, around the note view in `NoteScreen.tsx`) at least 40rem wide (18rem text +
+  3rem gap + 19rem side column). The note view's grid, sticky side column and outline use `rail:`
+  instead of `lg:` (`NoteScreen.tsx`, `EditorScreen.tsx`). rem follows the user's text size, so
+  at large text the side column goes below the note (Read) or is not shown (Edit), as on a phone. At
+  the default text size the layout is unchanged at 1024 and 1280 px (the container is 688 and
+  944 px).
+- **Test**: `e2e/a11y.spec.ts` › dynamic type › "note view at 1024 px and 200% text": Read and
+  Edit at 1024 px, 100% and 200%: the text column is at least 18rem, the Read and Edit control
+  fits inside it, the side column does not overlap it (beside it at 100%, below or hidden at
+  200%), and the layout checks pass. Question 200.

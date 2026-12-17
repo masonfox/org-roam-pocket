@@ -695,8 +695,8 @@ temporary remote whose body has `Pocket-Queue-Id: <entry id>`
 Same start as section 1. Nothing new to write: this batch is layout, accessibility and CI. The
 screens are the ones you know; the captures of every screen at 390, 820 and 1280 px in Light and
 Dark are in `docs/screenshots/batch13/` (harness captures; the table in its README says what each
-shows). The earlier batches' captures were regenerated too (several 1280 px ones were out of date
-since batch 9's wider columns).
+shows), batch 11's offline screens included. The earlier batches' captures were regenerated too
+(several 1280 px ones were out of date since batch 9's wider columns).
 
 - [ ] **Screenshots**: page through `docs/screenshots/batch13/`. At 1280 px the content column is
       now 896 px (the note view with its rail 1152 px), as batch 9 intended: it was 784 / 1008 px
@@ -707,8 +707,9 @@ since batch 9's wider columns).
       New, More. Text grows; nothing is cut off or overlaps; the day stepper and the theme control
       wrap onto two rows (questions 190 to 192). Set it back afterwards.
 - [ ] **Larger text on a desktop browser**: Chrome → Settings → Appearance → Font size → Very large
-      (or Firefox's default font size 32). Text grows with it; at 1280 px the sidebar and the note's
-      rail keep their width and wrap their text.
+      (or Firefox's default font size 32). Text grows with it; at 1280 px the sidebar keeps its
+      width and wraps its text. On a note at 1024 or 1280 px, the outline and Linked from go below
+      the note instead of squeezing it, and Read and Edit stay readable (question 200).
 - [ ] **Keyboard** (human, desktop): reload, press Tab: "Skip to content" appears first; Enter moves
       to the screen. Tab on: Today, Find, New note, More in the sidebar, then the screen. Every stop
       has the 2 px accent ring; a click draws none. On a note, Tab to **Link to MOC**, Enter: the
@@ -1618,3 +1619,9 @@ README.
      column was 630 px (672 meant). With the root at the device's text size (16 px) they are now as
      written. Keep the wider columns, or go back to the narrower ones? _Look:_ `AppShell.tsx`
      (`max-w-2xl lg:max-w-4xl`), the 1280 px captures in `docs/screenshots/batch13/`.
+200. **The note view at large text.** The outline and Linked from sit beside the note only while
+     the note keeps at least 18 of the user's text-size units (40 for the whole view). At 200% text
+     on a 1024 or 1280 px screen they now go below the note (Read), and the editor's side column is
+     not shown (Edit), as on a phone; before, Read and Edit were squeezed into about 32 px at
+     1024 px. At the default text size nothing changes. OK? _Look:_ the `rail` variant in
+     `apps/web/src/app.css`, `13-read-note-desktop-1280-light-text200.png`.
