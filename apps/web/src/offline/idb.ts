@@ -14,7 +14,8 @@
  */
 
 export const DB_NAME = 'orp-offline';
-export const DB_VERSION = 1;
+/** 2: the notes store's `at` index (review round 1, PM: eviction without reading bodies). */
+export const DB_VERSION = 2;
 export type StoreName = 'kv' | 'notes' | 'texts' | 'queue';
 
 let opening: Promise<IDBDatabase> | null = null;
@@ -39,6 +40,8 @@ export function openDb(): Promise<IDBDatabase> {
       for (const name of ['kv', 'notes', 'texts'] as const) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       }
+      const notes = req.transaction?.objectStore('notes');
+      if (notes && !notes.indexNames.contains('at')) notes.createIndex('at', 'at');
       if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'id' });
     };
     req.onsuccess = () => {

@@ -31,13 +31,15 @@ import {
   type OfflineCopy,
   type SearchResponse,
 } from '../api/client';
-import { idbAll, idbDelete, idbGet, idbPut, idbReplace, idbSnapshot, openDb, request } from './idb';
+import { idbGet, idbPut, idbReplace, idbSnapshot, openDb, request } from './idb';
 import { searchCopy, type CopiedNote } from './local-search';
 
 export const NOTE_CACHE_MAX = 300;
 export const COPY_MAX_CHARS = 20_000_000;
 /** The full-text copy is fetched again only when the index moved and it is this old. */
 export const COPY_MIN_AGE_MS = 15 * 60_000;
+/** Files read per step of an offline search (one transaction for all of them). */
+export const SEARCH_BATCH = 200;
 
 /** No answer from the network and nothing on the device for this read. */
 export class NotCachedError extends Error {
@@ -102,18 +104,37 @@ export class OfflineCache {
     return e ? { ...e.snapshot, fromCache: e.at } : null;
   }
 
+  /**
+   * Keeps `note`, then drops the least recently loaded past NOTE_CACHE_MAX:
+   * one transaction, a count and a key cursor on the `at` index, never
+   * reading the notes' bodies (review round 1, PM).
+   */
   async putNote(note: NoteResponse): Promise<void> {
     const plain: NoteResponse = { ...note };
     delete plain.fromCache;
     try {
-      await idbPut('notes', { note: plain, at: this.now().toISOString() }, note.id);
-      const all = await idbAll<NoteEntry>('notes');
-      if (all.length > this.limits.notes) {
-        const old = all
-          .sort((a, b) => a.at.localeCompare(b.at))
-          .slice(0, all.length - this.limits.notes);
-        for (const e of old) await idbDelete('notes', e.note.id);
-      }
+      const db = await openDb();
+      const tx = db.transaction('notes', 'readwrite');
+      const done = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('The device storage refused the write.'));
+      });
+      const os = tx.objectStore('notes');
+      os.put({ note: plain, at: this.now().toISOString() }, note.id);
+      const counted = os.count();
+      counted.onsuccess = () => {
+        let extra = counted.result - this.limits.notes;
+        if (extra <= 0) return;
+        const cursor = os.index('at').openKeyCursor();
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c || extra <= 0) return;
+          os.delete(c.primaryKey);
+          extra -= 1;
+          c.continue();
+        };
+      };
+      await done;
     } catch {
       // A device that cannot keep it reads it from the network only.
     }
@@ -225,16 +246,39 @@ export class OfflineCache {
   }
 
   /** Full-text search over the copy (null: no copy on this device). */
-  async search(query: string, offset: number): Promise<SearchResponse | null> {
-    const copy = await this.copyMeta();
+  /**
+   * Full-text search over the copy (null: no copy on this device). One
+   * read-only transaction, the files read SEARCH_BATCH at a time; an abort
+   * (a newer query) stops it between batches (review round 1, PM).
+   */
+  async search(
+    query: string,
+    offset: number,
+    signal?: AbortSignal,
+  ): Promise<SearchResponse | null> {
+    const tx = await idbSnapshot(['kv', 'texts']);
+    if (!tx) return null;
+    const stopped = () => {
+      if (signal?.aborted) throw new DOMException('The search was superseded.', 'AbortError');
+    };
+    const copy = (await request(tx.objectStore('kv').get('copy'))) as CopyMeta | undefined;
     if (!copy?.nodes) return null;
-    const notes: CopiedNote[] = [];
     // The copy's own file nodes (PD): a hit is under the ID its text had.
-    for (const n of copy.nodes) {
-      if (n.level !== 0) continue;
-      const text = await idbGet<string>('texts', n.file);
-      if (text !== undefined) notes.push({ ...n, text });
+    const files = copy.nodes.filter((n) => n.level === 0);
+    const texts = tx.objectStore('texts');
+    const notes: CopiedNote[] = [];
+    for (let i = 0; i < files.length; i += SEARCH_BATCH) {
+      stopped();
+      const batch = files.slice(i, i + SEARCH_BATCH);
+      const read = (await Promise.all(batch.map((n) => request(texts.get(n.file))))) as (
+        string | undefined
+      )[];
+      batch.forEach((n, k) => {
+        const text = read[k];
+        if (text !== undefined) notes.push({ ...n, text });
+      });
     }
+    stopped();
     return { ...searchCopy(notes, query, offset, copy.rev), fromCache: copy.at };
   }
 }
@@ -286,7 +330,7 @@ export function withOfflineCache(api: NotesApi, cache: OfflineCache): NotesApi {
         return await api.search(q, offset, signal);
       } catch (err) {
         if (!isNetworkError(err)) throw err;
-        const found = await cache.search(q, offset);
+        const found = await cache.search(q, offset, signal);
         if (found) return found;
         throw new NotCachedError();
       }
