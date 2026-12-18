@@ -21,10 +21,14 @@ RUN npm run build -w @org-roam-pocket/api
 
 # The PWA (batch 14 follow-up): served from /app/public by the API (apps/api/src/static.ts).
 FROM deps AS web
-COPY apps/web/index.html apps/web/vite.config.ts apps/web/vite.shared.ts \
+COPY apps/web/index.html apps/web/vite.config.ts apps/web/vite.shared.ts apps/web/build-info.ts \
      apps/web/sw-plugin.ts apps/web/tsconfig.json apps/web/tsconfig.node.json apps/web/
 COPY apps/web/scripts/api-proxy.ts apps/web/scripts/
 COPY apps/web/src apps/web/src
+# The commit the PWA names in More > About (pocket-real-version; CI passes github.sha).
+# Empty or not a hex SHA: the build reports `dev` (the context has no .git).
+# Declared after the COPYs so only this stage's build step depends on it.
+ARG COMMIT_SHA=
 RUN npm run build -w @org-roam-pocket/web
 
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4

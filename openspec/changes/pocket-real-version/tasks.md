@@ -17,7 +17,7 @@
 
 ## 4. Docker and CI
 
-- [ ] 4.1 Dockerfile `web` stage: COPY `apps/web/build-info.ts`, add `ARG COMMIT_SHA=` just before `RUN npm run build`; add `!apps/web/build-info.ts` to `.dockerignore`; verify `docker build --build-arg COMMIT_SHA=$(git rev-parse HEAD) -t orp:ver .` succeeds and `docker run --rm --entrypoint sh orp:ver -c "grep -l <sha7> /app/public/assets/*.js"` finds it, and that `docker build -t orp:nosha .` also succeeds with `dev` in the bundle
+- [x] 4.1 Dockerfile `web` stage: COPY `apps/web/build-info.ts`, add `ARG COMMIT_SHA=` just before `RUN npm run build`; add `!apps/web/build-info.ts` to `.dockerignore`; verify `docker build --build-arg COMMIT_SHA=$(git rev-parse HEAD) -t orp:ver .` succeeds and `docker run --rm --entrypoint sh orp:ver -c "grep -l <sha7> /app/public/assets/*.js"` finds it, and that `docker build -t orp:nosha .` also succeeds with `dev` in the bundle
 - [ ] 4.2 `scripts/docker-smoke.sh`: check the main chunk contains the root version, and the SHA's first 7 characters when `COMMIT_SHA` is set; verify by running it against both images from 4.1
 - [ ] 4.3 `.github/workflows/ci.yml`: `build-args: COMMIT_SHA=${{ github.sha }}` on the `docker-build` and `publish` build steps and `COMMIT_SHA: ${{ github.sha }}` on both smoke steps; verify `npx vitest run scripts/ci-checks.test.ts` passes and the YAML parses
 
