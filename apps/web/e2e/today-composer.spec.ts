@@ -6,7 +6,7 @@
  */
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { HEIGHTS, settle, themeInit, type Theme } from './audit.ts';
+import { HEIGHTS, settle, textAt200, themeInit, type Theme } from './audit.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
 
 let h: AppHarness;
@@ -256,4 +256,34 @@ test('C16: each queued entry is a dashed 1px --status-queued card with its marke
     }
     await page.context().close();
   }
+});
+
+test('C16 at 320px and 200% text: a long unbroken parent name wraps inside the queued card, which stays in the viewport', async ({
+  browser,
+}) => {
+  const page = await show(browser, 'today', 320);
+  const parent = 'Overwinteringbroadbeansundercoverbeforethehardfrost';
+  const field = page.getByRole('textbox', { name: 'New topic for today' });
+  await field.fill(parent);
+  await page.getByRole('button', { name: 'Add to today' }).click();
+  await expect(page.getByRole('heading', { name: new RegExp(`^${parent}`, 'u') })).toBeVisible();
+  await page.context().setOffline(true);
+  await expect(page.getByText(/^Offline\./u).first()).toBeVisible();
+  await page.getByRole('button', { name: `Add under ${parent}` }).click();
+  await page.getByRole('textbox', { name: `New subtopic under ${parent}` }).fill('Fleece');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const card = page.locator('[data-queued]');
+  await expect(card).toHaveCount(1);
+  await textAt200(page);
+  await settle(page);
+  const mark = card.locator('[data-queued-marker]');
+  await expect(mark).toContainText(parent);
+  const cb = await box(card);
+  const mb = await box(mark);
+  expect(mb.x + mb.width).toBeLessThanOrEqual(cb.x + cb.width);
+  // Nothing in the card runs past its edge, and the card stays in the viewport.
+  // (The day's own heading with the same word is outside this card and check.)
+  expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(cb.x + cb.width).toBeLessThanOrEqual(320);
+  await page.context().close();
 });

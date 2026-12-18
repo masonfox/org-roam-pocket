@@ -1199,7 +1199,10 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
           </span>
           {heading}
         </p>
-        <span data-queued-marker className="type-ui ml-auto fs-13 text-status-queued">
+        <span
+          data-queued-marker
+          className="type-ui ml-auto min-w-0 fs-13 wrap-anywhere text-status-queued"
+        >
           {queuedMarker(entry)}
         </span>
       </div>
