@@ -287,31 +287,67 @@ describe('spec: Today screen', () => {
 });
 
 describe('spec: Date picker and day stepping', () => {
-  it('the calendar button opens the native picker (showPicker) and picking navigates', async () => {
+  /**
+   * Runs `fn` with `showPicker` on the input prototype, as in iOS Safari,
+   * where it exists but does nothing for date inputs and throws nothing (#26).
+   */
+  async function withShowPicker(fn: (showPicker: ReturnType<typeof vi.fn>) => Promise<void>) {
+    const proto = HTMLInputElement.prototype as { showPicker?: () => void };
+    const had = 'showPicker' in proto;
+    const original = proto.showPicker;
     const showPicker = vi.fn();
-    const had = 'showPicker' in HTMLInputElement.prototype;
-    const original = (HTMLInputElement.prototype as { showPicker?: () => void }).showPicker;
-    HTMLInputElement.prototype.showPicker = showPicker;
+    proto.showPicker = showPicker;
     try {
+      await fn(showPicker);
+    } finally {
+      if (had) proto.showPicker = original;
+      else delete proto.showPicker;
+    }
+  }
+
+  it('the control is the date input itself, even where showPicker exists (#26)', async () => {
+    await withShowPicker(async () => {
       const app = await openApp('#/');
-      const user = userEvent.setup();
-      await user.click(screen.getByRole('button', { name: 'Pick a date' }));
-      expect(showPicker).toHaveBeenCalledTimes(1);
-      const input = document.querySelector('input[type="date"]') as HTMLInputElement;
-      expect(input.getAttribute('aria-hidden')).toBe('true');
-      expect(input.value).toBe('2026-12-14');
-      fireEvent.change(input, { target: { value: '2026-12-11' } });
+      // A tap must reach the native input (iOS opens its picker only from the input).
+      const control = screen.getByLabelText('Pick a date');
+      expect(control.tagName).toBe('INPUT');
+      expect(control.getAttribute('type')).toBe('date');
+      expect(control.getAttribute('aria-hidden')).toBeNull();
+      expect(control.className).not.toContain('pointer-events-none');
+      expect((control as HTMLInputElement).tabIndex).toBe(0);
+      expect(screen.queryByRole('button', { name: 'Pick a date' })).toBeNull();
+      expect((control as HTMLInputElement).value).toBe('2026-12-14');
+      fireEvent.change(control, { target: { value: '2026-12-11' } });
       await waitFor(() => expect(dayTitle()).toBe('December, 11 2026 (Fri)'));
       expect(app.router.state.location.pathname).toBe('/today/2026-12-11');
-    } finally {
-      if (had) HTMLInputElement.prototype.showPicker = original as () => void;
-      else delete (HTMLInputElement.prototype as { showPicker?: () => void }).showPicker;
-    }
+    });
+  });
+
+  it('a touch tap leaves the picker to the browser; a mouse click or Enter calls showPicker (#26)', async () => {
+    await withShowPicker(async (showPicker) => {
+      await openApp('#/');
+      const user = userEvent.setup();
+      const control = screen.getByLabelText('Pick a date');
+      await user.pointer({ keys: '[TouchA]', target: control });
+      expect(showPicker).not.toHaveBeenCalled();
+      await user.click(control);
+      expect(showPicker).toHaveBeenCalledTimes(1);
+      control.focus();
+      await user.keyboard('{Enter}');
+      expect(showPicker).toHaveBeenCalledTimes(2);
+      // A browser that refuses (no user activation) changes nothing.
+      showPicker.mockImplementation(() => {
+        throw new DOMException('refused', 'NotAllowedError');
+      });
+      await user.click(control);
+      expect(showPicker).toHaveBeenCalledTimes(3);
+      expect(dayTitle()).toBe('December, 14 2026 (Mon)');
+    });
   });
 
   it('spec: Pick a past date (its entry opens in Read mode with its title)', async () => {
     const app = await openApp('#/');
-    // Without showPicker (jsdom, older iOS Safari) the transparent input lies over the icon.
+    // The transparent native input over the calendar icon: a tap on it is a pick.
     fireEvent.change(screen.getByLabelText('Pick a date'), { target: { value: '2026-11-21' } });
     await waitFor(() => expect(dayTitle()).toBe('November, 21 2026 (Sat)'));
     expect(app.router.state.location.pathname).toBe('/today/2026-11-21');
