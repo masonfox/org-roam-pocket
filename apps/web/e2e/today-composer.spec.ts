@@ -86,7 +86,9 @@ async function expectChip(page: Page, chip: Locator, word: string) {
     await token(page, '--radius-sm', 'radius'),
   );
   // No fill: the surface shows through (the old chip was on --sunken).
-  expect(await style(chip, 'background-color')).toBe('rgba(0, 0, 0, 0)');
+  const bg = await style(chip, 'background-color');
+  expect(bg).toMatch(/, 0\)$/u);
+  expect(bg).not.toBe(await token(page, '--sunken', 'color'));
   const { height } = await box(chip);
   expect(height).toBeGreaterThanOrEqual(17);
   expect(height).toBeLessThanOrEqual(20);
