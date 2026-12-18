@@ -335,12 +335,14 @@ describe('spec: Date picker and day stepping', () => {
       control.focus();
       await user.keyboard('{Enter}');
       expect(showPicker).toHaveBeenCalledTimes(2);
+      await user.keyboard(' ');
+      expect(showPicker).toHaveBeenCalledTimes(3);
       // A browser that refuses (no user activation) changes nothing.
       showPicker.mockImplementation(() => {
         throw new DOMException('refused', 'NotAllowedError');
       });
       await user.click(control);
-      expect(showPicker).toHaveBeenCalledTimes(3);
+      expect(showPicker).toHaveBeenCalledTimes(4);
       expect(dayTitle()).toBe('December, 14 2026 (Mon)');
     });
   });
