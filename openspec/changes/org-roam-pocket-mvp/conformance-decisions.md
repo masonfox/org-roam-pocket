@@ -36,5 +36,6 @@ Each of these is a "Departures from the design" scenario in the spec named.
 ## Other spec fix
 
 - `specs/app-shell/spec.md` (Phone navigation) said Today had an "Add to today" floating action. It now names the "Add to today…" composer and its Add button pinned above the tab bar, matching `specs/journal-today/spec.md` (Today screen) and `batch9-decision.md:266-274`.
+- `specs/sync-and-conflict/spec.md` (One status vocabulary) said Saved is the 6px dot only, the same everywhere. It now makes one exception for C37 (B6): in the desktop sidebar footer Saved also reads "All changes saved". The scenario "Saved is quiet" says the same. This amends `decision.md:98` (item 8), which is left as written.
 
 The other audit findings (visual drift to fix in B1 to B6) need no spec change and are not listed here.
