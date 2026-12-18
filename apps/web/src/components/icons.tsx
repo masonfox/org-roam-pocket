@@ -6,7 +6,10 @@ const PATHS = {
     'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
   find: 'm20 20-4.2-4.2M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z',
   new: 'M12 5v14M5 12h14',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  /** The More tab: three horizontal lines, as the design draws it (C04). */
+  more: 'M4 7h16M4 12h16M4 17h16',
+  /** Three dots in a row: the note header's "…" overflow button (C28). */
+  ellipsis: 'M5 12h.01M12 12h.01M19 12h.01',
   close: 'M6 6l12 12M18 6 6 18',
   chevron: 'm9 6 6 6-6 6',
   back: 'm15 6-6 6 6 6',
@@ -23,7 +26,8 @@ interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
 }
 
 export function Icon({ name, size = 24, ...rest }: IconProps) {
-  const bold = name === 'more';
+  // Dots are zero-length strokes: a heavier stroke draws them as round points.
+  const bold = name === 'ellipsis';
   return (
     <svg
       width={size}
@@ -36,6 +40,7 @@ export function Icon({ name, size = 24, ...rest }: IconProps) {
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
+      data-icon={name}
       {...rest}
     >
       <path d={PATHS[name]} />

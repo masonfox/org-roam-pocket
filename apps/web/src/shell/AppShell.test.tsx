@@ -44,6 +44,22 @@ describe('navigation shell', () => {
     expect(tabBar!.className).toContain('pb-safe');
   });
 
+  it('draws the More tab as a hamburger: three horizontal lines, no dots (C04)', async () => {
+    await renderApp();
+    const tabBar = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .find((n) => n.closest('aside') === null)!;
+    const svg = within(tabBar).getByRole('link', { name: 'More' }).querySelector('svg')!;
+    expect(svg.getAttribute('data-icon')).toBe('more');
+    const d = svg.querySelector('path')!.getAttribute('d')!;
+    // Three full-width horizontal strokes, each `M<x> <y>h<len>`, and nothing else.
+    const lines = d.match(/M\d+ \d+h\d+/g) ?? [];
+    expect(lines).toHaveLength(3);
+    expect(new Set(lines.map((l) => l.split(' ')[1])).size).toBe(3);
+    expect(d.replace(/M\d+ \d+h\d+/g, '')).toBe('');
+    expect(svg.getAttribute('stroke-width')).toBe('1.75');
+  });
+
   it('has a sidebar for 1024px and above with New note, Recent and the sync status', async () => {
     await renderApp();
     const aside = document.querySelector('aside')!;
