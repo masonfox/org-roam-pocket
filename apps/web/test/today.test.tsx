@@ -37,7 +37,6 @@ import { captureDay, topicRequest } from '../src/journal/requests';
 import { shortDay } from '../src/journal/DayNav';
 import {
   EMPTY_TODAY,
-  firstLineNote,
   COMPOSER_HINT,
   TOUCH_COMPOSER_HINT,
   subtopicLabel,
@@ -336,15 +335,12 @@ describe('spec: Empty day', () => {
     await openApp('#/', t.api);
     expect(await screen.findByText(EMPTY_TODAY)).toBeTruthy();
     // The path is in the code face (C13), so the sentence spans elements.
+    const firstLine =
+      'The first line creates journal/2026-12-20.org with the ID 2026-12-20 and the title “December, 20 2026 (Sun)”.';
     expect(
-      screen.getByText(
-        (_, el) => el?.tagName === 'P' && el.textContent === firstLineNote('2026-12-20'),
-      ),
+      screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === firstLine),
     ).toBeTruthy();
     expect(screen.getByText('journal/2026-12-20.org').tagName).toBe('CODE');
-    expect(firstLineNote('2026-12-20')).toBe(
-      'The first line creates journal/2026-12-20.org with the ID 2026-12-20 and the title “December, 20 2026 (Sun)”.',
-    );
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Start a topic' }));
     expect(document.activeElement).toBe(

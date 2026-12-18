@@ -125,12 +125,7 @@ export const finishAddingFirst = (name: string) => `Finish adding under “${nam
 export const headingChanged = (name: string) =>
   `The heading “${name}” changed elsewhere. Your text is kept.`;
 
-/** The empty state's note: what the first line will create. */
-export function firstLineNote(day: string): string {
-  return `The first line creates ${journalPath(day)} with the ID ${day} and the title “${journalTitle(day)}”.`;
-}
-
-/** `firstLineNote` as shown, with the path in the code face (C13). */
+/** The empty state's note: what the first line will create, the path in the code face (C13). */
 function FirstLineNote({ day }: { day: string }) {
   return (
     <>
