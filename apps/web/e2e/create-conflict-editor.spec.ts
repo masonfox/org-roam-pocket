@@ -73,6 +73,27 @@ async function font(l: Locator): Promise<{ family: string; size: number; weight:
   };
 }
 
+/**
+ * An edge-to-edge band cancels main's own side padding exactly and pads its
+ * content back by the same amount, so it meets both edges whatever the
+ * safe-area insets (review correctness-1).
+ */
+async function expectCancelsMainPadding(page: Page, l: Locator, what: string) {
+  const main = page.locator('main');
+  for (const side of ['left', 'right']) {
+    const pad = await style(main, `padding-${side}`);
+    expect(await style(l, `margin-${side}`), `${what} margin-${side}`).toBe(`-${pad}`);
+    expect(await style(l, `padding-${side}`), `${what} padding-${side}`).toBe(pad);
+  }
+}
+
+/** Side safe-area insets as on a notched phone held sideways (headless has none). */
+async function sideInsets(page: Page, px: number) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: px, right: px } });
+  await expect(page.locator('main')).toHaveCSS('padding-left', `${px}px`);
+}
+
 async function expectBorder(page: Page, l: Locator) {
   const border = await color(page, '--border');
   for (const side of ['top', 'right', 'bottom', 'left']) {
@@ -254,6 +275,15 @@ test('C32: Edit hides the read header and shows the title as a muted Literata su
     const eb = await box(editor);
     expect(Math.round(eb.x)).toBe(0);
     expect(Math.round(eb.width)).toBe(390);
+    await expectCancelsMainPadding(page, editor, 'editor');
+    if (theme === 'light') {
+      // Still edge to edge with side insets wider than the page padding.
+      await sideInsets(page, 47);
+      await expectCancelsMainPadding(page, editor, 'editor, insets');
+      const ib = await box(editor);
+      expect(Math.round(ib.x)).toBe(0);
+      expect(Math.round(ib.width)).toBe(390);
+    }
     // Back to Read: the read header returns.
     await page.getByRole('radio', { name: 'Read' }).click();
     await expect(header.locator('[data-type-label]')).toBeVisible();
@@ -334,6 +364,18 @@ test('C36: conflict view: "‹ <note>" back, a Literata 26/600 headline, side ca
     expect(keepOther.y).toBeGreaterThan(merge.y + merge.height - 1);
     expect(Math.abs(merge.width - kb.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(keepOther.width - kb.width)).toBeLessThanOrEqual(1);
+    // The dock spans the screen, its hairline edge to edge, with or without side insets.
+    const db = await box(dock);
+    expect(Math.round(db.x)).toBe(0);
+    expect(Math.round(db.width)).toBe(390);
+    await expectCancelsMainPadding(page, dock, 'dock');
+    if (theme === 'light') {
+      await sideInsets(page, 47);
+      await expectCancelsMainPadding(page, dock, 'dock, insets');
+      const ib = await box(dock);
+      expect(Math.round(ib.x)).toBe(0);
+      expect(Math.round(ib.width)).toBe(390);
+    }
     await page.context().close();
   }
 
