@@ -158,6 +158,14 @@ describe('navigation shell', () => {
     expect(header.className).toMatch(/pr-safe/);
     expect(document.getElementById('main')!.className).toContain('env(safe-area-inset-bottom)');
   });
+
+  it('keeps a 20px phone gutter from the --space-5 token, or the safe area when wider (C02)', async () => {
+    await renderApp();
+    const main = document.getElementById('main')!;
+    expect(main.className).toContain('pl-[max(var(--space-5),env(safe-area-inset-left))]');
+    expect(main.className).toContain('pr-[max(var(--space-5),env(safe-area-inset-right))]');
+    expect(main.className).not.toMatch(/(^|\s)px-4(\s|$)|max\(16px/);
+  });
 });
 
 describe('nav model', () => {

@@ -99,7 +99,7 @@ export function AppShell({
         <main
           id="main"
           tabIndex={-1}
-          className={`mx-auto ${width} px-4 pt-4 pr-[max(16px,env(safe-area-inset-right))] pb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+88px)] pl-[max(16px,env(safe-area-inset-left))] lg:px-8 lg:pt-8 lg:pb-16`}
+          className={`mx-auto ${width} pt-4 pr-[max(var(--space-5),env(safe-area-inset-right))] pb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+88px)] pl-[max(var(--space-5),env(safe-area-inset-left))] lg:px-8 lg:pt-8 lg:pb-16`}
         >
           {banner}
           {children}
