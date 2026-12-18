@@ -209,7 +209,7 @@ test('C33: link picker rows follow C22', async ({ browser }) => {
   await page.context().close();
 });
 
-test('a11y-ux-2: at 200% text a link picker row shows its whole title (it drops under the label)', async ({
+test('a11y-ux-2: at 200% text a link picker row shows its title through the day number (it drops under the label)', async ({
   browser,
 }) => {
   const page = await show(browser, 'link-picker');
@@ -225,16 +225,52 @@ test('a11y-ux-2: at 200% text a link picker row shows its whole title (it drops 
       if (!title || !label) throw new Error('row parts missing');
       const t = title.getBoundingClientRect();
       const l = label.getBoundingClientRect();
+      const text = title.textContent ?? '';
+      // The distinguishing prefix of a journal title: up to and including the
+      // day number ("December, 12" of "December, 12 2026 (Sat)").
+      const day = /^\D*?(\d+)/u.exec(text);
+      let prefixWidth = Number.NaN;
+      if (day) {
+        // A Range over the title's text from 0 to the end of the day digits.
+        const range = document.createRange();
+        const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+        let left = day[0].length;
+        let first: Node | null = null;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          first ??= n;
+          const len = n.textContent?.length ?? 0;
+          if (left <= len) {
+            range.setStart(first, 0);
+            range.setEnd(n, left);
+            break;
+          }
+          left -= len;
+        }
+        prefixWidth = range.getBoundingClientRect().width;
+      }
       return {
-        text: title.textContent ?? '',
+        text,
+        day: day?.[1] ?? null,
+        prefixWidth,
+        clientWidth: title.clientWidth,
+        em: Number.parseFloat(getComputedStyle(title).fontSize),
         complete: title.scrollWidth <= title.clientWidth + 1,
         wrapped: t.left < l.right && t.top >= l.bottom - 1,
       };
     }),
   );
-  expect(rows.length).toBeGreaterThan(0);
-  // Not truncated, or dropped under the label to get the row's full width.
-  for (const r of rows) expect(r.complete || r.wrapped, r.text).toBe(true);
+  // At least two journal days with different day numbers: the day is what
+  // tells otherwise alike titles apart.
+  const days = new Set(rows.map((r) => r.day).filter((d) => d !== null));
+  expect(days.size, JSON.stringify(rows)).toBeGreaterThanOrEqual(2);
+  for (const r of rows) {
+    if (r.complete) continue;
+    // Truncated: it must have dropped under the label to get the row's full
+    // width, and still show its day number clear of the ellipsis (~1em).
+    expect(r.wrapped, r.text).toBe(true);
+    expect(r.day, r.text).not.toBeNull();
+    expect(r.prefixWidth, JSON.stringify(r)).toBeLessThanOrEqual(r.clientWidth - r.em);
+  }
   await page.context().close();
 });
 
