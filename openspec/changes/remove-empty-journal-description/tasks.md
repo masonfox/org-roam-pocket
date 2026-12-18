@@ -11,4 +11,4 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Run lint, typecheck, unit tests (and the C13 e2e); capture a 390px screenshot of the empty state.
+- [x] 3.1 Run lint, typecheck, unit tests (and the C13 e2e); capture a 390px screenshot of the empty state.

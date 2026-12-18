@@ -20,7 +20,7 @@ Remove the empty day's description paragraph ("The first line creates `journal/<
 | --- | --- |
 | AC1 | **Regression (fails before, passes after):** `apps/web/test/today.test.tsx` › "spec: Empty day" › "spec: No entry yet (the empty state, and no file until text is added)" (asserts the description and the code path are absent). |
 | AC2 | Same unit test (icon, heading, both buttons and what they do); `today.test.tsx` › "a date without a file shows the empty state" (another day's heading). |
-| AC3 | `apps/web/e2e/list-rows.spec.ts` › "C13: the empty day is left aligned with no card: 30px icon, Literata 23/600 title, no description, pill buttons" (asserts the title is followed directly by the actions); manual: screenshot at 390px `C:/Users/Mason Fox/orca/shots/t_4c388f1c-empty-state.png`. |
+| AC3 | `apps/web/e2e/list-rows.spec.ts` › "C13: the empty day is left aligned with no card: 30px icon, Literata 23/600 title, no description, pill buttons" (asserts the title is followed directly by the actions); manual: screenshots at 390px `docs/screenshots/batch9/9-empty-today-phone-390-*.png`. |
 
 ## Assumptions (decided, not asked)
 
