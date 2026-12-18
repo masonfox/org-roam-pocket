@@ -103,6 +103,10 @@ test.describe('keyboard', () => {
           const stop = await page.evaluate(() => {
             const el = document.activeElement as HTMLElement | null;
             if (!el || el === document.body) return null;
+            // A date input's day, month and year are Tab stops in one element (#26).
+            if (el.hasAttribute('data-tab-last') && el.matches('input[type="date"]')) return null;
+            document.querySelector('[data-tab-last]')?.removeAttribute('data-tab-last');
+            el.setAttribute('data-tab-last', '');
             if (el.hasAttribute('data-tab-seen'))
               return { again: true, name: '', ring: true, accent: true };
             el.setAttribute('data-tab-seen', '');
@@ -110,7 +114,10 @@ test.describe('keyboard', () => {
             // The editor's text: its caret shows where focus is (no ring, design D6).
             if (el.closest('.cm-editor')) return { again: false, name, ring: true, accent: true };
             // A segmented control draws the ring on the label around its radio.
-            const drawn = el.matches('input[type="radio"]') ? (el.closest('label') ?? el) : el;
+            // So does the calendar on the label around its transparent date input (#26).
+            const drawn = el.matches('input[type="radio"], input[type="date"]')
+              ? (el.closest('label') ?? el)
+              : el;
             const s = getComputedStyle(drawn);
             const probe = document.createElement('span');
             probe.style.color = 'var(--accent)';

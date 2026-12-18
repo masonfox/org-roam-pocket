@@ -1,11 +1,11 @@
 /**
  * The day header's navigation row (Mason's decision, 2026-12-16): a compact
- * segmented stepper "‹ Sat 12 | Today | Mon 14 ›", a calendar button that
- * opens the native date picker, and a quiet "Open as note". No visible date
- * input: the title already shows the day.
+ * segmented stepper "‹ Sat 12 | Today | Mon 14 ›", a calendar that opens the
+ * native date picker, and a quiet "Open as note". No visible date input: the
+ * title already shows the day.
  */
 import { addDays } from '@org-roam-pocket/org';
-import { useRef } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 import { Icon } from '../components/icons';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -15,11 +15,6 @@ export function shortDay(dayId: string): string {
   const [y, m, d] = dayId.split('-').map(Number) as [number, number, number];
   const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? '';
   return `${weekday} ${d}`;
-}
-
-/** Whether this browser can open a date input's picker from script. */
-export function canShowPicker(): boolean {
-  return typeof HTMLInputElement !== 'undefined' && 'showPicker' in HTMLInputElement.prototype;
 }
 
 const SEGMENT =
@@ -47,20 +42,26 @@ export function DayNav({
 }) {
   const prev = addDays(day, -1);
   const next = addDays(day, 1);
-  const input = useRef<HTMLInputElement | null>(null);
-  const scripted = canShowPicker();
+  // The pointer of the press that ends in a click (a click has no pointerType everywhere).
+  const pointer = useRef('');
   const picked = (value: string) => {
     if (value && value !== day) onDay(value);
   };
-  const openPicker = () => {
-    const el = input.current;
-    if (!el) return;
+  // Progressive enhancement only (#26): a tap on the input opens the native
+  // picker by itself. showPicker() is for a mouse click (desktop Chrome opens a
+  // date field's picker only from its indicator) and Enter/Space; iOS has it but
+  // it does nothing there, so a touch never relies on it.
+  const showPicker = (el: HTMLInputElement) => {
     try {
-      el.showPicker();
+      el.showPicker?.();
     } catch {
-      // Not allowed here (no user gesture, or a cross-origin frame): focus it instead.
-      el.focus();
+      // Refused (no user activation, a cross-origin frame): the field still takes typing.
     }
+  };
+  const pickerKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    showPicker(e.currentTarget);
   };
   return (
     <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-1">
@@ -92,48 +93,31 @@ export function DayNav({
           <Icon name="chevron" size={16} />
         </button>
       </div>
-      {/* The calendar: showPicker() on a hidden date input where supported;
-          elsewhere (older iOS Safari) the transparent input lies over the icon,
-          so the tap itself opens the native picker. */}
-      <span className="relative inline-flex shrink-0">
-        {scripted ? (
-          <>
-            <button
-              type="button"
-              className={QUIET_ICON}
-              aria-label="Pick a date"
-              onClick={openPicker}
-            >
-              <Icon name="today" size={20} />
-            </button>
-            <input
-              ref={input}
-              type="date"
-              tabIndex={-1}
-              aria-hidden="true"
-              data-date-input
-              value={day}
-              onChange={(e) => picked(e.target.value)}
-              className="pointer-events-none absolute inset-0 size-full opacity-0"
-            />
-          </>
-        ) : (
-          <>
-            <span aria-hidden="true" className={QUIET_ICON}>
-              <Icon name="today" size={20} />
-            </span>
-            <input
-              ref={input}
-              type="date"
-              aria-label="Pick a date"
-              data-date-input
-              value={day}
-              onChange={(e) => picked(e.target.value)}
-              className="absolute inset-0 size-full cursor-pointer opacity-0"
-            />
-          </>
-        )}
-      </span>
+      {/* The calendar (#26): the native date input, transparent over the icon,
+          is the tap target in every browser, so a tap opens the platform's own
+          picker (iOS opens it only from the input; its showPicker() does
+          nothing). The label draws the focus ring. */}
+      <label className="group relative inline-flex shrink-0 rounded-md has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+        <span aria-hidden="true" className={`${QUIET_ICON} group-hover:text-ink`}>
+          <Icon name="today" size={20} />
+        </span>
+        <input
+          type="date"
+          aria-label="Pick a date"
+          data-date-input
+          value={day}
+          onChange={(e) => picked(e.target.value)}
+          onPointerDown={(e) => {
+            pointer.current = e.pointerType;
+          }}
+          onClick={(e) => {
+            if (pointer.current === 'mouse') showPicker(e.currentTarget);
+            pointer.current = '';
+          }}
+          onKeyDown={pickerKey}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </label>
       {noteHref && (
         <a
           href={noteHref}
