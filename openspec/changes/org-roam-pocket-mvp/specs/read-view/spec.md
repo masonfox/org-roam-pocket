@@ -33,7 +33,7 @@ The system SHALL render headings, paragraphs, lists, checkboxes, TODO and DONE k
 - **THEN** the TODO keyword is styled, the tag is a chip and the timestamp is styled as a date
 
 #### Scenario: Tag chip (C08)
-- **WHEN** a heading or the file carries tags, in Read or on Today
+- **WHEN** a heading carries tags (in Read or on Today) or the file carries tags (in Read)
 - **THEN** each tag is a chip showing the bare word without the org colons (`quotes`, not `:quotes:`), in the UI face at 12px in the tag colour, with a 1px `--border` outline on no fill, the `--radius-sm` corners and about 18px tall, while Edit keeps showing the raw `:quotes:` text
 
 #### Scenario: Unrenderable construct
