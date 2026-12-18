@@ -300,7 +300,7 @@ describe('spec: Date picker and day stepping', () => {
     try {
       await fn(showPicker);
     } finally {
-      if (had) proto.showPicker = original;
+      if (had && original) proto.showPicker = original;
       else delete proto.showPicker;
     }
   }
