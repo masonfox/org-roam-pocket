@@ -70,6 +70,10 @@ version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/package.json" | head 
 [ -n "$version" ] || { echo "smoke: FAIL could not read the version from package.json" >&2; exit 1; }
 sha7=""
 if [ -n "${COMMIT_SHA:-}" ]; then
+  if ! [[ "$COMMIT_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+    echo "smoke: FAIL COMMIT_SHA is not 7 to 40 hex characters: $COMMIT_SHA" >&2
+    exit 1
+  fi
   sha7="$(printf '%s' "$COMMIT_SHA" | cut -c1-7 | tr 'A-F' 'a-f')"
 fi
 # Both values are passed as arguments, never spliced into the container's script.
@@ -77,8 +81,8 @@ stamp_status=0
 stamp="$(docker run --rm --entrypoint sh "$image" -c '
   set -e
   main="$(ls /app/public/assets/main-*.js | head -n 1)"
-  grep -qF "$1" "$main" || { echo "$main lacks the version $1"; exit 0; }
-  [ -z "$2" ] || grep -qF "$2" "$main" || { echo "$main lacks the commit $2"; exit 0; }
+  grep -qF -e "$1" "$main" || { echo "$main lacks the version $1"; exit 0; }
+  [ -z "$2" ] || grep -qF -e "$2" "$main" || { echo "$main lacks the commit $2"; exit 0; }
   true' sh "$version" "$sha7")" || stamp_status=$?
 if [ "$stamp_status" -ne 0 ] || [ -n "$stamp" ]; then
   echo "smoke: FAIL the PWA does not name its build: ${stamp:-exit status $stamp_status}" >&2
