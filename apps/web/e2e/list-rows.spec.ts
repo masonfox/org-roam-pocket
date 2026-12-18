@@ -276,7 +276,7 @@ test('a11y-ux-2: at 200% text a link picker row shows its title through the day 
 
 const family = (f: string) => (f.split(',')[0] ?? '').replace(/"/g, '').trim();
 
-test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/600 title, muted body, mono path, pill buttons', async ({
+test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/600 title, no description, pill buttons', async ({
   browser,
 }) => {
   // A day with no journal file (the fixtures have none on Dec 13).
@@ -287,16 +287,16 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
     const s = getComputedStyle(el);
     const icon = el.querySelector(':scope > svg');
     const title = el.querySelector(':scope > p');
-    const body = title?.nextElementSibling;
-    const path = body?.querySelector('code');
-    if (!icon || !title || !body || !path) throw new Error('empty state parts missing');
+    const actions = title?.nextElementSibling;
+    if (!icon || !title || !actions) throw new Error('empty state parts missing');
     const ts = getComputedStyle(title);
-    const bs = getComputedStyle(body);
     return {
       align: s.textAlign,
       bg: s.backgroundColor,
       radius: s.borderTopLeftRadius,
       left: el.getBoundingClientRect().left,
+      docWidth: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
       iconSize: [icon.getBoundingClientRect().width, icon.getBoundingClientRect().height],
       iconLeft: icon.getBoundingClientRect().left,
       title: {
@@ -305,8 +305,11 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
         size: ts.fontSize,
         align: ts.textAlign,
       },
-      body: { family: bs.fontFamily, size: bs.fontSize, color: bs.color },
-      pathFamily: getComputedStyle(path).fontFamily,
+      // The title is followed directly by the actions (no first-line description).
+      paragraphs: el.querySelectorAll('p').length,
+      codes: el.querySelectorAll('code').length,
+      actionsHasButtons: actions.querySelectorAll('button').length,
+      text: el.textContent ?? '',
       buttons: [...el.querySelectorAll('button')].map((b) => ({
         radius: getComputedStyle(b).borderTopLeftRadius,
         width: b.getBoundingClientRect().width,
@@ -325,10 +328,10 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
   expect(family(got.title.family)).toBe('Literata');
   expect(got.title.weight).toBe('600');
   expect(got.title.size).toBe('23px');
-  expect(family(got.body.family)).toBe('Literata');
-  expect(got.body.size).toBe('17px');
-  expect(got.body.color).toBe(await token(page, '--muted', 'color'));
-  expect(family(got.pathFamily)).toBe('IBM Plex Mono');
+  expect(got.paragraphs).toBe(1);
+  expect(got.codes).toBe(0);
+  expect(got.actionsHasButtons).toBe(2);
+  expect(got.text).not.toMatch(/first line|journal\//u);
   const pill = await token(page, '--radius-pill', 'radius');
   expect(got.buttons.map((b) => b.radius)).toEqual([pill, pill]);
   for (const b of got.buttons) {
@@ -338,6 +341,7 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
   }
   // The first action starts at the state's left edge (not centred).
   expect(got.buttons[0]?.left).toBeCloseTo(got.left, 0);
+  expect(got.docWidth, 'no horizontal scroll at 390px').toBeLessThanOrEqual(got.viewport);
   await page.context().close();
 });
 
