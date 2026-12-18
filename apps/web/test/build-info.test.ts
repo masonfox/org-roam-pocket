@@ -30,6 +30,14 @@ describe('build info (pocket-real-version)', () => {
     expect(resolve(value, 'fedcba9\n').commit).toBe('fedcba9');
   });
 
+  it.each([
+    ['padded with spaces', ' abc1234 '],
+    ['ending in a newline', 'abc1234\n'],
+  ])('ignores a COMMIT_SHA %s (validated verbatim, not trimmed)', (_, value) => {
+    expect(resolve(value, null).commit).toBe('dev');
+    expect(resolve(value, 'fedcba9\n').commit).toBe('fedcba9');
+  });
+
   it('falls back to dev with no git', () => {
     expect(resolve(undefined, null).commit).toBe('dev');
   });

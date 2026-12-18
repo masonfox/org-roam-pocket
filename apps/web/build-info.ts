@@ -21,16 +21,15 @@ export const DEV_COMMIT = 'dev';
 
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 
-/** A 7-to-40-character hex SHA as its first 7 lower-case characters, else null. */
+/** A 7-to-40-character hex SHA, taken verbatim, as its first 7 lower-case characters, else null. */
 function shortSha(value: string | null | undefined): string | null {
-  const v = value?.trim();
-  return v && HEX_SHA.test(v) ? v.slice(0, 7).toLowerCase() : null;
+  return value && HEX_SHA.test(value) ? value.slice(0, 7).toLowerCase() : null;
 }
 
 /**
  * The build's version and commit. `COMMIT_SHA` (the Docker build arg, CI's
- * `github.sha`) wins when it is a hex SHA; any other text is ignored, so it
- * never reaches the bundle. Then git's short SHA, then `dev`.
+ * `github.sha`) wins when it is exactly a hex SHA (no padding); any other text is ignored, so it
+ * never reaches the bundle. Then git's short SHA (its trailing newline trimmed), then `dev`.
  */
 export function resolveBuildInfo({
   env,
@@ -43,7 +42,7 @@ export function resolveBuildInfo({
 }): BuildInfo {
   return {
     version: rootVersion,
-    commit: shortSha(env.COMMIT_SHA) ?? shortSha(gitShortSha) ?? DEV_COMMIT,
+    commit: shortSha(env.COMMIT_SHA) ?? shortSha(gitShortSha?.trim()) ?? DEV_COMMIT,
   };
 }
 
