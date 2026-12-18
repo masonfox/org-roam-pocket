@@ -1122,6 +1122,25 @@ describe('offline, and the New tab shortcut', () => {
     expect(under.querySelector('[data-queued-title]')?.className).toContain('text-org-h2');
   });
 
+  it('C16: a queued level-3 title is weight 400 italic, like an ordinary level-3 heading', async () => {
+    idb = await installFakeIdb();
+    await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Beds' }));
+    await user.keyboard('Mulch');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(1));
+    const item = queuedItems()[0] as HTMLElement;
+    expect(item.dataset.level).toBe('3');
+    const cls = (item.querySelector('[data-queued-title]') as HTMLElement).className.split(/\s+/u);
+    for (const c of ['font-reading', 'font-normal', 'italic', 'text-org-h3']) {
+      expect(cls, c).toContain(c);
+    }
+    expect(cls).not.toContain('font-semibold');
+  });
+
   it('spec: Queue under an existing topic (shown under it, marked "queued · under <topic>")', async () => {
     idb = await installFakeIdb();
     const t = tracked();

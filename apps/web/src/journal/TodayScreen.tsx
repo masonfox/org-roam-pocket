@@ -1177,6 +1177,8 @@ function useFocusedAfterPress(): [boolean, () => void, () => void] {
 function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
   const { heading, body } = splitEntry(entry.text);
   const size = level === 1 ? 'text-org-h1' : level === 2 ? 'text-org-h2' : 'text-org-h3';
+  // Like the day's own headings: levels 1 and 2 are 600, level 3 and below 400 italic.
+  const weight = level <= 2 ? 'font-semibold' : 'font-normal italic';
   return (
     <div
       data-queued={entry.id}
@@ -1188,7 +1190,7 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
       <div data-queued-top className="flex flex-wrap-reverse items-baseline gap-x-3 gap-y-1">
         <p
           data-queued-title
-          className={`m-0 min-w-0 font-reading font-semibold break-words text-ink ${size}`}
+          className={`m-0 min-w-0 font-reading ${weight} break-words text-ink ${size}`}
         >
           <span
             aria-hidden="true"
