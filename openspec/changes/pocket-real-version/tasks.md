@@ -12,7 +12,7 @@
 
 ## 3. More > About
 
-- [ ] 3.1 Replace the hardcoded `0.0.0` in `MoreScreen.tsx` with the optional `version` prop defaulting to `versionLabel(__APP_VERSION__, __APP_COMMIT__)` (commit in `font-code`); verify test 1.1 now passes and the existing More tests still pass
+- [x] 3.1 Replace the hardcoded `0.0.0` in `MoreScreen.tsx` with the optional `version` prop defaulting to `versionLabel(__APP_VERSION__, __APP_COMMIT__)` (commit in `font-code`); verify test 1.1 now passes and the existing More tests still pass
 - [ ] 3.2 Add an e2e assertion (in `apps/web/e2e/a11y.spec.ts`'s More coverage or `smoke.spec.ts`) that the built app's About Version row starts with the root version and is not `0.0.0`; verify with `npm run e2e`, and that axe/layout checks for `more` stay green at 390/820/1280 px
 
 ## 4. Docker and CI

@@ -1,4 +1,4 @@
-/** More > About's Version text (pocket-real-version): `0.1.3 (abc1234)`, or `0.1.3 (dev)`. */
+/** More > About's Version text (pocket-real-version): `<version> (<commit>)`, e.g. `x.y.z (abc1234)` or `x.y.z (dev)`. */
 export function versionLabel(version: string, commit: string): string {
   return `${version} (${commit})`;
 }
