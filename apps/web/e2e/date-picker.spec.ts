@@ -22,6 +22,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
+import { settle } from './audit.ts';
 import { CLOCK } from './screens.ts';
 
 let h: AppHarness;
@@ -103,7 +104,20 @@ for (const [label, engine, device] of DEVICES) {
     test(`a tap on Pick a date lands on the native date input (${label})`, async () => {
       const control = page.getByLabel('Pick a date');
       await expect(control).toHaveCount(1);
-      const box = await control.boundingBox();
+      // Tap where the control rests: web fonts and the day's content can still
+      // move the row after the title shows (WebKit), so wait until its box holds
+      // still across frames.
+      await page.evaluate(() => document.fonts.ready);
+      await settle(page);
+      let box = await control.boundingBox();
+      await expect
+        .poll(async () => {
+          const before = JSON.stringify(box);
+          await settle(page);
+          box = await control.boundingBox();
+          return JSON.stringify(box) === before;
+        })
+        .toBe(true);
       if (!box) throw new Error('Pick a date has no box');
       // The whole 44px calendar target is the input, not an icon or a button over it.
       expect(box.width).toBeGreaterThanOrEqual(44);
