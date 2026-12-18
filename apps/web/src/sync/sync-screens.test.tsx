@@ -320,6 +320,40 @@ describe('conflict view (task 10.2)', () => {
     expect(screen.getByRole('button', { name: 'Keep Emacs · desktop' })).toBeTruthy();
   });
 
+  /** The "Your edit" card's time, from the first [data-side]. */
+  const mineTime = () =>
+    document.querySelectorAll('[data-side]')[0]?.querySelector('[data-side-time]') ?? null;
+  const savedAt939 = () =>
+    writeDraft(localStorage, {
+      v: 1,
+      noteId: 'n1',
+      file: RECORD.path,
+      baseRev: 'b',
+      baseText: 'Title\r\n',
+      text: MINE,
+      updatedAt: new Date(2026, 11, 14, 9, 39).getTime(),
+      conflictId: 'c1',
+    });
+
+  it.each([
+    ['conflict', {}],
+    ['deleted', { theirs: null, deleted: true }],
+  ] as const)(
+    'C36 (%s): your card says "saved 9:39" from the draft; without a draft it has no time',
+    async (_view, over) => {
+      savedAt939();
+      open(over);
+      await screen.findByRole('heading', { level: 1 });
+      await waitFor(() => expect(mineTime()?.textContent).toBe('saved 9:39'));
+      cleanup();
+      localStorage.clear();
+      open(over);
+      await screen.findByRole('heading', { level: 1 });
+      expect(document.querySelectorAll('[data-side]').length).toBeGreaterThan(0);
+      expect(mineTime()).toBeNull();
+    },
+  );
+
   it.each([
     ['#laptop: UPDATE sample_idea.org', 'Keep Emacs · laptop'],
     ['Edited by hand', 'Keep Elsewhere'],
