@@ -8,7 +8,7 @@
 
 - [x] 2.1 Add `apps/web/build-info.ts` (`resolveBuildInfo`, `buildDefines`) and `apps/web/test/build-info.test.ts` covering: valid 40-char `COMMIT_SHA` → first 7 lower-case; 7-char SHA kept; invalid or empty `COMMIT_SHA` → git value; git null → `dev`; invalid git output → `dev`; version taken from the given root version; define values are JSON string literals. Verify with `npx vitest run apps/web/test/build-info.test.ts`
 - [x] 2.2 Add the define plugin to `sharedPlugins()` in `apps/web/vite.shared.ts`, add `apps/web/build-info.ts` to `apps/web/tsconfig.node.json`, and add `define: buildDefines()` to root `vitest.config.ts`; verify `npm run typecheck` passes
-- [ ] 2.3 Add `apps/web/src/build-info.d.ts` declaring `__APP_VERSION__` and `__APP_COMMIT__`; add `versionLabel` in `apps/web/src/shell/version.ts` with unit tests (`0.1.3`+`abc1234` → `0.1.3 (abc1234)`, `dev` → `0.1.3 (dev)`)
+- [x] 2.3 Add `apps/web/src/build-info.d.ts` declaring `__APP_VERSION__` and `__APP_COMMIT__`; add `versionLabel` in `apps/web/src/shell/version.ts` with unit tests (`0.1.3`+`abc1234` → `0.1.3 (abc1234)`, `dev` → `0.1.3 (dev)`)
 
 ## 3. More > About
 
