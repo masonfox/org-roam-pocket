@@ -109,7 +109,10 @@ test('C34: New is the NEW NOTE eyebrow, "Choose a template" in Literata 26/600, 
     const lg = await radius(page, '--radius-lg');
     for (let i = 0; i < 4; i++) {
       const card = cards.nth(i);
-      await expect(card).toHaveAccessibleName(names[i] as string);
+      // Named by its visible text, the template first.
+      await expect(card).toHaveAccessibleName(
+        `${names[i]} ${await card.locator('[data-card-detail]').textContent()} ${await card.locator('[data-card-meta]').textContent()}`,
+      );
       expect(await style(card, 'background-color'), theme).toBe(raised);
       await expectBorder(page, card);
       expect(await style(card, 'border-top-left-radius')).toBe(lg);
@@ -138,7 +141,7 @@ test('C34: New is the NEW NOTE eyebrow, "Choose a template" in Literata 26/600, 
 
   // Still buttons: Enter on a focused card opens its title step.
   const page = await open(browser, '#/new');
-  const person = page.getByRole('button', { name: 'Person', exact: true });
+  const person = page.getByRole('button', { name: /^Person /u });
   await person.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/new\/person$/u);
@@ -205,7 +208,7 @@ test('C35: New person: muted back link, "New person", a sentence-case Name field
   await dialog.getByRole('option').first().click();
   const row = page.locator('[data-parent-row]');
   await expect(row.locator('[data-parent-chosen]')).not.toHaveText('');
-  await expect(row).toHaveAccessibleName(/^Parent MOC: .+\. Change$/u);
+  await expect(row).toHaveAccessibleName(/^Parent MOC .+ Change$/u);
   await expect(page.getByRole('button', { name: 'Remove' })).toBeVisible();
   await expect(page.locator('[data-preview-text]')).toContainText('#+parent: [[id:');
   await page.context().close();

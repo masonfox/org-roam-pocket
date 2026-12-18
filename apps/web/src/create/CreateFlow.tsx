@@ -104,7 +104,6 @@ export function templateMeta(t: TemplateDef): string {
  */
 export function TemplateCards({ online, onChoose, onJournal }: TemplateCardsProps) {
   const offline = useId();
-  const cardId = useId();
   return (
     <div>
       <ul aria-label="Templates" className="m-0 flex list-none flex-col gap-3 p-0">
@@ -115,32 +114,19 @@ export function TemplateCards({ online, onChoose, onJournal }: TemplateCardsProp
               data-template-card={t.kind}
               onClick={() => onChoose(t.kind)}
               disabled={!online}
-              // Named by the template; what it adds, its folder and tag (and,
-              // offline, why it is disabled) are the description.
-              aria-labelledby={`${cardId}-${t.kind}`}
-              aria-describedby={`${cardId}-${t.kind}-detail ${cardId}-${t.kind}-meta${online ? '' : ` ${offline}`}`}
+              // Named by its text, the template first (spaces between the
+              // parts); offline, why it is disabled is the description.
+              aria-describedby={online ? undefined : offline}
               className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-solid border-border bg-raised p-5 text-left hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span
-                  id={`${cardId}-${t.kind}`}
-                  data-card-title
-                  className="type-title-sm text-ink wrap-anywhere"
-                >
+                <span data-card-title className="type-title-sm text-ink wrap-anywhere">
                   {t.label}
-                </span>
-                <span
-                  id={`${cardId}-${t.kind}-detail`}
-                  data-card-detail
-                  className="type-ui font-normal text-muted"
-                >
+                </span>{' '}
+                <span data-card-detail className="type-ui font-normal text-muted">
                   {t.detail}
-                </span>
-                <span
-                  id={`${cardId}-${t.kind}-meta`}
-                  data-card-meta
-                  className="font-code fs-12 text-muted wrap-anywhere"
-                >
+                </span>{' '}
+                <span data-card-meta className="font-code fs-12 text-muted wrap-anywhere">
                   {templateMeta(t)}
                 </span>
               </span>
@@ -301,14 +287,11 @@ export function TitleStep({
             data-parent-row
             onClick={() => setChoosing(true)}
             disabled={pending}
-            aria-label={
-              parent
-                ? `Parent MOC: ${parent.title}. Change`
-                : 'Parent MOC: none. Choose a parent MOC'
-            }
+            // Named by its text, then what it does (batch 12's words):
+            // "Parent MOC None Choose a parent MOC", "Parent MOC <map> Change".
             className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-solid border-border bg-raised px-4 py-2.5 text-left hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <span className="shrink-0 type-ui text-ink">Parent MOC</span>
+            <span className="shrink-0 type-ui text-ink">Parent MOC</span>{' '}
             <span className="flex min-w-0 items-center gap-1 text-muted">
               {parent ? (
                 <span
@@ -323,7 +306,8 @@ export function TitleStep({
                 </span>
               )}
               <Icon name="chevron" size={18} className="shrink-0" />
-            </span>
+            </span>{' '}
+            <span className="sr-only">{parent ? 'Change' : 'Choose a parent MOC'}</span>
           </button>
           {parent && (
             <Button
