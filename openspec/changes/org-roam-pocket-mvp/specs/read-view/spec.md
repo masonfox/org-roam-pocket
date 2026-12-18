@@ -95,6 +95,10 @@ The system SHALL show an outline of the note's headings in a side column when th
 - **WHEN** a note is opened at 1280px width
 - **THEN** the body, an outline column and the backlinks are visible without opening a sheet
 
+#### Scenario: Side column order (C37)
+- **WHEN** a note with a parent MOC (`#+parent`) is opened at 1024px or wider
+- **THEN** the side column starts with a "PARENT" section linking the parent MOC, then "OUTLINE", then "LINKED FROM · N"; a note without a parent has no PARENT section, and below 1024px the parent stays only in the header's "in <parent>"
+
 ### Requirement: Read and Edit toggle
 The system SHALL provide a Read/Edit toggle in the note header, with Read as the default for existing notes. The header SHALL start with one row: below 1024px a quiet "‹ <previous screen>" back link in muted UI text and the sync status, then the toggle as a compact pill (a sunken track about 36px tall with a raised thumb, 14px labels, each option still a 44px target), then the "…" menu; in Edit, Done sits beside the toggle. The type label, the title and the meta line follow the row. (C25, C39; code in conformance batch B3.)
 

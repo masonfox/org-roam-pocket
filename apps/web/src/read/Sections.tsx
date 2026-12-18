@@ -6,7 +6,8 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
 import { ListRow, RowList } from '../components/ListRow';
-import type { NoteLookup } from './lookup';
+import { noteHref, type NoteLookup } from './lookup';
+import type { ParentInfo } from './NoteHeader';
 
 /**
  * "Linked from · N" (read-view spec, "Backlinks section"): one row per source
@@ -141,6 +142,38 @@ function AddToMap({ onAdd, why }: { onAdd: (() => void) | null; why: string | nu
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * The side column's first section on a wide screen (C37): "Parent" and the
+ * note's parent MOC (`#+parent`), a link when it is in the index, shown as
+ * the note header's "in <parent>" shows it otherwise. Nothing when the note
+ * has no parent.
+ */
+export function RailParent({ parent }: { parent: ParentInfo | null }) {
+  if (!parent) return null;
+  return (
+    <div data-rail-parent className="mb-6">
+      <h2 className="type-label m-0 mb-1 text-muted uppercase">Parent</h2>
+      {parent.resolved && parent.id ? (
+        <a
+          href={noteHref(parent.id)}
+          className="inline-flex min-h-11 items-center type-ui text-accent no-underline hover:underline"
+        >
+          {parent.title}
+        </a>
+      ) : (
+        <p
+          {...(parent.resolved ? {} : { 'data-missing': '' })}
+          className={`m-0 flex min-h-11 items-center type-ui ${
+            parent.resolved ? 'text-accent' : 'text-ink underline decoration-dashed'
+          }`}
+        >
+          {parent.title}
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -66,6 +66,52 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     expect(within(aside).getByText('Dug the Sample Pond.')).toBeTruthy();
   });
 
+  it('C37: the side column is PARENT (a link to the parent MOC), then OUTLINE, then LINKED FROM; PARENT is wide-only', async () => {
+    const MAP: NoteResponse = {
+      ...NOTE,
+      id: 'map-1',
+      title: 'Sample Ponds (MOC)',
+      file: 'maps/sample_ponds.org',
+      type: 'moc',
+      tags: ['moc'],
+      backlinks: [],
+    };
+    const text = NOTE.text.replace(
+      '#+created:',
+      '#+parent: [[id:map-1][Sample Ponds (MOC)]]\n#+created:',
+    );
+    render(
+      <NoteScreen
+        id="note-1"
+        api={noteApi({ ...NOTE, text })}
+        lookup={buildLookup({ nodes: [NOTE, MAP] })}
+        onOpen={() => undefined}
+      />,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    const aside = screen.getByRole('complementary', { name: 'About this note' });
+    expect(
+      within(aside)
+        .getAllByRole('heading', { level: 2 })
+        .map((h) => h.textContent),
+    ).toEqual(['Parent', 'Outline', expect.stringMatching(/^Linked from/u)]);
+    const parent = aside.querySelector('[data-rail-parent]')!;
+    expect(within(aside).getByRole('heading', { name: 'Parent' }).className).toContain('uppercase');
+    const link = within(parent as HTMLElement).getByRole('link', { name: 'Sample Ponds (MOC)' });
+    expect(link.getAttribute('href')).toBe('#/note/map-1');
+    expect(link.className).toContain('text-accent');
+    // Below 1024px the section is hidden, as the outline is: phones are unchanged.
+    expect(parent.parentElement!.className).toMatch(/(^|\s)hidden(\s|$)/u);
+    expect(parent.parentElement!.className).toContain('lg:block');
+  });
+
+  it('C37: a note without a parent MOC has no PARENT section', async () => {
+    await renderNote();
+    const aside = screen.getByRole('complementary', { name: 'About this note' });
+    expect(aside.querySelector('[data-rail-parent]')).toBeNull();
+    expect(within(aside).queryByRole('heading', { name: 'Parent' })).toBeNull();
+  });
+
   it('a note that cannot be loaded shows an error; Retry fetches it again', async () => {
     const getNote = vi
       .fn<NotesApi['getNote']>()
