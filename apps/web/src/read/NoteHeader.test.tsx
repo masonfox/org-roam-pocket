@@ -119,6 +119,7 @@ describe('NoteHeader eyebrow parent (C26)', () => {
     expect(link.className).not.toMatch(/(^|\s)underline(\s|$)|decoration-1/);
     // Still a 44px target.
     expect(link.className).toContain('min-h-11');
+    expect(link.className).toContain('min-w-11');
     // The wording stays `<Type> · in <parent>`.
     expect(eyebrow.textContent).toBe('Person · in A map (MOC)');
   });

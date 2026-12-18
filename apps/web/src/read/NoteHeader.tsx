@@ -98,7 +98,7 @@ export function NoteHeader({
               <a
                 href={noteHref(parent.id)}
                 data-parent
-                className="inline-flex min-h-11 items-center text-accent no-underline hover:underline"
+                className="inline-flex min-h-11 min-w-11 items-center text-accent no-underline hover:underline"
               >
                 {parent.title}
               </a>
