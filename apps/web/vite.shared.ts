@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import type { PluginOption } from 'vite';
+import { buildDefines } from './build-info.ts';
 import { serviceWorker } from './sw-plugin.ts';
 import { PREPAINT_SCRIPT } from './src/theme/prepaint.ts';
 
@@ -25,9 +26,18 @@ function prepaintTheme(): PluginOption {
   };
 }
 
+/**
+ * Stamps the build's version and commit into the app as `__APP_VERSION__` and
+ * `__APP_COMMIT__` (pocket-real-version; More > About shows them). Computed
+ * once, when the build or the dev server starts.
+ */
+function buildInfo(): PluginOption {
+  return { name: 'orp-build-info', config: () => ({ define: buildDefines() }) };
+}
+
 /** The plugin list, in order. The service worker (batch 11) is emitted on `vite build` only. */
 export function sharedPlugins(): PluginOption[] {
-  return [prepaintTheme(), react(), tailwindcss(), serviceWorker()];
+  return [buildInfo(), prepaintTheme(), react(), tailwindcss(), serviceWorker()];
 }
 
 /** The build mode that also bundles the component story page (`vite build --mode stories`). */
