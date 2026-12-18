@@ -93,6 +93,8 @@ describe('Chip', () => {
     await userEvent.click(chip);
     expect(chip.getAttribute('aria-pressed')).toBe('true');
     expect(chip.className).toContain('min-h-11');
+    const face = chip.querySelector(':scope > span');
+    expect(face?.className).toContain('rounded-pill');
   });
 
   it('static and tag chips are not buttons', () => {
@@ -103,6 +105,10 @@ describe('Chip', () => {
       </>,
     );
     expect(screen.queryByRole('button')).toBeNull();
+    // A static chip is a tag chip: the small tag radius, never the filter pill.
+    const plain = screen.getByText('Plain');
+    expect(plain.className).toContain('rounded-sm');
+    expect(plain.className).not.toContain('rounded-pill');
     expect(screen.getByText(':garden:').className).toContain('text-org-tag');
   });
 });
