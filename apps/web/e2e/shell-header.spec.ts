@@ -183,8 +183,9 @@ test('C25: the note header is one row: muted back link, status, compact pill tog
   const boxes = [first, await box(status), await box(toggle), await box(more)];
   const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
   for (const b of boxes) expect(Math.abs(mid(b) - mid(first))).toBeLessThan(4);
+  // In order and not overlapping: each starts at or after the previous one's right edge.
   boxes.reduce((prev, b) => {
-    expect(b.x).toBeGreaterThan(prev.x);
+    expect(b.x).toBeGreaterThanOrEqual(prev.x + prev.width - 0.5);
     return b;
   });
   // Opened directly, Back goes to Today and says so: "‹ Today", muted UI text, not the accent.
