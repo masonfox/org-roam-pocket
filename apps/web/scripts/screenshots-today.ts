@@ -148,7 +148,7 @@ const STATES: State[] = [
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
-      // The calendar button's hidden native input (showPicker opens it on a tap).
+      // The calendar's native date input (transparent over the icon; a tap opens its picker).
       await page.locator('[data-date-input]').fill('2026-12-11');
       await dayTitle(page, 'December, 11 2026 (Fri)');
       await page.locator('[data-topic]').first().waitFor();

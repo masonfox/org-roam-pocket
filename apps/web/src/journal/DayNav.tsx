@@ -1,12 +1,24 @@
 /**
  * The day header's navigation row (Mason's decision, 2026-12-16): a compact
- * segmented stepper "‹ Sat 12 | Today | Mon 14 ›", a calendar button that
- * opens the native date picker, and a quiet "Open as note". No visible date
- * input: the title already shows the day.
+ * segmented stepper "‹ Sat 12 | Today | Mon 14 ›", a calendar that opens the
+ * native date picker, and a quiet "Open as note". No visible date input: the
+ * title already shows the day.
  */
 import { addDays } from '@org-roam-pocket/org';
-import { useRef } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '../components/icons';
+
+/** A whole date as the input reports it; a part-typed one is empty. */
+const DATE = /^\d{4}-\d{2}-\d{2}$/u;
+
+/**
+ * A draft that may be committed: a whole date whose year has all four digits.
+ * Chromium pads a part-typed year (typing "2" gives `0002-12-14`), so the
+ * pattern alone would let the first digit of a year navigate.
+ */
+function whole(draft: string): boolean {
+  return DATE.test(draft) && Number(draft.slice(0, 4)) >= 1000;
+}
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
@@ -15,11 +27,6 @@ export function shortDay(dayId: string): string {
   const [y, m, d] = dayId.split('-').map(Number) as [number, number, number];
   const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? '';
   return `${weekday} ${d}`;
-}
-
-/** Whether this browser can open a date input's picker from script. */
-export function canShowPicker(): boolean {
-  return typeof HTMLInputElement !== 'undefined' && 'showPicker' in HTMLInputElement.prototype;
 }
 
 const SEGMENT =
@@ -47,20 +54,55 @@ export function DayNav({
 }) {
   const prev = addDays(day, -1);
   const next = addDays(day, 1);
-  const input = useRef<HTMLInputElement | null>(null);
-  const scripted = canShowPicker();
+  // The pointer of the press that ends in a click (a click has no pointerType everywhere).
+  const pointer = useRef('');
   const picked = (value: string) => {
     if (value && value !== day) onDay(value);
   };
-  const openPicker = () => {
-    const el = input.current;
-    if (!el) return;
+  // Keyboard edits are a draft (WCAG 3.2.2): typing or arrowing a segment of
+  // the field changes only its value; the day changes when the draft is
+  // committed with Enter or by leaving the field, and Escape drops it. Every
+  // other change (a touch tap's native picker, a mouse pick, a showPicker()
+  // selection) navigates at once. `keyed` says the last change came from keys.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [draftDay, setDraftDay] = useState(day);
+  if (draftDay !== day) {
+    setDraftDay(day);
+    setDraft(null);
+  }
+  const keyed = useRef(false);
+  // An empty or part-typed draft is never committed.
+  const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
+    if (whole(draft)) picked(draft);
+  };
+  // Progressive enhancement only (#26): a tap on the input opens the native
+  // picker by itself. showPicker() is for a mouse click (desktop Chrome opens a
+  // date field's picker only from its indicator) and Enter/Space; iOS has it but
+  // it does nothing there, so a touch never relies on it. What it picks navigates.
+  const showPicker = (el: HTMLInputElement) => {
     try {
-      el.showPicker();
+      el.showPicker?.();
     } catch {
-      // Not allowed here (no user gesture, or a cross-origin frame): focus it instead.
-      el.focus();
+      // Refused (no user activation, a cross-origin frame): the field still takes typing.
     }
+    keyed.current = false;
+  };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setDraft(null);
+      return;
+    }
+    if (e.key === 'Tab') return;
+    if (e.key !== 'Enter' && e.key !== ' ') {
+      keyed.current = true;
+      return;
+    }
+    e.preventDefault();
+    // Enter commits a whole draft; otherwise Enter and Space open the picker.
+    if (e.key === 'Enter' && draft !== null && whole(draft) && draft !== day) commit();
+    else showPicker(e.currentTarget);
   };
   return (
     <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-1">
@@ -92,48 +134,41 @@ export function DayNav({
           <Icon name="chevron" size={16} />
         </button>
       </div>
-      {/* The calendar: showPicker() on a hidden date input where supported;
-          elsewhere (older iOS Safari) the transparent input lies over the icon,
-          so the tap itself opens the native picker. */}
-      <span className="relative inline-flex shrink-0">
-        {scripted ? (
-          <>
-            <button
-              type="button"
-              className={QUIET_ICON}
-              aria-label="Pick a date"
-              onClick={openPicker}
-            >
-              <Icon name="today" size={20} />
-            </button>
-            <input
-              ref={input}
-              type="date"
-              tabIndex={-1}
-              aria-hidden="true"
-              data-date-input
-              value={day}
-              onChange={(e) => picked(e.target.value)}
-              className="pointer-events-none absolute inset-0 size-full opacity-0"
-            />
-          </>
-        ) : (
-          <>
-            <span aria-hidden="true" className={QUIET_ICON}>
-              <Icon name="today" size={20} />
-            </span>
-            <input
-              ref={input}
-              type="date"
-              aria-label="Pick a date"
-              data-date-input
-              value={day}
-              onChange={(e) => picked(e.target.value)}
-              className="absolute inset-0 size-full cursor-pointer opacity-0"
-            />
-          </>
-        )}
-      </span>
+      {/* The calendar (#26): the native date input, transparent over the icon,
+          is the tap target in every browser, so a tap opens the platform's own
+          picker (iOS opens it only from the input; its showPicker() does
+          nothing). The label draws the focus ring. */}
+      <label className="group relative inline-flex shrink-0 rounded-md has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+        <span aria-hidden="true" className={`${QUIET_ICON} group-hover:text-ink`}>
+          <Icon name="today" size={20} />
+        </span>
+        <input
+          type="date"
+          aria-label="Pick a date"
+          data-date-input
+          value={draft ?? day}
+          onChange={(e) => {
+            if (keyed.current) {
+              setDraft(e.target.value);
+              return;
+            }
+            // A pick replaces any keyboard draft, even when it is the day shown.
+            setDraft(null);
+            picked(e.target.value);
+          }}
+          onBlur={commit}
+          onPointerDown={(e) => {
+            pointer.current = e.pointerType;
+            keyed.current = false;
+          }}
+          onClick={(e) => {
+            if (pointer.current === 'mouse') showPicker(e.currentTarget);
+            pointer.current = '';
+          }}
+          onKeyDown={onKey}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </label>
       {noteHref && (
         <a
           href={noteHref}
