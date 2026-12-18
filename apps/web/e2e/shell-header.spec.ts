@@ -159,7 +159,7 @@ async function glyph(page: Page) {
   return svg.evaluate((el) => {
     const shape = el.firstElementChild as SVGGraphicsElement;
     return {
-      kind: el.closest('[data-status]')!.getAttribute('data-status'),
+      kind: el.closest('[data-status]')?.getAttribute('data-status'),
       glyph: el.getAttribute('data-glyph'),
       tag: shape.tagName,
       fill: getComputedStyle(shape).fill,
@@ -179,10 +179,14 @@ test('C25: the note header is one row: muted back link, status, compact pill tog
   const status = row.locator('[data-status]');
   const toggle = row.getByRole('group', { name: 'Note mode' });
   const more = row.getByRole('button', { name: 'More actions' });
-  const boxes = [await box(back), await box(status), await box(toggle), await box(more)];
+  const first = await box(back);
+  const boxes = [first, await box(status), await box(toggle), await box(more)];
   const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
-  for (const b of boxes) expect(Math.abs(mid(b) - mid(boxes[0]!))).toBeLessThan(4);
-  for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.x).toBeGreaterThan(boxes[i - 1]!.x);
+  for (const b of boxes) expect(Math.abs(mid(b) - mid(first))).toBeLessThan(4);
+  boxes.reduce((prev, b) => {
+    expect(b.x).toBeGreaterThan(prev.x);
+    return b;
+  });
   // Opened directly, Back goes to Today and says so: "‹ Today", muted UI text, not the accent.
   await expect(back).toHaveText('Today');
   expect(await style(back, 'color')).toBe(await token(page, '--muted', 'color'));
@@ -191,7 +195,7 @@ test('C25: the note header is one row: muted back link, status, compact pill tog
   expect(await style(back, 'font-family')).toMatch(/Inter/);
   // The title is below the row, not in it.
   const h1 = await box(page.getByRole('heading', { level: 1, name: 'Pat Sample' }));
-  expect(h1.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height);
+  expect(h1.y).toBeGreaterThan(first.y + first.height);
   // The toggle: a sunken pill track about 36px tall, a raised pill thumb, 14px labels.
   const track = toggle.locator('div.bg-sunken');
   const t = await box(track);
