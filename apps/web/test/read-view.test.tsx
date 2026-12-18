@@ -63,8 +63,8 @@ describe('read view against the API: read-view fixtures', () => {
       `#/note/${encodeURIComponent(fx.idOf('Sample Garden (MOC)'))}`,
     );
     expect(metaText(header)).toBe('aka Pat S., Pat · created Nov 5, 2026 · linked from 5');
-    // File tags as chips.
-    expect(within(header).getByRole('list', { name: 'Tags' }).textContent).toBe(':person:');
+    // File tags as chips: the bare word (C08).
+    expect(within(header).getByRole('list', { name: 'Tags' }).textContent).toBe('person');
     // Linked from · N: journal rows carry a snippet, other rows do not.
     const linked = document.querySelector('[data-backlinks]') as HTMLElement;
     expect(within(linked).getByRole('heading').textContent?.replace(/\s+/gu, ' ')).toBe(
@@ -123,7 +123,7 @@ describe('read view against the API: read-view fixtures', () => {
     const body = document.querySelector('[data-note-body]') as HTMLElement;
     const todo = within(body).getByRole('heading', { name: /Turn the pile/u });
     expect(todo.querySelector('[data-org="todo"]')?.textContent).toBe('TODO');
-    expect(todo.textContent).toContain(':weekly:');
+    expect(todo.textContent).toContain('weekly');
     const planning = body.querySelector('[data-org="planning"]')!;
     expect(planning.querySelector('time')?.textContent).toBe('<2026-12-16 Wed>');
     expect(

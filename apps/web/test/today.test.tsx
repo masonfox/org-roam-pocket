@@ -801,7 +801,7 @@ describe('the "Add to today…" composer', () => {
     expect(addCls).not.toContain('bg-accent');
     expect(add.querySelector('svg')?.parentElement?.className).toContain('text-accent');
     // The subtopic composer's field is the same raised field (two rows: the card radius).
-    await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
     const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
     for (const c of ['bg-raised', 'border-border', 'rounded-lg', 'placeholder:font-ui']) {
       expect(under.className.split(/\s+/u), c).toContain(c);
