@@ -147,6 +147,23 @@ for (const width of WIDE) {
       await page.context().close();
     });
 
+    test('under forced colors the current area keeps a visible outline; the others have none', async ({
+      browser,
+    }) => {
+      const page = await open(browser, '#/find', width);
+      const nav = sidebar(page).getByRole('navigation', { name: 'Primary' });
+      const find = nav.getByRole('link', { name: 'Find' });
+      const today = nav.getByRole('link', { name: 'Today' });
+      // Normal colours: no outline on either (the sunken pill is the cue).
+      expect(await style(find, 'outline-style')).toBe('none');
+      await page.emulateMedia({ forcedColors: 'active' });
+      expect(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)).toBe(true);
+      expect(await style(find, 'outline-style')).toBe('solid');
+      expect(await style(find, 'outline-width')).toBe('1px');
+      expect(await style(today, 'outline-style')).toBe('none');
+      await page.context().close();
+    });
+
     test('Recent rows are one line of muted Inter with the title only', async ({ browser }) => {
       const page = await openNote(browser, CHILD, width);
       const rows = sidebar(page).locator('[data-recent-row]');

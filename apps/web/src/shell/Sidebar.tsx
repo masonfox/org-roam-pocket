@@ -74,7 +74,9 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
                     onNavigate(item.route);
                   }}
                   className={`flex min-h-11 items-center gap-3 rounded-pill px-3 no-underline type-ui ${
-                    current ? 'bg-sunken text-ink' : 'text-muted hover:bg-sunken hover:text-ink'
+                    current
+                      ? 'bg-sunken text-ink forced-colors:outline-1 forced-colors:outline-current forced-colors:outline-solid'
+                      : 'text-muted hover:bg-sunken hover:text-ink'
                   }`}
                 >
                   <Icon name={item.icon} size={20} className={current ? 'text-accent' : ''} />
