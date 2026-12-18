@@ -5,7 +5,7 @@
  */
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { HEIGHTS, settle, themeInit } from './audit.ts';
+import { HEIGHTS, settle, textAt200, themeInit } from './audit.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
 
 let h: AppHarness;
@@ -324,6 +324,43 @@ test('C24: Find no-match is left aligned; Search full text (secondary) then Crea
   }
   await page.context().close();
 });
+
+for (const { width, big } of [
+  { width: 390, big: true },
+  { width: 320, big: false },
+]) {
+  test(`overflow-1: an unbroken query wraps in Find's no-match at ${width}px${big ? ' with 200% text' : ''}`, async ({
+    browser,
+  }) => {
+    const page = await show(browser, 'find', { width });
+    if (big) await textAt200(page);
+    const query = 'abcdefghijklmnopqrstuvwxyzabcd';
+    await page.getByRole('searchbox').fill(query);
+    const state = page.locator('#main [data-empty-state]');
+    await state.getByRole('button', { name: /^Create note/u }).waitFor();
+    await settle(page);
+    const got = await state.evaluate((el) => {
+      const message = el.querySelector(':scope > p');
+      if (!message) throw new Error('no message');
+      return {
+        docWidth: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+        messageRight: message.getBoundingClientRect().right,
+        stateRight: el.getBoundingClientRect().right,
+        buttons: [...el.querySelectorAll('button')].map((b) => ({
+          text: b.textContent ?? '',
+          scroll: b.scrollWidth,
+          client: b.clientWidth,
+        })),
+      };
+    });
+    expect(got.docWidth, 'no horizontal scroll').toBeLessThanOrEqual(got.viewport);
+    expect(got.messageRight, 'message inside the state').toBeLessThanOrEqual(got.stateRight + 0.5);
+    expect(got.buttons).toHaveLength(2);
+    for (const b of got.buttons) expect(b.scroll, b.text).toBeLessThanOrEqual(b.client + 1);
+    await page.context().close();
+  });
+}
 
 test('C30: a MOC’s Notes heading is Literata 20/600 with the count right-aligned; Add is a quiet accent action', async ({
   browser,

@@ -362,6 +362,7 @@ function CreateNote({
       <Button
         variant={primary ? 'primary' : 'secondary'}
         block={primary}
+        className="wrap-anywhere"
         disabled={why !== null}
         aria-describedby={why ? reason : undefined}
         onClick={() => onCreate?.(query)}
@@ -620,7 +621,7 @@ function TitlesBody({
             // Search full text (secondary) first, Create note (primary) second,
             // both full-width pills (C24, Mason's decision 2026-12-17).
             <div className="flex flex-col gap-(--space-2)">
-              <Button block onClick={onFullText}>
+              <Button block className="wrap-anywhere" onClick={onFullText}>
                 Search full text for “{query}”
               </Button>
               <CreateNote query={query} primary {...(onCreate ? { onCreate } : {})} />

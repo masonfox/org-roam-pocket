@@ -31,8 +31,8 @@ export function EmptyState({ message, detail, action, icon, heading }: EmptyStat
       className="flex flex-col items-start gap-(--space-3) py-(--space-2) text-left"
     >
       {icon && <Icon name={icon} size={30} className="text-muted" />}
-      <Message className="type-title-sm m-0 fs-23 text-ink">{message}</Message>
-      {detail && <p className="type-body m-0 text-muted">{detail}</p>}
+      <Message className="type-title-sm m-0 fs-23 text-ink wrap-anywhere">{message}</Message>
+      {detail && <p className="type-body m-0 text-muted wrap-anywhere">{detail}</p>}
       {action && <div className="mt-(--space-1) w-full">{action}</div>}
     </div>
   );
