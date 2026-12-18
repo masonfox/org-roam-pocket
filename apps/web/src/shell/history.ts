@@ -68,6 +68,7 @@ export function appHistory(): RouterHistory {
     if (depth === null) {
       currentDepth += 1;
       recordDepth(currentDepth);
+      numbered(currentDepth);
     } else {
       currentDepth = depth;
     }
@@ -105,20 +106,36 @@ export function hasInAppBack(): boolean {
  * a reload starts empty, and Back is then named plainly.
  */
 const shown = new Map<number, unknown>();
+/**
+ * A record made before its entry was numbered: a plain hash change reaches
+ * the router (popstate) before it is numbered here (hashchange, just after).
+ */
+let unnumbered: { value: unknown } | null = null;
+
+/** Gives the record waiting for its entry's number that number (the new entry's). */
+function numbered(depth: number): void {
+  if (!unnumbered) return;
+  shown.set(depth, unnumbered.value);
+  unnumbered = null;
+}
 
 /** Records what the current entry shows. */
 export function rememberEntry(value: unknown): void {
   appHistory();
-  shown.set(entryDepth() ?? 0, value);
+  const depth = entryDepth();
+  if (depth === null) unnumbered = { value };
+  else shown.set(depth, value);
 }
 
 /**
  * What the entry Back returns to showed, when this page saw it: the entry
  * before this one, or undefined (none recorded, or Back leaves for Today).
+ * An entry not numbered yet comes right after the one the app was on.
  */
 export function previousEntry(): unknown {
   appHistory();
-  const depth = entryDepth() ?? 0;
+  const depth = entryDepth();
+  if (depth === null) return shown.get(currentDepth);
   return depth > 0 ? shown.get(depth - 1) : undefined;
 }
 

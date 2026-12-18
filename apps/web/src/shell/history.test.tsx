@@ -37,3 +37,25 @@ describe('goBack', () => {
     back.mockRestore();
   });
 });
+
+describe('rememberEntry / previousEntry (Back names the screen, C25)', () => {
+  it('names the entry before this one, also for a hash change recorded before it is numbered', async () => {
+    const { previousEntry, rememberEntry, hasInAppBack } = await import('./history');
+    // The current entry is numbered: it records under its own depth.
+    rememberEntry('first');
+    let changed = nextHashChange();
+    window.location.hash = '#/note/c';
+    // A screen rendered from the router's popstate, before hashchange numbers the entry:
+    // Back already names the entry the app was on.
+    rememberEntry('second');
+    await changed;
+    expect(hasInAppBack()).toBe(true);
+    expect(previousEntry()).toBe('first');
+    // Numbered now, the early record belongs to the new entry.
+    changed = nextHashChange();
+    window.location.hash = '#/note/d';
+    await changed;
+    rememberEntry('third');
+    expect(previousEntry()).toBe('second');
+  });
+});
