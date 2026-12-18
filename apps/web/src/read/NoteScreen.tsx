@@ -14,6 +14,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -46,6 +47,7 @@ import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
 import { NotCachedError } from '../offline/cache';
+import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
 
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
@@ -412,11 +414,24 @@ export function NoteScreen({
     onFocused?.();
   }, [note, doc, heading, onFocused]);
 
+  // Below 1024px the note's header row carries Back and the status (C25), so
+  // the shell draws no row of its own: until the header is there (loading, an
+  // error) this row stands in for it. Outside the shell there is none.
+  const inShell = useContext(ShellChromeContext) !== null;
+  const phoneRow = inShell ? (
+    <ScreenRow className="mb-2 lg:hidden">
+      <ShellBackLink />
+      <ShellStatus />
+    </ScreenRow>
+  ) : null;
   if (!note && noteLoad.status !== 'error') {
     return (
-      <p role="status" className="type-ui text-muted">
-        Loading note…
-      </p>
+      <>
+        {phoneRow}
+        <p role="status" className="type-ui text-muted">
+          Loading note…
+        </p>
+      </>
     );
   }
   if (!note || !doc) {
@@ -429,10 +444,42 @@ export function NoteScreen({
     // Just created, the batch 8 sentence wins: the note exists, the server is coming back.
     if (err instanceof NotCachedError && !reconnecting) {
       return (
+        <>
+          {phoneRow}
+          <EmptyState
+            heading
+            message={NOT_CACHED}
+            detail={NOT_CACHED_DETAIL}
+            action={
+              <Button
+                onClick={() => {
+                  void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+                }}
+              >
+                Retry
+              </Button>
+            }
+          />
+        </>
+      );
+    }
+    return (
+      <>
+        {phoneRow}
         <EmptyState
           heading
-          message={NOT_CACHED}
-          detail={NOT_CACHED_DETAIL}
+          message={
+            reconnecting
+              ? NOTE_CREATED_RECONNECTING
+              : restarting
+                ? SERVER_RESTARTING
+                : err instanceof ApiError && err.status === 404
+                  ? NOTE_NOT_FOUND
+                  : 'Could not load this note.'
+          }
+          {...(reconnecting || restarting
+            ? {}
+            : { detail: online ? 'Check the connection and try again.' : 'You are offline.' })}
           action={
             <Button
               onClick={() => {
@@ -443,33 +490,7 @@ export function NoteScreen({
             </Button>
           }
         />
-      );
-    }
-    return (
-      <EmptyState
-        heading
-        message={
-          reconnecting
-            ? NOTE_CREATED_RECONNECTING
-            : restarting
-              ? SERVER_RESTARTING
-              : err instanceof ApiError && err.status === 404
-                ? NOTE_NOT_FOUND
-                : 'Could not load this note.'
-        }
-        {...(reconnecting || restarting
-          ? {}
-          : { detail: online ? 'Check the connection and try again.' : 'You are offline.' })}
-        action={
-          <Button
-            onClick={() => {
-              void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-            }}
-          >
-            Retry
-          </Button>
-        }
-      />
+      </>
     );
   }
 
