@@ -1081,6 +1081,47 @@ describe('offline, and the New tab shortcut', () => {
     expect(t.sent).toEqual([]);
   });
 
+  it('C16: each queued entry is a dashed --status-queued card, its marker in the top row, its title in the reading face', async () => {
+    idb = await installFakeIdb();
+    await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
+    await user.keyboard('Sample topic{Shift>}{Enter}{/Shift}Its text.');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Add under Frost' }));
+    await user.keyboard('Fleece');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(2));
+    for (const item of queuedItems()) {
+      const cls = item.className.split(/\s+/u);
+      for (const c of ['border', 'border-dashed', 'border-status-queued', 'rounded-md']) {
+        expect(cls, c).toContain(c);
+      }
+      // The top row: the title, then the marker pushed to the right.
+      const top = item.querySelector('[data-queued-top]') as HTMLElement;
+      const title = top.querySelector('[data-queued-title]') as HTMLElement;
+      const mark = top.querySelector('.text-status-queued') as HTMLElement;
+      expect(top.firstElementChild).toBe(title);
+      expect(mark.className).toContain('ml-auto');
+      expect(mark.className).toContain('type-ui');
+      expect(mark.className).not.toContain('text-[13px]');
+      expect(title.className.split(/\s+/u)).toEqual(
+        expect.arrayContaining(['font-reading', 'font-semibold']),
+      );
+    }
+    const [topic, under] = [...queuedItems()].sort((a, b) =>
+      (a.dataset.level ?? '').localeCompare(b.dataset.level ?? ''),
+    ) as [HTMLElement, HTMLElement];
+    expect(marker(topic)).toBe('queued');
+    expect(topic.querySelector('[data-queued-title]')?.className).toContain('text-org-h1');
+    expect(topic.textContent).toContain('Its text.');
+    expect(marker(under)).toBe('queued · under Frost');
+    expect(under.querySelector('[data-queued-title]')?.className).toContain('text-org-h2');
+  });
+
   it('spec: Queue under an existing topic (shown under it, marked "queued · under <topic>")', async () => {
     idb = await installFakeIdb();
     const t = tracked();

@@ -29,7 +29,7 @@ The system SHALL accept new journal text offline as a new topic or as text under
 
 #### Scenario: Queued entry card (C16)
 - **WHEN** a topic and a subtopic are queued while offline
-- **THEN** each is shown on Today in its own card with a dashed 1px `--status-queued` border, and the queued topic's title is set in the same serif as the day's other topic titles
+- **THEN** each is shown on Today in its own card with a dashed 1px `--status-queued` border and the `--radius-md` corners (the radius closest to the design's 12px), with `queued` or `queued · under <topic>` in the status colour at the right of the card's top row (above the title when both do not fit on one line), and each queued title is set in the same serif, weight and size as the day's other titles of its level
 
 #### Scenario: Queue a topic
 - **WHEN** the user adds the topic "Sample topic" while offline

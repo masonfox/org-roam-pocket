@@ -1164,25 +1164,44 @@ function useFocusedAfterPress(): [boolean, () => void, () => void] {
  * A queued entry shown in the day (batch 11, offline-queue "Queue a topic",
  * "Queue under an existing topic"): its heading at the level it will have,
  * its text, and the marker `queued` or `queued · under <topic>`. Not part
- * of the day's text until it is added; muted, never a control.
+ * of the day's text until it is added; never a control.
+ *
+ * C16 (offline-queue "Queued entry card"): each entry is a card with a dashed
+ * 1px `--status-queued` border and the card radius closest to 12px
+ * (`--radius-md`). The top row holds the title in the reading face at its
+ * heading's size, and the marker at the right (above the title when both do not
+ * fit on one line: the row wraps in reverse), so the card never relies on
+ * colour alone. The stars sit in the row before the title (the card's border
+ * leaves no margin for them).
  */
 function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
   const { heading, body } = splitEntry(entry.text);
-  const stars = { '--org-line': '28px' } as CSSProperties;
+  const size = level === 1 ? 'text-org-h1' : level === 2 ? 'text-org-h2' : 'text-org-h3';
   return (
     <div
       data-queued={entry.id}
       data-level={level}
-      className={`mt-3 flex flex-col gap-1 ${level > 1 ? 'pl-(--org-indent)' : ''}`}
+      className={`mt-3 flex flex-col gap-1 rounded-md border border-dashed border-status-queued px-4 py-3 type-body ${
+        level > 1 ? 'ml-(--org-indent)' : ''
+      }`}
     >
-      <p className="relative m-0 font-semibold text-ink opacity-80">
-        <span aria-hidden="true" className="org-stars" data-org="stars" style={stars}>
-          {'*'.repeat(level)}
-        </span>
-        {heading}
-      </p>
-      {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap text-ink opacity-80">{body}</p>}
-      <span className="type-ui fs-13 text-status-queued">{queuedMarker(entry)}</span>
+      <div data-queued-top className="flex flex-wrap-reverse items-baseline gap-x-3 gap-y-1">
+        <p
+          data-queued-title
+          className={`m-0 min-w-0 font-reading font-semibold break-words text-ink ${size}`}
+        >
+          <span
+            aria-hidden="true"
+            className="mr-2 font-code fs-13 font-normal text-org-star"
+            data-org="stars"
+          >
+            {'*'.repeat(level)}
+          </span>
+          {heading}
+        </p>
+        <span className="type-ui ml-auto fs-13 text-status-queued">{queuedMarker(entry)}</span>
+      </div>
+      {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap break-words text-ink">{body}</p>}
     </div>
   );
 }
