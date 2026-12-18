@@ -150,6 +150,8 @@ jobs:
           push: false
           load: true
           tags: org-roam-pocket:ci
+          # The commit More > About names (pocket-real-version).
+          build-args: COMMIT_SHA=${{ github.sha }}
           cache-from: type=gha,scope=docker-build
           cache-to: type=gha,scope=docker-build,mode=max
       # Size, non-root user, no .org/.db files outside fixtures, pinned host key
@@ -157,6 +159,7 @@ jobs:
       - name: Smoke-test the image
         env:
           SMOKE_SSH: '1'
+          COMMIT_SHA: ${{ github.sha }}
         run: bash scripts/docker-smoke.sh org-roam-pocket:ci
       # Task 14.1, deployment spec scenario "Compose file": `docker compose config`
       # resolves deploy/compose.yaml with .env.example as .env and a dummy secret
@@ -271,6 +274,8 @@ jobs:
           push: false
           load: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
+          # The commit More > About names (pocket-real-version); same value as docker-build, so its cache is reused.
+          build-args: COMMIT_SHA=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -280,6 +285,8 @@ jobs:
       # The image to be published passes the same smoke test as docker-build, including
       # the scan for notes, .db files, keys and env files (spec "Image scan").
       - name: Smoke-test the image
+        env:
+          COMMIT_SHA: ${{ github.sha }}
         run: bash scripts/docker-smoke.sh "$IMAGE:$GITHUB_SHA"
       - name: Log in to GHCR with the workflow token
         env:
