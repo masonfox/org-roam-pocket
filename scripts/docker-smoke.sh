@@ -8,6 +8,8 @@
 # throwaway volume (no deploy key: read-only mode), and GET /api/search (SQLite
 # FTS5 from node:sqlite) answers 200 with result groups, and GET / returns the PWA page
 # (no-cache) whose main script is served as immutable. Prints the image size.
+# The PWA's main chunk names the build (pocket-real-version): it holds the root
+# package.json version and, when COMMIT_SHA is set, that SHA's first 7 characters.
 # With SMOKE_SSH=1 it also connects to github.com with the image's ssh and
 # pinned known_hosts (no key): the host key must be accepted, so the only
 # failure allowed is "Permission denied (publickey)".
@@ -62,6 +64,27 @@ if [ -n "$stories" ]; then
   exit 1
 fi
 echo "image listing: no component story page in /app/public"
+
+# The build's identity (pocket-real-version): More > About reads it from the main chunk.
+version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/package.json" | head -n 1)"
+[ -n "$version" ] || { echo "smoke: FAIL could not read the version from package.json" >&2; exit 1; }
+sha7=""
+if [ -n "${COMMIT_SHA:-}" ]; then
+  sha7="$(printf '%s' "$COMMIT_SHA" | cut -c1-7 | tr 'A-F' 'a-f')"
+fi
+# Both values are passed as arguments, never spliced into the container's script.
+stamp_status=0
+stamp="$(docker run --rm --entrypoint sh "$image" -c '
+  set -e
+  main="$(ls /app/public/assets/main-*.js | head -n 1)"
+  grep -qF "$1" "$main" || { echo "$main lacks the version $1"; exit 0; }
+  [ -z "$2" ] || grep -qF "$2" "$main" || { echo "$main lacks the commit $2"; exit 0; }
+  true' sh "$version" "$sha7")" || stamp_status=$?
+if [ "$stamp_status" -ne 0 ] || [ -n "$stamp" ]; then
+  echo "smoke: FAIL the PWA does not name its build: ${stamp:-exit status $stamp_status}" >&2
+  exit 1
+fi
+echo "pwa: the main chunk names version $version${sha7:+ and commit $sha7}"
 
 # No keys or env files (task 14.2, spec "Image contains no notes"): no file named like
 # key material or an env file anywhere, no private key armor in the app, home, ssh or
