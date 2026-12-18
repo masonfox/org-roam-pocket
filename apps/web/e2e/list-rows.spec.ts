@@ -268,3 +268,51 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
   expect(got.buttons[0]?.left).toBeCloseTo(got.left, 0);
   await page.context().close();
 });
+
+test('C24: Find no-match is left aligned; Search full text (secondary) then Create note (primary), full-width pills', async ({
+  browser,
+}) => {
+  const page = await show(browser, 'find');
+  await page.getByRole('searchbox').fill('zzqx nothing');
+  const state = page.locator('#main [data-empty-state]');
+  await state.getByRole('button', { name: /^Create note/u }).waitFor();
+  await expect(state).toContainText('Try the full text, or make it a note.');
+  const got = await state.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const title = el.querySelector(':scope > p');
+    if (!title) throw new Error('no title');
+    const ts = getComputedStyle(title);
+    return {
+      align: s.textAlign,
+      bg: s.backgroundColor,
+      width: el.getBoundingClientRect().width,
+      title: { family: ts.fontFamily, weight: ts.fontWeight, size: parseFloat(ts.fontSize) },
+      buttons: [...el.querySelectorAll('button')].map((b) => ({
+        text: b.textContent ?? '',
+        bg: getComputedStyle(b).backgroundColor,
+        radius: getComputedStyle(b).borderTopLeftRadius,
+        width: b.getBoundingClientRect().width,
+        height: b.getBoundingClientRect().height,
+      })),
+    };
+  });
+  expect(got.align).toBe('left');
+  expect(got.bg).toMatch(/, 0\)$/u);
+  expect(family(got.title.family)).toBe('Literata');
+  expect(got.title.weight).toBe('600');
+  expect(got.title.size).toBeGreaterThanOrEqual(22);
+  expect(got.buttons.map((b) => b.text)).toEqual([
+    'Search full text for “zzqx nothing”',
+    'Create note “zzqx nothing”',
+  ]);
+  const [search, create] = got.buttons;
+  expect(create?.bg, 'Create note is primary').toBe(await token(page, '--accent', 'color'));
+  expect(search?.bg, 'Search full text is secondary').toBe(await token(page, '--raised', 'color'));
+  const pill = await token(page, '--radius-pill', 'radius');
+  for (const b of got.buttons) {
+    expect(b.radius, b.text).toBe(pill);
+    expect(b.width, b.text).toBeCloseTo(got.width, 0);
+    expect(b.height, b.text).toBeGreaterThanOrEqual(43);
+  }
+  await page.context().close();
+});
