@@ -65,8 +65,7 @@ function tracked(base: NotesApi = fx.api) {
 }
 
 /** The template cards (the shell's tab bar is a list too). */
-const cards = () =>
-  screen.getByRole('heading', { name: 'Templates' }).closest('section')!.querySelector('ul')!;
+const cards = () => screen.getByRole('list', { name: 'Templates' });
 afterAll(async () => {
   await fx.close();
 });
@@ -121,12 +120,17 @@ async function editorView(): Promise<EditorView> {
 describe('New tab', () => {
   it('spec: Choose a template: four cards with their folders, and the journal shortcut below', async () => {
     await openApp('#/new');
+    expect(screen.getByRole('heading', { level: 2, name: 'Choose a template' })).toBeTruthy();
     const rows = within(cards()).getAllByRole('button');
-    expect(rows.map((r) => r.textContent?.replace(/\s+/gu, ' ').trim())).toEqual([
-      'NoteNotepermanent/ · title and created date',
-      'BookLiteratureliterature/ · with a source line',
-      'MOCMap of contentmaps/ · adds (MOC) and a Notes heading',
-      'PersonPersonpeople/ · created date only',
+    const parts = (r: HTMLElement) =>
+      ['title', 'detail', 'meta']
+        .map((p) => r.querySelector(`[data-card-${p}]`)?.textContent)
+        .join(' | ');
+    expect(rows.map(parts)).toEqual([
+      'Note | title and created date | permanent/',
+      'Literature | with a source line | literature/ · :literature:',
+      'Map of content | adds (MOC) and a Notes heading | maps/ · :moc:',
+      'Person | created date only | people/ · :person:',
     ]);
     const journal = screen.getByRole('button', { name: /Or add a topic to today.s journal/u });
     expect((journal as HTMLButtonElement).disabled).toBe(false);
@@ -252,7 +256,7 @@ describe('create entry points', () => {
     const create = await screen.findByRole('button', { name: 'Create note “Sample Cold Frame”' });
     await userEvent.click(create);
     await waitFor(() => expect(window.location.hash).toBe('#/new?title=Sample+Cold+Frame'));
-    await userEvent.click(screen.getByRole('button', { name: /^NoteNote/u }));
+    await userEvent.click(screen.getByRole('button', { name: /^Note\b/u }));
     await waitFor(() => expect(window.location.hash).toBe('#/new/note?title=Sample+Cold+Frame'));
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Sample Cold Frame');
     expect(document.querySelector('[data-preview-path]')?.textContent).toBe(
@@ -274,7 +278,7 @@ describe('create entry points', () => {
       within(picker).getByRole('button', { name: 'Create note “Sample Hedge”' }),
     );
     const sheet = await screen.findByRole('dialog', { name: 'New note' });
-    await userEvent.click(within(sheet).getByRole('button', { name: /^NoteNote/u }));
+    await userEvent.click(within(sheet).getByRole('button', { name: /^Note\b/u }));
     expect((within(sheet).getByRole('textbox') as HTMLInputElement).value).toBe('Sample Hedge');
     await userEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await t.created();
@@ -305,7 +309,7 @@ describe('create entry points', () => {
       within(picker).getByRole('button', { name: 'Create note “Compost basics!”' }),
     );
     const sheet = await screen.findByRole('dialog', { name: 'New note' });
-    await userEvent.click(within(sheet).getByRole('button', { name: /^NoteNote/u }));
+    await userEvent.click(within(sheet).getByRole('button', { name: /^Note\b/u }));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await t.created();
     const alert = await within(sheet).findByRole('alert');

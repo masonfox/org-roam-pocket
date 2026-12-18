@@ -15,6 +15,7 @@ import {
   templateOf,
   titleProblem,
   TITLE_PROBLEMS,
+  type TemplateDef,
   type TemplateKind,
 } from '@org-roam-pocket/org';
 import { lazy, Suspense, useId, useState, type FormEvent } from 'react';
@@ -23,7 +24,6 @@ import { indexQuery } from '../api/queries';
 import type { CreateRequest, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
-import { ListRow, RowList } from '../components/ListRow';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
 import { CreateOutcome } from './CreateOutcome';
 import type { ClaimStatus } from '../sync/status-owner';
@@ -43,23 +43,69 @@ interface TemplateCardsProps {
   onJournal?: () => void;
 }
 
-/** The four template cards with their folders (note-creation "Choose a template"). */
+/**
+ * A card's last line (C34): the folder, then the file tags the template
+ * writes, if any (`folder/ · :tag:`). Read from the template table, so a
+ * template that writes no filetags (Note, F1) shows its folder alone.
+ */
+export function templateMeta(t: TemplateDef): string {
+  const tags = t.headers.find((h) => h.key === 'filetags')?.value;
+  return typeof tags === 'string' && tags !== '' ? `${t.folder} · ${tags}` : t.folder;
+}
+
+/**
+ * The four template cards (note-creation "Choose a template"; C34): raised,
+ * bordered cards, each one button named by its template, then what the
+ * template adds, then its folder and file tag. Order, names and detail text
+ * come from the template table (batch 8 decision 20, F1).
+ */
 export function TemplateCards({ online, onChoose, onJournal }: TemplateCardsProps) {
   const offline = useId();
+  const cardId = useId();
   return (
     <div>
-      <RowList label="Templates">
+      <ul aria-label="Templates" className="m-0 flex list-none flex-col gap-3 p-0">
         {TEMPLATES.map((t) => (
-          <ListRow
-            key={t.kind}
-            title={t.label}
-            type={t.kind}
-            detail={`${t.folder} · ${t.detail}`}
-            onSelect={() => onChoose(t.kind)}
-            disabled={!online}
-          />
+          <li key={t.kind}>
+            <button
+              type="button"
+              data-template-card={t.kind}
+              onClick={() => onChoose(t.kind)}
+              disabled={!online}
+              // Named by the template; what it adds, its folder and tag (and,
+              // offline, why it is disabled) are the description.
+              aria-labelledby={`${cardId}-${t.kind}`}
+              aria-describedby={`${cardId}-${t.kind}-detail ${cardId}-${t.kind}-meta${online ? '' : ` ${offline}`}`}
+              className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-solid border-border bg-raised p-5 text-left hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span
+                  id={`${cardId}-${t.kind}`}
+                  data-card-title
+                  className="type-title-sm text-ink wrap-anywhere"
+                >
+                  {t.label}
+                </span>
+                <span
+                  id={`${cardId}-${t.kind}-detail`}
+                  data-card-detail
+                  className="type-ui font-normal text-muted"
+                >
+                  {t.detail}
+                </span>
+                <span
+                  id={`${cardId}-${t.kind}-meta`}
+                  data-card-meta
+                  className="font-code fs-12 text-muted wrap-anywhere"
+                >
+                  {templateMeta(t)}
+                </span>
+              </span>
+              <Icon name="chevron" size={20} className="shrink-0 text-muted" />
+            </button>
+          </li>
         ))}
-      </RowList>
+      </ul>
       {!online && (
         <p id={offline} data-why className="type-ui m-0 mt-2 text-muted">
           {CREATE_NEEDS_CONNECTION}

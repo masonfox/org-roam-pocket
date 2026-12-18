@@ -13,6 +13,10 @@ The system SHALL offer exactly four templates on the New tab: Note (permanent), 
 - **WHEN** the user opens New
 - **THEN** four template cards are listed with their folder, and "Or add a topic to today's journal" appears below them
 
+#### Scenario: Template cards (C34)
+- **WHEN** the user opens New
+- **THEN** the display title "Choose a template" follows the `NEW NOTE` eyebrow, and each template is a raised, bordered card that is one button named by the template, showing the template's name in the display serif, what it adds, and its folder followed by the file tag it writes (`maps/ · :moc:`; the folder alone for a template that writes no file tag), with the names, order and detail text of the template table
+
 ### Requirement: Node ID and drawer
 The system SHALL start every new file with a property drawer holding a freshly generated lowercase UUID v4 in the form `:PROPERTIES:`, `:ID:       <uuid>`, `:END:`, with the key padded to ten characters as org-roam writes it.
 

@@ -417,7 +417,7 @@ describe('the history adapter (routerPath)', () => {
     act(() => {
       window.location.hash = '#/new/journal';
     });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Templates' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Templates' })).toBeTruthy());
   });
 
   it('batch 9: #/today/<date> opens that day on reload, on a hash change and on Back', async () => {
