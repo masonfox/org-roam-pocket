@@ -131,6 +131,15 @@ describe('OverflowMenu (C28)', () => {
     expect(screen.getByRole('menu')).toBeTruthy();
   });
 
+  it('items show the 2px accent ring outside them: a positive outline offset, never a negative one', async () => {
+    const { button, user } = setup();
+    await user.click(button);
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item.className).toContain('focus-visible:outline-offset-2');
+      expect(item.className).not.toContain('-outline-offset');
+    }
+  });
+
   it('renders nothing without items', () => {
     render(<OverflowMenu label="More actions" items={[]} />);
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();

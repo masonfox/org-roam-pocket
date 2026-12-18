@@ -157,7 +157,7 @@ export function OverflowMenu({ label, items, note = null }: OverflowMenuProps) {
                   aria-disabled={item.disabled ? true : undefined}
                   aria-describedby={item.disabled && note ? noteId : undefined}
                   onClick={() => choose(item)}
-                  className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-4 text-left type-ui hover:bg-sunken focus:bg-sunken focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+                  className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-4 text-left type-ui hover:bg-sunken focus:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                     item.disabled ? 'cursor-default text-muted' : 'text-ink'
                   }`}
                 >
