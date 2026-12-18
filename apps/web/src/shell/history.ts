@@ -94,10 +94,22 @@ export function markOpenedEntry(): void {
   recordDepth(0);
 }
 
-/** True when this entry has an in-app predecessor (Back stays in the app). */
+/**
+ * The current entry's depth. An entry not numbered yet (a plain hash change
+ * the router rendered from popstate, before hashchange numbers it) will be
+ * one more than the entry the app was on.
+ */
+function depthNow(): number {
+  return entryDepth() ?? currentDepth + 1;
+}
+
+/**
+ * True when this entry has an in-app predecessor (Back stays in the app),
+ * also for an entry not numbered yet: it came from the entry the app was on.
+ */
 export function hasInAppBack(): boolean {
   appHistory();
-  return (entryDepth() ?? 0) > 0;
+  return depthNow() > 0;
 }
 
 /**
@@ -139,9 +151,12 @@ export function previousEntry(): unknown {
   return depth > 0 ? shown.get(depth - 1) : undefined;
 }
 
-/** Back within the app when this entry has an in-app predecessor, else to Today. */
+/**
+ * Back within the app when this entry has an in-app predecessor (an entry not
+ * numbered yet has one), else to Today.
+ */
 export function goBack(): void {
   appHistory();
-  if ((entryDepth() ?? 0) > 0) window.history.back();
+  if (depthNow() > 0) window.history.back();
   else window.location.hash = '#/today';
 }

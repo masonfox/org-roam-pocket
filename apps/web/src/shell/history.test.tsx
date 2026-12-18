@@ -48,6 +48,9 @@ describe('rememberEntry / previousEntry (Back names the screen, C25)', () => {
     // A screen rendered from the router's popstate, before hashchange numbers the entry:
     // Back already names the entry the app was on.
     rememberEntry('second');
+    // Not numbered yet, it still has an in-app predecessor: Back names it, not Today.
+    expect(hasInAppBack()).toBe(true);
+    expect(previousEntry()).toBe('first');
     await changed;
     expect(hasInAppBack()).toBe(true);
     expect(previousEntry()).toBe('first');
