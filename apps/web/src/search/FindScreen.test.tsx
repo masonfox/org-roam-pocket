@@ -22,7 +22,7 @@ import { appReady, installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
 import { titleSearch } from '@org-roam-pocket/org';
-import { CREATE_LATER, FindScreen, NEEDS_CONNECTION } from './FindScreen';
+import { CREATE_LATER, FindScreen, NEEDS_CONNECTION, NO_MATCH_HINT } from './FindScreen';
 import { DEBOUNCE_MS } from './useFullText';
 
 // The real title search, wrapped so a test can see when Find runs it.
@@ -83,7 +83,9 @@ const ON_SCREEN = { ignore: 'script, style, [role="status"]' };
 const status = () => screen.getByRole('status');
 const chip = (name: RegExp) => screen.getByRole('button', { name });
 const rowTitles = () =>
-  [...document.querySelectorAll('[data-find] li > button .font-reading')].map((e) => e.textContent);
+  [...document.querySelectorAll('[data-find] li > button [data-row-title]')].map(
+    (e) => e.textContent,
+  );
 const groups = () => [...document.querySelectorAll<HTMLElement>('[data-result-group]')];
 
 function setOnline(online: boolean) {
@@ -862,6 +864,24 @@ describe('no results (AC19)', () => {
     );
     expect((field() as HTMLInputElement).value).toBe('qqzx');
     expect(await screen.findByText('No notes mention “qqzx”', ON_SCREEN)).toBeTruthy();
+  });
+
+  it('spec: no title results under a type chip point to the other types’ matches', async () => {
+    const { user } = renderFind();
+    await user.type(field(), 'qqzx');
+    // All selected: the generic hint, then Search full text and Create note second.
+    expect(screen.getByText(NO_MATCH_HINT, ON_SCREEN)).toBeTruthy();
+    const empty = document.querySelector<HTMLElement>('[data-empty-state]')!;
+    expect(within(empty).getAllByRole('button')[1]!.textContent).toBe('Create note “qqzx”');
+    await user.clear(field());
+    await user.type(field(), 'sample');
+    await user.click(chip(/^Notes/u));
+    expect(screen.getByText('Other types have 3 matches: choose All.', ON_SCREEN)).toBeTruthy();
+    expect(screen.queryByText(NO_MATCH_HINT, ON_SCREEN)).toBeNull();
+    await user.clear(field());
+    await user.type(field(), 'pat sample');
+    expect(screen.getByText('Other types have 1 match: choose All.', ON_SCREEN)).toBeTruthy();
+    expect(screen.queryByText(NO_MATCH_HINT, ON_SCREEN)).toBeNull();
   });
 
   it('spec: full text also empty', async () => {

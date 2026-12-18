@@ -125,9 +125,14 @@ export const finishAddingFirst = (name: string) => `Finish adding under “${nam
 export const headingChanged = (name: string) =>
   `The heading “${name}” changed elsewhere. Your text is kept.`;
 
-/** The empty state's note: what the first line will create. */
-export function firstLineNote(day: string): string {
-  return `The first line creates ${journalPath(day)} with the ID ${day} and the title “${journalTitle(day)}”.`;
+/** The empty state's note: what the first line will create, the path in the code face (C13). */
+function FirstLineNote({ day }: { day: string }) {
+  return (
+    <>
+      The first line creates <code className="font-code">{journalPath(day)}</code> with the ID {day}{' '}
+      and the title “{journalTitle(day)}”.
+    </>
+  );
 }
 
 export interface TodayScreenProps {
@@ -852,10 +857,11 @@ export function TodayScreen(props: TodayScreenProps) {
   } else if (node === null) {
     content = (
       <EmptyState
+        icon="note"
         message={isToday ? EMPTY_TODAY : EMPTY_DAY}
-        detail={firstLineNote(day)}
+        detail={<FirstLineNote day={day} />}
         action={
-          <div className="flex flex-wrap justify-center gap-2">
+          <div className="flex flex-wrap gap-(--space-2)">
             <Button variant="primary" onClick={focusTopic} disabled={editing !== null}>
               Start a topic
             </Button>

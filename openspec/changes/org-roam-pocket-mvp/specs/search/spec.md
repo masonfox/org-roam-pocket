@@ -57,7 +57,7 @@ The system SHALL require at least two characters for full-text search, treat the
 - **THEN** it is searched as literal words with no error
 
 ### Requirement: No results
-The system SHALL show, for no matches, one plain sentence ("No titles or aliases match “<query>”"), then the actions "Search full text for “<query>”" and "Create note “<query>”". "Create note" SHALL be the primary action and "Search full text" the secondary one. (C24, Mason's decision on 2026-12-17; code in conformance batch B2.)
+The system SHALL show, for no matches, one plain sentence ("No titles or aliases match “<query>”") and the hint "Try the full text, or make it a note." (under a type chip when other types match: "Other types have N matches: choose All."), then the actions "Search full text for “<query>”" and "Create note “<query>”". "Create note" SHALL be the primary action and "Search full text" the secondary one, shown first; both are full width. (C24, Mason's decision on 2026-12-17; code in conformance batch B2.)
 
 #### Scenario: Create note is the primary action (C24)
 - **WHEN** a Titles query has no matches

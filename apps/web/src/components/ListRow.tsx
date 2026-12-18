@@ -1,28 +1,26 @@
 import type { NoteType } from '@org-roam-pocket/org';
 import type { ReactNode } from 'react';
-import { RowShell } from './Row';
-import { TypeLabel } from './TypeLabel';
+import { RowBody, RowShell } from './Row';
 
 interface ListRowProps {
   title: string;
-  type?: NoteType;
+  /** The type label; `null` keeps its column empty (a type the index cannot say). */
+  type?: NoteType | null;
   /** One line under the title (path, alias hint, date). */
   detail?: ReactNode;
-  /** Trailing content such as a count; a chevron is shown when `onSelect` is set. */
+  /** Trailing content such as a count. */
   trailing?: ReactNode;
   onSelect?: () => void;
   disabled?: boolean;
 }
 
-/** The note list row: title in the reading face, type label, optional detail. */
+/** The note list row (conformance C22): type label column, title in the UI face, optional meta. */
 export function ListRow({ title, type, detail, trailing, onSelect, disabled }: ListRowProps) {
   return (
     <RowShell onSelect={onSelect} disabled={disabled}>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-        {type && <TypeLabel type={type} />}
-        <span className="truncate font-reading fs-17 leading-snug text-ink">{title}</span>
+      <RowBody title={title} type={type}>
         {detail && <span className="truncate type-ui text-muted">{detail}</span>}
-      </span>
+      </RowBody>
       {trailing && <span className="shrink-0 type-ui text-muted">{trailing}</span>}
     </RowShell>
   );
@@ -30,18 +28,37 @@ export function ListRow({ title, type, detail, trailing, onSelect, disabled }: L
 
 interface RowListProps {
   label?: string;
-  /** Shown after the label as `Label · N` (Linked from, a MOC's Notes). */
+  /** Shown after the label as `Label · N` (Linked from), or right-aligned on a title heading. */
   count?: number;
+  /**
+   * `label`: the small caps section label (default). `title`: a section title
+   * in the reading face with the count right-aligned (a MOC's Notes, C30).
+   */
+  heading?: 'label' | 'title';
   /** Anchor id for the section heading (outline targets). */
   id?: string;
   children: ReactNode;
 }
 
-/** A list of rows with an optional section label and count. */
-export function RowList({ label, count, id, children }: RowListProps) {
+/** A list of rows with an optional section label (or title) and count. */
+export function RowList({ label, count, heading = 'label', id, children }: RowListProps) {
   return (
     <section className="mt-6">
-      {label && (
+      {label && heading === 'title' && (
+        <h2
+          id={id}
+          className="type-title-sm m-0 mb-(--space-2) flex scroll-mt-20 items-baseline justify-between gap-(--space-3) text-ink"
+        >
+          <span>{label}</span>
+          {count !== undefined && (
+            <span className="type-ui text-muted">
+              <span className="sr-only">, </span>
+              <span data-count>{count}</span>
+            </span>
+          )}
+        </h2>
+      )}
+      {label && heading === 'label' && (
         <h2 id={id} className="type-label m-0 mb-1 scroll-mt-20 text-muted uppercase">
           {label}
           {count !== undefined && (

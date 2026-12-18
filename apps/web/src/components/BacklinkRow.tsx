@@ -1,6 +1,5 @@
 import type { NoteType } from '@org-roam-pocket/org';
-import { RowShell } from './Row';
-import { TypeLabel } from './TypeLabel';
+import { RowBody, RowShell } from './Row';
 
 interface BacklinkRowProps {
   title: string;
@@ -11,17 +10,15 @@ interface BacklinkRowProps {
   disabled?: boolean;
 }
 
-/** A "Linked from" row: source type and title, with the journal snippet when there is one. */
+/** A "Linked from" row: source type and title (as a list row, C22), with the journal snippet when there is one. */
 export function BacklinkRow({ title, type, snippet, onSelect, disabled }: BacklinkRowProps) {
   return (
     <RowShell onSelect={onSelect} disabled={disabled}>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-        <TypeLabel type={type} />
-        <span className="truncate font-reading fs-16 text-ink">{title}</span>
+      <RowBody title={title} type={type}>
         {snippet && (
           <span className="line-clamp-2 font-reading fs-15 leading-snug text-muted">{snippet}</span>
         )}
-      </span>
+      </RowBody>
     </RowShell>
   );
 }

@@ -98,7 +98,8 @@ describe('read view against the API: read-view fixtures', () => {
     const header = await openNote(fx, 'Sample Garden (MOC)');
     expect(header.querySelector('p')?.textContent).toBe('MOC');
     const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
-    expect(within(moc).getByRole('heading').textContent).toMatch(/^Notes · , 5$/u);
+    // A title heading with the count right-aligned (C30), no "·" separator.
+    expect(within(moc).getByRole('heading').textContent).toMatch(/^Notes, 5$/u);
     const rows = within(moc).getAllByRole('button', { name: /./u });
     const entryRows = rows.filter((r) => !/Add a note/u.test(r.textContent ?? ''));
     expect(entryRows.map((r) => r.textContent)).toEqual([
@@ -223,7 +224,7 @@ describe('read view against the API: edge-notes fixtures (person, MOC, note)', (
   it('MOC: entries as written, a note listed twice shown once (decision 3), trailing text as detail', async () => {
     await openNote(fx, 'Sample Topic (MOC)');
     const moc = document.querySelector('[data-moc-entries]') as HTMLElement;
-    expect(within(moc).getByRole('heading').textContent).toMatch(/· , 2$/u);
+    expect(within(moc).getByRole('heading').textContent).toMatch(/^Notes, 2$/u);
     const rows = within(moc)
       .getAllByRole('button')
       .filter((b) => !/Add a note/u.test(b.textContent ?? ''));

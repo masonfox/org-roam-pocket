@@ -58,6 +58,8 @@ const NOUNS: Record<NoteType, [string, string]> = {
 
 export const CREATE_LATER = 'Creating notes arrives in a later build.';
 export const NEEDS_CONNECTION = 'Full-text search needs a connection.';
+/** The titles no-match's second line (C24). */
+export const NO_MATCH_HINT = 'Try the full text, or make it a note.';
 
 function counted(n: number, [one, many]: [string, string]): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -342,13 +344,25 @@ function useQuietAnnouncement(text: string, quiet: boolean, context: string): st
  * with the query as the title (review decision 13, batch 8). Offline it is
  * disabled with "Creating notes needs a connection".
  */
-function CreateNote({ query, onCreate }: { query: string; onCreate?: (title: string) => void }) {
+function CreateNote({
+  query,
+  onCreate,
+  primary = false,
+}: {
+  query: string;
+  onCreate?: (title: string) => void;
+  /** The titles no-match's main action: primary and full width (C24). */
+  primary?: boolean;
+}) {
   const reason = useId();
   const online = useOnline();
   const why = !onCreate ? CREATE_LATER : online ? null : CREATE_NEEDS_CONNECTION;
   return (
-    <div className="flex flex-col items-center">
+    <div className="flex flex-col items-start">
       <Button
+        variant={primary ? 'primary' : 'secondary'}
+        block={primary}
+        className="wrap-anywhere"
         disabled={why !== null}
         aria-describedby={why ? reason : undefined}
         onClick={() => onCreate?.(query)}
@@ -598,15 +612,19 @@ function TitlesBody({
       <div className="mt-6">
         <EmptyState
           message={`No titles or aliases match “${query}”`}
-          {...(filter !== 'All' && allCount > 0
-            ? { detail: `Other types have ${counted(allCount, ['match', 'matches'])}: choose All.` }
-            : {})}
+          detail={
+            filter !== 'All' && allCount > 0
+              ? `Other types have ${counted(allCount, ['match', 'matches'])}: choose All.`
+              : NO_MATCH_HINT
+          }
           action={
-            <div className="flex flex-col items-center gap-2">
-              <Button variant="primary" onClick={onFullText}>
+            // Search full text (secondary) first, Create note (primary) second,
+            // both full-width pills (C24, Mason's decision 2026-12-17).
+            <div className="flex flex-col gap-(--space-2)">
+              <Button block className="wrap-anywhere" onClick={onFullText}>
                 Search full text for “{query}”
               </Button>
-              <CreateNote query={query} {...(onCreate ? { onCreate } : {})} />
+              <CreateNote query={query} primary {...(onCreate ? { onCreate } : {})} />
             </div>
           }
         />

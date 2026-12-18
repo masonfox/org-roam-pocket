@@ -58,7 +58,7 @@ function open(props: Partial<LinkPickerProps> = {}) {
 }
 
 const options = () => screen.queryAllByRole('option');
-const titlesOf = () => options().map((o) => o.querySelector('.font-reading')?.textContent ?? '');
+const titlesOf = () => options().map((o) => o.querySelector('[data-row-title]')?.textContent ?? '');
 
 describe('link picker sheet (task 7.1)', () => {
   it('spec: Open from the accessory bar: focus in the search field, sheet with grab handle', () => {

@@ -4,6 +4,7 @@ import type { BacklinkRowData } from '../api/client';
 import { BacklinkRow } from '../components/BacklinkRow';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { Icon } from '../components/icons';
 import { ListRow, RowList } from '../components/ListRow';
 import type { NoteLookup } from './lookup';
 
@@ -72,7 +73,12 @@ export function MocEntries({
   }
   return (
     <div data-moc-entries>
-      <RowList label="Notes" count={entries.length} {...(anchor ? { id: anchor } : {})}>
+      <RowList
+        label="Notes"
+        heading="title"
+        count={entries.length}
+        {...(anchor ? { id: anchor } : {})}
+      >
         {entries.map((e, i) => {
           const node = lookup.byId(e.id);
           // Unchecked (index unavailable) entries stay openable and unlabelled.
@@ -82,7 +88,8 @@ export function MocEntries({
             <ListRow
               key={`${e.id}-${i}`}
               title={node?.title || e.label}
-              {...(node ? { type: node.type } : {})}
+              // A missing entry keeps the label column empty, in line with its neighbours.
+              {...(node ? { type: node.type } : missing ? { type: null } : {})}
               {...(detail ? { detail } : {})}
               onSelect={() => onOpen(e.id)}
               disabled={missing}
@@ -113,17 +120,18 @@ export function AddToMapAction({ onAdd, why }: { onAdd: () => void; why: string 
 /** A map the app cannot add to: its file has no `moc` tag (only the folder makes it a map). */
 export const MOC_ADD_UNTAGGED = 'Only notes tagged moc can list notes.';
 
-/** "Add a note to this map" (batch 12), disabled with its reason when it cannot be used. */
+/** "Add a note to this map" (batch 12; quiet since C30), disabled with its reason when it cannot be used. */
 function AddToMap({ onAdd, why }: { onAdd: (() => void) | null; why: string | null }) {
   const reason = onAdd ? why : MOC_ADD_UNTAGGED;
   return (
     <>
+      {/* A quiet accent text action with a plus, not a bordered button (C30). */}
       <Button
-        variant="secondary"
+        variant="quiet"
+        icon={<Icon name="new" size={18} />}
         disabled={reason !== null}
         onClick={onAdd ?? undefined}
         aria-describedby={reason ? 'moc-add-why' : undefined}
-        className="w-full sm:w-auto"
       >
         Add a note to this map
       </Button>

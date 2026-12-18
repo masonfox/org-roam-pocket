@@ -648,7 +648,7 @@ export function NoteScreen({
                       : "New text for today's journal is queued on this device and added when you are online."
                   }
                   action={
-                    <div className="flex flex-wrap justify-center gap-2">
+                    <div className="flex flex-wrap gap-2">
                       {onAddToToday && (
                         <Button
                           variant="primary"
