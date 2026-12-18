@@ -626,8 +626,10 @@ export function NoteScreen({
     const ordinal = roamLinkSites(doc).findIndex((site) => site.link === link);
     if (ordinal >= 0) setMissing({ title, raw: link.raw, ordinal, text: note.text });
   };
-  const header = (actions: ReactNode, menu?: ReactNode) => (
+  // In Edit only the row and a muted title stay (C32): `editing`.
+  const header = (actions: ReactNode, menu?: ReactNode, editing = false) => (
     <NoteHeader
+      editing={editing}
       type={fileNode.type}
       title={title}
       aliases={fileNode.aliases}
@@ -680,6 +682,8 @@ export function NoteScreen({
                     />
                     {done}
                   </div>,
+                  undefined,
+                  true,
                 )
               }
               backlinks={<Backlinks rows={note.backlinks} onOpen={onOpen} />}

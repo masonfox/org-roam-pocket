@@ -9,7 +9,12 @@ import { NoteHeader, type ParentInfo } from './NoteHeader';
 afterEach(cleanup);
 
 function renderHeader(
-  opts: { chrome?: Partial<ShellChrome>; parent?: ParentInfo | null; menu?: boolean } = {},
+  opts: {
+    chrome?: Partial<ShellChrome>;
+    parent?: ParentInfo | null;
+    menu?: boolean;
+    editing?: boolean;
+  } = {},
 ) {
   const onBack = vi.fn();
   const chrome: ShellChrome = {
@@ -23,11 +28,14 @@ function renderHeader(
         type="person"
         title="A person"
         aliases={[]}
-        created={null}
         parent={opts.parent ?? null}
-        backlinkCount={0}
-        fileTags={[]}
-        actions={<ReadEditToggle mode="read" onChange={() => undefined} />}
+        created="[2026-11-08 Sun 18:40]"
+        backlinkCount={2}
+        fileTags={['garden']}
+        editing={opts.editing ?? false}
+        actions={
+          <ReadEditToggle mode={opts.editing ? 'edit' : 'read'} onChange={() => undefined} />
+        }
         {...(opts.menu === false
           ? {}
           : {
@@ -130,5 +138,35 @@ describe('NoteHeader eyebrow parent (C26)', () => {
     expect(link.className).toContain('min-w-11');
     // The wording stays `<Type> · in <parent>`.
     expect(eyebrow.textContent).toBe('Person · in A map (MOC)');
+  });
+});
+
+describe('NoteHeader in Edit (C32)', () => {
+  it('keeps the row and shows the title as a muted serif sub-header, without the read header', () => {
+    renderHeader({ editing: true });
+    const header = document.querySelector('[data-note-header]')!;
+    expect(within(header as HTMLElement).getByRole('group', { name: 'Note mode' })).toBeTruthy();
+    expect(
+      within(header as HTMLElement).getByRole('button', { name: 'Back to Find' }),
+    ).toBeTruthy();
+    const title = screen.getByRole('heading', { level: 1, name: 'A person' });
+    expect(title.hasAttribute('data-edit-title')).toBe(true);
+    expect(title.className).toContain('font-reading');
+    expect(title.className).toContain('text-muted');
+    expect(title.className).not.toContain('type-display');
+    expect(header.querySelector('[data-type-label]')).toBeNull();
+    expect(header.querySelector('[data-note-meta]')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Tags' })).toBeNull();
+  });
+
+  it('in Read, shows the type label, the display title, the meta line and the tags', () => {
+    renderHeader();
+    const header = document.querySelector('[data-note-header]')!;
+    expect(header.querySelector('[data-type-label]')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'A person' }).className).toContain(
+      'type-display',
+    );
+    expect(header.querySelector('[data-note-meta]')).not.toBeNull();
+    expect(screen.getByRole('list', { name: 'Tags' })).toBeTruthy();
   });
 });

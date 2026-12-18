@@ -544,7 +544,9 @@ export default function EditorScreen({
         <div
           ref={host}
           data-editor
-          className="min-h-[50vh]"
+          // The text on the raised surface (C32): edge to edge below 1024px
+          // under a hairline, a bordered card at 1024px and above.
+          className="-mx-(--space-5) min-h-[50vh] border-0 border-t border-solid border-border bg-raised px-(--space-5) lg:mx-0 lg:rounded-lg lg:border lg:px-6"
           // Room to scroll the last line above the bar and the keyboard (spec "Bar
           // follows the keyboard"): the page alone may be too short to.
           style={

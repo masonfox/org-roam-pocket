@@ -119,6 +119,7 @@ The system SHALL, in Edit, hide the read view's note header (the type and parent
 #### Scenario: Toggle to Edit (C32)
 - **WHEN** the user toggles a note from Read to Edit
 - **THEN** the editor follows the note's controls directly, the read header's title, meta line and tag chips are not shown, and Done and the toggle remain reachable
+- **AND** the note's header row (Back, the sync status, the Read/Edit toggle and Done) is followed by the note title as a muted reading-serif sub-header, the text sits on the raised surface (edge to edge on phones), and the tags stay as the raw `#+filetags:` text in the editor
 
 ### Requirement: Folded drawer and short IDs are phase 2
 The system SHALL NOT include drawer folding or ID abbreviation in the MVP, where the editor shows the file-level `:PROPERTIES:` drawer and every `id:` link target in full. It is planned as phase 2 (task 15.4, C32): the file-level drawer folded to one line that keeps the "ID locked" label, and `id:` link targets shown as their first 4 characters plus "…", both display-only CodeMirror decorations.
