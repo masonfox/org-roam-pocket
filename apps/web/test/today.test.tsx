@@ -435,6 +435,10 @@ describe('spec: Date picker and day stepping', () => {
   it('a date without a file shows the empty state', async () => {
     await openApp('#/today/2026-11-20');
     expect(await screen.findByText('Nothing written on this day yet')).toBeTruthy();
+    // No first-line description on another day either.
+    const state = document.querySelector<HTMLElement>('[data-empty-state]')!;
+    expect(state.textContent).not.toMatch(/first line|journal\/|2026-11-20/u);
+    expect(state.querySelector('code')).toBeNull();
   });
 });
 
@@ -445,13 +449,15 @@ describe('spec: Empty day', () => {
     const t = tracked();
     await openApp('#/', t.api);
     expect(await screen.findByText(EMPTY_TODAY)).toBeTruthy();
-    // The path is in the code face (C13), so the sentence spans elements.
-    const firstLine =
-      'The first line creates journal/2026-12-20.org with the ID 2026-12-20 and the title “December, 20 2026 (Sun)”.';
-    expect(
-      screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === firstLine),
-    ).toBeTruthy();
-    expect(screen.getByText('journal/2026-12-20.org').tagName).toBe('CODE');
+    // The icon, the heading and both actions; no first-line description (no path, ID or title).
+    const state = document.querySelector<HTMLElement>('[data-empty-state]')!;
+    expect(state.querySelector(':scope > svg')).not.toBeNull();
+    expect(within(state).getByText(EMPTY_TODAY).tagName).toBe('P');
+    expect(within(state).getByRole('button', { name: 'Start a topic' })).toBeTruthy();
+    expect(within(state).getByRole('button', { name: 'Open yesterday' })).toBeTruthy();
+    expect(state.textContent).not.toMatch(/first line|journal\/|2026-12-20|December, 20 2026/u);
+    expect(state.querySelector('code')).toBeNull();
+    expect(state.querySelectorAll('p')).toHaveLength(1);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Start a topic' }));
     expect(document.activeElement).toBe(
