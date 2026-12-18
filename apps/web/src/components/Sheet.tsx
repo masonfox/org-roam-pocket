@@ -65,7 +65,7 @@ export function SheetPanel({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="-mr-2 flex size-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-sunken"
+            className="-mr-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-sunken"
           >
             <Icon name="close" size={20} />
           </button>
