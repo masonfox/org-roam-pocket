@@ -357,6 +357,7 @@ test('C30: a MOC’s Notes heading is Literata 20/600 with the count right-align
         border: as.borderTopColor,
         color: as.color,
         icon: add.querySelectorAll('svg').length,
+        iconPath: add.querySelector('svg path')?.getAttribute('d') ?? '',
         width: add.getBoundingClientRect().width,
         height: add.getBoundingClientRect().height,
       },
@@ -376,6 +377,8 @@ test('C30: a MOC’s Notes heading is Literata 20/600 with the count right-align
   expect(got.add.border).toMatch(/, 0\)$/u);
   expect(got.add.color).toBe(await token(page, '--accent', 'color'));
   expect(got.add.icon).toBe(1);
+  // The plus glyph: Icon name="new" in src/components/icons.tsx.
+  expect(got.add.iconPath).toBe('M12 5v14M5 12h14');
   expect(got.add.width).toBeLessThan(got.listWidth * 0.8);
   expect(got.add.height).toBeGreaterThanOrEqual(44);
   await page.context().close();
