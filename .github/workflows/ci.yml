@@ -185,7 +185,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit # WebKit: the iPhone date-picker test (#26)
       - run: npm run e2e
 
   # Not a required check. Builds the PWA and runs the screenshot harness against
