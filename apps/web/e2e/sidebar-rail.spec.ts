@@ -161,6 +161,21 @@ for (const width of WIDE) {
       expect(await style(find, 'outline-style')).toBe('solid');
       expect(await style(find, 'outline-width')).toBe('1px');
       expect(await style(today, 'outline-style')).toBe('none');
+      // Keyboard focus on the current area: the 2px focus ring with its 2px
+      // offset, not the 1px cue (theming spec, "a 2px accent focus ring").
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press('Tab');
+        if (await find.evaluate((el) => el === document.activeElement)) break;
+      }
+      await expect(find).toBeFocused();
+      expect(await find.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+      expect(await style(find, 'outline-width')).toBe('2px');
+      expect(await style(find, 'outline-offset')).toBe('2px');
+      // Unfocused again, the 1px cue is back.
+      await page.keyboard.press('Tab');
+      await expect(find).not.toBeFocused();
+      expect(await style(find, 'outline-style')).toBe('solid');
+      expect(await style(find, 'outline-width')).toBe('1px');
       await page.context().close();
     });
 

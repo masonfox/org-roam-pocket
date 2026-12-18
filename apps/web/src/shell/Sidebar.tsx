@@ -75,7 +75,7 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
                   }}
                   className={`flex min-h-11 items-center gap-3 rounded-pill px-3 no-underline type-ui ${
                     current
-                      ? 'bg-sunken text-ink forced-colors:outline-1 forced-colors:outline-current forced-colors:outline-solid'
+                      ? 'bg-sunken text-ink forced-colors:not-focus-visible:outline-1 forced-colors:not-focus-visible:outline-current forced-colors:not-focus-visible:outline-solid'
                       : 'text-muted hover:bg-sunken hover:text-ink'
                   }`}
                 >
