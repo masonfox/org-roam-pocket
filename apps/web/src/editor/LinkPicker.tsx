@@ -387,7 +387,7 @@ function PickerBody({
       <div
         role="group"
         aria-label="Note type"
-        className="-mx-1 flex shrink-0 gap-(--space-2) overflow-x-auto"
+        className="-mx-1 flex shrink-0 gap-(--space-2) overflow-x-auto *:shrink-0"
         hidden={!chips}
       >
         {SEARCH_FILTERS.map((f) => (

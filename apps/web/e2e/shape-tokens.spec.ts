@@ -6,7 +6,7 @@
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { HEIGHTS, settle, themeInit } from './audit.ts';
+import { HEIGHTS, settle, textAt200, themeInit } from './audit.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
 
 let h: AppHarness;
@@ -147,22 +147,57 @@ test('C20: filter chips are pills; active is ink with surface text, inactive is 
   await page.context().close();
 });
 
-test('C21: the link picker’s filter chips are 8 px apart', async ({ browser }) => {
-  const page = await show(browser, 'link-picker');
-  const chips = page.locator('dialog[open] [role="group"][aria-label="Note type"] > button');
-  const rects = await chips.evaluateAll((els) =>
+/** The visible chip faces (`> button > span`) of a filter row and their buttons. */
+async function chipFaces(page: Page, group: string) {
+  return page.locator(`${group} > button`).evaluateAll((els) =>
     els.map((el) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, right: r.right, height: r.height };
+      const b = el.getBoundingClientRect();
+      const f = (el.querySelector(':scope > span') as HTMLElement).getBoundingClientRect();
+      return {
+        button: { left: b.left, right: b.right, height: b.height },
+        face: { left: f.left, right: f.right },
+      };
     }),
   );
-  expect(rects.length).toBeGreaterThan(1);
-  for (const [i, r] of rects.entries()) {
-    const before = rects[i - 1];
-    if (before) expect(r.left - before.right).toBeCloseTo(8, 0);
+}
+
+/**
+ * The faces sit about 8 px apart, never overlap, and each face stays inside its
+ * own button, so no part of a visible pill belongs to a neighbour's hit area.
+ */
+function expectSeparateFaces(rows: Awaited<ReturnType<typeof chipFaces>>, label: string) {
+  expect(rows.length, label).toBeGreaterThan(1);
+  for (const [i, { button, face }] of rows.entries()) {
+    expect(face.left, `${label} face ${i} inside its button`).toBeGreaterThanOrEqual(
+      button.left - 0.5,
+    );
+    expect(face.right, `${label} face ${i} inside its button`).toBeLessThanOrEqual(
+      button.right + 0.5,
+    );
+    expect(button.height, `${label} hit ${i}`).toBeGreaterThanOrEqual(44);
+    const before = rows[i - 1];
+    if (before) {
+      const gap = face.left - before.face.right;
+      expect(gap, `${label} gap before face ${i}`).toBeGreaterThanOrEqual(7.5);
+      expect(gap, `${label} gap before face ${i}`).toBeLessThanOrEqual(10);
+    }
   }
-  for (const r of rects) expect(r.height).toBeGreaterThanOrEqual(44);
-  await page.context().close();
+}
+
+test('C21: filter chip faces are about 8 px apart and never overlap, at 100% and 200% text', async ({
+  browser,
+}) => {
+  for (const [slug, group] of [
+    ['link-picker', 'dialog[open] [role="group"][aria-label="Note type"]'],
+    ['find', '#main [role="group"][aria-label="Note type"]'],
+  ] as const) {
+    const page = await show(browser, slug);
+    expectSeparateFaces(await chipFaces(page, group), `${slug} 100%`);
+    await textAt200(page);
+    await settle(page);
+    expectSeparateFaces(await chipFaces(page, group), `${slug} 200%`);
+    await page.context().close();
+  }
 });
 
 test('C39: the Read/Edit toggle is a sunken pill track about 36 px tall with a raised pill thumb; 44 px hit area', async ({
