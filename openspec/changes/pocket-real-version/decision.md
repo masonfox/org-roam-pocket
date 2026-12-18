@@ -59,3 +59,10 @@ AssertionError: expected '0.0.0' not to be '0.0.0' // Object.is equality
  Test Files  1 failed (1)
       Tests  1 failed (1)
 ```
+
+### Implementation evidence (2026-12-17)
+
+- Final head checks: `npm run lint`, `npm run typecheck`, `npm test` (102 files, 3705 passed, 2 skipped), `npm run contrast`, `npm run hygiene`, `npm run e2e` (151 passed, including the More axe and 390/820/1280 px layout cases): all green.
+- Docker (local, Docker 29.8.2): `--build-arg COMMIT_SHA=<head>` stamps `0.1.3` and the short SHA in the main chunk; no arg stamps `0.1.3 (dev)`; `COMMIT_SHA='<script>'` is ignored (`dev`). `scripts/docker-smoke.sh` passes for both images and fails for a wrong or malformed `COMMIT_SHA`.
+- Multi-review: 6 lenses (a11y/UX PASS), 3 deduped findings (padded `COMMIT_SHA` accepted, smoke grep option parsing, tests not asserting the exact commit), all verified and fixed; round 2 (correctness, security) PASS.
+- Assumption: the e2e test computes the expected label with `buildDefines()` in the same environment as the `vite build` that `npm run e2e` runs first.

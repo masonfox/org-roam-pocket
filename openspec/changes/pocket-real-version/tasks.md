@@ -24,4 +24,4 @@
 ## 5. Release and integration
 
 - [x] 5.1 Bump root `package.json` and the two root entries in `package-lock.json` to 0.1.3; verify `npm ci` leaves the lockfile unchanged
-- [ ] 5.2 Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run contrast`, `npm run hygiene`, `npm run e2e`; all pass
+- [x] 5.2 Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run contrast`, `npm run hygiene`, `npm run e2e`; all pass
