@@ -7,7 +7,7 @@ Defines the rendered, read-only view of a note: header, body, tags, outline, par
 ## ADDED Requirements
 
 ### Requirement: Note header
-The system SHALL show, above the title, the note type label and, when the note has a parent MOC, "in" plus the parent's title, and below the title the aliases ("aka"), the created date and the backlink count, never the ID. "Link to MOC" and "Choose a different MOC" SHALL sit in a "…" overflow menu in the note header rather than inline. (C28, Mason's decision on 2026-12-17; code in conformance batch B3.)
+The system SHALL show, above the title, the note type label and, when the note has a parent MOC, "in" plus the parent's title, and below the title the aliases ("aka"), the created date and the backlink count, never the ID. "Link to MOC" and "Choose a different MOC" SHALL sit in a "…" overflow menu in the note header rather than inline. (C28, Mason's decision on 2026-12-17; code in conformance batch B3.) The parent SHALL be a link in the label's own type (UI caps, the same size), in the accent colour and not underlined. (C26; code in conformance batch B3.)
 
 #### Scenario: MOC actions in the overflow menu (C28)
 - **WHEN** a note is open in Read mode

@@ -101,3 +101,23 @@ describe('NoteHeader row (C25)', () => {
     expect(document.querySelector('[data-status]')).toBeNull();
   });
 });
+
+describe('NoteHeader eyebrow parent (C26)', () => {
+  it("is a link in the eyebrow's own caps UI type, in the accent, not underlined", () => {
+    renderHeader({ parent: { id: 'moc-1', title: 'A map (MOC)', resolved: true } });
+    const link = screen.getByRole('link', { name: 'A map (MOC)' });
+    expect(link.getAttribute('href')).toBe('#/note/moc-1');
+    const eyebrow = link.closest('p')!;
+    expect(eyebrow.className).toContain('type-label');
+    expect(eyebrow.className).toContain('uppercase');
+    // It inherits the eyebrow's face, size, tracking and case: no font of its own.
+    expect(link.className).not.toMatch(/font-reading|fs-\d+|tracking-normal|normal-case/);
+    expect(link.className).toContain('text-accent');
+    expect(link.className).toContain('no-underline');
+    expect(link.className).not.toMatch(/(^|\s)underline(\s|$)|decoration-1/);
+    // Still a 44px target.
+    expect(link.className).toContain('min-h-11');
+    // The wording stays `<Type> · in <parent>`.
+    expect(eyebrow.textContent).toBe('Person · in A map (MOC)');
+  });
+});
