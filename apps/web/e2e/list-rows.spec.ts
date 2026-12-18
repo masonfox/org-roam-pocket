@@ -316,3 +316,62 @@ test('C24: Find no-match is left aligned; Search full text (secondary) then Crea
   }
   await page.context().close();
 });
+
+test('C30: a MOC’s Notes heading is Literata 20/600 with the count right-aligned; Add is a quiet accent action', async ({
+  browser,
+}) => {
+  const page = await show(browser, 'read-moc');
+  const section = page.locator('[data-moc-entries]');
+  const got = await section.evaluate((el) => {
+    const h2 = el.querySelector('h2');
+    const name = h2?.firstElementChild;
+    const count = h2?.querySelector('[data-count]');
+    const list = el.querySelector('ul');
+    const add = [...el.querySelectorAll('button')].find((b) =>
+      (b.textContent ?? '').includes('Add a note to this map'),
+    );
+    if (!h2 || !name || !count || !list || !add) throw new Error('MOC section parts missing');
+    const hs = getComputedStyle(h2);
+    const as = getComputedStyle(add);
+    return {
+      heading: {
+        family: hs.fontFamily,
+        weight: hs.fontWeight,
+        size: hs.fontSize,
+        transform: hs.textTransform,
+        right: h2.getBoundingClientRect().right,
+      },
+      name: name.textContent,
+      nameRight: name.getBoundingClientRect().right,
+      count: count.textContent,
+      countLeft: count.getBoundingClientRect().left,
+      countRight: count.getBoundingClientRect().right,
+      listWidth: list.getBoundingClientRect().width,
+      add: {
+        bg: as.backgroundColor,
+        border: as.borderTopColor,
+        color: as.color,
+        icon: add.querySelectorAll('svg').length,
+        width: add.getBoundingClientRect().width,
+        height: add.getBoundingClientRect().height,
+      },
+    };
+  });
+  expect(family(got.heading.family)).toBe('Literata');
+  expect(got.heading.weight).toBe('600');
+  expect(got.heading.size).toBe('20px');
+  expect(got.heading.transform).toBe('none');
+  expect(got.name).toBe('Notes');
+  expect(got.count).toBe('2');
+  // The count sits at the heading's right edge, apart from the name.
+  expect(got.countRight).toBeCloseTo(got.heading.right, 0);
+  expect(got.countLeft).toBeGreaterThan(got.nameRight + 100);
+  // Quiet: no fill, no visible border, accent text, a leading icon, not full width.
+  expect(got.add.bg).toMatch(/, 0\)$/u);
+  expect(got.add.border).toMatch(/, 0\)$/u);
+  expect(got.add.color).toBe(await token(page, '--accent', 'color'));
+  expect(got.add.icon).toBe(1);
+  expect(got.add.width).toBeLessThan(got.listWidth * 0.8);
+  expect(got.add.height).toBeGreaterThanOrEqual(44);
+  await page.context().close();
+});

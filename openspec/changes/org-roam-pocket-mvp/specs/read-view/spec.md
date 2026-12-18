@@ -66,7 +66,7 @@ The system SHALL show a "Linked from · N" section listing each source note as a
 - **THEN** the section is hidden rather than shown empty
 
 ### Requirement: MOC read view
-The system SHALL render a MOC's `* Notes` entries as a counted list of rows with type labels and an "Add a note to this map" action. A note listed more than once SHALL be shown once, at its first place; the file is not changed. "Add a note to this map" SHALL stay inline with the list as a quiet accent action, not in the "…" menu. (C28 and C30, Mason's decision on 2026-12-17; code in conformance batch B3.)
+The system SHALL render a MOC's `* Notes` entries as a counted list of rows with type labels and an "Add a note to this map" action. A note listed more than once SHALL be shown once, at its first place; the file is not changed. The list SHALL be headed by "Notes" as a section title with the count right-aligned. "Add a note to this map" SHALL stay inline with the list as a quiet accent action with a plus icon, not in the "…" menu. (C28 and C30, Mason's decision on 2026-12-17; C30 code in conformance batch B2, the C28 menu in B3.)
 
 #### Scenario: MOC with five notes
 - **WHEN** a MOC has five entries under `* Notes`
