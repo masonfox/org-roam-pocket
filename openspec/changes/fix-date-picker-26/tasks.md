@@ -13,4 +13,4 @@
 
 - [x] 3.1 CI `e2e` job installs WebKit too.
 - [x] 3.2 Bump root `package.json` and the root entries of `package-lock.json` to 0.1.6.
-- [ ] 3.3 Run lint, typecheck, unit tests, conformance, contrast, hygiene, e2e; capture before/after mobile screenshots.
+- [x] 3.3 Run lint, typecheck, unit tests, conformance, contrast, hygiene, e2e; capture before/after mobile screenshots.
