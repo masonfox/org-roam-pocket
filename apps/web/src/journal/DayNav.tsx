@@ -148,8 +148,13 @@ export function DayNav({
           data-date-input
           value={draft ?? day}
           onChange={(e) => {
-            if (keyed.current) setDraft(e.target.value);
-            else picked(e.target.value);
+            if (keyed.current) {
+              setDraft(e.target.value);
+              return;
+            }
+            // A pick replaces any keyboard draft, even when it is the day shown.
+            setDraft(null);
+            picked(e.target.value);
           }}
           onBlur={commit}
           onPointerDown={(e) => {

@@ -402,6 +402,24 @@ describe('spec: Date picker and day stepping', () => {
     });
   });
 
+  it('a picker selection of the day shown drops an earlier keyboard draft (round 2, correctness-2)', async () => {
+    const app = await openApp('#/today');
+    const input = () => screen.getByLabelText('Pick a date') as HTMLInputElement;
+    fireEvent.keyDown(input(), { key: 'ArrowUp' });
+    fireEvent.change(input(), { target: { value: '2026-01-14' } });
+    expect(input().value).toBe('2026-01-14');
+    await withShowPicker(async (showPicker) => {
+      fireEvent.keyDown(input(), { key: ' ' });
+      expect(showPicker).toHaveBeenCalledTimes(1);
+      // The picker returns the day already shown (no keydown: not a keyboard edit).
+      fireEvent.change(input(), { target: { value: '2026-12-14' } });
+    });
+    fireEvent.blur(input());
+    expect(app.router.state.location.pathname).toBe('/today');
+    expect(dayTitle()).toBe('December, 14 2026 (Mon)');
+    expect(input().value).toBe('2026-12-14');
+  });
+
   it('spec: Pick a past date (its entry opens in Read mode with its title)', async () => {
     const app = await openApp('#/');
     // The transparent native input over the calendar icon: a tap on it is a pick.
