@@ -45,3 +45,17 @@ Verdict: `proceed` (no changes required to the proposal).
 - On pull_request CI the stamped SHA is the merge commit, not the branch head; acceptable, PR images are never published.
 - The published main image must carry the main commit SHA (`github.sha` on push): the `publish` job passes `COMMIT_SHA` as a build arg and its smoke step checks it (task 4.3).
 - The regression test (task 1.1) stays failing-before / passing-after: it is run against the unfixed code first and the failing output is recorded below.
+
+### Regression test, failing before the fix (task 1.1)
+
+`npx vitest run apps/web/src/shell/screens/MoreScreen.test.tsx` on the unfixed code (commit after f368342, MoreScreen still hardcodes `0.0.0`):
+
+```
+ FAIL  apps/web/src/shell/screens/MoreScreen.test.tsx > More > About: build version (pocket-real-version) > shows the root package version and the build commit, never 0.0.0
+AssertionError: expected '0.0.0' not to be '0.0.0' // Object.is equality
+ ❯ apps/web/src/shell/screens/MoreScreen.test.tsx:32:25
+     32|     expect(version).not.toBe('0.0.0');
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+```

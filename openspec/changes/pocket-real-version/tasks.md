@@ -2,7 +2,7 @@
 
 ## 1. Regression tests first
 
-- [ ] 1.1 Add a MoreScreen test (in `apps/web/src/sync/sync-screens.test.tsx` or a new `apps/web/src/shell/screens/MoreScreen.test.tsx`): rendered without a `version` prop, the About "Version" row is never `0.0.0`, starts with the root `package.json` version and matches `/^\d+\.\d+\.\d+ \(([0-9a-f]{7}|dev)\)$/`; verify it fails on the current code (hardcoded `0.0.0`)
+- [x] 1.1 Add a MoreScreen test (in `apps/web/src/sync/sync-screens.test.tsx` or a new `apps/web/src/shell/screens/MoreScreen.test.tsx`): rendered without a `version` prop, the About "Version" row is never `0.0.0`, starts with the root `package.json` version and matches `/^\d+\.\d+\.\d+ \(([0-9a-f]{7}|dev)\)$/`; verify it fails on the current code (hardcoded `0.0.0`)
 
 ## 2. Build-time values
 
