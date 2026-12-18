@@ -209,6 +209,35 @@ test('C33: link picker rows follow C22', async ({ browser }) => {
   await page.context().close();
 });
 
+test('a11y-ux-2: at 200% text a link picker row shows its whole title (it drops under the label)', async ({
+  browser,
+}) => {
+  const page = await show(browser, 'link-picker');
+  await textAt200(page);
+  await page.locator('dialog[open]').getByRole('combobox').fill('2026-12');
+  const options = page.locator('dialog[open] [role="option"]');
+  await options.first().waitFor();
+  await settle(page);
+  const rows = await options.evaluateAll((els) =>
+    els.map((el) => {
+      const title = el.querySelector<HTMLElement>('[data-row-title]');
+      const label = el.querySelector<HTMLElement>('[data-row-label]');
+      if (!title || !label) throw new Error('row parts missing');
+      const t = title.getBoundingClientRect();
+      const l = label.getBoundingClientRect();
+      return {
+        text: title.textContent ?? '',
+        complete: title.scrollWidth <= title.clientWidth + 1,
+        wrapped: t.left < l.right && t.top >= l.bottom - 1,
+      };
+    }),
+  );
+  expect(rows.length).toBeGreaterThan(0);
+  // Not truncated, or dropped under the label to get the row's full width.
+  for (const r of rows) expect(r.complete || r.wrapped, r.text).toBe(true);
+  await page.context().close();
+});
+
 const family = (f: string) => (f.split(',')[0] ?? '').replace(/"/g, '').trim();
 
 test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/600 title, muted body, mono path, pill buttons', async ({

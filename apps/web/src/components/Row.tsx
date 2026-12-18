@@ -55,13 +55,15 @@ interface RowBodyProps {
  */
 export function RowBody({ title, type, children }: RowBodyProps) {
   return (
-    <span data-row-body className="flex min-w-0 flex-1 items-baseline text-left">
+    <span data-row-body className="flex min-w-0 flex-1 flex-wrap items-baseline text-left">
       {type !== undefined && (
         <span data-row-label className="w-18 min-w-fit shrink-0 pr-(--space-2)">
           {type && <TypeLabel type={type} />}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col">
+      {/* Below this width (it grows with dynamic type) the title drops under
+          the label, as the pre-B2 stacked row did, instead of truncating. */}
+      <span className="flex min-w-0 flex-1 basis-[calc(160*var(--type-unit))] flex-col">
         <span data-row-title className="truncate type-ui fs-17 leading-snug text-ink">
           {title}
         </span>
