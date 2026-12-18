@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import { buildDefines } from './apps/web/build-info';
 
 export default defineConfig({
+  // The build's version and commit (pocket-real-version), as the web build stamps them.
+  define: buildDefines(),
   test: {
     // Web component tests are .tsx and opt into jsdom with a `@vitest-environment` docblock.
     include: ['**/*.test.ts', '**/*.test.tsx'],

@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { StatusIndicator } from '../../sync/StatusIndicator';
 import type { SyncStatus } from '../../sync/status';
 import { ThemeSwitcher } from '../../theme/ThemeSwitcher';
+import { BUILD_VERSION } from '../version';
 
 /** A time as the More tab shows it (device locale), or a dash. */
 function when(iso: string | null | undefined): string {
@@ -43,6 +44,17 @@ function Detail({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
+/** A Version label with its commit part in the code face, like Branch head. */
+function VersionText({ label }: { label: string }) {
+  const m = /^(.*) \((.+)\)$/.exec(label);
+  if (!m) return <>{label}</>;
+  return (
+    <>
+      {m[1]} (<span className="font-code">{m[2]}</span>)
+    </>
+  );
+}
+
 export interface MoreScreenProps {
   status: SyncStatus;
   /** `GET /api/sync` (batch 10); null until loaded or when the server is not reached. */
@@ -55,6 +67,8 @@ export interface MoreScreenProps {
   queue?: Pick<JournalQueue, 'checkPersistence' | 'requestPersistence'>;
   queueState?: QueueState;
   cache?: Pick<OfflineCache, 'copyMeta'> | null;
+  /** About's Version text, `x.y.z (abc1234)`; defaults to this build's (stamped at build time). */
+  version?: string;
 }
 
 /** What More says about the browser keeping this device's storage (batch 11, task 11.4). */
@@ -87,6 +101,7 @@ export function MoreScreen({
   queue,
   queueState,
   cache = null,
+  version = BUILD_VERSION,
 }: MoreScreenProps) {
   const [result, setResult] = useState<string | null>(null);
   const [copy, setCopy] = useState<CopyMeta | null>(null);
@@ -196,7 +211,9 @@ export function MoreScreen({
       <Section title="About">
         <dl className="m-0 border-0 border-t border-solid border-border">
           <Detail term="App">org-roam-pocket</Detail>
-          <Detail term="Version">0.0.0</Detail>
+          <Detail term="Version">
+            <VersionText label={version} />
+          </Detail>
         </dl>
       </Section>
     </>
