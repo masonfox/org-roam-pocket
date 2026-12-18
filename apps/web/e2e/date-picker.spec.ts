@@ -174,3 +174,26 @@ for (const [label, engine, device] of DEVICES) {
     });
   });
 }
+
+test.describe('Desktop Chromium keyboard', () => {
+  test('an arrow key on the date field is a draft; Enter commits it (WCAG 3.2.2)', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(CLOCK);
+    await page.goto(`${h.base}/#/today`);
+    await expect(dayTitle(page)).toHaveText('December, 14 2026 (Mon)');
+    const input = page.getByLabel('Pick a date');
+    await input.focus();
+    const focused = () =>
+      page.evaluate(() => document.activeElement?.hasAttribute('data-date-input') ?? false);
+    // ArrowUp on the month segment changes the field only: no navigation, focus stays.
+    await page.keyboard.press('ArrowUp');
+    await expect(input).toHaveValue('2026-01-14');
+    expect(new URL(page.url()).hash).toBe('#/today');
+    await expect.poll(focused).toBe(true);
+    await expect(dayTitle(page)).toHaveText('December, 14 2026 (Mon)');
+    await page.keyboard.press('Enter');
+    await expect(dayTitle(page)).toHaveText('January, 14 2026 (Wed)');
+    await expect.poll(() => new URL(page.url()).hash).toBe('#/today/2026-01-14');
+  });
+});

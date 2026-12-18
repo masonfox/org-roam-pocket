@@ -5,8 +5,11 @@
  * title already shows the day.
  */
 import { addDays } from '@org-roam-pocket/org';
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '../components/icons';
+
+/** A whole date as the input reports it; a part-typed one is empty. */
+const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
@@ -47,21 +50,50 @@ export function DayNav({
   const picked = (value: string) => {
     if (value && value !== day) onDay(value);
   };
+  // Keyboard edits are a draft (WCAG 3.2.2): typing or arrowing a segment of
+  // the field changes only its value; the day changes when the draft is
+  // committed with Enter or by leaving the field, and Escape drops it. Every
+  // other change (a touch tap's native picker, a mouse pick, a showPicker()
+  // selection) navigates at once. `keyed` says the last change came from keys.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [draftDay, setDraftDay] = useState(day);
+  if (draftDay !== day) {
+    setDraftDay(day);
+    setDraft(null);
+  }
+  const keyed = useRef(false);
+  // An empty or part-typed draft is never committed.
+  const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
+    if (DATE.test(draft)) picked(draft);
+  };
   // Progressive enhancement only (#26): a tap on the input opens the native
   // picker by itself. showPicker() is for a mouse click (desktop Chrome opens a
   // date field's picker only from its indicator) and Enter/Space; iOS has it but
-  // it does nothing there, so a touch never relies on it.
+  // it does nothing there, so a touch never relies on it. What it picks navigates.
   const showPicker = (el: HTMLInputElement) => {
     try {
       el.showPicker?.();
     } catch {
       // Refused (no user activation, a cross-origin frame): the field still takes typing.
     }
+    keyed.current = false;
   };
-  const pickerKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setDraft(null);
+      return;
+    }
+    if (e.key === 'Tab') return;
+    if (e.key !== 'Enter' && e.key !== ' ') {
+      keyed.current = true;
+      return;
+    }
     e.preventDefault();
-    showPicker(e.currentTarget);
+    // Enter commits a whole draft; otherwise Enter and Space open the picker.
+    if (e.key === 'Enter' && draft !== null && DATE.test(draft) && draft !== day) commit();
+    else showPicker(e.currentTarget);
   };
   return (
     <nav aria-label="Day" className="mb-6 flex flex-wrap items-center gap-1">
@@ -105,16 +137,21 @@ export function DayNav({
           type="date"
           aria-label="Pick a date"
           data-date-input
-          value={day}
-          onChange={(e) => picked(e.target.value)}
+          value={draft ?? day}
+          onChange={(e) => {
+            if (keyed.current) setDraft(e.target.value);
+            else picked(e.target.value);
+          }}
+          onBlur={commit}
           onPointerDown={(e) => {
             pointer.current = e.pointerType;
+            keyed.current = false;
           }}
           onClick={(e) => {
             if (pointer.current === 'mouse') showPicker(e.currentTarget);
             pointer.current = '';
           }}
-          onKeyDown={pickerKey}
+          onKeyDown={onKey}
           className="absolute inset-0 size-full cursor-pointer opacity-0"
         />
       </label>

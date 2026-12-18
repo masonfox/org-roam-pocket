@@ -29,6 +29,8 @@ Playwright's Windows WebKit build has no date input (`type=date` reports `text`)
 
 Make the native date input the tap target in every browser: transparent, over the calendar icon, inside a `<label>`, named "Pick a date", in the tab order. A tap on a date input opens the platform picker on iOS and Android without script. `showPicker()` remains as enhancement only for a mouse click (desktop Chrome opens a date field's picker only from its indicator, not its text) and Enter/Space from the keyboard, in `try/catch`; touch taps never call it (avoids a second picker on Android). The focus ring is drawn on the label (`has-[:focus-visible]`), as `SegmentedControl` does for its radios.
 
+Keyboard edits of the field are a draft (review a11y-1, WCAG 3.2.2): a keyed change (arrows, typed segments) only changes the field's value; Enter or leaving the field commits a whole date that differs from the day, Escape drops it, and an empty or part-typed draft is never committed. Touch taps, the native mobile pickers, mouse picks and `showPicker()` selections still navigate at once.
+
 Rejected: keeping the button and calling `focus()` after `showPicker()` (cannot detect the iOS no-op; focusing an `aria-hidden` input from script is not a reliable picker trigger and leaves VoiceOver users on a dead button); a custom in-app calendar (large, new UI, against "keep the diff minimal").
 
 ## Acceptance criteria

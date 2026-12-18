@@ -347,6 +347,40 @@ describe('spec: Date picker and day stepping', () => {
     });
   });
 
+  it('keyboard edits of the date are a draft: Enter or leaving commits, Escape drops (WCAG 3.2.2)', async () => {
+    const app = await openApp('#/today');
+    const input = () => screen.getByLabelText('Pick a date') as HTMLInputElement;
+    // An arrow key on a segment changes the field, not the day.
+    fireEvent.keyDown(input(), { key: 'ArrowUp' });
+    fireEvent.change(input(), { target: { value: '2026-01-14' } });
+    expect(app.router.state.location.pathname).toBe('/today');
+    expect(dayTitle()).toBe('December, 14 2026 (Mon)');
+    expect(input().value).toBe('2026-01-14');
+    // Escape drops the draft.
+    fireEvent.keyDown(input(), { key: 'Escape' });
+    expect(input().value).toBe('2026-12-14');
+    // A part-typed draft is never committed.
+    fireEvent.keyDown(input(), { key: '0' });
+    fireEvent.change(input(), { target: { value: '' } });
+    fireEvent.blur(input());
+    expect(app.router.state.location.pathname).toBe('/today');
+    expect(input().value).toBe('2026-12-14');
+    // Enter commits a whole draft.
+    fireEvent.keyDown(input(), { key: 'ArrowUp' });
+    fireEvent.change(input(), { target: { value: '2026-01-14' } });
+    expect(app.router.state.location.pathname).toBe('/today');
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await waitFor(() => expect(dayTitle()).toBe('January, 14 2026 (Wed)'));
+    expect(app.router.state.location.pathname).toBe('/today/2026-01-14');
+    // Leaving the field commits too.
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    fireEvent.change(input(), { target: { value: '2026-01-13' } });
+    expect(app.router.state.location.pathname).toBe('/today/2026-01-14');
+    fireEvent.blur(input());
+    await waitFor(() => expect(dayTitle()).toBe('January, 13 2026 (Tue)'));
+    expect(app.router.state.location.pathname).toBe('/today/2026-01-13');
+  });
+
   it('spec: Pick a past date (its entry opens in Read mode with its title)', async () => {
     const app = await openApp('#/');
     // The transparent native input over the calendar icon: a tap on it is a pick.
