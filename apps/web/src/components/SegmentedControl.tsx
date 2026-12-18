@@ -16,7 +16,8 @@ interface SegmentedControlProps<T extends string> {
   name?: string;
   /**
    * A compact control (the Read/Edit toggle): one row, a track about 36px tall
-   * whose segments still take 44px, reaching 4px past the track above and below.
+   * whose segments still take 44px, reaching 4px past the track above and below;
+   * its labels are 14px UI text (C25, C39).
    */
   compact?: boolean;
 }
@@ -56,7 +57,7 @@ export function SegmentedControl<T extends string>({
             >
               <span
                 className={`flex w-full items-center justify-center rounded-pill px-3 type-ui whitespace-nowrap motion-safe:transition-colors ${
-                  compact ? 'min-h-8' : 'min-h-11'
+                  compact ? 'min-h-8 fs-14' : 'min-h-11'
                 } ${checked ? 'bg-raised text-ink' : 'text-muted'}`}
               >
                 {/* Covers the whole label (the 44px hit area), inside the face. */}

@@ -2,7 +2,7 @@ import { formatCreated, inlineText, type Inline, type NoteType } from '@org-roam
 import type { ReactNode } from 'react';
 import { TagChip } from '../components/Chip';
 import { TypeLabel } from '../components/TypeLabel';
-import { ScreenRow, ShellBackLink, ShellStatus } from '../shell/chrome';
+import { ShellBackLink, ShellStatus } from '../shell/chrome';
 import { noteHref, type NoteLookup } from './lookup';
 
 export interface ParentInfo {
@@ -46,13 +46,18 @@ interface NoteHeaderProps {
   parent: ParentInfo | null;
   backlinkCount: number;
   fileTags: readonly string[];
-  /** Right side of the label row: the Read/Edit toggle. */
+  /** The header row's controls: the Read/Edit toggle (and Done in Edit). */
   actions?: ReactNode;
+  /** The header row's "…" overflow menu (C28), after the toggle. */
+  menu?: ReactNode;
 }
 
 /**
- * The note header (read-view spec, "Note header"): above the title the type
- * label and "in <parent>", below it "aka <aliases> · created <date> · linked
+ * The note header (read-view spec, "Note header"). One row first (C25): below
+ * 1024px the quiet "‹ <previous screen>" and the sync status, then the compact
+ * Read/Edit toggle (Done beside it in Edit) and the "…" menu; it wraps the
+ * controls under Back only when they do not fit. Then the type
+ * label and "in <parent>" above the title, and below it "aka <aliases> · created <date> · linked
  * from N" and the file tags as chips. The ID is never shown.
  */
 export function NoteHeader({
@@ -64,6 +69,7 @@ export function NoteHeader({
   backlinkCount,
   fileTags,
   actions,
+  menu,
 }: NoteHeaderProps) {
   const meta: ReactNode[] = [];
   if (aliases.length) meta.push(<span key="aka">aka {aliases.join(', ')}</span>);
@@ -71,47 +77,50 @@ export function NoteHeader({
   if (backlinkCount > 0) meta.push(<span key="links">linked from {backlinkCount}</span>);
   return (
     <header data-note-header className="mb-6">
-      {/* Below 1024px the note's header row: Back, named, and the status (C01). */}
-      <ScreenRow className="lg:hidden">
-        <ShellBackLink />
-        <ShellStatus />
-      </ScreenRow>
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p className="m-0 flex flex-wrap items-center gap-x-1.5 type-label text-muted uppercase">
-          <TypeLabel type={type} />
-          {parent && (
-            <>
-              {' '}
-              <span aria-hidden="true">·</span>{' '}
-              <span className="tracking-normal normal-case">in</span>{' '}
-              {parent.resolved && parent.id ? (
-                <a
-                  href={noteHref(parent.id)}
-                  data-parent
-                  className="inline-flex min-h-11 items-center font-reading fs-15 tracking-normal text-org-link normal-case underline decoration-1 underline-offset-2"
-                >
-                  {parent.title}
-                </a>
-              ) : parent.resolved ? (
-                <span
-                  data-parent="unresolved"
-                  className="font-reading fs-15 tracking-normal text-org-link normal-case"
-                >
-                  {parent.title}
-                </span>
-              ) : (
-                <span
-                  data-parent="missing"
-                  className="font-reading fs-15 tracking-normal normal-case underline decoration-dashed"
-                >
-                  {parent.title}
-                </span>
-              )}
-            </>
-          )}
-        </p>
-        {actions}
+      {/* The note's header row (C25; the screen's header below 1024px, C01). */}
+      <div data-note-row className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="mr-auto flex min-w-0">
+          <ShellBackLink />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <ShellStatus />
+          {actions}
+          {menu}
+        </div>
       </div>
+      <p className="m-0 mt-1 flex flex-wrap items-center gap-x-1.5 type-label text-muted uppercase">
+        <TypeLabel type={type} />
+        {parent && (
+          <>
+            {' '}
+            <span aria-hidden="true">·</span>{' '}
+            <span className="tracking-normal normal-case">in</span>{' '}
+            {parent.resolved && parent.id ? (
+              <a
+                href={noteHref(parent.id)}
+                data-parent
+                className="inline-flex min-h-11 items-center font-reading fs-15 tracking-normal text-org-link normal-case underline decoration-1 underline-offset-2"
+              >
+                {parent.title}
+              </a>
+            ) : parent.resolved ? (
+              <span
+                data-parent="unresolved"
+                className="font-reading fs-15 tracking-normal text-org-link normal-case"
+              >
+                {parent.title}
+              </span>
+            ) : (
+              <span
+                data-parent="missing"
+                className="font-reading fs-15 tracking-normal normal-case underline decoration-dashed"
+              >
+                {parent.title}
+              </span>
+            )}
+          </>
+        )}
+      </p>
       <h1 className="type-display m-0 mt-1 text-ink">{title || 'Untitled'}</h1>
       {meta.length > 0 && (
         <p data-note-meta className="type-ui m-0 mt-2 text-muted">

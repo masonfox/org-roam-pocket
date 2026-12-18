@@ -15,11 +15,12 @@ interface ReadEditToggleProps {
 /**
  * Read and Edit are one surface with a toggle (app-shell spec, "Read and Edit
  * are one surface"). Keeping the scroll position when toggling belongs to the
- * note screen (batches 4 and 6).
+ * note screen (batches 4 and 6). A compact pill sized to its labels, so it
+ * fits the note's header row beside the status and the "…" menu (C25).
  */
 export function ReadEditToggle({ mode, onChange }: ReadEditToggleProps) {
   return (
-    <div className="w-max min-w-44">
+    <div className="w-max">
       <SegmentedControl
         compact
         label="Note mode"

@@ -88,11 +88,15 @@ The system SHALL show an outline of the note's headings in a side column when th
 - **THEN** the body, an outline column and the backlinks are visible without opening a sheet
 
 ### Requirement: Read and Edit toggle
-The system SHALL provide a Read/Edit toggle in the note header, with Read as the default for existing notes.
+The system SHALL provide a Read/Edit toggle in the note header, with Read as the default for existing notes. The header SHALL start with one row: below 1024px a quiet "‹ <previous screen>" back link in muted UI text and the sync status, then the toggle as a compact pill (a sunken track about 36px tall with a raised thumb, 14px labels, each option still a 44px target), then the "…" menu; in Edit, Done sits beside the toggle. The type label, the title and the meta line follow the row. (C25, C39; code in conformance batch B3.)
 
 #### Scenario: Open a note
 - **WHEN** the user opens any existing note
 - **THEN** it opens in Read mode
+
+#### Scenario: One header row (C25)
+- **WHEN** a note opened from Find is shown on a phone
+- **THEN** its first row reads "‹ Find", the status, the Read/Edit pill and "…", and Back returns to Find
 
 ### Requirement: Departures from the design in the read view
 The system SHALL keep the shipped read view behaviour in each scenario below where it departs from the design document. Each scenario names the finding (see `conformance-decisions.md`), the design page it supersedes, the reason and the decision that records it.
