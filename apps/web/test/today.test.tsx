@@ -437,8 +437,9 @@ describe('spec: Date picker and day stepping', () => {
     expect(await screen.findByText('Nothing written on this day yet')).toBeTruthy();
     // No first-line description on another day either.
     const state = document.querySelector<HTMLElement>('[data-empty-state]')!;
-    expect(state.textContent).not.toMatch(/first line|journal\/|2026-11-20/u);
+    expect(state.textContent).not.toMatch(/first line|journal\/|2026-11-20|November, 20 2026/u);
     expect(state.querySelector('code')).toBeNull();
+    expect(state.querySelectorAll('p')).toHaveLength(1);
   });
 });
 
