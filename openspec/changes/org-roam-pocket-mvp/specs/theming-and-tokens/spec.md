@@ -70,7 +70,7 @@ The system SHALL provide display, title-sm, body, ui, label and code tokens: Lit
 - **THEN** it uses the label token at 11px, and no other label size is introduced
 
 ### Requirement: Space, radius, elevation, touch, focus
-The system SHALL provide spacing steps 4, 8, 12, 16, 20, 24, 32 and 48, radii sm 4 (tag chips), md 10 (fields other than search), lg 12 to 16 (cards, sheets) and pill (buttons, search fields, filter chips, segmented controls), one sheet elevation `0 -8px 30px` ink at 25%, a 44px minimum touch target, a 56px tab bar plus the safe-area inset, and a 2px accent focus ring with 2px offset for keyboard focus only.
+The system SHALL provide spacing steps 4, 8, 12, 16, 20, 24, 32 and 48, radii sm 4 (tag chips), md 10 (fields other than search and Today's composers), lg 12 to 16 (cards, sheets, a composer field taller than one row) and pill (buttons, search fields, a one-row composer field, filter chips, segmented controls), one sheet elevation `0 -8px 30px` ink at 25%, a 44px minimum touch target, a 56px tab bar plus the safe-area inset, and a 2px accent focus ring with 2px offset for keyboard focus only.
 
 #### Scenario: Touch target
 - **WHEN** any interactive control is measured on a phone

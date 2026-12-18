@@ -35,6 +35,10 @@ The system SHALL open on Today, showing the day's title, a compact day stepper (
 - **WHEN** the shown day is not today
 - **THEN** the composer reads "Add to <short date>…" and adds to the day shown
 
+#### Scenario: Composer look (C12)
+- **WHEN** Today shows the "Add to today…" composer
+- **THEN** its field is on the raised surface with a 1px `--border` outline, a pill (`--radius-pill`) while it is one row and the card radius (`--radius-lg`) while it is taller (focused or holding a new line), with the placeholder in the UI face; where it is pinned above the tab bar a 1px `--border` rule separates it from the day; and Add stays a separate 44px round button on the raised surface with a 1px `--border` outline and its plus in the accent, where the design draws a round "*" button instead (the "*" button is not added; Add and the per-heading pencil and plus are Mason's decisions, C09)
+
 ### Requirement: Empty day
 The system SHALL show, for a day with no file, "Nothing written today yet", a note that the first line creates `journal/<date>.org` with the day's ID and title, and the actions "Start a topic" and "Open yesterday".
 

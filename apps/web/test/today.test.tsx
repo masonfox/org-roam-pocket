@@ -764,6 +764,49 @@ describe('the "Add to today…" composer', () => {
     // In the reading column, right after the day's navigation row.
     expect(dock.previousElementSibling?.getAttribute('aria-label')).toBe('Day');
   });
+
+  it('C12: a raised pill field with a 1px border and an Inter placeholder, a rule above the dock, a round raised Add', async () => {
+    await openApp('#/');
+    const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
+    const dockCls = dock.className.split(/\s+/u);
+    // The separator rule above the dock (phones and tablets).
+    for (const c of ['border-t', 'border-solid', 'border-border']) expect(dockCls, c).toContain(c);
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    const cls = () => field.className.split(/\s+/u);
+    for (const c of [
+      'bg-raised',
+      'border',
+      'border-solid',
+      'border-border',
+      'rounded-pill',
+      'placeholder:font-ui',
+      'placeholder:text-muted',
+    ]) {
+      expect(cls(), c).toContain(c);
+    }
+    expect(cls()).not.toContain('bg-sunken');
+    expect(cls()).not.toContain('rounded-md');
+    // Focused it grows to three rows and keeps the card radius instead of the pill.
+    const user = userEvent.setup();
+    await user.click(field);
+    expect((field as HTMLTextAreaElement).rows).toBe(3);
+    expect(cls()).toContain('rounded-lg');
+    expect(cls()).not.toContain('rounded-pill');
+    // Add stays a separate button: raised, bordered, a 44px circle with the plus in the accent.
+    const add = screen.getByRole('button', { name: 'Add to today' });
+    const addCls = add.className.split(/\s+/u);
+    for (const c of ['bg-raised', 'border-border', 'rounded-pill', 'size-11']) {
+      expect(addCls, c).toContain(c);
+    }
+    expect(addCls).not.toContain('bg-accent');
+    expect(add.querySelector('svg')?.parentElement?.className).toContain('text-accent');
+    // The subtopic composer's field is the same raised field (two rows: the card radius).
+    await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+    const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
+    for (const c of ['bg-raised', 'border-border', 'rounded-lg', 'placeholder:font-ui']) {
+      expect(under.className.split(/\s+/u), c).toContain(c);
+    }
+  });
 });
 
 describe('spec: Existing duplicate IDs', () => {
