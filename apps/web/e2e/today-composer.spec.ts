@@ -237,6 +237,12 @@ test('C16: each queued entry is a dashed 1px --status-queued card with its marke
       await expect(t).toContainText(title);
       expect(await style(t, 'font-family'), level).toMatch(/^"?Literata/u);
       expect(await style(t, 'font-weight'), level).toBe('600');
+      // The size and weight of an ordinary heading of the same level on the day.
+      const real = page
+        .locator(`[data-day-body] ${level === '1' ? 'h2' : 'h3'}.org-heading`)
+        .first();
+      expect(await style(t, 'font-size'), level).toBe(await style(real, 'font-size'));
+      expect(await style(t, 'font-weight'), level).toBe(await style(real, 'font-weight'));
       // The marker: Inter, the status colour, at the right of the card's top row.
       const mark = card.getByText(label, { exact: true });
       expect(await style(mark, 'font-family')).toMatch(/^"?Inter/u);
