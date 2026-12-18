@@ -130,6 +130,16 @@ export function firstLineNote(day: string): string {
   return `The first line creates ${journalPath(day)} with the ID ${day} and the title “${journalTitle(day)}”.`;
 }
 
+/** `firstLineNote` as shown, with the path in the code face (C13). */
+function FirstLineNote({ day }: { day: string }) {
+  return (
+    <>
+      The first line creates <code className="font-code">{journalPath(day)}</code> with the ID {day}{' '}
+      and the title “{journalTitle(day)}”.
+    </>
+  );
+}
+
 export interface TodayScreenProps {
   api: NotesApi;
   /** A picked day (`#/today/<date>`), or null for the device's today. */
@@ -852,10 +862,11 @@ export function TodayScreen(props: TodayScreenProps) {
   } else if (node === null) {
     content = (
       <EmptyState
+        icon="note"
         message={isToday ? EMPTY_TODAY : EMPTY_DAY}
-        detail={firstLineNote(day)}
+        detail={<FirstLineNote day={day} />}
         action={
-          <div className="flex flex-wrap justify-center gap-2">
+          <div className="flex flex-wrap gap-(--space-2)">
             <Button variant="primary" onClick={focusTopic} disabled={editing !== null}>
               Start a topic
             </Button>

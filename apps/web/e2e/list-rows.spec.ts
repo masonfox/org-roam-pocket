@@ -48,6 +48,23 @@ async function show(browser: Browser, slug: string, opts: ShowOptions = {}): Pro
   return page;
 }
 
+/** A token's computed value as rgb() or px, via a probe element. */
+async function token(page: Page, name: string, as: 'color' | 'radius'): Promise<string> {
+  return page.evaluate(
+    ([n, kind]) => {
+      const probe = document.createElement('div');
+      if (kind === 'color') probe.style.backgroundColor = `var(${n})`;
+      else probe.style.borderTopLeftRadius = `var(${n})`;
+      document.body.append(probe);
+      const s = getComputedStyle(probe);
+      const v = kind === 'color' ? s.backgroundColor : s.borderTopLeftRadius;
+      probe.remove();
+      return v;
+    },
+    [name, as] as const,
+  );
+}
+
 interface RowShape {
   height: number;
   svgs: number;
@@ -184,5 +201,70 @@ test('C33: link picker rows follow C22', async ({ browser }) => {
   await page.locator('dialog[open]').getByRole('combobox').fill('com');
   await page.locator('dialog[open] [role="option"]').first().waitFor();
   expectC22(await rowShapes(page.locator('dialog[open] [role="option"]')), 'Link picker');
+  await page.context().close();
+});
+
+const family = (f: string) => (f.split(',')[0] ?? '').replace(/"/g, '').trim();
+
+test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/600 title, muted body, mono path, pill buttons', async ({
+  browser,
+}) => {
+  // A day with no journal file (the fixtures have none on Dec 13).
+  const page = await show(browser, 'today', { clock: new Date(2026, 11, 13, 9, 30) });
+  const state = page.locator('[data-empty-state]');
+  await expect(state).toHaveCount(1);
+  const got = await state.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const icon = el.querySelector(':scope > svg');
+    const title = el.querySelector(':scope > p');
+    const body = title?.nextElementSibling;
+    const path = body?.querySelector('code');
+    if (!icon || !title || !body || !path) throw new Error('empty state parts missing');
+    const ts = getComputedStyle(title);
+    const bs = getComputedStyle(body);
+    return {
+      align: s.textAlign,
+      bg: s.backgroundColor,
+      radius: s.borderTopLeftRadius,
+      left: el.getBoundingClientRect().left,
+      iconSize: [icon.getBoundingClientRect().width, icon.getBoundingClientRect().height],
+      iconLeft: icon.getBoundingClientRect().left,
+      title: {
+        family: ts.fontFamily,
+        weight: ts.fontWeight,
+        size: ts.fontSize,
+        align: ts.textAlign,
+      },
+      body: { family: bs.fontFamily, size: bs.fontSize, color: bs.color },
+      pathFamily: getComputedStyle(path).fontFamily,
+      buttons: [...el.querySelectorAll('button')].map((b) => ({
+        radius: getComputedStyle(b).borderTopLeftRadius,
+        height: b.getBoundingClientRect().height,
+        left: b.getBoundingClientRect().left,
+      })),
+    };
+  });
+  expect(got.align).toBe('left');
+  // No card: a fully transparent background (alpha 0), not --sunken.
+  expect(got.bg).toMatch(/, 0\)$/u);
+  expect(got.bg).not.toBe(await token(page, '--sunken', 'color'));
+  expect(got.radius).toBe('0px');
+  expect(got.iconSize).toEqual([30, 30]);
+  expect(got.iconLeft).toBeCloseTo(got.left, 0);
+  expect(family(got.title.family)).toBe('Literata');
+  expect(got.title.weight).toBe('600');
+  expect(got.title.size).toBe('23px');
+  expect(family(got.body.family)).toBe('Literata');
+  expect(got.body.size).toBe('17px');
+  expect(got.body.color).toBe(await token(page, '--muted', 'color'));
+  expect(family(got.pathFamily)).toBe('IBM Plex Mono');
+  const pill = await token(page, '--radius-pill', 'radius');
+  expect(got.buttons.map((b) => b.radius)).toEqual([pill, pill]);
+  for (const b of got.buttons) {
+    expect(b.height).toBeGreaterThanOrEqual(43);
+    expect(b.height).toBeLessThanOrEqual(48);
+  }
+  // The first action starts at the state's left edge (not centred).
+  expect(got.buttons[0]?.left).toBeCloseTo(got.left, 0);
   await page.context().close();
 });

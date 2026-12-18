@@ -101,7 +101,7 @@ async function pickerOptions(): Promise<{ dialog: HTMLElement; titles: string[] 
   const list = await within(dialog).findByRole('listbox');
   const titles = within(list)
     .getAllByRole('option')
-    .map((o) => o.querySelector('.font-reading')?.textContent ?? '');
+    .map((o) => o.querySelector('[data-row-title]')?.textContent ?? '');
   return { dialog, titles };
 }
 

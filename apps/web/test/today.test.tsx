@@ -335,7 +335,13 @@ describe('spec: Empty day', () => {
     const t = tracked();
     await openApp('#/', t.api);
     expect(await screen.findByText(EMPTY_TODAY)).toBeTruthy();
-    expect(screen.getByText(firstLineNote('2026-12-20'))).toBeTruthy();
+    // The path is in the code face (C13), so the sentence spans elements.
+    expect(
+      screen.getByText(
+        (_, el) => el?.tagName === 'P' && el.textContent === firstLineNote('2026-12-20'),
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('journal/2026-12-20.org').tagName).toBe('CODE');
     expect(firstLineNote('2026-12-20')).toBe(
       'The first line creates journal/2026-12-20.org with the ID 2026-12-20 and the title “December, 20 2026 (Sun)”.',
     );
