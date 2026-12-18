@@ -66,11 +66,16 @@ The system SHALL save an edit made against an older revision by applying it as a
 - **THEN** nothing is pushed and the conflict view opens
 
 ### Requirement: Conflict view
-The system SHALL show a full-screen conflict view titled with the note, headed "This note changed in <other side> while you were editing", offering "Changed section" and "Whole file" views and the actions "Merge by hand", "Keep mine" and "Keep <other side>". "Keep mine" SHALL be the primary action. (C36, Mason's decision on 2026-12-17: a recorded exception to the design, which makes "Merge by hand" primary.)
+The system SHALL show a full-screen conflict view headed "This note changed in <other side> while you were editing" and naming the note in the line under the headline, offering "Changed section" and "Whole file" views and the actions "Merge by hand", "Keep mine" and "Keep <other side>". "Keep mine" SHALL be the primary action. (C36, Mason's decision on 2026-12-17: a recorded exception to the design, which makes "Merge by hand" primary.)
 
 #### Scenario: Keep mine is the primary action (C36)
 - **WHEN** the conflict view is open
 - **THEN** "Keep mine" is styled as the primary action and "Merge by hand" and "Keep <other side>" as secondary actions
+- **AND** the actions sit in a bottom dock: "Keep mine" first as a full-width primary pill, then "Merge by hand" and "Keep <other side>" as secondary pills, half width each when both fit on one row and one per row otherwise (the design has "Merge by hand" in the primary place; this layout keeps the decision above)
+
+#### Scenario: Conflict view layout (C36)
+- **WHEN** the conflict view is open
+- **THEN** the headline is in the display serif with a muted serif line under it naming the note, each side is a card whose header row has the side label ("Your edit · Browser", "Emacs · desktop") at the left and its time ("saved 9:39", "pushed 9:41", 24-hour) at the right, and each line that differs from the other side has "+" in a gutter on an accent tint, so the change is not shown by colour alone
 
 #### Scenario: Both versions kept
 - **WHEN** the conflict view is open

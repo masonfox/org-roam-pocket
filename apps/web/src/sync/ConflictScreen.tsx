@@ -27,7 +27,7 @@
  */
 import { useOnline } from '../api/useOnline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
@@ -46,9 +46,12 @@ import {
 import {
   changedSections,
   linesOf,
+  markedSides,
   markerText,
   otherSideLabel,
   pushedLabel,
+  savedLabel,
+  type SideLine,
   yourSideLabel,
 } from './conflict-text';
 import { beginSave, beginWrite, queueSettled } from '../editor/pending-saves';
@@ -283,21 +286,82 @@ function Lines({ lines, className = '' }: { lines: readonly string[]; className?
   );
 }
 
-function Side({ label, detail, lines }: { label: string; detail?: string; lines: string[] }) {
+/**
+ * A side's lines with a gutter (C36): a changed line has "+" in the gutter on
+ * an accent tint, so the change never rests on colour alone.
+ */
+function SideLines({ lines }: { lines: readonly SideLine[] }) {
   return (
-    <section className="min-w-0 flex-1 rounded-md border border-solid border-border bg-raised p-3">
-      <h2 className="type-label m-0 mb-2 text-muted uppercase">
-        {label}
-        {detail ? <span className="normal-case"> · {detail}</span> : null}
-      </h2>
+    <pre data-side-lines className="m-0 font-code fs-15 leading-relaxed text-ink">
+      {lines.map((l, k) => (
+        <span
+          key={k}
+          data-diff-line={l.changed ? 'changed' : 'same'}
+          className={`-mx-3 flex gap-2 px-3 ${l.changed ? 'bg-accent/12' : ''}`}
+        >
+          <span data-gutter className="w-[1ch] shrink-0 text-accent select-none">
+            {l.changed ? '+' : ' '}
+          </span>
+          <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+            {l.text.replace(/\r?\n$/, '')}
+          </span>
+        </span>
+      ))}
+    </pre>
+  );
+}
+
+/**
+ * One side in a raised card (C36): a header row with the side's label (F2,
+ * "Emacs · desktop") at the left and its time (24-hour) at the right, then
+ * its lines.
+ */
+function Side({ label, time, lines }: { label: string; time?: string; lines: SideLine[] }) {
+  return (
+    <section
+      data-side
+      className="min-w-0 flex-1 rounded-lg border border-solid border-border bg-raised p-3"
+    >
+      <div data-side-header className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 className="type-ui m-0 font-semibold text-ink">{label}</h2>
+        {time ? (
+          <span data-side-time className="type-ui fs-13 text-muted">
+            {time}
+          </span>
+        ) : null}
+      </div>
       {lines.length > 0 ? (
-        <Lines lines={lines} className="text-ink" />
+        <SideLines lines={lines} />
       ) : (
         <p className="type-ui m-0 text-muted">(nothing here)</p>
       )}
     </section>
   );
 }
+
+const changed = (lines: readonly string[]): SideLine[] =>
+  lines.map((text) => ({ text, changed: true }));
+const unmarked = (lines: readonly string[]): SideLine[] =>
+  lines.map((text) => ({ text, changed: false }));
+
+/**
+ * The action dock (C36): the primary action full width, then the secondary
+ * ones half width each when they fit beside each other, else one per row.
+ * Pinned above the tab bar on phones; in the flow at 1024px and above.
+ */
+function ActionDock({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-action-dock
+      className="sticky bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 -mx-(--space-5) mt-2 flex flex-wrap gap-2 border-0 border-t border-solid border-border bg-surface px-(--space-5) py-3 lg:static lg:z-auto lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** A secondary action in the dock: half the row, or the whole row when its label needs it. */
+const HALF = 'min-w-fit! flex-[1_1_calc(50%-var(--space-1))]';
 
 export function ConflictScreen(props: ConflictScreenProps) {
   const { api, id } = props;
@@ -356,6 +420,9 @@ function ConflictView({
   const mineLabel = yourSideLabel(device);
   const other = otherSideLabel(data.theirsSubject);
   const pushed = data.theirsTime ? pushedLabel(data.theirsTime, now()) : '';
+  const saved = data.draft ? savedLabel(data.draft.updatedAt, now()) : '';
+  const theirTime = pushed ? { time: pushed } : {};
+  const mineTime = saved ? { time: saved } : {};
   const [mode, setMode] = useState<Mode>('section');
   const [merging, setMerging] = useState<string | null>(null);
   const [busyState, setBusy] = useState(false);
@@ -364,6 +431,7 @@ function ConflictView({
   const busy = busyState || !online;
   const [error, setError] = useState<string | null>(null);
   const hunks = useMemo(() => changedSections(data.mine, data.theirs), [data]);
+  const whole = useMemo(() => markedSides(data.mine, data.theirs), [data]);
 
   const resolve = async (text: string, kind: 'mine' | 'merged') => {
     if (!api.resolveNote || busy) return;
@@ -466,16 +534,14 @@ function ConflictView({
 
   return (
     <article aria-labelledby={headingId} className="flex flex-col gap-4">
+      {/* The headline names what happened; the note is named in the line
+          under it (and by the back link, "‹ <note>", when opened from it). */}
       <header>
         <h1 id={headingId} className="type-display m-0 text-ink">
-          {data.title}
-        </h1>
-        <p className="type-body m-0 mt-2 text-ink">
           This note changed in {other} while you were editing
-        </p>
-        <p className="type-ui m-0 mt-1 text-muted">
-          {mineLabel} · {other}
-          {pushed ? `, ${pushed}` : ''}. Nothing is committed until you choose.
+        </h1>
+        <p data-explanation className="type-body m-0 mt-2 text-muted">
+          Both versions of “{data.title}” are kept. Nothing is committed until you choose.
         </p>
       </header>
       <SegmentedControl
@@ -496,8 +562,8 @@ function ConflictView({
             <div key={k} className="flex flex-col gap-2" data-hunk={k}>
               {h.before.length > 0 && <Lines lines={h.before} className="text-muted" />}
               <div className="flex flex-col gap-2 lg:flex-row">
-                <Side label={mineLabel} lines={h.mine} />
-                <Side label={other} {...(pushed ? { detail: pushed } : {})} lines={h.theirs} />
+                <Side label={mineLabel} {...mineTime} lines={changed(h.mine)} />
+                <Side label={other} {...theirTime} lines={changed(h.theirs)} />
               </div>
               {h.after.length > 0 && <Lines lines={h.after} className="text-muted" />}
             </div>
@@ -505,12 +571,8 @@ function ConflictView({
         </div>
       ) : (
         <div className="flex flex-col gap-2 lg:flex-row">
-          <Side label={mineLabel} lines={linesOf(data.mine)} />
-          <Side
-            label={other}
-            {...(pushed ? { detail: pushed } : {})}
-            lines={linesOf(data.theirs)}
-          />
+          <Side label={mineLabel} {...mineTime} lines={whole.mine} />
+          <Side label={other} {...theirTime} lines={whole.theirs} />
         </div>
       )}
       {!online && (
@@ -523,21 +585,30 @@ function ConflictView({
           {error}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      {/* Keep mine stays primary (C36, Mason's decision: a recorded exception
+          to the design, which makes Merge by hand primary). */}
+      <ActionDock>
+        <Button
+          variant="primary"
+          size="large"
+          block
+          disabled={busy}
+          onClick={() => void resolve(data.mine, 'mine')}
+        >
+          {busyState ? 'Saving…' : 'Keep mine'}
+        </Button>
         <Button
           variant="secondary"
           disabled={busy}
+          className={HALF}
           onClick={() => setMerging(markerText(data.mine, data.theirs, mineLabel, other))}
         >
           Merge by hand
         </Button>
-        <Button variant="primary" disabled={busy} onClick={() => void resolve(data.mine, 'mine')}>
-          {busyState ? 'Saving…' : 'Keep mine'}
-        </Button>
-        <Button variant="secondary" disabled={busy} onClick={keepTheirs}>
+        <Button variant="secondary" disabled={busy} className={HALF} onClick={keepTheirs}>
           Keep {other}
         </Button>
-      </div>
+      </ActionDock>
     </article>
   );
 }
@@ -657,17 +728,18 @@ function DeletedView({
     <article aria-labelledby={headingId} className="flex flex-col gap-4">
       <header>
         <h1 id={headingId} className="type-display m-0 text-ink">
-          {data.title}
-        </h1>
-        <p className="type-body m-0 mt-2 text-ink">
           This note was deleted in {other} while you were editing
-        </p>
-        <p className="type-ui m-0 mt-1 text-muted">
-          {mineLabel} · {other}
-          {pushed ? `, ${pushed}` : ''}. Nothing is committed until you choose.
+        </h1>
+        <p data-explanation className="type-body m-0 mt-2 text-muted">
+          Your version of “{data.title}” is kept ({other}
+          {pushed ? `, ${pushed}` : ''}). Nothing is committed until you choose.
         </p>
       </header>
-      <Side label={mineLabel} lines={linesOf(data.mine)} />
+      <Side
+        label={mineLabel}
+        {...(data.draft ? { time: savedLabel(data.draft.updatedAt, now()) } : {})}
+        lines={unmarked(linesOf(data.mine))}
+      />
       {!online && (
         <p data-why className="type-ui m-0 text-muted">
           {CONFLICT_OFFLINE}

@@ -549,7 +549,7 @@ describe('round 1, JC: a conflict whose note the other side deleted', () => {
     expect(
       await screen.findByText(/This note was deleted in Emacs · desktop while you were editing/),
     ).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'A Sample Garden Book' })).toBeTruthy();
+    expect(screen.getByText(/Your version of “A Sample Garden Book” is kept/u)).toBeTruthy();
     expect(screen.getByText(/A line saved while pushes were refused\./)).toBeTruthy();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Restore mine' }));
@@ -693,7 +693,7 @@ describe('round 3, NA: a device draft whose note is deleted at HEAD is never str
       expect(
         await screen.findByText(/This note was deleted in .* while you were editing/),
       ).toBeTruthy();
-      expect(screen.getByText(/na1-mine/, { selector: 'pre' })).toBeTruthy();
+      expect(screen.getByText(/na1-mine/, { selector: '[data-side-lines] span' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Restore mine' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Accept deletion' })).toBeTruthy();
 
@@ -756,7 +756,7 @@ describe('round 3, NA: a device draft whose note is deleted at HEAD is never str
     expect(
       await screen.findByText(/This note was deleted in .* while you were editing/),
     ).toBeTruthy();
-    expect(screen.getByText(/na2-mine/, { selector: 'pre' })).toBeTruthy();
+    expect(screen.getByText(/na2-mine/, { selector: '[data-side-lines] span' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Restore mine' })).toBeTruthy();
     const before = head();
     await user.click(screen.getByRole('button', { name: 'Accept deletion' }));

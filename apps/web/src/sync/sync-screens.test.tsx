@@ -301,13 +301,22 @@ describe('conflict view (task 10.2)', () => {
     expect(anyWriteOut()).toBe(false);
   });
 
-  it('heading names the other side from the commit tag, with "pushed 9:41"', async () => {
+  it('the headline names the other side from the commit tag; its card says "pushed 9:41" (C36)', async () => {
     open();
-    expect(await screen.findByRole('heading', { name: 'Sample Idea' })).toBeTruthy();
     expect(
-      screen.getByText('This note changed in Emacs · desktop while you were editing'),
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'This note changed in Emacs · desktop while you were editing',
+      }),
     ).toBeTruthy();
-    expect(screen.getByText(/pushed 9:41\. Nothing is committed until you choose\./)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Both versions of “Sample Idea” are kept. Nothing is committed until you choose.',
+      ),
+    ).toBeTruthy();
+    expect(
+      document.querySelectorAll('[data-side]')[1]?.querySelector('[data-side-time]')?.textContent,
+    ).toBe('pushed 9:41');
     expect(screen.getByRole('button', { name: 'Keep Emacs · desktop' })).toBeTruthy();
   });
 
@@ -323,7 +332,10 @@ describe('conflict view (task 10.2)', () => {
     const user = userEvent.setup();
     const { container } = { container: document.body };
     open();
-    await screen.findByRole('heading', { name: 'Sample Idea' });
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'This note changed in Emacs · desktop while you were editing',
+    });
     const hunk = container.querySelector('[data-hunk="0"]')!;
     expect(hunk.textContent).toContain('my line');
     expect(hunk.textContent).toContain('their line');
@@ -332,9 +344,20 @@ describe('conflict view (task 10.2)', () => {
     await user.click(screen.getByRole('radio', { name: 'Whole file' }));
     expect(container.querySelector('[data-hunk]')).toBeNull();
     const sides = screen.getAllByRole('heading', { level: 2 });
-    expect(sides.map((h) => h.textContent)).toEqual([
-      'Your edit · Browser',
-      'Emacs · desktop · pushed 9:41',
+    expect(sides.map((h) => h.textContent)).toEqual(['Your edit · Browser', 'Emacs · desktop']);
+    // C36: each side marks only the lines that differ, with "+" in the gutter.
+    const marked = (side: Element) =>
+      [...side.querySelectorAll('[data-diff-line="changed"]')].map((l) => l.textContent);
+    const [mineSide, theirSide] = [...container.querySelectorAll('[data-side]')];
+    expect(marked(mineSide!)).toEqual(['+my line']);
+    expect(marked(theirSide!)).toEqual(['+their line']);
+    expect(mineSide!.querySelector('[data-diff-line="same"] [data-gutter]')?.textContent).toBe(' ');
+    // Keep mine first and primary (C36, a recorded exception to the design).
+    const dock = container.querySelector('[data-action-dock]')!;
+    expect([...dock.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Keep mine',
+      'Merge by hand',
+      'Keep Emacs · desktop',
     ]);
     // No drawn carriage returns.
     expect(document.body.textContent).not.toContain('\r');
@@ -394,7 +417,12 @@ describe('conflict view (task 10.2)', () => {
       writeDraft(localStorage, draft);
       // The server answers c1 with the record that replaced it.
       open({ id: 'c2' });
-      expect(await screen.findByRole('heading', { name: 'Sample Idea' })).toBeTruthy();
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'This note changed in Emacs · desktop while you were editing',
+        }),
+      ).toBeTruthy();
       expect(readDraft(localStorage, 'n1')).toEqual({ ...draft, conflictId: after });
     },
   );
