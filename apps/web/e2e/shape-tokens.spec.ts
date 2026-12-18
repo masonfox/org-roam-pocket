@@ -274,15 +274,23 @@ test('C05: tab labels have normal letter-spacing (tracking-normal beats type-lab
   await page.context().close();
 });
 
-test('Queued markers and capture times are 13 px (size overrides beat type-ui)', async ({
+test('Queued markers and capture times are 13 px and follow text size (fs-13, not a fixed size)', async ({
   browser,
 }) => {
   const today = await show(browser, 'today-queued');
-  expect((await box(today, '[data-queued] > span:last-child')).fontSize).toBe('13px');
+  const marker = '[data-queued] > span:last-child';
+  expect((await box(today, marker)).fontSize).toBe('13px');
+  await textAt200(today);
+  expect((await box(today, marker)).fontSize).toBe('26px');
   await today.context().close();
   const queue = await show(browser, 'queue-list');
   const item = '[data-queue-item]';
-  expect((await box(queue, `${item} > div > span`)).fontSize).toBe('13px');
-  expect((await box(queue, `${item} p:has-text("Captured")`)).fontSize).toBe('13px');
+  const sizes = async () => [
+    (await box(queue, `${item} > div > span`)).fontSize,
+    (await box(queue, `${item} p:has-text("Captured")`)).fontSize,
+  ];
+  expect(await sizes()).toEqual(['13px', '13px']);
+  await textAt200(queue);
+  expect(await sizes()).toEqual(['26px', '26px']);
   await queue.context().close();
 });
