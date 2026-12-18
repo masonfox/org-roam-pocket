@@ -147,12 +147,21 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     const pending = screen.getByRole('button', { name: 'Back to Find' });
     pending.focus();
     expect(document.activeElement).toBe(pending);
-    await act(async () => load(NOTE));
-    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    const loaded = screen.getByRole('button', { name: 'Back to Find' });
-    expect(loaded).not.toBe(pending);
-    expect(loaded.closest('[data-note-row]')).not.toBeNull();
-    expect(document.activeElement).toBe(loaded);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      await act(async () => load(NOTE));
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      const loaded = screen.getByRole('button', { name: 'Back to Find' });
+      expect(loaded).not.toBe(pending);
+      expect(loaded.closest('[data-note-row]')).not.toBeNull();
+      expect(document.activeElement).toBe(loaded);
+      // The handoff must not scroll back to the header and undo a heading scroll (review r3-2).
+      const handoff = focus.mock.contexts.indexOf(loaded);
+      expect(handoff).toBeGreaterThanOrEqual(0);
+      expect(focus.mock.calls[handoff]).toEqual([{ preventScroll: true }]);
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   it('scrolls to heading from ?h=', async () => {

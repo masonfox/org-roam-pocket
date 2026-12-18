@@ -454,7 +454,10 @@ export function NoteScreen({
     const kept = pendingFocus.current;
     pendingFocus.current = null;
     if (kept && isFocusLost()) {
-      document.querySelector<HTMLElement>(`[data-note-row] ${PENDING_CONTROL[kept]}`)?.focus();
+      // preventScroll: focusing the header row must not undo the heading scroll above.
+      document
+        .querySelector<HTMLElement>(`[data-note-row] ${PENDING_CONTROL[kept]}`)
+        ?.focus({ preventScroll: true });
     }
     if (!focusPending.current) return;
     focusPending.current = false;
