@@ -18,7 +18,6 @@ import {
   dayNodeOf,
   editedSection,
   dayOutline,
-  journalPath,
   journalTitle,
   subtopicOf,
   underProblem,
@@ -125,16 +124,6 @@ export const finishAddingFirst = (name: string) => `Finish adding under “${nam
 /** A subtopic whose heading can no longer be placed (renamed, moved or deleted elsewhere). */
 export const headingChanged = (name: string) =>
   `The heading “${name}” changed elsewhere. Your text is kept.`;
-
-/** The empty state's note: what the first line will create, the path in the code face (C13). */
-function FirstLineNote({ day }: { day: string }) {
-  return (
-    <>
-      The first line creates <code className="font-code">{journalPath(day)}</code> with the ID {day}{' '}
-      and the title “{journalTitle(day)}”.
-    </>
-  );
-}
 
 export interface TodayScreenProps {
   api: NotesApi;
@@ -871,7 +860,6 @@ export function TodayScreen(props: TodayScreenProps) {
       <EmptyState
         icon="note"
         message={isToday ? EMPTY_TODAY : EMPTY_DAY}
-        detail={<FirstLineNote day={day} />}
         action={
           <div className="flex flex-wrap gap-(--space-2)">
             <Button variant="primary" onClick={focusTopic} disabled={editing !== null}>
