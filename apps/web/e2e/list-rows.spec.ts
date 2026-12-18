@@ -164,7 +164,9 @@ test('C22: Find rows are two columns (label, Inter 17/500 title), no chevron, ab
     const page = await show(browser, 'find', { width, visit: RECENT });
     const recent = await rowShapes(page.locator('#main [data-find] ul > li'));
     expectC22(recent, `Find Recent ${width}`);
-    expect(recent.some((r) => r.metaLines === 1)).toBe(true);
+    expect(recent.length, `Find Recent ${width}`).toBeGreaterThanOrEqual(RECENT.length);
+    for (const [i, r] of recent.entries())
+      expect(r.metaLines, `Find Recent ${width} row ${i}: one meta line`).toBe(1);
     await page.getByRole('searchbox').fill('com');
     await page
       .getByRole('button', { name: /Compost basics/u })
