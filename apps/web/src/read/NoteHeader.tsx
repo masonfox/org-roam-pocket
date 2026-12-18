@@ -79,7 +79,7 @@ export function NoteHeader({
     <header data-note-header className="mb-6">
       {/* The note's header row (C25; the screen's header below 1024px, C01). */}
       <div data-note-row className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1">
-        <div className="mr-auto flex min-w-0">
+        <div className="mr-auto flex min-w-11 flex-[1_1_0%]">
           <ShellBackLink />
         </div>
         <div
