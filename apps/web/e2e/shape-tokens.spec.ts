@@ -282,7 +282,7 @@ test('Queued markers and capture times are 13 px and follow text size (fs-13, no
   browser,
 }) => {
   const today = await show(browser, 'today-queued');
-  const marker = '[data-queued] > span:last-child';
+  const marker = '[data-queued] [data-queued-marker]';
   expect((await box(today, marker)).fontSize).toBe('13px');
   await textAt200(today);
   expect((await box(today, marker)).fontSize).toBe('26px');

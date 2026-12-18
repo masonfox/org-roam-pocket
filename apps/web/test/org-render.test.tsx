@@ -56,10 +56,11 @@ describe('constructs', () => {
     expect(h1!.querySelector('[data-org="todo"]')?.className).toContain('text-org-todo');
     // The stars sit in the margin, hidden from screen readers (batch 9 heading hierarchy).
     expect(h1!.querySelector('[data-org="stars"]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(h1!.textContent).toBe('*TODO[#A]Pull quotes:quotes::books:');
+    // Tag chips show the bare word, without the org colons (C08).
+    expect(h1!.textContent).toBe('*TODO[#A]Pull quotesquotesbooks');
     expect([...h1!.querySelectorAll('.text-org-tag')].map((c) => c.textContent)).toEqual([
-      ':quotes:',
-      ':books:',
+      'quotes',
+      'books',
     ]);
     expect(h2!.tagName).toBe('H3');
     expect(h2!.querySelector('[data-org="done"]')?.className).toContain('text-org-done');

@@ -176,10 +176,10 @@ describe('spec: Today screen', () => {
         .join('')
         .replace(/\s+/gu, ' ')
         .trim();
-    expect(headings.map(shown)).toEqual(['Frost:garden::weather:', 'Beds', 'North bed', 'Kitchen']);
-    // Tag chips on the topic, body text under it.
-    expect(within(headings[0] as HTMLElement).getByText(':garden:')).toBeTruthy();
-    expect(within(headings[0] as HTMLElement).getByText(':weather:')).toBeTruthy();
+    expect(headings.map(shown)).toEqual(['Frostgardenweather', 'Beds', 'North bed', 'Kitchen']);
+    // Tag chips on the topic (the bare word, C08), body text under it.
+    expect(within(headings[0] as HTMLElement).getByText('garden')).toBeTruthy();
+    expect(within(headings[0] as HTMLElement).getByText('weather')).toBeTruthy();
     expect(within(body).getByText(/Hard frost overnight/u)).toBeTruthy();
     expect(within(body).getByText(/Leek and potato soup/u)).toBeTruthy();
     // A plus on every heading.
@@ -764,6 +764,49 @@ describe('the "Add to today…" composer', () => {
     // In the reading column, right after the day's navigation row.
     expect(dock.previousElementSibling?.getAttribute('aria-label')).toBe('Day');
   });
+
+  it('C12: a raised pill field with a 1px border and an Inter placeholder, a rule above the dock, a round raised Add', async () => {
+    await openApp('#/');
+    const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
+    const dockCls = dock.className.split(/\s+/u);
+    // The separator rule above the dock (phones and tablets).
+    for (const c of ['border-t', 'border-solid', 'border-border']) expect(dockCls, c).toContain(c);
+    const field = screen.getByRole('textbox', { name: 'New topic for today' });
+    const cls = () => field.className.split(/\s+/u);
+    for (const c of [
+      'bg-raised',
+      'border',
+      'border-solid',
+      'border-border',
+      'rounded-pill',
+      'placeholder:font-ui',
+      'placeholder:text-muted',
+    ]) {
+      expect(cls(), c).toContain(c);
+    }
+    expect(cls()).not.toContain('bg-sunken');
+    expect(cls()).not.toContain('rounded-md');
+    // Focused it grows to three rows and keeps the card radius instead of the pill.
+    const user = userEvent.setup();
+    await user.click(field);
+    expect((field as HTMLTextAreaElement).rows).toBe(3);
+    expect(cls()).toContain('rounded-lg');
+    expect(cls()).not.toContain('rounded-pill');
+    // Add stays a separate button: raised, bordered, a 44px circle with the plus in the accent.
+    const add = screen.getByRole('button', { name: 'Add to today' });
+    const addCls = add.className.split(/\s+/u);
+    for (const c of ['bg-raised', 'border-border', 'rounded-pill', 'size-11']) {
+      expect(addCls, c).toContain(c);
+    }
+    expect(addCls).not.toContain('bg-accent');
+    expect(add.querySelector('svg')?.parentElement?.className).toContain('text-accent');
+    // The subtopic composer's field is the same raised field (two rows: the card radius).
+    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
+    for (const c of ['bg-raised', 'border-border', 'rounded-lg', 'placeholder:font-ui']) {
+      expect(under.className.split(/\s+/u), c).toContain(c);
+    }
+  });
 });
 
 describe('spec: Existing duplicate IDs', () => {
@@ -1036,6 +1079,66 @@ describe('offline, and the New tab shortcut', () => {
       (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement).value,
     ).toBe('');
     expect(t.sent).toEqual([]);
+  });
+
+  it('C16: each queued entry is a dashed --status-queued card, its marker in the top row, its title in the reading face', async () => {
+    idb = await installFakeIdb();
+    await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
+    await user.keyboard('Sample topic{Shift>}{Enter}{/Shift}Its text.');
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Add under Frost' }));
+    await user.keyboard('Fleece');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(2));
+    for (const item of queuedItems()) {
+      const cls = item.className.split(/\s+/u);
+      for (const c of ['border', 'border-dashed', 'border-status-queued', 'rounded-md']) {
+        expect(cls, c).toContain(c);
+      }
+      // The top row: the title, then the marker pushed to the right.
+      const top = item.querySelector('[data-queued-top]') as HTMLElement;
+      const title = top.querySelector('[data-queued-title]') as HTMLElement;
+      const mark = top.querySelector('.text-status-queued') as HTMLElement;
+      expect(top.firstElementChild).toBe(title);
+      expect(mark.className).toContain('ml-auto');
+      expect(mark.className).toContain('type-ui');
+      expect(mark.className).not.toContain('text-[13px]');
+      expect(title.className.split(/\s+/u)).toEqual(
+        expect.arrayContaining(['font-reading', 'font-semibold']),
+      );
+    }
+    const [topic, under] = [...queuedItems()].sort((a, b) =>
+      (a.dataset.level ?? '').localeCompare(b.dataset.level ?? ''),
+    ) as [HTMLElement, HTMLElement];
+    expect(marker(topic)).toBe('queued');
+    expect(topic.querySelector('[data-queued-title]')?.className).toContain('text-org-h1');
+    expect(topic.textContent).toContain('Its text.');
+    expect(marker(under)).toBe('queued · under Frost');
+    expect(under.querySelector('[data-queued-title]')?.className).toContain('text-org-h2');
+  });
+
+  it('C16: a queued level-3 title is weight 400 italic, like an ordinary level-3 heading', async () => {
+    idb = await installFakeIdb();
+    await openApp('#/');
+    await screen.findByText(/Hard frost overnight/u);
+    act(() => setOnline(false));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Beds' }));
+    await user.keyboard('Mulch');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(queuedItems()).toHaveLength(1));
+    const item = queuedItems()[0] as HTMLElement;
+    expect(item.dataset.level).toBe('3');
+    const cls = (item.querySelector('[data-queued-title]') as HTMLElement).className.split(/\s+/u);
+    for (const c of ['font-reading', 'font-normal', 'italic', 'text-org-h3']) {
+      expect(cls, c).toContain(c);
+    }
+    expect(cls).not.toContain('font-semibold');
   });
 
   it('spec: Queue under an existing topic (shown under it, marked "queued · under <topic>")', async () => {

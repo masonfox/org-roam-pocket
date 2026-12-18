@@ -276,8 +276,18 @@ export function settleSend<D extends { gen: number; sending: Sending | null }>(
   return written ? cleared : { ...draft, sending: null };
 }
 
-const FIELD =
-  'min-h-11 w-full resize-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 leading-[1.4] text-ink';
+/**
+ * The composers' field (C12): a raised surface with a 1px `--border`, the
+ * typed text in the reading face and the placeholder in the UI face. One row
+ * is a pill (`--radius-pill`); a field of more rows (focused, or holding a
+ * new line) keeps the card radius (`--radius-lg`), since a pill's half-height
+ * corners would cut into the lines of a taller field.
+ */
+function field(rows: number): string {
+  return `min-h-11 w-full resize-none border border-solid border-border bg-raised px-4 py-2.5 font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:text-muted ${
+    rows > 1 ? 'rounded-lg' : 'rounded-pill'
+  }`;
+}
 
 /**
  * Enter sends, Shift+Enter is a new line, Escape leaves (not while composing
@@ -753,6 +763,7 @@ export function TodayScreen(props: TodayScreenProps) {
     const label = subtopicLabel(under.name);
     const shown = problemText(underProblemNow);
     const stars = { '--org-line': '44px' } as CSSProperties;
+    const underRows = Math.min(Math.max(underText.split('\n').length, 2), 6);
     return (
       <form
         onSubmit={(e: FormEvent) => {
@@ -772,7 +783,7 @@ export function TodayScreen(props: TodayScreenProps) {
             ref={(el) => {
               underRef.current = el;
             }}
-            rows={Math.min(Math.max(underText.split('\n').length, 2), 6)}
+            rows={underRows}
             aria-label={label}
             aria-describedby={`${whyId}-under`}
             placeholder={label}
@@ -782,7 +793,7 @@ export function TodayScreen(props: TodayScreenProps) {
             value={underText}
             onChange={(e) => setUnderText(e.target.value)}
             onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
-            className={FIELD}
+            className={field(underRows)}
           />
         </div>
         <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
@@ -833,7 +844,7 @@ export function TodayScreen(props: TodayScreenProps) {
           rows={Math.min(Math.max(underText.split('\n').length, 2), 6)}
           aria-label={subtopicLabel(under.name)}
           value={underText}
-          className={FIELD}
+          className={field(2)}
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="quiet" onClick={() => setUnder(null)}>
@@ -932,13 +943,14 @@ export function TodayScreen(props: TodayScreenProps) {
   const topicHint =
     topicDay !== null && (topicDay !== day || pinned) ? `Adds to ${journalTitle(topicDay)}.` : null;
   const topicShown = problemText(topicProblemNow);
+  const topicRows = topicFocused || topicText.includes('\n') ? 3 : 1;
   const composer = (
     // Phones and tablets (below 1024 px, with the tab bar): pinned just above
-    // the tab bar, safe-area aware. From 1024 px: under the day header, the
+    // the tab bar, safe-area aware, under a 1px `--border` rule (C12). From 1024 px: under the day header, the
     // width of the content.
     <div
       data-composer-dock
-      className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(16px,env(safe-area-inset-right))] pb-2 pl-[max(16px,env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0"
+      className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0"
     >
       <form
         data-composer
@@ -958,7 +970,7 @@ export function TodayScreen(props: TodayScreenProps) {
             ref={(el) => {
               topicRef.current = el;
             }}
-            rows={topicFocused || topicText.includes('\n') ? 3 : 1}
+            rows={topicRows}
             aria-label={topicLabel}
             aria-describedby={online ? undefined : whyId}
             placeholder={topicPlaceholder}
@@ -995,17 +1007,25 @@ export function TodayScreen(props: TodayScreenProps) {
               touch,
               topicSending,
             )}
-            className={FIELD}
+            className={field(topicRows)}
           />
+          {/* Add (Mason, Q119), styled like the field (C12): a raised round
+              button with a 1px border, its plus in the accent. */}
           <Button
             type="submit"
-            variant="primary"
+            variant="secondary"
+            data-composer-add
             aria-label={
               topicSending ? 'Adding…' : isToday ? 'Add to today' : `Add to ${shortDay(day)}`
             }
-            icon={<Icon name="new" size={20} />}
+            icon={
+              <span className="inline-flex text-accent">
+                <Icon name="new" size={20} />
+              </span>
+            }
             disabled={!canSendTopic}
-            className="shrink-0"
+            // A 44px circle: the plus alone, without the label's side padding.
+            className="size-11 shrink-0 px-0!"
           />
         </div>
       </form>
@@ -1144,25 +1164,51 @@ function useFocusedAfterPress(): [boolean, () => void, () => void] {
  * A queued entry shown in the day (batch 11, offline-queue "Queue a topic",
  * "Queue under an existing topic"): its heading at the level it will have,
  * its text, and the marker `queued` or `queued · under <topic>`. Not part
- * of the day's text until it is added; muted, never a control.
+ * of the day's text until it is added; never a control.
+ *
+ * C16 (offline-queue "Queued entry card"): each entry is a card with a dashed
+ * 1px `--status-queued` border and the card radius closest to 12px
+ * (`--radius-md`). The top row holds the title in the reading face at its
+ * heading's size, and the marker at the right (above the title when both do not
+ * fit on one line: the row wraps in reverse), so the card never relies on
+ * colour alone. The stars sit in the row before the title (the card's border
+ * leaves no margin for them).
  */
 function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
   const { heading, body } = splitEntry(entry.text);
-  const stars = { '--org-line': '28px' } as CSSProperties;
+  const size = level === 1 ? 'text-org-h1' : level === 2 ? 'text-org-h2' : 'text-org-h3';
+  // Like the day's own headings: levels 1 and 2 are 600, level 3 and below 400 italic.
+  const weight = level <= 2 ? 'font-semibold' : 'font-normal italic';
   return (
     <div
       data-queued={entry.id}
       data-level={level}
-      className={`mt-3 flex flex-col gap-1 ${level > 1 ? 'pl-(--org-indent)' : ''}`}
+      className={`mt-3 flex flex-col gap-1 rounded-md border border-dashed border-status-queued px-4 py-3 type-body ${
+        level > 1 ? 'ml-(--org-indent)' : ''
+      }`}
     >
-      <p className="relative m-0 font-semibold text-ink opacity-80">
-        <span aria-hidden="true" className="org-stars" data-org="stars" style={stars}>
-          {'*'.repeat(level)}
+      <div data-queued-top className="flex flex-wrap-reverse items-baseline gap-x-3 gap-y-1">
+        <p
+          data-queued-title
+          className={`m-0 min-w-0 font-reading ${weight} break-words text-ink ${size}`}
+        >
+          <span
+            aria-hidden="true"
+            className="mr-2 font-code fs-13 font-normal text-org-star"
+            data-org="stars"
+          >
+            {'*'.repeat(level)}
+          </span>
+          {heading}
+        </p>
+        <span
+          data-queued-marker
+          className="type-ui ml-auto min-w-0 fs-13 wrap-anywhere text-status-queued"
+        >
+          {queuedMarker(entry)}
         </span>
-        {heading}
-      </p>
-      {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap text-ink opacity-80">{body}</p>}
-      <span className="type-ui fs-13 text-status-queued">{queuedMarker(entry)}</span>
+      </div>
+      {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap break-words text-ink">{body}</p>}
     </div>
   );
 }
@@ -1174,9 +1220,10 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
  * pencil's. Neither box covers the heading text, so the two boxes overlap by
  * 20 px and the plus is on top there: a tap reaches the pencil in the 24 px
  * from the text to the plus's icon, and the plus in its whole box.
+ * Their focus ring follows a pill (`--radius-pill`), like the composer (C12).
  */
 const QUIET_ICON =
-  'inline-flex size-11 shrink-0 cursor-pointer items-center justify-start rounded-md border-0 bg-transparent py-0 pr-0 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40';
+  'inline-flex size-11 shrink-0 cursor-pointer items-center justify-start rounded-pill border-0 bg-transparent py-0 pr-0 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40';
 const PENCIL = `${QUIET_ICON} pl-[5px]`;
 const PLUS = `${QUIET_ICON} -ml-5 pl-0`;
 

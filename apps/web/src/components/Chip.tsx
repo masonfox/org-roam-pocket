@@ -47,11 +47,20 @@ export function Chip({ children, selected = false, onToggle, count }: ChipProps)
   );
 }
 
-/** A tag chip in org syntax colours (`:tag:` on notes). */
+/**
+ * A tag chip (C08), in Read and on Today: the bare tag word without the org
+ * colons (Edit keeps showing the raw `:a:b:`), in the UI face at 12px in the
+ * tag colour, on no fill, with a 1px `--border` outline and the small tag
+ * radius (`--radius-sm`): about 18px tall. One long word may wrap inside its
+ * column rather than overflow it.
+ */
 export function TagChip({ tag }: { tag: string }) {
   return (
-    <span className="inline-flex items-center rounded-sm bg-sunken px-1.5 py-0.5 font-code fs-13 text-org-tag">
-      :{tag}:
+    <span
+      data-tag-chip
+      className="inline-flex max-w-full items-center rounded-sm border border-solid border-border bg-transparent px-1.5 py-0 font-ui fs-12 leading-[1.35] font-normal wrap-anywhere text-org-tag"
+    >
+      {tag}
     </span>
   );
 }
