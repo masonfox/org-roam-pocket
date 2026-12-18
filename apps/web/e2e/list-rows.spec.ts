@@ -104,7 +104,10 @@ async function rowShapes(rows: Locator): Promise<RowShape[]> {
         return y;
       };
       const ts = getComputedStyle(title);
-      const frame = (el.matches('li') ? el.firstElementChild : el) ?? el;
+      // A picker option is its own frame; a wrapper li holds the row's button or div.
+      const frame =
+        (el.matches('li') && el.getAttribute('role') !== 'option' ? el.firstElementChild : el) ??
+        el;
       return {
         height: frame.getBoundingClientRect().height,
         svgs: el.querySelectorAll('svg').length,
