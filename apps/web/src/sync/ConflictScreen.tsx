@@ -353,7 +353,7 @@ function ActionDock({ children }: { children: ReactNode }) {
   return (
     <div
       data-action-dock
-      className="sticky bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 mr-[calc(-1*max(var(--space-5),env(safe-area-inset-right)))] ml-[calc(-1*max(var(--space-5),env(safe-area-inset-left)))] mt-2 flex flex-wrap gap-2 border-0 border-t border-solid border-border bg-surface pr-[max(var(--space-5),env(safe-area-inset-right))] pl-[max(var(--space-5),env(safe-area-inset-left))] py-3 lg:static lg:z-auto lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0"
+      className="sticky bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 mr-[calc(-1*max(var(--space-5),env(safe-area-inset-right)))] ml-[calc(-1*max(var(--space-5),env(safe-area-inset-left)))] mt-2 flex flex-wrap gap-2 border-0 border-t border-solid border-border bg-surface pr-[max(var(--space-5),env(safe-area-inset-right))] pl-[max(var(--space-5),env(safe-area-inset-left))] py-3 lg:static lg:z-auto [@media(max-height:500px)]:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0"
     >
       {children}
     </div>

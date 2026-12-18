@@ -395,6 +395,22 @@ test('C36: conflict view: "‹ <note>" back, a Literata 26/600 headline, side ca
     await page.context().close();
   }
 
+  // A short screen (a phone held sideways) has no room for a sticky dock: it
+  // scrolls with the page there, and stays sticky on a tall phone (review a11y-ux-1).
+  for (const [width, height, position] of [
+    [640, 320, 'static'],
+    [390, 844, 'sticky'],
+  ] as const) {
+    const page = await open(browser, `#/conflict/${ctx.conflictId}`, width);
+    await page.setViewportSize({ width, height });
+    await page.getByRole('button', { name: 'Keep mine' }).waitFor();
+    await expect(page.locator('[data-action-dock]'), `${width}x${height}`).toHaveCSS(
+      'position',
+      position,
+    );
+    await page.context().close();
+  }
+
   // 200% text: the secondary actions wrap to rows of their own, inside the screen.
   const page = await open(browser, `#/conflict/${ctx.conflictId}`);
   await page.getByRole('button', { name: 'Keep mine' }).waitFor();
