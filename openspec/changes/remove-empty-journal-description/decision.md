@@ -26,3 +26,10 @@ Remove the empty day's description paragraph ("The first line creates `journal/<
 
 - The delta is a MODIFIED "Empty day" requirement as briefed; its base lives in the unarchived `org-roam-pocket-mvp` change, so `openspec validate` passes but archiving will need that change's spec archived first (same situation as `fix-date-picker-26`).
 - `docs/review-batches-4-6.md` is a historical review log and is left as is.
+
+## Implementation evidence (2026-12-18)
+
+- Regression test failed before the fix (`today.test.tsx`: "expected 'Nothing written today yetThe first li…' not to match …" for today and the other day) and passes after.
+- `npm run lint`, `npm run typecheck`: pass. `vitest run`: 104 files, 3740 passed, 2 skipped. Playwright `e2e/list-rows.spec.ts` + `e2e/a11y.spec.ts`: 144 passed (C13 included).
+- Screenshots: `docs/screenshots/batch9/9-empty-today-*.png` regenerated with `screenshots-today.ts` (other batch9 captures left as they were; only pixel noise changed there).
+- Multi-review: round 1 (correctness, tests, maintainability, spec/conventions, a11y/UX; security skipped as the diff only removes static text; reviewers ran as Claude because Codex hit its usage limit): correctness and a11y/UX PASS, 4 low findings (stale test title in this file, task 3.1 unticked with a machine-local evidence path, another-day test missing title/paragraph checks, C13 missing the overflow check), all confirmed and fixed. Round 2 (correctness on the fixes): PASS.
