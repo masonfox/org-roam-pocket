@@ -1150,7 +1150,7 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
         {heading}
       </p>
       {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap text-ink opacity-80">{body}</p>}
-      <span className="type-ui text-[13px] text-status-queued">{queuedMarker(entry)}</span>
+      <span className="type-ui fs-13 text-status-queued">{queuedMarker(entry)}</span>
     </div>
   );
 }

@@ -16,7 +16,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   block?: boolean;
 }
 
-/** Buttons: primary (accent), secondary, quiet (text) and danger. Always at least 44px. */
+/** Buttons: primary (accent), secondary, quiet (text) and danger. Pills (`--radius-pill`), always at least 44px. */
 export function Button({
   variant = 'secondary',
   icon,
@@ -29,7 +29,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-md border px-4 type-ui motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-pill border px-4 type-ui motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
         block ? 'w-full' : ''
       } ${VARIANTS[variant]} ${className}`}
       {...rest}

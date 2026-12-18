@@ -49,6 +49,8 @@
   --radius-sm: 4px;
   --radius-md: 10px;
   --radius-lg: 16px;
+  /* `rounded-pill`: buttons, search fields, filter chips, segmented controls (B1). */
+  --radius-pill: 999px;
   --shadow-sheet: var(--elev-1);
   --spacing: 4px;
 }

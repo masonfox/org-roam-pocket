@@ -9,25 +9,30 @@
 @import './styles/tokens.css';
 @import './styles/tailwind-theme.css';
 
-/* Type tokens as utilities: `type-body`, `type-ui`, ... (theming spec, "Type scale"). */
-@utility type-display {
-  font: var(--text-display);
-}
-@utility type-title-sm {
-  font: var(--text-title-sm);
-}
-@utility type-body {
-  font: var(--text-body);
-}
-@utility type-ui {
-  font: var(--text-ui);
-}
-@utility type-label {
-  font: var(--text-label);
-  letter-spacing: 0.1em;
-}
-@utility type-code {
-  font: var(--text-code);
+/* Type tokens as classes: `type-body`, `type-ui`, ... (theming spec, "Type scale").
+ * In the components layer, so a single-property utility on the same element
+ * (`tracking-normal`, `fs-13`, `font-semibold`) overrides the role: as
+ * utilities, their `font` shorthand sorted after those and always won (B1, C05). */
+@layer components {
+  .type-display {
+    font: var(--text-display);
+  }
+  .type-title-sm {
+    font: var(--text-title-sm);
+  }
+  .type-body {
+    font: var(--text-body);
+  }
+  .type-ui {
+    font: var(--text-ui);
+  }
+  .type-label {
+    font: var(--text-label);
+    letter-spacing: 0.1em;
+  }
+  .type-code {
+    font: var(--text-code);
+  }
 }
 
 /* A text size in px at the default text size that follows the user's text size:

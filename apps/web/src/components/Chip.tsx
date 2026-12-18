@@ -10,14 +10,19 @@ interface ChipProps {
 
 /**
  * Chips: a filter chip (toggle button, `aria-pressed`) or a static tag chip.
- * The visible chip is compact (radius-sm); the button's hit area is 44px tall.
+ * A filter chip's visible face is a compact pill (`--radius-pill`); a static
+ * tag chip keeps the small tag radius (`--radius-sm`). Selected is ink with
+ * surface text, otherwise surface with a 1px border and a muted count. The
+ * button's hit area is 44px tall.
  */
 export function Chip({ children, selected = false, onToggle, count }: ChipProps) {
-  const face = `inline-flex items-center gap-1.5 rounded-sm border border-solid px-2.5 py-1 type-ui ${
-    selected ? 'border-accent bg-accent text-on-accent' : 'border-border bg-raised text-ink'
+  const face = `inline-flex items-center gap-1.5 ${
+    onToggle ? 'rounded-pill' : 'rounded-sm'
+  } border border-solid px-2.5 py-1 type-ui ${
+    selected ? 'border-ink bg-ink text-surface' : 'border-border bg-surface text-ink'
   }`;
   const counter = count !== undefined && (
-    <span className={selected ? 'text-on-accent' : 'text-muted'}>{count}</span>
+    <span className={selected ? 'text-surface' : 'text-muted'}>{count}</span>
   );
   if (!onToggle) {
     return (
