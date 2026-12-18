@@ -353,6 +353,34 @@ test('C31: the missing-link sheet: eyebrow, 24px serif title, full-width 48px pi
   await page.context().close();
 });
 
+// Review F5: a long previous-note title truncates in Back; the controls stay on its row.
+test('C25: a long Back label truncates and the controls stay in the row', async ({ browser }) => {
+  const long = 'W'.repeat(60);
+  const page = await show(browser, 'today');
+  await page.goto(`${h.base}/#/new/note?title=${long}`);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('heading', { level: 1, name: long }).waitFor();
+  // An in-app step to another note: Back now names the long title.
+  await page.evaluate((id) => (window.location.hash = `#/note/${id}`), h.idOf('Pat Sample'));
+  await page.getByRole('heading', { level: 1, name: 'Pat Sample' }).waitFor();
+  const row = page.locator('[data-note-row]');
+  const back = row.getByRole('button', { name: `Back to ${long}` });
+  await expect(back).toBeVisible();
+  const boxes = [
+    await box(back),
+    await box(row.locator('[data-status]')),
+    await box(row.getByRole('group', { name: 'Note mode' })),
+    await box(row.getByRole('button', { name: 'More actions' })),
+  ];
+  const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+  for (const b of boxes) expect(Math.abs(mid(b) - mid(boxes[0] ?? b))).toBeLessThanOrEqual(2);
+  // The label is cut, not the row: Back keeps at least 44px and ends before the status.
+  const label = back.locator('span.truncate');
+  expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(boxes[0]?.width ?? 0).toBeGreaterThanOrEqual(44);
+  await page.context().close();
+});
+
 test('C17: a glyph shape per sync state, in its status colour (saved, queued, conflict, not synced)', async ({
   browser,
 }) => {
@@ -391,33 +419,5 @@ test('C17: a glyph shape per sync state, in its status colour (saved, queued, co
   // A queued entry the remote refused: the status is Not synced.
   page = await show(browser, 'flush-failed');
   await check(page, 'not-synced');
-  await page.context().close();
-});
-
-// Review F5: a long previous-note title truncates in Back; the controls stay on its row.
-test('C25: a long Back label truncates and the controls stay in the row', async ({ browser }) => {
-  const long = 'W'.repeat(60);
-  const page = await show(browser, 'today');
-  await page.goto(`${h.base}/#/new/note?title=${long}`);
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('heading', { level: 1, name: long }).waitFor();
-  // An in-app step to another note: Back now names the long title.
-  await page.evaluate((id) => (window.location.hash = `#/note/${id}`), h.idOf('Pat Sample'));
-  await page.getByRole('heading', { level: 1, name: 'Pat Sample' }).waitFor();
-  const row = page.locator('[data-note-row]');
-  const back = row.getByRole('button', { name: `Back to ${long}` });
-  await expect(back).toBeVisible();
-  const boxes = [
-    await box(back),
-    await box(row.locator('[data-status]')),
-    await box(row.getByRole('group', { name: 'Note mode' })),
-    await box(row.getByRole('button', { name: 'More actions' })),
-  ];
-  const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
-  for (const b of boxes) expect(Math.abs(mid(b) - mid(boxes[0] ?? b))).toBeLessThanOrEqual(2);
-  // The label is cut, not the row: Back keeps at least 44px and ends before the status.
-  const label = back.locator('span.truncate');
-  expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  expect(boxes[0]?.width ?? 0).toBeGreaterThanOrEqual(44);
   await page.context().close();
 });
