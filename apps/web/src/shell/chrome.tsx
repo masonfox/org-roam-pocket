@@ -52,7 +52,7 @@ export function ShellBackLink() {
       data-back-link
       onClick={back.onBack}
       aria-label={`Back to ${back.label}`}
-      className="-ml-2 flex min-h-11 min-w-0 shrink cursor-pointer items-center gap-0.5 rounded-md border-0 bg-transparent pr-2 pl-1 type-ui text-muted hover:bg-sunken lg:hidden"
+      className="-ml-2 flex min-h-11 min-w-11 shrink cursor-pointer items-center gap-0.5 rounded-md border-0 bg-transparent pr-2 pl-1 type-ui text-muted hover:bg-sunken lg:hidden"
     >
       <Icon name="back" size={18} className="shrink-0" />
       <span className="truncate">{back.label}</span>

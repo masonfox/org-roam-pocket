@@ -54,6 +54,8 @@ describe('NoteHeader row (C25)', () => {
     expect(back.className).toContain('type-ui');
     expect(back.className).toContain('text-muted');
     expect(back.className).not.toContain('text-accent');
+    // Never narrower than a 44px target, however short the label.
+    expect(back.className).toContain('min-w-11');
     const status = row.querySelector('[data-status="saved"]')!;
     const toggle = within(row as HTMLElement).getByRole('group', { name: 'Note mode' });
     const menu = within(row as HTMLElement).getByRole('button', { name: 'More actions' });
