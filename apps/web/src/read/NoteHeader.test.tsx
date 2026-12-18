@@ -73,6 +73,14 @@ describe('NoteHeader row (C25)', () => {
     expect(onBack).toHaveBeenCalledOnce();
   });
 
+  it('the controls may shrink and wrap, right-aligned, so 200% text never pushes the row sideways', () => {
+    renderHeader();
+    const controls = document.querySelector('[data-note-controls]')!;
+    for (const c of ['min-w-0', 'max-w-full', 'flex-wrap', 'justify-end']) {
+      expect(controls.className.split(/\s+/)).toContain(c);
+    }
+  });
+
   it('the toggle is a compact pill: a 36px track, a raised thumb, 14px labels', () => {
     renderHeader();
     const group = screen.getByRole('group', { name: 'Note mode' });

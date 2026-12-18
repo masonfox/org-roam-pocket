@@ -82,7 +82,10 @@ export function NoteHeader({
         <div className="mr-auto flex min-w-0">
           <ShellBackLink />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div
+          data-note-controls
+          className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1"
+        >
           <ShellStatus />
           {actions}
           {menu}
