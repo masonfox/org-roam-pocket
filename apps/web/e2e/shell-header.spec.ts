@@ -358,7 +358,7 @@ test('C25: a long Back label truncates and the controls stay in the row', async 
   const long = 'W'.repeat(60);
   const page = await show(browser, 'today');
   await page.goto(`${h.base}/#/new/note?title=${long}`);
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Create note', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: long }).waitFor();
   // An in-app step to another note: Back now names the long title.
   await page.evaluate((id) => (window.location.hash = `#/note/${id}`), h.idOf('Pat Sample'));

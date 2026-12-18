@@ -266,7 +266,7 @@ export const SCREENS: Screen[] = [
     state: 'clean',
     hash: () => '#/new/note?title=Sample+sprouts',
     open: async (page) => {
-      await page.getByRole('button', { name: 'Create', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Create note', exact: true }).waitFor();
     },
   },
   {

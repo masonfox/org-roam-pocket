@@ -425,13 +425,13 @@ describe('Optional parent on create (note-creation)', () => {
     );
     await appReady();
     await userEvent.type(await screen.findByRole('textbox'), 'Robin Sample');
-    await userEvent.click(screen.getByRole('button', { name: 'Choose a parent MOC' }));
+    await userEvent.click(screen.getByRole('button', { name: /Choose a parent MOC/u }));
     const { dialog } = await pickerOptions();
     await userEvent.click(within(dialog).getByRole('option', { name: /Herb Garden/u }));
     expect(document.querySelector('[data-parent-chosen]')?.textContent).toBe('Herb Garden (MOC)');
     const preview = document.querySelector('[data-preview-text]')?.textContent ?? '';
     expect(preview).toContain(`#+parent: [[id:${HERB}][Herb Garden (MOC)]]\n`);
-    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create note' }));
     await t.written();
     const newId = await waitFor(() => {
       const m = /^#\/note\/(.+)$/u.exec(window.location.hash);

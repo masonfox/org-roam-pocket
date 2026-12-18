@@ -107,7 +107,7 @@ const STATES: State[] = [
       'Note titled "Compost basics": the server found permanent/compost_basics.org after pulling and refused (409); the message names the existing note, with "Open “Compost basics”"',
     hash: () => '#/new/note?title=Compost+basics',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await page.getByRole('button', { name: 'Create note', exact: true }).click();
       await page.locator('[data-duplicate]').waitFor();
     },
   },

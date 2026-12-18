@@ -88,8 +88,12 @@ The system SHALL refuse to create a note when the target file already exists, an
 ### Requirement: Title entry and preview
 The system SHALL show, after template choice, a title field and a preview of the file path and header lines that will be written, and SHALL disable Create until the title is non-empty.
 
+#### Scenario: Title step before a title (C35)
+- **WHEN** the user chooses the Person template and has typed nothing
+- **THEN** the step shows a muted "‹ Templates" back link, the display title "New person" (each template names its step), the field labelled "Name" in sentence case with a placeholder (other templates: "Title"), a raised "Parent MOC" row reading "None" that opens the parent picker, and a "Will write" block with the path and the header lines the file gets, the name shown as `‹name›` and the ID as `(new ID on create)`; the full-width "Create note" button is disabled until a title is typed
+
 #### Scenario: Preview matches output
-- **WHEN** the user taps Create
+- **WHEN** the user taps Create note
 - **THEN** the written file is identical to the preview apart from the generated ID
 
 ### Requirement: Creation is committed
