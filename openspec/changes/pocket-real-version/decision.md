@@ -36,3 +36,12 @@ Risks:
 - Vitest globals: undefined unless root `vitest.config.ts` defines them; covered by task 2.2 and the AC1 regression test (which would throw `ReferenceError` otherwise).
 - Docker cache busting: `ARG COMMIT_SHA` only in the `web` stage after its COPYs; `deps`/`build` stay cached; `publish` on main shares the SHA with `docker-build` and reuses its cache.
 - Dev server computes the SHA once at start; a later local commit is not reflected until restart (accepted).
+
+## Coordinator review (dev bot)
+
+Verdict: `proceed` (no changes required to the proposal).
+
+- Scope matches the ask; non-goals respected (no API endpoint, no new infra).
+- On pull_request CI the stamped SHA is the merge commit, not the branch head; acceptable, PR images are never published.
+- The published main image must carry the main commit SHA (`github.sha` on push): the `publish` job passes `COMMIT_SHA` as a build arg and its smoke step checks it (task 4.3).
+- The regression test (task 1.1) stays failing-before / passing-after: it is run against the unfixed code first and the failing output is recorded below.
