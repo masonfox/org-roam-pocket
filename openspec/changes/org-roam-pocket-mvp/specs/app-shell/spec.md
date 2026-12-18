@@ -25,6 +25,11 @@ The system SHALL replace the tab bar with a left sidebar at 1024px and above, ho
 - **WHEN** a new top-level area is added in a later change
 - **THEN** it appears as one more tab or sidebar entry without altering existing screens
 
+#### Scenario: Sidebar (C37)
+- **WHEN** the app is open at 1024px or wider
+- **THEN** the sidebar is titled "Notes", then a pill search field ("Search notes…") that opens Find with its field focused (on Find it focuses that field), then the areas with the current one on a sunken pill (More stays, `decision.md:96`; a note screen marks no area, `decision.md:119`), then Recent as one-line titles in the muted UI face with no type label, and at the bottom the sync status, reading "● All changes saved" when idle and the status vocabulary's labels otherwise (Saving, N queued, Conflict, Not synced), with Conflict, Not synced and N queued still opening their views
+- **AND** a note screen has no top bar (no "‹ Back" bar with a rule): the sidebar and the browser's Back lead away from it; other screens keep their header with the screen title, and a detail screen its Back. Below 1024px nothing changes
+
 ### Requirement: Read and Edit are one surface
 The system SHALL present Read and Edit as a toggle on one note screen rather than separate screens, keeping scroll position when toggling.
 

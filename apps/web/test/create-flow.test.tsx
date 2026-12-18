@@ -194,7 +194,7 @@ describe('New tab', () => {
     await waitFor(() => expect(document.querySelector('[data-status="saving"]')).toBeNull());
     expect(document.querySelector('[data-status="saved"]')).not.toBeNull();
     // Back: the title step was replaced by the note, so Back returns to the cards.
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Back to /u }));
     await waitFor(() => expect(window.location.hash).toBe('#/new'));
     expect(await screen.findByRole('button', { name: /Map of content/u })).toBeTruthy();
   });
@@ -402,12 +402,14 @@ describe('spec: Create from a missing link (task 8.4)', () => {
       expect.stringMatching(/^#pocket: CREATE worm_bin\.org, compost_basics\.org - /u),
     ]);
     // Back: the source note shows the link as a real one now.
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Back to /u }));
     await screen.findByRole('heading', { level: 1, name: 'Compost basics' });
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: 'Worm Bin' }).getAttribute('href')).toBe(
-        `#/note/${encodeURIComponent(id)}`,
-      ),
+      expect(
+        within(document.getElementById('main')!)
+          .getByRole('link', { name: 'Worm Bin' })
+          .getAttribute('href'),
+      ).toBe(`#/note/${encodeURIComponent(id)}`),
     );
   });
 

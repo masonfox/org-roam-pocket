@@ -65,7 +65,7 @@ describe('follow a resolved link and come back', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Source Meadow' })).toBeTruthy();
     await user.click(screen.getByRole('link', { name: 'the orchard' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Target Orchard' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: /^Back to /u }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Source Meadow' })).toBeTruthy();
     expect(window.location.hash).toBe('#/note/src');
     mq.restore();
