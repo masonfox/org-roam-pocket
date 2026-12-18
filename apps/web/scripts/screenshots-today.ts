@@ -95,7 +95,7 @@ const STATES: State[] = [
   {
     slug: 'empty-today',
     shows:
-      'Today on a day with no file (Wednesday 16 December 2026): "Nothing written today yet", the file it will create, "Start a topic" and "Open yesterday"',
+      'Today on a day with no file (Wednesday 16 December 2026): "Nothing written today yet" with no description below it, "Start a topic" and "Open yesterday"',
     hash: '#/',
     clock: EMPTY_CLOCK,
     run: async (page) => {
