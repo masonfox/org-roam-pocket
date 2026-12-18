@@ -12,7 +12,8 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NotesApi } from '../src/api/client';
 import { App } from '../src/App';
-import { PREVIEW_ID } from '../src/create/CreateFlow';
+import { TEMPLATES } from '@org-roam-pocket/org';
+import { placeholderPreview, PREVIEW_ID, SAMPLE_TITLE } from '../src/create/CreateFlow';
 import { NOTE_CREATED_RECONNECTING, SERVER_RESTARTING } from '../src/read/NoteScreen';
 import { markOpenedEntry } from '../src/shell/history';
 import {
@@ -251,6 +252,15 @@ describe('New tab', () => {
     expect(document.querySelector('[data-preview-text]')?.textContent).toContain(
       '#+title: ‹title› (MOC)\n',
     );
+  });
+
+  it('C35: every template kind swaps the sample title for the slot in the placeholder preview', () => {
+    const now = { year: 2026, month: 5, day: 14, hour: 9, minute: 39 };
+    for (const { kind } of TEMPLATES) {
+      const { text } = placeholderPreview(kind, now, '‹slot›');
+      expect(text, kind).toContain('#+title: ‹slot›');
+      expect(text, kind).not.toContain(SAMPLE_TITLE);
+    }
   });
 
   it('Create stays disabled until the title has a letter or digit; the reason is shown', async () => {

@@ -60,7 +60,13 @@ export function fieldWords(kind: TemplateKind): {
 }
 
 /** Any valid title: rendered, then swapped for the placeholder. */
-const SAMPLE_TITLE = 'Placeholder';
+export const SAMPLE_TITLE = 'Placeholder';
+
+/** The rendered title line, built from SAMPLE_TITLE so the two cannot drift. */
+const SAMPLE_TITLE_LINE = new RegExp(
+  `^(#\\+title: )${SAMPLE_TITLE.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`,
+  'mu',
+);
 
 /**
  * The preview before a usable title (C35): the template's lines at the clock
@@ -75,7 +81,7 @@ export function placeholderPreview(
   const r = renderTemplate(kind, { title: SAMPLE_TITLE, now, id: PREVIEW_ID });
   return {
     path: `${templateOf(kind).folder}${slot}.org`,
-    text: r.text.replace(/^(#\+title: )Placeholder/mu, `$1${slot}`),
+    text: r.text.replace(SAMPLE_TITLE_LINE, `$1${slot}`),
   };
 }
 
