@@ -295,6 +295,8 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
       bg: s.backgroundColor,
       radius: s.borderTopLeftRadius,
       left: el.getBoundingClientRect().left,
+      docWidth: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
       iconSize: [icon.getBoundingClientRect().width, icon.getBoundingClientRect().height],
       iconLeft: icon.getBoundingClientRect().left,
       title: {
@@ -339,6 +341,7 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
   }
   // The first action starts at the state's left edge (not centred).
   expect(got.buttons[0]?.left).toBeCloseTo(got.left, 0);
+  expect(got.docWidth, 'no horizontal scroll at 390px').toBeLessThanOrEqual(got.viewport);
   await page.context().close();
 });
 
