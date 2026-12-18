@@ -33,7 +33,11 @@ test.afterAll(async () => {
   await h?.close();
 });
 
-/** Records where pointer events, clicks and focus land, and every showPicker() call. */
+/**
+ * Records where pointer events, clicks and focus land, whether a click on the
+ * date input kept its default action (the picker opening), and every
+ * showPicker() call.
+ */
 const TRACE = () => {
   const w = window as unknown as { __trace: string[] };
   w.__trace = [];
@@ -44,6 +48,12 @@ const TRACE = () => {
   for (const type of ['touchstart', 'pointerdown', 'click', 'focusin']) {
     document.addEventListener(type, (e) => w.__trace.push(`${type} ${name(e.target)}`), true);
   }
+  // Bubble phase on window: after the app's handlers, so a preventDefault() anywhere shows.
+  window.addEventListener('click', (e) => {
+    if (e.target instanceof Element && e.target.hasAttribute('data-date-input')) {
+      w.__trace.push(`click-prevented ${e.defaultPrevented}`);
+    }
+  });
   const proto = HTMLInputElement.prototype as { showPicker?: () => void };
   const original = proto.showPicker;
   if (original) {
@@ -116,6 +126,9 @@ for (const [label, engine, device] of DEVICES) {
       const trace = await page.evaluate(() => (window as unknown as { __trace: string[] }).__trace);
       expect(trace).toContain('touchstart input[data-date-input]');
       expect(trace).toContain('click input[data-date-input]');
+      // Nothing cancels the click's native activation.
+      expect(trace).toContain('click-prevented false');
+      expect(trace).not.toContain('click-prevented true');
       // A touch tap leaves the picker to the browser: iOS's showPicker() does nothing.
       expect(trace).not.toContain('showPicker');
       expect(
