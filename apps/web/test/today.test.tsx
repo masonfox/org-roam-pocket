@@ -381,6 +381,27 @@ describe('spec: Date picker and day stepping', () => {
     expect(app.router.state.location.pathname).toBe('/today/2026-01-13');
   });
 
+  it('a part-typed year is never committed: Chromium pads "2" to 0002 (round 2, correctness-1)', async () => {
+    const app = await openApp('#/today');
+    const input = () => screen.getByLabelText('Pick a date') as HTMLInputElement;
+    // Leaving the field after the first digit of the year drops the draft.
+    fireEvent.keyDown(input(), { key: '2' });
+    fireEvent.change(input(), { target: { value: '0002-12-14' } });
+    fireEvent.blur(input());
+    expect(app.router.state.location.pathname).toBe('/today');
+    expect(dayTitle()).toBe('December, 14 2026 (Mon)');
+    expect(input().value).toBe('2026-12-14');
+    // Enter does not commit it either: it opens the picker, as for any draft it cannot commit.
+    await withShowPicker(async (showPicker) => {
+      fireEvent.keyDown(input(), { key: '2' });
+      fireEvent.change(input(), { target: { value: '0002-12-14' } });
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(showPicker).toHaveBeenCalledTimes(1);
+      expect(app.router.state.location.pathname).toBe('/today');
+      expect(dayTitle()).toBe('December, 14 2026 (Mon)');
+    });
+  });
+
   it('spec: Pick a past date (its entry opens in Read mode with its title)', async () => {
     const app = await openApp('#/');
     // The transparent native input over the calendar icon: a tap on it is a pick.

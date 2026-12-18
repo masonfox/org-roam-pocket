@@ -11,6 +11,15 @@ import { Icon } from '../components/icons';
 /** A whole date as the input reports it; a part-typed one is empty. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
+/**
+ * A draft that may be committed: a whole date whose year has all four digits.
+ * Chromium pads a part-typed year (typing "2" gives `0002-12-14`), so the
+ * pattern alone would let the first digit of a year navigate.
+ */
+function whole(draft: string): boolean {
+  return DATE.test(draft) && Number(draft.slice(0, 4)) >= 1000;
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 /** `2026-12-12` → `Sat 12`: a short weekday and the day of the month (no zero padding). */
@@ -66,7 +75,7 @@ export function DayNav({
   const commit = () => {
     if (draft === null) return;
     setDraft(null);
-    if (DATE.test(draft)) picked(draft);
+    if (whole(draft)) picked(draft);
   };
   // Progressive enhancement only (#26): a tap on the input opens the native
   // picker by itself. showPicker() is for a mouse click (desktop Chrome opens a
@@ -92,7 +101,7 @@ export function DayNav({
     }
     e.preventDefault();
     // Enter commits a whole draft; otherwise Enter and Space open the picker.
-    if (e.key === 'Enter' && draft !== null && DATE.test(draft) && draft !== day) commit();
+    if (e.key === 'Enter' && draft !== null && whole(draft) && draft !== day) commit();
     else showPicker(e.currentTarget);
   };
   return (
