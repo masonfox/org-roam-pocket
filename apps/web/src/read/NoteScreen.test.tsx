@@ -128,6 +128,33 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     expect(rows()[0]!.hasAttribute('data-note-row')).toBe(true);
   });
 
+  it('in the shell, Back keeps keyboard focus when the note finishes loading (review r2-a11y-ux-1)', async () => {
+    let load: (n: NoteResponse) => void = () => undefined;
+    const api: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote: () => new Promise<NoteResponse>((resolve) => (load = resolve)),
+      search: () => Promise.reject(new Error('unused')),
+      createNote: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
+    };
+    render(
+      <ShellChromeContext.Provider
+        value={{ status: { kind: 'saved' }, back: { label: 'Find', onBack: () => undefined } }}
+      >
+        <NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} focusOnOpen />
+      </ShellChromeContext.Provider>,
+    );
+    const pending = screen.getByRole('button', { name: 'Back to Find' });
+    pending.focus();
+    expect(document.activeElement).toBe(pending);
+    await act(async () => load(NOTE));
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    const loaded = screen.getByRole('button', { name: 'Back to Find' });
+    expect(loaded).not.toBe(pending);
+    expect(loaded.closest('[data-note-row]')).not.toBeNull();
+    expect(document.activeElement).toBe(loaded);
+  });
+
   it('scrolls to heading from ?h=', async () => {
     // jsdom has no scrollIntoView: record which element each call scrolls to.
     const scrolled: string[] = [];

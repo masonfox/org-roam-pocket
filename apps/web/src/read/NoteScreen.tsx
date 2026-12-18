@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MutableRefObject,
   type ReactNode,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -131,6 +132,52 @@ interface NoteScreenProps {
 const NO_TAGS: readonly string[] = [];
 const NO_VIEWED: readonly Viewed[] = [];
 
+type PendingControl = 'back' | 'status';
+const PENDING_CONTROL: Record<PendingControl, string> = {
+  back: '[data-back-link]',
+  status: 'button[data-status]',
+};
+
+function isFocusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+/**
+ * The phone row that stands in for the note's header row while the note loads
+ * or fails to. Swapping rows unmounts the focused control, so the row records
+ * which one had focus as it goes; a row that replaces it (loading and the
+ * error state draw their own) gives that control focus again.
+ */
+function PendingRow({ focusedRef }: { focusedRef: MutableRefObject<PendingControl | null> }) {
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = row.current;
+    const kept = focusedRef.current;
+    if (node && kept && isFocusLost()) {
+      const el = node.querySelector<HTMLElement>(PENDING_CONTROL[kept]);
+      if (el) {
+        focusedRef.current = null;
+        el.focus();
+      }
+    }
+    return () => {
+      const active = document.activeElement;
+      if (!node || !active || !node.contains(active)) return;
+      if (active.closest(PENDING_CONTROL.back)) focusedRef.current = 'back';
+      else if (active.closest(PENDING_CONTROL.status)) focusedRef.current = 'status';
+    };
+  }, [focusedRef]);
+  return (
+    <div ref={row} className="contents">
+      <ScreenRow className="mb-2 lg:hidden">
+        <ShellBackLink />
+        <ShellStatus />
+      </ScreenRow>
+    </div>
+  );
+}
+
 /**
  * The read view (tasks 4.1 to 4.4): header, rendered body, MOC entries,
  * backlinks, and on wide screens an outline column. Opens in Read mode, or in
@@ -204,6 +251,8 @@ export function NoteScreen({
   const online = useOnline();
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
+  // Which control of the pending phone row had focus when it went away.
+  const pendingFocus = useRef<PendingControl | null>(null);
   /**
    * A Read/Edit switch the user made (toggle, Done, Back to Read): once the new
    * mode's toggle is in place, the selected radio gets focus back if the
@@ -400,6 +449,13 @@ export function NoteScreen({
     }
     const target = anchor === undefined ? null : document.getElementById(anchor);
     target?.scrollIntoView();
+    // The pending row's Back or status had focus as it gave way to the note's
+    // header row: its twin there takes focus (focus that is elsewhere stays).
+    const kept = pendingFocus.current;
+    pendingFocus.current = null;
+    if (kept && isFocusLost()) {
+      document.querySelector<HTMLElement>(`[data-note-row] ${PENDING_CONTROL[kept]}`)?.focus();
+    }
     if (!focusPending.current) return;
     focusPending.current = false;
     // The heading, or the note when there is none; the scroll above stays put.
@@ -418,12 +474,7 @@ export function NoteScreen({
   // the shell draws no row of its own: until the header is there (loading, an
   // error) this row stands in for it. Outside the shell there is none.
   const inShell = useContext(ShellChromeContext) !== null;
-  const phoneRow = inShell ? (
-    <ScreenRow className="mb-2 lg:hidden">
-      <ShellBackLink />
-      <ShellStatus />
-    </ScreenRow>
-  ) : null;
+  const phoneRow = inShell ? <PendingRow focusedRef={pendingFocus} /> : null;
   if (!note && noteLoad.status !== 'error') {
     return (
       <>
