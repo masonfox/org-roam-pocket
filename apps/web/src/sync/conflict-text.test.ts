@@ -6,9 +6,11 @@ import {
   MAX_DIFF_CELLS,
   lineBreakOf,
   linesOf,
+  markedSides,
   markerText,
   otherSideLabel,
   pushedLabel,
+  savedLabel,
   subjectTag,
   yourSideLabel,
 } from './conflict-text';
@@ -148,5 +150,29 @@ describe('round 1, JK: the diff table is bounded', () => {
     const theirs = big(200, 'theirs');
     const segs = diffLines(mine, theirs);
     expect(segs.filter((s) => s.kind === 'changed')).toHaveLength(2);
+  });
+});
+
+describe('C36: side headers and marked lines', () => {
+  it('"saved 9:39" for this device, in the 24-hour form of "pushed"', () => {
+    const now = new Date(2026, 11, 14, 12, 0);
+    expect(savedLabel(new Date(2026, 11, 14, 9, 39).getTime(), now)).toBe('saved 9:39');
+    expect(savedLabel(new Date(2026, 11, 13, 21, 5).getTime(), now)).toBe('saved Dec 13, 21:05');
+    expect(savedLabel(Number.NaN, now)).toBe('');
+  });
+
+  it('marks on each side only the lines the other side does not have there', () => {
+    const { mine, theirs } = markedSides('a\nmine\nb\n', 'a\ntheirs\nb\nextra\n');
+    expect(mine).toEqual([
+      { text: 'a\n', changed: false },
+      { text: 'mine\n', changed: true },
+      { text: 'b\n', changed: false },
+    ]);
+    expect(theirs).toEqual([
+      { text: 'a\n', changed: false },
+      { text: 'theirs\n', changed: true },
+      { text: 'b\n', changed: false },
+      { text: 'extra\n', changed: true },
+    ]);
   });
 });

@@ -69,7 +69,8 @@ interface State {
   run: (page: Page, ctx: BrowserContext) => Promise<void>;
 }
 
-const titleField = (page: Page, label: string) => page.getByLabel(`${label} title`);
+/** The title step's field (labelled "Name" for a person, "Title" otherwise, C35). */
+const titleField = (page: Page) => page.locator('[data-title-step] input[type="text"]');
 
 /** Title step for a template, opened with ?title= (as Find's "Create note" does). */
 function titleState(kind: string, label: string, title: string, path: string): State {
@@ -79,7 +80,7 @@ function titleState(kind: string, label: string, title: string, path: string): S
     shows: `${label} title step for "${title}": the preview of \`${path}\` rendered by the same renderTemplate as the server (ID placeholder, created at the device clock)`,
     hash: () => `#/new/${kind}?title=${encodeURIComponent(title).replace(/%20/g, '+')}`,
     run: async (page) => {
-      await titleField(page, label).waitFor();
+      await titleField(page).waitFor();
       await page.locator('[data-preview-text]').waitFor();
     },
   };
@@ -107,7 +108,7 @@ const STATES: State[] = [
       'Note titled "Compost basics": the server found permanent/compost_basics.org after pulling and refused (409); the message names the existing note, with "Open “Compost basics”"',
     hash: () => '#/new/note?title=Compost+basics',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await page.getByRole('button', { name: 'Create note', exact: true }).click();
       await page.locator('[data-duplicate]').waitFor();
     },
   },
@@ -118,7 +119,7 @@ const STATES: State[] = [
       'Literature title step with the device offline: Create disabled and "Creating notes needs a connection"',
     hash: () => '#/new/literature?title=Sample+Novel',
     run: async (page, ctx) => {
-      await titleField(page, 'Literature').waitFor();
+      await titleField(page).waitFor();
       await ctx.setOffline(true);
       await page.getByText('Creating notes needs a connection', { exact: false }).waitFor();
     },

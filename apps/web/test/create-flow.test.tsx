@@ -12,7 +12,8 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NotesApi } from '../src/api/client';
 import { App } from '../src/App';
-import { PREVIEW_ID } from '../src/create/CreateFlow';
+import { TEMPLATES } from '@org-roam-pocket/org';
+import { placeholderPreview, PREVIEW_ID, SAMPLE_TITLE } from '../src/create/CreateFlow';
 import { NOTE_CREATED_RECONNECTING, SERVER_RESTARTING } from '../src/read/NoteScreen';
 import { markOpenedEntry } from '../src/shell/history';
 import {
@@ -65,8 +66,7 @@ function tracked(base: NotesApi = fx.api) {
 }
 
 /** The template cards (the shell's tab bar is a list too). */
-const cards = () =>
-  screen.getByRole('heading', { name: 'Templates' }).closest('section')!.querySelector('ul')!;
+const cards = () => screen.getByRole('list', { name: 'Templates' });
 afterAll(async () => {
   await fx.close();
 });
@@ -121,12 +121,17 @@ async function editorView(): Promise<EditorView> {
 describe('New tab', () => {
   it('spec: Choose a template: four cards with their folders, and the journal shortcut below', async () => {
     await openApp('#/new');
+    expect(screen.getByRole('heading', { level: 2, name: 'Choose a template' })).toBeTruthy();
     const rows = within(cards()).getAllByRole('button');
-    expect(rows.map((r) => r.textContent?.replace(/\s+/gu, ' ').trim())).toEqual([
-      'NoteNotepermanent/ · title and created date',
-      'BookLiteratureliterature/ · with a source line',
-      'MOCMap of contentmaps/ · adds (MOC) and a Notes heading',
-      'PersonPersonpeople/ · created date only',
+    const parts = (r: HTMLElement) =>
+      ['title', 'detail', 'meta']
+        .map((p) => r.querySelector(`[data-card-${p}]`)?.textContent)
+        .join(' | ');
+    expect(rows.map(parts)).toEqual([
+      'Note | title and created date | permanent/',
+      'Literature | with a source line | literature/ · :literature:',
+      'Map of content | adds (MOC) and a Notes heading | maps/ · :moc:',
+      'Person | created date only | people/ · :person:',
     ]);
     const journal = screen.getByRole('button', { name: /Or add a topic to today.s journal/u });
     expect((journal as HTMLButtonElement).disabled).toBe(false);
@@ -144,7 +149,7 @@ describe('New tab', () => {
       await userEvent.click(screen.getByRole('button', { name: new RegExp(`^\\w*${card}`, 'u') }));
       await waitFor(() => expect(window.location.hash).toBe(`#/new/${kind}`));
       const field = await screen.findByRole('textbox');
-      const create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+      const create = screen.getByRole('button', { name: 'Create note' }) as HTMLButtonElement;
       expect(create.disabled).toBe(true);
       await userEvent.type(field, title);
       expect(create.disabled).toBe(false);
@@ -181,7 +186,7 @@ describe('New tab', () => {
     await openApp('#/new', t.api);
     await userEvent.click(screen.getByRole('button', { name: /Map of content/u }));
     await userEvent.type(await screen.findByRole('textbox'), 'Sample Pond Plants');
-    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create note' }));
     await t.created();
     const view = await editorView();
     expect(view.state.doc.toString()).toMatch(/#\+title: Sample Pond Plants \(MOC\)\n/u);
@@ -199,7 +204,7 @@ describe('New tab', () => {
     const t = tracked();
     await openApp('#/new/note?title=Compost+basics', t.api);
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Compost basics');
-    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create note' }));
     await t.created();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(
@@ -210,10 +215,58 @@ describe('New tab', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Compost basics' })).toBeTruthy();
   });
 
+  it('C35: New person names the step, labels the field "Name" and shows "Will write" with placeholders before a name', async () => {
+    await openApp('#/new/person');
+    expect(screen.getByRole('heading', { level: 2, name: 'New person' })).toBeTruthy();
+    const field = screen.getByLabelText('Name') as HTMLInputElement;
+    expect(field.placeholder).not.toBe('');
+    expect(screen.getByRole('button', { name: 'Templates' })).toBeTruthy();
+    const parent = screen.getByRole('button', { name: /Choose a parent MOC/u });
+    expect(parent.textContent).toContain('Parent MOC');
+    expect(parent.textContent).toContain('None');
+    const region = screen.getByRole('region', { name: 'Will write' });
+    expect(region.querySelector('[data-preview]')?.hasAttribute('data-placeholder')).toBe(true);
+    expect(region.querySelector('[data-preview-path]')?.textContent).toBe('people/‹name›.org');
+    const text = region.querySelector('[data-preview-text]')?.textContent ?? '';
+    expect(text).toMatch(
+      /^:PROPERTIES:\n:ID: {7}\(new ID on create\)\n:END:\n#\+title: ‹name›\n#\+created: \[\d{4}-\d\d-\d\d \w{3}\]\n#\+filetags: :person:\n/u,
+    );
+    const create = screen.getByRole('button', { name: 'Create note' }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    await userEvent.type(field, 'Robin Sample');
+    expect(create.disabled).toBe(false);
+    expect(region.querySelector('[data-preview]')?.hasAttribute('data-placeholder')).toBe(false);
+    expect(region.querySelector('[data-preview-path]')?.textContent).toBe(
+      'people/robin_sample.org',
+    );
+    expect(region.querySelector('[data-preview-text]')?.textContent).toContain(
+      '#+title: Robin Sample\n',
+    );
+  });
+
+  it('C35: a MOC placeholder keeps the (MOC) suffix the title gets', async () => {
+    await openApp('#/new/moc');
+    expect(screen.getByRole('heading', { level: 2, name: 'New map of content' })).toBeTruthy();
+    expect(screen.getByLabelText('Title')).toBeTruthy();
+    expect(document.querySelector('[data-preview-path]')?.textContent).toBe('maps/‹title›.org');
+    expect(document.querySelector('[data-preview-text]')?.textContent).toContain(
+      '#+title: ‹title› (MOC)\n',
+    );
+  });
+
+  it('C35: every template kind swaps the sample title for the slot in the placeholder preview', () => {
+    const now = { year: 2026, month: 5, day: 14, hour: 9, minute: 39 };
+    for (const { kind } of TEMPLATES) {
+      const { text } = placeholderPreview(kind, now, '‹slot›');
+      expect(text, kind).toContain('#+title: ‹slot›');
+      expect(text, kind).not.toContain(SAMPLE_TITLE);
+    }
+  });
+
   it('Create stays disabled until the title has a letter or digit; the reason is shown', async () => {
     await openApp('#/new/person');
     const field = screen.getByRole('textbox');
-    const create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    const create = screen.getByRole('button', { name: 'Create note' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     expect(screen.getByText('Type a title.')).toBeTruthy();
     await userEvent.type(field, '   ');
@@ -233,7 +286,7 @@ describe('New tab', () => {
     }
     cleanup();
     await openApp('#/new/note?title=Anything');
-    const create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    const create = screen.getByRole('button', { name: 'Create note' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     expect(create.getAttribute('aria-describedby')).toBeTruthy();
     expect(screen.getByText('Creating notes needs a connection')).toBeTruthy();
@@ -252,7 +305,7 @@ describe('create entry points', () => {
     const create = await screen.findByRole('button', { name: 'Create note “Sample Cold Frame”' });
     await userEvent.click(create);
     await waitFor(() => expect(window.location.hash).toBe('#/new?title=Sample+Cold+Frame'));
-    await userEvent.click(screen.getByRole('button', { name: /^NoteNote/u }));
+    await userEvent.click(screen.getByRole('button', { name: /^Note\b/u }));
     await waitFor(() => expect(window.location.hash).toBe('#/new/note?title=Sample+Cold+Frame'));
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Sample Cold Frame');
     expect(document.querySelector('[data-preview-path]')?.textContent).toBe(
@@ -274,9 +327,9 @@ describe('create entry points', () => {
       within(picker).getByRole('button', { name: 'Create note “Sample Hedge”' }),
     );
     const sheet = await screen.findByRole('dialog', { name: 'New note' });
-    await userEvent.click(within(sheet).getByRole('button', { name: /^NoteNote/u }));
+    await userEvent.click(within(sheet).getByRole('button', { name: /^Note\b/u }));
     expect((within(sheet).getByRole('textbox') as HTMLInputElement).value).toBe('Sample Hedge');
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Create note' }));
     await t.created();
     await waitFor(() =>
       expect(view.state.doc.toString()).toMatch(/\[\[id:[0-9a-f-]{36}\]\[Sample Hedge\]\]$/u),
@@ -305,8 +358,8 @@ describe('create entry points', () => {
       within(picker).getByRole('button', { name: 'Create note “Compost basics!”' }),
     );
     const sheet = await screen.findByRole('dialog', { name: 'New note' });
-    await userEvent.click(within(sheet).getByRole('button', { name: /^NoteNote/u }));
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: /^Note\b/u }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Create note' }));
     await t.created();
     const alert = await within(sheet).findByRole('alert');
     expect(within(alert).queryByRole('button', { name: /^Open/u })).toBeNull();
@@ -412,7 +465,7 @@ describe('the index rebuild after a create fails once (review W, round 6)', () =
     try {
       const t = tracked();
       await openApp('#/new/note?title=Sample+Pea+Netting', t.api);
-      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Create note' }));
       await t.created();
       const view = await editorView();
       expect(thrown).toBe(true);
@@ -456,7 +509,7 @@ describe('the server restarts right after a create (review round 7)', () => {
       };
       try {
         await openApp(`#/new/note?title=Sample+${title.replace(' ', '+')}`, api);
-        await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Create note' }));
         await base.created();
         expect(await screen.findByText(NOTE_CREATED_RECONNECTING)).toBeTruthy();
         // Q92 (Mason, 2026-12-16): that one sentence and Retry, no detail line.

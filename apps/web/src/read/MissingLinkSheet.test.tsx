@@ -181,7 +181,7 @@ describe('missing roam: link sheet (task 4.3)', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: /Person/u }));
     expect((within(sheet).getByRole('textbox') as HTMLInputElement).value).toBe('Frog Spawn');
     expect(within(sheet).getByText('people/frog_spawn.org')).toBeTruthy();
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Create note' }));
     expect(sent).toMatchObject([
       { kind: 'person', title: 'Frog Spawn', roam: { sourceId: 'note-1', ordinal: 0 } },
     ]);

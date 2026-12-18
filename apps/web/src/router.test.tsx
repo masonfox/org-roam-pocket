@@ -402,22 +402,22 @@ describe('the history adapter (routerPath)', () => {
     await appReady();
     expect(app.router.state.location.pathname).toBe('/new/person');
     expect(currentTab()).toBe('New');
-    expect(screen.getByLabelText('Person title')).toHaveProperty('value', 'Robin Sample');
+    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'Robin Sample');
     act(() => {
       window.location.hash = '#/new/moc';
     });
-    await waitFor(() => expect(screen.getByLabelText('Map of content title')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Title')).toBeTruthy());
     expect(currentTab()).toBe('New');
     act(() => window.history.back());
     await waitFor(() => expect(window.location.hash).toBe('#/new/person?title=Robin+Sample'));
     await waitFor(() =>
-      expect(screen.getByLabelText('Person title')).toHaveProperty('value', 'Robin Sample'),
+      expect(screen.getByLabelText('Name')).toHaveProperty('value', 'Robin Sample'),
     );
     // An unknown template shows the cards.
     act(() => {
       window.location.hash = '#/new/journal';
     });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Templates' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Templates' })).toBeTruthy());
   });
 
   it('batch 9: #/today/<date> opens that day on reload, on a hash change and on Back', async () => {

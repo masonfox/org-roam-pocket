@@ -129,7 +129,7 @@ async function createFromNewTab(h: ReturnType<typeof heldApi>, title: string) {
   act(() => {
     window.location.hash = `#/new/note?title=${encodeURIComponent(title)}`;
   });
-  await userEvent.click(await screen.findByRole('button', { name: 'Create' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Create note' }));
   await h.created();
   const view = await editorView();
   expect(view.state.doc.toString()).toContain(`#+title: ${title}\n`);

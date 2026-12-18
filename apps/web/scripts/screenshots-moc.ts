@@ -127,7 +127,7 @@ const STATES: State[] = [
       'Person title step for "Robin Sample" with "Herb Garden (MOC)" chosen as parent: the preview has the `#+parent:` line (Change, Remove)',
     hash: () => '#/new/person?title=Robin+Sample',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Choose a parent MOC' }).click();
+      await page.getByRole('button', { name: /Choose a parent MOC/u }).click();
       const dialog = await pickerReady(page, 'Link to MOC');
       await dialog.getByRole('option', { name: /Herb Garden/u }).click();
       await page.locator('[data-parent-chosen]').waitFor();
@@ -171,7 +171,7 @@ const STATES: State[] = [
       await picker.getByRole('button', { name: 'Create note “Mint runners!”' }).click();
       const sheet = page.getByRole('dialog', { name: 'New note' });
       await sheet.getByRole('button', { name: /^Note/u }).first().click();
-      await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+      await sheet.getByRole('button', { name: 'Create note', exact: true }).click();
       const linkTo = sheet.getByRole('button', { name: 'Link to “Mint runners”' });
       await linkTo.waitFor();
       await linkTo.scrollIntoViewIfNeeded();

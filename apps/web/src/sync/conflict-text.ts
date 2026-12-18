@@ -39,14 +39,54 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * Empty when the time cannot be read.
  */
 export function pushedLabel(iso: string, now: Date): string {
-  const t = new Date(iso);
+  return timeLabel('pushed', new Date(iso), now);
+}
+
+/**
+ * "saved 9:39": when this device last saved its draft (epoch ms), in the
+ * same form as {@link pushedLabel}, for the header of "Your edit" (C36).
+ */
+export function savedLabel(at: number, now: Date): string {
+  return timeLabel('saved', new Date(at), now);
+}
+
+function timeLabel(verb: string, t: Date, now: Date): string {
   if (Number.isNaN(t.getTime())) return '';
   const time = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`;
   const sameDay =
     t.getFullYear() === now.getFullYear() &&
     t.getMonth() === now.getMonth() &&
     t.getDate() === now.getDate();
-  return sameDay ? `pushed ${time}` : `pushed ${MONTHS[t.getMonth()]} ${t.getDate()}, ${time}`;
+  return sameDay ? `${verb} ${time}` : `${verb} ${MONTHS[t.getMonth()]} ${t.getDate()}, ${time}`;
+}
+
+/** One line of a side, and whether it differs from the other side (C36's "+" gutter). */
+export interface SideLine {
+  text: string;
+  changed: boolean;
+}
+
+/**
+ * Both whole files, each line marked when it is not in the other side's
+ * version at that place (the same line diff as {@link changedSections}).
+ */
+export function markedSides(
+  mine: string,
+  theirs: string,
+): { mine: SideLine[]; theirs: SideLine[] } {
+  const out = { mine: [] as SideLine[], theirs: [] as SideLine[] };
+  for (const s of diffLines(mine, theirs)) {
+    if (s.kind === 'same') {
+      for (const text of s.lines) {
+        out.mine.push({ text, changed: false });
+        out.theirs.push({ text, changed: false });
+      }
+    } else {
+      for (const text of s.mine) out.mine.push({ text, changed: true });
+      for (const text of s.theirs) out.theirs.push({ text, changed: true });
+    }
+  }
+  return out;
 }
 
 /** The lines of `text`, each with its own line break (the last may have none). */
