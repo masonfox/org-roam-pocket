@@ -12,7 +12,7 @@ import { installDialogPolyfill, renderWithQuery as render } from '../test-utils'
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE, api as noteApi, lookup, renderNote } from './note-fixture';
-import { MOC_ADD_UNTAGGED, MOC_EMPTY } from './Sections';
+import { MOC_ADD_UNTAGGED, MOC_EMPTY, RailParent } from './Sections';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -110,6 +110,27 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     const aside = screen.getByRole('complementary', { name: 'About this note' });
     expect(aside.querySelector('[data-rail-parent]')).toBeNull();
     expect(within(aside).queryByRole('heading', { name: 'Parent' })).toBeNull();
+  });
+
+  it('C37: a resolved parent with no ID is accent text, not a link', () => {
+    render(<RailParent parent={{ id: null, title: 'Sample Map (MOC)', resolved: true }} />);
+    const parent = document.querySelector<HTMLElement>('[data-rail-parent]')!;
+    expect(within(parent).queryByRole('link')).toBeNull();
+    const text = within(parent).getByText('Sample Map (MOC)');
+    expect(text.className).toContain('text-accent');
+    expect(text.hasAttribute('data-missing')).toBe(false);
+    expect(text.className).not.toContain('decoration-dashed');
+  });
+
+  it('C37: a missing parent is marked missing, with a dashed underline and no link', () => {
+    render(<RailParent parent={{ id: 'gone-1', title: 'Sample Lost Map', resolved: false }} />);
+    const parent = document.querySelector<HTMLElement>('[data-rail-parent]')!;
+    expect(within(parent).queryByRole('link')).toBeNull();
+    const text = within(parent).getByText('Sample Lost Map');
+    expect(text.hasAttribute('data-missing')).toBe(true);
+    expect(text.className).toContain('underline');
+    expect(text.className).toContain('decoration-dashed');
+    expect(text.className).not.toContain('text-accent');
   });
 
   it('a note that cannot be loaded shows an error; Retry fetches it again', async () => {
