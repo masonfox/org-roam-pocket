@@ -176,10 +176,10 @@ describe('spec: Today screen', () => {
         .join('')
         .replace(/\s+/gu, ' ')
         .trim();
-    expect(headings.map(shown)).toEqual(['Frost:garden::weather:', 'Beds', 'North bed', 'Kitchen']);
-    // Tag chips on the topic, body text under it.
-    expect(within(headings[0] as HTMLElement).getByText(':garden:')).toBeTruthy();
-    expect(within(headings[0] as HTMLElement).getByText(':weather:')).toBeTruthy();
+    expect(headings.map(shown)).toEqual(['Frostgardenweather', 'Beds', 'North bed', 'Kitchen']);
+    // Tag chips on the topic (the bare word, C08), body text under it.
+    expect(within(headings[0] as HTMLElement).getByText('garden')).toBeTruthy();
+    expect(within(headings[0] as HTMLElement).getByText('weather')).toBeTruthy();
     expect(within(body).getByText(/Hard frost overnight/u)).toBeTruthy();
     expect(within(body).getByText(/Leek and potato soup/u)).toBeTruthy();
     // A plus on every heading.

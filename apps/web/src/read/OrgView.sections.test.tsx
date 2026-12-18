@@ -102,7 +102,7 @@ describe('heading hierarchy: nested sections (Mason, 2026-12-16)', () => {
     // Keyword and tags still render.
     const garden = screen.getByRole('heading', { name: /Garden/u });
     expect(within(garden).getByText('TODO')).toBeTruthy();
-    expect(within(garden).getByText(':outdoor:')).toBeTruthy();
+    expect(within(garden).getByText('outdoor')).toBeTruthy();
   });
 
   it('outlineOf: a file without headings is all "before"; with none before, none', () => {

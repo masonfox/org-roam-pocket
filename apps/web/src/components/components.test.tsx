@@ -109,7 +109,33 @@ describe('Chip', () => {
     const plain = screen.getByText('Plain');
     expect(plain.className).toContain('rounded-sm');
     expect(plain.className).not.toContain('rounded-pill');
-    expect(screen.getByText(':garden:').className).toContain('text-org-tag');
+    expect(screen.getByText('garden').className).toContain('text-org-tag');
+  });
+
+  it('C08: a tag chip is the bare word in the UI face at 12px, outlined with --border on no fill', () => {
+    render(<TagChip tag="garden" />);
+    const chip = screen.getByText('garden');
+    // No org colons: Read and Today show the word; Edit keeps the raw `:a:b:`.
+    expect(chip.textContent).toBe('garden');
+    expect(chip.dataset.tagChip).toBeDefined();
+    const cls = chip.className.split(/\s+/u);
+    for (const c of [
+      'font-ui',
+      'fs-12',
+      'font-normal',
+      'border',
+      'border-solid',
+      'border-border',
+      'bg-transparent',
+      'rounded-sm',
+      'text-org-tag',
+    ]) {
+      expect(cls, c).toContain(c);
+    }
+    // Not the old code-face chip on the sunken fill.
+    for (const c of ['font-code', 'fs-13', 'bg-sunken', 'font-semibold']) {
+      expect(cls, c).not.toContain(c);
+    }
   });
 });
 

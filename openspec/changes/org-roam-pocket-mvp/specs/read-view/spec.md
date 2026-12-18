@@ -32,6 +32,10 @@ The system SHALL render headings, paragraphs, lists, checkboxes, TODO and DONE k
 - **WHEN** a heading reads `** TODO Pull quotes :quotes:` with a timestamp
 - **THEN** the TODO keyword is styled, the tag is a chip and the timestamp is styled as a date
 
+#### Scenario: Tag chip (C08)
+- **WHEN** a heading or the file carries tags, in Read or on Today
+- **THEN** each tag is a chip showing the bare word without the org colons (`quotes`, not `:quotes:`), in the UI face at 12px in the tag colour, with a 1px `--border` outline on no fill, the `--radius-sm` corners and about 18px tall, while Edit keeps showing the raw `:quotes:` text
+
 #### Scenario: Unrenderable construct
 - **WHEN** the body contains a construct the renderer does not support
 - **THEN** it is shown as literal text, never dropped
