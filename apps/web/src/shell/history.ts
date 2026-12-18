@@ -99,6 +99,29 @@ export function hasInAppBack(): boolean {
   return (entryDepth() ?? 0) > 0;
 }
 
+/**
+ * What each in-app depth last showed, as the app recorded it (`rememberEntry`),
+ * so Back can name the screen it returns to (C25). Kept for the page's life;
+ * a reload starts empty, and Back is then named plainly.
+ */
+const shown = new Map<number, unknown>();
+
+/** Records what the current entry shows. */
+export function rememberEntry(value: unknown): void {
+  appHistory();
+  shown.set(entryDepth() ?? 0, value);
+}
+
+/**
+ * What the entry Back returns to showed, when this page saw it: the entry
+ * before this one, or undefined (none recorded, or Back leaves for Today).
+ */
+export function previousEntry(): unknown {
+  appHistory();
+  const depth = entryDepth() ?? 0;
+  return depth > 0 ? shown.get(depth - 1) : undefined;
+}
+
 /** Back within the app when this entry has an in-app predecessor, else to Today. */
 export function goBack(): void {
   appHistory();

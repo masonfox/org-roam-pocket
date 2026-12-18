@@ -53,6 +53,7 @@ import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
+import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup, NoteSummary } from '../read/lookup';
@@ -1022,8 +1023,13 @@ export function TodayScreen(props: TodayScreenProps) {
     >
       <div data-today={day}>
         {/* The day header, the same at every width (Mason, 2026-12-16): the
-            kicker, the title (never wrapping for a control), one compact row. */}
-        <p className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</p>
+            kicker, the title (never wrapping for a control), one compact row.
+            The kicker is the page's h1 and, below 1024px, the screen's header
+            row with the sync status at its right (no title bar, C01). */}
+        <ScreenRow className="lg:min-h-0">
+          <h1 className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</h1>
+          <ShellStatus />
+        </ScreenRow>
         <p data-day-title className="type-display mt-1 mb-3 text-ink">
           {journalTitle(day)}
         </p>

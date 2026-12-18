@@ -13,7 +13,6 @@ import type { TemplateKind } from '@org-roam-pocket/org';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import type { Created } from '../create/useCreateNote';
 import { indexQuery, queryKeys } from '../api/queries';
-import { Icon } from '../components/icons';
 import {
   buildLookup,
   noteHref,
@@ -33,10 +32,12 @@ import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
 import { PUSH_FAILED, syncKeys, useSync, withPushToast, type SyncState } from '../sync/useSync';
 import { AppShell } from './AppShell';
-import { goBack, hasInAppBack } from './history';
+import type { ShellBack } from './chrome';
+import { goBack, hasInAppBack, previousEntry, rememberEntry } from './history';
 import {
   noteHeading,
   parseLocation,
+  SCREEN_TITLES,
   routerPath,
   type AppLocation,
   type NoteSearch,
@@ -180,6 +181,27 @@ function useAppLocation(): AppLocation {
   }, [area, noteId, heading, legacy, detail]);
 }
 
+/** What an entry showed, recorded for the next screen's Back label (C25). */
+interface Shown {
+  at: AppLocation;
+  /** A journal day other than today (`#/today/<date>`). */
+  day: boolean;
+}
+
+/** The name of the screen Back returns to: an area, a journal day, a note's title or a detail. */
+export function backLabel(prev: unknown, lookup: NoteLookup, inAppBack: boolean): string {
+  // Back from the entry the app opened on goes to Today.
+  if (!inAppBack) return SCREEN_TITLES.today;
+  if (!prev || typeof prev !== 'object' || !('at' in prev)) return 'Back';
+  const { at, day } = prev as Shown;
+  if (at.noteId !== null) return lookup.byId(at.noteId)?.title || 'Note';
+  if (at.detail === 'conflict') return 'Conflict';
+  if (at.detail === 'not-synced') return 'Not synced';
+  if (at.detail === 'queue') return 'Queued';
+  if (at.route === 'today' && day) return 'Journal';
+  return at.route ? SCREEN_TITLES[at.route] : 'Back';
+}
+
 /**
  * Goes to `href` (`#/find`, `#/note/abc?h=2`) as the hash routing before the
  * router did: a new entry unless the address is already exactly `href`. When
@@ -211,6 +233,14 @@ export function AppFrame() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const at = useAppLocation();
+  // A journal day other than today (`/today/<date>`), for Back's name.
+  const day = useRouterState({
+    select: (s) => (s.resolvedLocation ?? s.location).pathname.startsWith('/today/'),
+  });
+  // What this entry shows, so the next screen's Back can name it (C25).
+  useEffect(() => {
+    rememberEntry({ at, day } satisfies Shown);
+  }, [at, day]);
   // What the writers report (the editor's save flow, a create, a journal write).
   const [activity, setActivityState] = useState<SyncStatus>({ kind: 'saved' });
   // The one owner of that value: writers set it, a create claims it.
@@ -681,6 +711,9 @@ export function AppFrame() {
         {blocked}
       </>
     ) : null;
+  // Read on every render: the entry's depth moves with Back and Forward.
+  const backName = backLabel(previousEntry(), lookup, hasInAppBack());
+  const back = useMemo<ShellBack>(() => ({ label: backName, onBack: goBack }), [backName]);
   const shellExtras = {
     onOpenStatus: openStatus,
     ...(banner ? { banner } : {}),
@@ -697,17 +730,10 @@ export function AppFrame() {
           recent={recent}
           title={null}
           wide={at.noteId !== null}
+          // A note draws its own back-link row (C25); a detail screen takes the shell's.
+          ownRow={at.noteId !== null}
+          back={back}
           {...shellExtras}
-          leading={
-            <button
-              type="button"
-              onClick={goBack}
-              className="-ml-3 flex min-h-11 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent pr-3 pl-2 type-ui text-accent hover:bg-sunken"
-            >
-              <Icon name="back" size={20} />
-              Back
-            </button>
-          }
         >
           <Outlet />
         </AppShell>
@@ -717,6 +743,8 @@ export function AppFrame() {
           onNavigate={onNavigate}
           status={status}
           recent={recent}
+          // Today draws its own eyebrow row (TODAY or JOURNAL) with the status.
+          ownRow={at.route === 'today'}
           {...shellExtras}
         >
           <Outlet />

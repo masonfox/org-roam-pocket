@@ -156,7 +156,66 @@ describe('navigation shell', () => {
     expect(header.className).toMatch(/pt-safe/);
     expect(header.className).toMatch(/pl-safe/);
     expect(header.className).toMatch(/pr-safe/);
-    expect(document.getElementById('main')!.className).toContain('env(safe-area-inset-bottom)');
+    const main = document.getElementById('main')!;
+    expect(main.className).toContain('env(safe-area-inset-bottom)');
+    // No title bar on phones: the content meets the top edge itself (C01).
+    expect(main.className).toContain('env(safe-area-inset-top');
+  });
+
+  it('has no title bar below 1024px: the eyebrow is the h1, with the status on its row (C01)', async () => {
+    window.location.hash = '#/find';
+    await renderApp();
+    // The header is the wide layout's only.
+    const header = document.querySelector('header:not([data-note-header])')!;
+    expect(header.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(header.className).toContain('lg:block');
+    // Its title repeats the h1, so it is not read twice.
+    expect(within(header).queryByRole('heading')).toBeNull();
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Find' });
+    expect(document.getElementById('main')!.contains(h1)).toBe(true);
+    expect(h1.className).toContain('type-label');
+    expect(h1.className).toContain('uppercase');
+    const row = h1.closest('[data-screen-row]')!;
+    expect(row.querySelector('[data-status="saved"]')).not.toBeNull();
+    expect(row.querySelector('[data-status]')!.className).toContain('lg:hidden');
+  });
+
+  it("Today's eyebrow row is its h1 and carries the status (C01)", async () => {
+    await renderApp();
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Today' });
+    expect(h1.className).toContain('type-label');
+    const row = h1.closest('[data-screen-row]')!;
+    expect(row.querySelector('[data-status="saved"]')).not.toBeNull();
+    // One row, one status below 1024px (the sidebar's is the wide layout's).
+    expect(document.querySelectorAll('#main [data-status]')).toHaveLength(1);
+  });
+
+  it('a detail screen gets the back-link row with the status; Back is named (C01, C25)', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+    render(
+      <AppShell
+        route={null}
+        onNavigate={() => undefined}
+        status={{ kind: 'conflict' }}
+        onOpenStatus={() => undefined}
+        recent={[]}
+        title={null}
+        back={{ label: 'Find', onBack }}
+      >
+        <h1>Detail</h1>
+      </AppShell>,
+    );
+    const main = document.getElementById('main')!;
+    const link = within(main).getByRole('button', { name: 'Back to Find' });
+    expect(link.textContent).toBe('Find');
+    expect(link.className).toContain('text-muted');
+    expect(link.className).not.toContain('text-accent');
+    expect(link.closest('[data-screen-row]')!.querySelector('[data-status="conflict"]')).not.toBe(
+      null,
+    );
+    await user.click(link);
+    expect(onBack).toHaveBeenCalledOnce();
   });
 
   it('keeps a 20px phone gutter from the --space-5 token, or the safe area when wider (C02)', async () => {

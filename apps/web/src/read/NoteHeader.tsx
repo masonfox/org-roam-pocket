@@ -2,6 +2,7 @@ import { formatCreated, inlineText, type Inline, type NoteType } from '@org-roam
 import type { ReactNode } from 'react';
 import { TagChip } from '../components/Chip';
 import { TypeLabel } from '../components/TypeLabel';
+import { ScreenRow, ShellBackLink, ShellStatus } from '../shell/chrome';
 import { noteHref, type NoteLookup } from './lookup';
 
 export interface ParentInfo {
@@ -70,6 +71,11 @@ export function NoteHeader({
   if (backlinkCount > 0) meta.push(<span key="links">linked from {backlinkCount}</span>);
   return (
     <header data-note-header className="mb-6">
+      {/* Below 1024px the note's header row: Back, named, and the status (C01). */}
+      <ScreenRow className="lg:hidden">
+        <ShellBackLink />
+        <ShellStatus />
+      </ScreenRow>
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="m-0 flex flex-wrap items-center gap-x-1.5 type-label text-muted uppercase">
           <TypeLabel type={type} />
