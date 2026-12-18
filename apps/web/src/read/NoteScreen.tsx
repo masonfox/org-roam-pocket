@@ -28,6 +28,7 @@ import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { OverflowMenu } from '../components/OverflowMenu';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
 import { CreateSheet } from '../create/CreateSheet';
@@ -550,7 +551,7 @@ export function NoteScreen({
     const ordinal = roamLinkSites(doc).findIndex((site) => site.link === link);
     if (ordinal >= 0) setMissing({ title, raw: link.raw, ordinal, text: note.text });
   };
-  const header = (actions: ReactNode) => (
+  const header = (actions: ReactNode, menu?: ReactNode) => (
     <NoteHeader
       type={fileNode.type}
       title={title}
@@ -560,6 +561,7 @@ export function NoteScreen({
       backlinkCount={note.backlinks.length}
       fileTags={doc.fileTags}
       actions={actions}
+      menu={menu}
     />
   );
   // Entering Edit needs a connection and the server's note (offline edits
@@ -626,6 +628,14 @@ export function NoteScreen({
                 <div ref={toggleRef}>
                   <ReadEditToggle mode={mode} onChange={changeMode} />
                 </div>,
+                // The note's actions (C28), in Read only, as before.
+                mode === 'read' ? (
+                  <OverflowMenu
+                    label="More actions"
+                    items={mocLinking.menuItems}
+                    note={mocLinking.menuNote}
+                  />
+                ) : undefined,
               )}
               {note.fromCache && (
                 <p data-from-cache className="type-ui m-0 mb-4 text-muted">
@@ -633,7 +643,6 @@ export function NoteScreen({
                   {relativeTime(new Date(note.fromCache), new Date())}
                 </p>
               )}
-              {mode === 'read' && mocLinking.noteActions}
               {mode === 'read' ? (
                 <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                   <OrgBlocks blocks={doc.blocks} replace={replace} />

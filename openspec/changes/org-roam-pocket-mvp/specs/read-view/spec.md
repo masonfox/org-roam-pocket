@@ -13,6 +13,10 @@ The system SHALL show, above the title, the note type label and, when the note h
 - **WHEN** a note is open in Read mode
 - **THEN** "Link to MOC" and, when the note has a parent, "Choose a different MOC" are in the header's "…" menu, and no MOC action button sits between the header and the body
 
+#### Scenario: The "…" menu by keyboard (C28)
+- **WHEN** a keyboard user tabs to "…" and presses Enter or Space
+- **THEN** a menu opens with focus on its first item, the arrow keys move between the items, Escape closes it and returns focus to "…", and a disabled item is announced as disabled with the reason
+
 #### Scenario: Person note with a parent
 - **WHEN** a person note with `#+parent` pointing at a MOC is opened
 - **THEN** the header reads `Person · in <MOC title>`, the title, then `aka <alias> · created <date>`

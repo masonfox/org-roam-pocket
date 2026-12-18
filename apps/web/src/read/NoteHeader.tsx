@@ -93,8 +93,7 @@ export function NoteHeader({
         {parent && (
           <>
             {' '}
-            <span aria-hidden="true">·</span>{' '}
-            <span>in</span>{' '}
+            <span aria-hidden="true">·</span> <span>in</span>{' '}
             {parent.resolved && parent.id ? (
               <a
                 href={noteHref(parent.id)}
@@ -104,17 +103,11 @@ export function NoteHeader({
                 {parent.title}
               </a>
             ) : parent.resolved ? (
-              <span
-                data-parent="unresolved"
-                className="text-accent"
-              >
+              <span data-parent="unresolved" className="text-accent">
                 {parent.title}
               </span>
             ) : (
-              <span
-                data-parent="missing"
-                className="underline decoration-dashed"
-              >
+              <span data-parent="missing" className="underline decoration-dashed">
                 {parent.title}
               </span>
             )}

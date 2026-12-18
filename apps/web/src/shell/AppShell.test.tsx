@@ -166,7 +166,7 @@ describe('navigation shell', () => {
     window.location.hash = '#/find';
     await renderApp();
     // The header is the wide layout's only.
-    const header = document.querySelector('header:not([data-note-header])')!;
+    const header = document.querySelector<HTMLElement>('header:not([data-note-header])')!;
     expect(header.className).toMatch(/(^|\s)hidden(\s|$)/);
     expect(header.className).toContain('lg:block');
     // Its title repeats the h1, so it is not read twice.

@@ -232,13 +232,16 @@ export const SCREENS: Screen[] = [
     hash: note('Basil cuttings'),
     open: async (page) => {
       await title(page, 'Basil cuttings');
-      await page.getByRole('button', { name: 'Link to MOC' }).click();
+      // The note's actions are in the header's "…" menu (C28).
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Link to MOC' }).click();
       const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
       await dialog.locator('[role="listbox"], [data-no-match]').first().waitFor();
     },
     sheet: {
       name: 'Link to MOC',
-      opener: (page) => page.getByRole('button', { name: 'Link to MOC' }),
+      // Focus returns to the menu's button, where the action was chosen.
+      opener: (page) => page.getByRole('button', { name: 'More actions' }),
     },
   },
   {

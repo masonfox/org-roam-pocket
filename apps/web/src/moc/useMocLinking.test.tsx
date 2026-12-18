@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IndexNode, IndexSnapshot, NotesApi } from '../api/client';
 import { installDialogPolyfill, renderWithQuery } from '../test-utils';
+import { OverflowMenu } from '../components/OverflowMenu';
 import { useMocLinking } from './useMocLinking';
 
 const node = (id: string, title: string, tags: string[]): IndexNode => ({
@@ -44,7 +45,7 @@ function Harness() {
   });
   return (
     <>
-      {m.noteActions}
+      <OverflowMenu label="More actions" items={m.menuItems} note={m.menuNote} />
       {m.overlay}
     </>
   );
@@ -63,7 +64,8 @@ afterEach(() => {
 
 it('Undo is there at 3999 ms and gone at 4000 ms (round 1, tests-4)', async () => {
   renderWithQuery(<Harness />);
-  fireEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Link to MOC' }));
   const dialog = await screen.findByRole('dialog');
   const option = await within(dialog).findByRole('option', { name: /Bean Map/u });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
