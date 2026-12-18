@@ -241,6 +241,7 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
       pathFamily: getComputedStyle(path).fontFamily,
       buttons: [...el.querySelectorAll('button')].map((b) => ({
         radius: getComputedStyle(b).borderTopLeftRadius,
+        width: b.getBoundingClientRect().width,
         height: b.getBoundingClientRect().height,
         left: b.getBoundingClientRect().left,
       })),
@@ -263,7 +264,8 @@ test('C13: the empty day is left aligned with no card: 30px icon, Literata 23/60
   const pill = await token(page, '--radius-pill', 'radius');
   expect(got.buttons.map((b) => b.radius)).toEqual([pill, pill]);
   for (const b of got.buttons) {
-    expect(b.height).toBeGreaterThanOrEqual(43);
+    expect(b.height).toBeGreaterThanOrEqual(43.5);
+    expect(b.width).toBeGreaterThanOrEqual(43.5);
     expect(b.height).toBeLessThanOrEqual(48);
   }
   // The first action starts at the state's left edge (not centred).
@@ -314,7 +316,8 @@ test('C24: Find no-match is left aligned; Search full text (secondary) then Crea
   for (const b of got.buttons) {
     expect(b.radius, b.text).toBe(pill);
     expect(b.width, b.text).toBeCloseTo(got.width, 0);
-    expect(b.height, b.text).toBeGreaterThanOrEqual(43);
+    expect(b.height, b.text).toBeGreaterThanOrEqual(43.5);
+    expect(b.width, b.text).toBeGreaterThanOrEqual(43.5);
   }
   await page.context().close();
 });
