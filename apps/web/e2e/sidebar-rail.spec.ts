@@ -1,7 +1,7 @@
 /**
  * The desktop sidebar and the note's side column (conformance batch B6,
  * finding C37) in a real browser: COMPUTED styles and boxes on the built app
- * at 1280 and 1440 px, one test per part of the finding, then a phone test
+ * at 1024, 1280 and 1440 px, one test per part of the finding, then a phone test
  * (390 x 844) that the batch leaves the phone layout as it was.
  */
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
@@ -18,8 +18,8 @@ test.afterAll(async () => {
   await h?.close();
 });
 
-const WIDE = [1280, 1440] as const;
-const HEIGHT: Record<number, number> = { 390: 844, 1280: 800, 1440: 900 };
+const WIDE = [1024, 1280, 1440] as const;
+const HEIGHT: Record<number, number> = { 390: 844, 1024: 768, 1280: 800, 1440: 900 };
 
 /** The fixture note with a parent MOC, and that MOC (which has none). */
 const CHILD = 'Pat Sample';
