@@ -83,7 +83,9 @@ const ON_SCREEN = { ignore: 'script, style, [role="status"]' };
 const status = () => screen.getByRole('status');
 const chip = (name: RegExp) => screen.getByRole('button', { name });
 const rowTitles = () =>
-  [...document.querySelectorAll('[data-find] li > button .font-reading')].map((e) => e.textContent);
+  [...document.querySelectorAll('[data-find] li > button [data-row-title]')].map(
+    (e) => e.textContent,
+  );
 const groups = () => [...document.querySelectorAll<HTMLElement>('[data-result-group]')];
 
 function setOnline(online: boolean) {

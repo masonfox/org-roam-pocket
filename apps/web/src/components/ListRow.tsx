@@ -1,28 +1,26 @@
 import type { NoteType } from '@org-roam-pocket/org';
 import type { ReactNode } from 'react';
-import { RowShell } from './Row';
-import { TypeLabel } from './TypeLabel';
+import { RowBody, RowShell } from './Row';
 
 interface ListRowProps {
   title: string;
-  type?: NoteType;
+  /** The type label; `null` keeps its column empty (a type the index cannot say). */
+  type?: NoteType | null;
   /** One line under the title (path, alias hint, date). */
   detail?: ReactNode;
-  /** Trailing content such as a count; a chevron is shown when `onSelect` is set. */
+  /** Trailing content such as a count. */
   trailing?: ReactNode;
   onSelect?: () => void;
   disabled?: boolean;
 }
 
-/** The note list row: title in the reading face, type label, optional detail. */
+/** The note list row (conformance C22): type label column, title in the UI face, optional meta. */
 export function ListRow({ title, type, detail, trailing, onSelect, disabled }: ListRowProps) {
   return (
     <RowShell onSelect={onSelect} disabled={disabled}>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-        {type && <TypeLabel type={type} />}
-        <span className="truncate font-reading fs-17 leading-snug text-ink">{title}</span>
+      <RowBody title={title} type={type}>
         {detail && <span className="truncate type-ui text-muted">{detail}</span>}
-      </span>
+      </RowBody>
       {trailing && <span className="shrink-0 type-ui text-muted">{trailing}</span>}
     </RowShell>
   );

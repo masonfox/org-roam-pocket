@@ -153,7 +153,7 @@ describe('BacklinkRow', () => {
     expect(screen.getByText('Weekend reading list')).toBeTruthy();
   });
 
-  it('shares the row frame with ListRow: same classes, chevron only when selectable, disabled', () => {
+  it('shares the row frame with ListRow: same classes, no chevron (C22), disabled', () => {
     const { container } = render(
       <ul>
         <ListRow title="List static" />
@@ -166,7 +166,12 @@ describe('BacklinkRow', () => {
     expect(frames.map((f) => f.tagName)).toEqual(['DIV', 'DIV', 'BUTTON', 'BUTTON']);
     expect(frames[0]!.className).toBe(frames[1]!.className);
     expect(frames[2]!.className).toBe(frames[3]!.className);
-    expect(frames.map((f) => f.querySelectorAll('svg').length)).toEqual([0, 0, 1, 1]);
+    expect(frames.map((f) => f.querySelectorAll('svg').length)).toEqual([0, 0, 0, 0]);
+    // Two columns (C22): the label column, then the title in the UI face.
+    const body = frames[3]!.querySelector('[data-row-body]')!;
+    expect(body.querySelector('[data-row-label] [data-type-label]')?.textContent).toBe('Note');
+    expect(body.querySelector('[data-row-title]')!.className).toContain('type-ui');
+    expect(body.querySelector('[data-row-title]')!.className).not.toContain('font-reading');
     for (const b of screen.getAllByRole('button'))
       expect((b as HTMLButtonElement).disabled).toBe(true);
   });

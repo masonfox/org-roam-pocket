@@ -82,7 +82,8 @@ export function MocEntries({
             <ListRow
               key={`${e.id}-${i}`}
               title={node?.title || e.label}
-              {...(node ? { type: node.type } : {})}
+              // A missing entry keeps the label column empty, in line with its neighbours.
+              {...(node ? { type: node.type } : missing ? { type: null } : {})}
               {...(detail ? { detail } : {})}
               onSelect={() => onOpen(e.id)}
               disabled={missing}
