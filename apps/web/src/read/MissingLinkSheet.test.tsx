@@ -43,6 +43,33 @@ describe('missing roam: link sheet (task 4.3)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('has the eyebrow, a 24px title, a roam:/id: explanation and full-width 48px pills (C31)', async () => {
+    await renderNote();
+    await userEvent.click(screen.getByRole('button', { name: /Frog Spawn/u }));
+    const sheet = screen.getByRole('dialog', { name: "“Frog Spawn” doesn't exist yet" });
+    // The eyebrow is above the title, not part of the dialog's name.
+    const eyebrow = sheet.querySelector('[data-sheet-eyebrow]')!;
+    expect(eyebrow.textContent).toBe('Link to a missing note');
+    expect(eyebrow.className).toContain('type-label');
+    expect(eyebrow.className).toContain('uppercase');
+    const title = within(sheet).getByRole('heading', { name: "“Frog Spawn” doesn't exist yet" });
+    expect(title.className).toContain('type-title-sm');
+    expect(title.className).toContain('fs-24');
+    expect(eyebrow.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The body explains the roam: link and the id: link it becomes, as code.
+    const explain = sheet.querySelector('[data-missing-explain]')!;
+    expect([...explain.querySelectorAll('code')].map((c) => c.textContent)).toEqual([
+      'roam:',
+      'id:',
+    ]);
+    for (const name of ['Create as Note (permanent)', 'Choose a template…', 'Cancel']) {
+      const b = within(sheet).getByRole('button', { name });
+      expect(b.className).toContain('w-full');
+      expect(b.className).toContain('rounded-pill');
+      expect(b.className).toContain('min-h-12');
+    }
+  });
+
   it('spec: Offline (read-view): the create actions say "Creating notes needs a connection", live', async () => {
     await renderNote();
     await userEvent.click(screen.getByRole('button', { name: /Frog Spawn/u }));

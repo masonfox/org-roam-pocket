@@ -136,3 +136,16 @@ describe('heading hierarchy: nested sections (Mason, 2026-12-16)', () => {
     expect(tokens.match(/--org-star: var\(--org-meta\);/gu)).toHaveLength(3);
   });
 });
+
+describe('planning timestamps (CI-1)', () => {
+  it('a timestamp wraps as one block instead of pushing a phone note sideways', () => {
+    renderText('* DONE Ship\nCLOSED: [2026-12-01 Tue 16:05]\n');
+    const time = within(screen.getByTestId('body')).getByText('[2026-12-01 Tue 16:05]');
+    expect(time.tagName).toBe('TIME');
+    expect(time).toHaveProperty('dataset.org', 'timestamp');
+    // Moves to the next line whole when it fits, wraps inside only when wider than the line.
+    expect(time.classList.contains('inline-block')).toBe(true);
+    expect(time.classList.contains('max-w-full')).toBe(true);
+    expect(time.classList.contains('whitespace-nowrap')).toBe(false);
+  });
+});

@@ -7,6 +7,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
+import { ShellChromeContext } from '../shell/chrome';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
@@ -83,6 +84,84 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Sample Pond' })).toBeTruthy();
     expect(getNote).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(NOTE_NOT_FOUND)).toBeNull();
+  });
+
+  it('in the shell, Back and the status stay while loading and on a load error, then the header row replaces them', async () => {
+    let fail: (e: unknown) => void = () => undefined;
+    const getNote = vi
+      .fn<NotesApi['getNote']>()
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValueOnce(NOTE);
+    const api: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote,
+      search: () => Promise.reject(new Error('unused')),
+      createNote: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
+    };
+    render(
+      <ShellChromeContext.Provider
+        value={{ status: { kind: 'saved' }, back: { label: 'Find', onBack: () => undefined } }}
+      >
+        <NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />
+      </ShellChromeContext.Provider>,
+    );
+    const rows = () => document.querySelectorAll('[data-screen-row], [data-note-row]');
+    const shellBits = () => ({
+      back: screen.queryAllByRole('button', { name: 'Back to Find' }).length,
+      status: document.querySelectorAll('[data-status="saved"]').length,
+    });
+    // Loading.
+    expect(screen.getByText('Loading note…')).toBeTruthy();
+    expect(shellBits()).toEqual({ back: 1, status: 1 });
+    // A load error: the empty state keeps the h1, the row stays above it.
+    await act(async () => fail(new ApiError(404, 'not found')));
+    expect(await screen.findByText(NOTE_NOT_FOUND)).toBeTruthy();
+    expect(shellBits()).toEqual({ back: 1, status: 1 });
+    expect(rows()).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    // Loaded: exactly one row, the note header's.
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sample Pond' })).toBeTruthy();
+    expect(shellBits()).toEqual({ back: 1, status: 1 });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.hasAttribute('data-note-row')).toBe(true);
+  });
+
+  it('in the shell, Back keeps keyboard focus when the note finishes loading (review r2-a11y-ux-1)', async () => {
+    let load: (n: NoteResponse) => void = () => undefined;
+    const api: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote: () => new Promise<NoteResponse>((resolve) => (load = resolve)),
+      search: () => Promise.reject(new Error('unused')),
+      createNote: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
+    };
+    render(
+      <ShellChromeContext.Provider
+        value={{ status: { kind: 'saved' }, back: { label: 'Find', onBack: () => undefined } }}
+      >
+        <NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} focusOnOpen />
+      </ShellChromeContext.Provider>,
+    );
+    const pending = screen.getByRole('button', { name: 'Back to Find' });
+    pending.focus();
+    expect(document.activeElement).toBe(pending);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      await act(async () => load(NOTE));
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      const loaded = screen.getByRole('button', { name: 'Back to Find' });
+      expect(loaded).not.toBe(pending);
+      expect(loaded.closest('[data-note-row]')).not.toBeNull();
+      expect(document.activeElement).toBe(loaded);
+      // The handoff must not scroll back to the header and undo a heading scroll (review r3-2).
+      const handoff = focus.mock.contexts.indexOf(loaded);
+      expect(handoff).toBeGreaterThanOrEqual(0);
+      expect(focus.mock.calls[handoff]).toEqual([{ preventScroll: true }]);
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   it('scrolls to heading from ?h=', async () => {

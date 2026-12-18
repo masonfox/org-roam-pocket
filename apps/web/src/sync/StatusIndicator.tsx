@@ -9,13 +9,49 @@ const TEXT: Record<SyncStatusKind, string> = {
   'not-synced': 'text-status-error',
 };
 
-const DOT: Record<SyncStatusKind, string> = {
-  saved: 'bg-status-saved',
-  saving: 'bg-status-saving motion-safe:animate-pulse',
-  queued: 'bg-status-queued',
-  conflict: 'bg-status-conflict',
-  'not-synced': 'bg-status-error',
+/**
+ * Each state has its own glyph shape, so the state never rests on colour alone
+ * (C17): Saved a filled 6px dot, Saving an open ring, N queued a hollow ring,
+ * Conflict a diamond, Not synced a square. Drawn in `currentColor` (the
+ * state's status token) on an 8px box.
+ */
+export const GLYPH: Record<SyncStatusKind, 'dot' | 'open-ring' | 'ring' | 'diamond' | 'square'> = {
+  saved: 'dot',
+  saving: 'open-ring',
+  queued: 'ring',
+  conflict: 'diamond',
+  'not-synced': 'square',
 };
+
+function StatusGlyph({ kind }: { kind: SyncStatusKind }) {
+  const glyph = GLYPH[kind];
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      data-glyph={glyph}
+      viewBox="0 0 8 8"
+      className={`size-2 shrink-0 ${kind === 'saving' ? 'motion-safe:animate-pulse' : ''}`}
+    >
+      {glyph === 'dot' && <circle cx="4" cy="4" r="3" fill="currentColor" />}
+      {glyph === 'open-ring' && (
+        // Three quarters of a ring: open at the top right.
+        <path
+          d="M4 1a3 3 0 1 0 3 3"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      )}
+      {glyph === 'ring' && (
+        <circle cx="4" cy="4" r="3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      )}
+      {glyph === 'diamond' && <path d="M4 0.5 7.5 4 4 7.5 0.5 4Z" fill="currentColor" />}
+      {glyph === 'square' && <rect x="1" y="1" width="6" height="6" fill="currentColor" />}
+    </svg>
+  );
+}
 
 interface StatusIndicatorProps {
   status: SyncStatus;
@@ -29,7 +65,7 @@ interface StatusIndicatorProps {
 
 /**
  * The sync status chip. Saved is a 6px dot and nothing more (its label is for
- * screen readers only); the other states show the dot and their label. Conflict
+ * screen readers only); the other states show their glyph (GLYPH) and their label. Conflict
  * and Not synced are buttons when `onOpen` is given, with a 44px hit area; so
  * is N queued (batch 11), which opens the queued items.
  * This component is not a live region: `StatusAnnouncer` announces changes once.
@@ -39,10 +75,7 @@ export function StatusIndicator({ status, onOpen, className = '' }: StatusIndica
   const quiet = status.kind === 'saved';
   const content = (
     <>
-      <span
-        aria-hidden="true"
-        className={`inline-block size-1.5 shrink-0 rounded-full ${DOT[status.kind]}`}
-      />
+      <StatusGlyph kind={status.kind} />
       <span className={quiet ? 'sr-only' : 'type-ui whitespace-nowrap'}>{label}</span>
     </>
   );

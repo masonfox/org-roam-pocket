@@ -167,7 +167,7 @@ export function OrgInline({ nodes }: { nodes: readonly Inline[] }) {
               <time
                 key={i}
                 data-org="timestamp"
-                className="font-code text-[0.88em] whitespace-nowrap text-org-date"
+                className="font-code text-[0.88em] inline-block max-w-full text-org-date"
               >
                 {n.v}
               </time>

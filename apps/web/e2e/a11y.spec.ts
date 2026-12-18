@@ -190,8 +190,9 @@ test.describe('keyboard', () => {
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
         await expect(sheet.opener(page), `${screen.slug} at ${width}px`).toBeFocused();
-        // Opened again from the keyboard: Enter on the opener, Escape, focus back.
-        await page.keyboard.press('Enter');
+        // Opened again from the keyboard: Enter on the opener (through its menu
+        // for a menu item), Escape, focus back.
+        for (const key of sheet.reopen ?? ['Enter']) await page.keyboard.press(key);
         await expect(dialog).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();

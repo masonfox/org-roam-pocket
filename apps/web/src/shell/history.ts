@@ -68,6 +68,7 @@ export function appHistory(): RouterHistory {
     if (depth === null) {
       currentDepth += 1;
       recordDepth(currentDepth);
+      numbered(currentDepth);
     } else {
       currentDepth = depth;
     }
@@ -93,15 +94,69 @@ export function markOpenedEntry(): void {
   recordDepth(0);
 }
 
-/** True when this entry has an in-app predecessor (Back stays in the app). */
-export function hasInAppBack(): boolean {
-  appHistory();
-  return (entryDepth() ?? 0) > 0;
+/**
+ * The current entry's depth. An entry not numbered yet (a plain hash change
+ * the router rendered from popstate, before hashchange numbers it) will be
+ * one more than the entry the app was on.
+ */
+function depthNow(): number {
+  return entryDepth() ?? currentDepth + 1;
 }
 
-/** Back within the app when this entry has an in-app predecessor, else to Today. */
+/**
+ * True when this entry has an in-app predecessor (Back stays in the app),
+ * also for an entry not numbered yet: it came from the entry the app was on.
+ */
+export function hasInAppBack(): boolean {
+  appHistory();
+  return depthNow() > 0;
+}
+
+/**
+ * What each in-app depth last showed, as the app recorded it (`rememberEntry`),
+ * so Back can name the screen it returns to (C25). Kept for the page's life;
+ * a reload starts empty, and Back is then named plainly.
+ */
+const shown = new Map<number, unknown>();
+/**
+ * A record made before its entry was numbered: a plain hash change reaches
+ * the router (popstate) before it is numbered here (hashchange, just after).
+ */
+let unnumbered: { value: unknown } | null = null;
+
+/** Gives the record waiting for its entry's number that number (the new entry's). */
+function numbered(depth: number): void {
+  if (!unnumbered) return;
+  shown.set(depth, unnumbered.value);
+  unnumbered = null;
+}
+
+/** Records what the current entry shows. */
+export function rememberEntry(value: unknown): void {
+  appHistory();
+  const depth = entryDepth();
+  if (depth === null) unnumbered = { value };
+  else shown.set(depth, value);
+}
+
+/**
+ * What the entry Back returns to showed, when this page saw it: the entry
+ * before this one, or undefined (none recorded, or Back leaves for Today).
+ * An entry not numbered yet comes right after the one the app was on.
+ */
+export function previousEntry(): unknown {
+  appHistory();
+  const depth = entryDepth();
+  if (depth === null) return shown.get(currentDepth);
+  return depth > 0 ? shown.get(depth - 1) : undefined;
+}
+
+/**
+ * Back within the app when this entry has an in-app predecessor (an entry not
+ * numbered yet has one), else to Today.
+ */
 export function goBack(): void {
   appHistory();
-  if ((entryDepth() ?? 0) > 0) window.history.back();
+  if (depthNow() > 0) window.history.back();
   else window.location.hash = '#/today';
 }

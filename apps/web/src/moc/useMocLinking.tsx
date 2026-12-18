@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { IndexNode, IndexSnapshot, LinkResult, NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
-import { Button } from '../components/Button';
+import type { MenuAction } from '../components/OverflowMenu';
 import { Toast } from '../components/Toast';
 import { currentDevice } from '../editor/device';
 import { beginWrite, queueSettled, isSaving, NOTE_STILL_SAVING } from '../editor/pending-saves';
@@ -65,12 +65,15 @@ interface ToastState {
 }
 
 /**
- * The note's actions ("Link to MOC", and "Choose a different MOC" when it has
- * a parent), the map's "Add a note to this map" handler, and the picker and
+ * The note's actions for the header's "…" menu ("Link to MOC", and "Choose a
+ * different MOC" when it has a parent), the map's "Add a note to this map" handler, and the picker and
  * toast to render once.
  */
 export function useMocLinking(input: MocLinkingInput): {
-  noteActions: ReactNode;
+  /** The note's actions for the header's "…" menu (C28). */
+  menuItems: MenuAction[];
+  /** Why an item is disabled, shown under the items; null when none is. */
+  menuNote: string | null;
   addToMap: (() => void) | null;
   addWhy: string | null;
   overlay: ReactNode;
@@ -184,36 +187,26 @@ export function useMocLinking(input: MocLinkingInput): {
     else link({ id: note.id }, { id: picked.id, title: picked.title });
   };
 
-  const noteActions = note && (
-    <div data-moc-actions className="mt-3 flex flex-col items-start gap-1">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="secondary"
+  // The note header's "…" menu (C28): no inline buttons between the header and the body.
+  const menuItems: MenuAction[] = note
+    ? [
+        {
+          label: 'Link to MOC',
           // Spec "Already linked": with a parent, the parent opens.
-          onClick={() => (parentId ? onOpen(parentId) : setPicker('parent'))}
-          disabled={!parentId && !canSend}
-          aria-describedby={!parentId && why ? 'moc-link-why' : undefined}
-        >
-          Link to MOC
-        </Button>
-        {parentId && (
-          <Button
-            variant="quiet"
-            onClick={() => setPicker('parent')}
-            disabled={!canSend}
-            aria-describedby={why ? 'moc-link-why' : undefined}
-          >
-            Choose a different MOC
-          </Button>
-        )}
-      </div>
-      {why && (
-        <p id="moc-link-why" className="type-ui m-0 text-muted">
-          {why}
-        </p>
-      )}
-    </div>
-  );
+          onSelect: () => (parentId ? onOpen(parentId) : setPicker('parent')),
+          disabled: !parentId && !canSend,
+        },
+        ...(parentId
+          ? [
+              {
+                label: 'Choose a different MOC',
+                onSelect: () => setPicker('parent'),
+                disabled: !canSend,
+              },
+            ]
+          : []),
+      ]
+    : [];
 
   const overlay = (
     <>
@@ -245,7 +238,8 @@ export function useMocLinking(input: MocLinkingInput): {
   );
 
   return {
-    noteActions,
+    menuItems,
+    menuNote: menuItems.some((i) => i.disabled) ? why : null,
     addToMap: note?.isMap ? () => setPicker('add') : null,
     addWhy: why,
     overlay,

@@ -105,12 +105,33 @@ async function pickerOptions(): Promise<{ dialog: HTMLElement; titles: string[] 
   return { dialog, titles };
 }
 
+/** The note header's "…" menu (C28), opened if closed, and its item. */
+async function menuItem(name: string): Promise<HTMLElement> {
+  const button = screen.getByRole('button', { name: 'More actions' });
+  if (button.getAttribute('aria-expanded') !== 'true') await userEvent.click(button);
+  return screen.getByRole('menuitem', { name });
+}
+
+/** Chooses a note action from the "…" menu. */
+async function chooseAction(name: string): Promise<void> {
+  await userEvent.click(await menuItem(name));
+}
+
+/** The "…" menu's item names; the menu is closed again (Escape). */
+async function menuNames(): Promise<string[]> {
+  const button = screen.getByRole('button', { name: 'More actions' });
+  if (button.getAttribute('aria-expanded') !== 'true') await userEvent.click(button);
+  const names = screen.getAllByRole('menuitem').map((i) => i.textContent ?? '');
+  await userEvent.keyboard('{Escape}');
+  return names;
+}
+
 const posts = () => fx.calls.filter((c) => c.method === 'POST').map((c) => c.url);
 
 describe('Link to MOC on a note (moc-linking)', () => {
   it('spec: Picker restriction: only MOC-tagged notes and the root note are offered', async () => {
     await openNote(BASIL);
-    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    await chooseAction('Link to MOC');
     const { dialog, titles } = await pickerOptions();
     expect(within(dialog).getByRole('heading', { name: 'Link to MOC' })).toBeTruthy();
     // The root note first, then the MOCs A to Z; no plain notes.
@@ -135,7 +156,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
 
   it('spec: Already linked: with a parent, "Link to MOC" opens the parent', async () => {
     await openNote(MINT);
-    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    await chooseAction('Link to MOC');
     await waitFor(() => expect(window.location.hash).toBe(`#/note/${HERB}`));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Herb Garden (MOC)' }),
@@ -146,7 +167,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
     const t = tracked();
     const herbBefore = fileOnRemote('maps/herb_garden.org');
     await openNote(MINT, t.api);
-    await userEvent.click(screen.getByRole('button', { name: 'Choose a different MOC' }));
+    await chooseAction('Choose a different MOC');
     const { dialog } = await pickerOptions();
     await userEvent.click(within(dialog).getByRole('option', { name: /Kitchen Map/u }));
     await t.written();
@@ -159,7 +180,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
 
   it('spec: Self link: nothing is written and the message is shown', async () => {
     await openNote(HERB);
-    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    await chooseAction('Link to MOC');
     const { dialog } = await pickerOptions();
     await userEvent.click(within(dialog).getByRole('option', { name: /Herb Garden/u }));
     expect(await screen.findByText(LINK_SELF)).toBeTruthy();
@@ -176,7 +197,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
     };
     await openNote(BASIL, t.api);
     expect(document.querySelector('[data-status="saved"]')).not.toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    await chooseAction('Link to MOC');
     const { dialog } = await pickerOptions();
     await userEvent.click(within(dialog).getByRole('option', { name: /Herb Garden/u }));
     await t.written();
@@ -184,7 +205,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
     expect(fileOnRemote('permanent/basil_cuttings.org')).not.toBe(before.basil);
     const linkedHead = await fx.remoteHead();
     // The screen shows the new parent once its own GET lands.
-    await screen.findByRole('button', { name: 'Choose a different MOC' });
+    await waitFor(async () => expect(await menuNames()).toContain('Choose a different MOC'));
     const undo = within(toast.closest('[role="status"]') as HTMLElement).getByRole('button', {
       name: 'Undo',
     });
@@ -229,7 +250,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
       },
     };
     await openNote(BASIL, api);
-    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    await chooseAction('Link to MOC');
     const { dialog } = await pickerOptions();
     hold = true;
     await userEvent.click(within(dialog).getByRole('option', { name: /Herb Garden/u }));
@@ -256,14 +277,13 @@ describe('Link to MOC on a note (moc-linking)', () => {
     });
     await flushQueued();
     // The undone note stays: no parent, so no "Choose a different MOC".
-    expect(screen.queryByRole('button', { name: 'Choose a different MOC' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Link to MOC' })).toBeTruthy();
+    expect(await menuNames()).toEqual(['Link to MOC']);
   });
 
   it('the toast and its Undo go after 4 seconds', async () => {
     const t = tracked();
     await openNote(BASIL, t.api);
-    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    await chooseAction('Link to MOC');
     const { dialog } = await pickerOptions();
     await userEvent.click(within(dialog).getByRole('option', { name: /Herb Garden/u }));
     await t.written();
@@ -280,7 +300,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
     await openNote(BASIL);
     const end = beginSave(BASIL);
     try {
-      await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+      await chooseAction('Link to MOC');
       const { dialog } = await pickerOptions();
       await userEvent.click(within(dialog).getByRole('option', { name: /Herb Garden/u }));
       expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
@@ -298,8 +318,8 @@ describe('Link to MOC on a note (moc-linking)', () => {
       window.dispatchEvent(new Event('offline'));
     });
     try {
-      const button = screen.getByRole('button', { name: 'Link to MOC' }) as HTMLButtonElement;
-      expect(button.disabled).toBe(true);
+      const button = await menuItem('Link to MOC');
+      expect(button.getAttribute('aria-disabled')).toBe('true');
       expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
         LINK_NEEDS_CONNECTION,
       );
@@ -342,7 +362,7 @@ describe('Add a note to this map (read-view)', () => {
   it('the root note takes a MOC under * Maps of Content (spec: Link a MOC under root)', async () => {
     const t = tracked();
     await openNote(id('06'), t.api);
-    await userEvent.click(screen.getByRole('button', { name: 'Link to MOC' }));
+    await chooseAction('Link to MOC');
     const { dialog } = await pickerOptions();
     await userEvent.click(within(dialog).getByRole('option', { name: /Sample Index/u }));
     await t.written();

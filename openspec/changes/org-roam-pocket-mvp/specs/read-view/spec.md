@@ -7,11 +7,15 @@ Defines the rendered, read-only view of a note: header, body, tags, outline, par
 ## ADDED Requirements
 
 ### Requirement: Note header
-The system SHALL show, above the title, the note type label and, when the note has a parent MOC, "in" plus the parent's title, and below the title the aliases ("aka"), the created date and the backlink count, never the ID. "Link to MOC" and "Choose a different MOC" SHALL sit in a "…" overflow menu in the note header rather than inline. (C28, Mason's decision on 2026-12-17; code in conformance batch B3.)
+The system SHALL show, above the title, the note type label and, when the note has a parent MOC, "in" plus the parent's title, and below the title the aliases ("aka"), the created date and the backlink count, never the ID. "Link to MOC" and "Choose a different MOC" SHALL sit in a "…" overflow menu in the note header rather than inline. (C28, Mason's decision on 2026-12-17; code in conformance batch B3.) The parent SHALL be a link in the label's own type (UI caps, the same size), in the accent colour and not underlined. (C26; code in conformance batch B3.)
 
 #### Scenario: MOC actions in the overflow menu (C28)
 - **WHEN** a note is open in Read mode
 - **THEN** "Link to MOC" and, when the note has a parent, "Choose a different MOC" are in the header's "…" menu, and no MOC action button sits between the header and the body
+
+#### Scenario: The "…" menu by keyboard (C28)
+- **WHEN** a keyboard user tabs to "…" and presses Enter or Space
+- **THEN** a menu opens with focus on its first item, the arrow keys move between the items, Escape closes it and returns focus to "…", and a disabled item is announced as disabled with the reason
 
 #### Scenario: Person note with a parent
 - **WHEN** a person note with `#+parent` pointing at a MOC is opened
@@ -48,7 +52,7 @@ The system SHALL show resolved id links as links, `roam:` links to missing notes
 - **THEN** it is styled as missing and tapping explains the note could not be found
 
 ### Requirement: Missing roam link
-The system SHALL, when a missing `roam:` link is tapped, open a sheet naming the missing title with the actions "Create as Note (permanent)", "Choose a template…" and "Cancel".
+The system SHALL, when a missing `roam:` link is tapped, open a sheet naming the missing title with the actions "Create as Note (permanent)", "Choose a template…" and "Cancel". The sheet SHALL show the eyebrow "Link to a missing note", the title in the display serif at about 24px, one sentence saying the `roam:` link becomes an `id:` link once the note exists (both as code), and the actions as full-width pill buttons about 48px tall. (C31; code in conformance batch B3.)
 
 #### Scenario: Create from a missing link
 - **WHEN** the user taps "Create as Note (permanent)"
@@ -88,11 +92,15 @@ The system SHALL show an outline of the note's headings in a side column when th
 - **THEN** the body, an outline column and the backlinks are visible without opening a sheet
 
 ### Requirement: Read and Edit toggle
-The system SHALL provide a Read/Edit toggle in the note header, with Read as the default for existing notes.
+The system SHALL provide a Read/Edit toggle in the note header, with Read as the default for existing notes. The header SHALL start with one row: below 1024px a quiet "‹ <previous screen>" back link in muted UI text and the sync status, then the toggle as a compact pill (a sunken track about 36px tall with a raised thumb, 14px labels, each option still a 44px target), then the "…" menu; in Edit, Done sits beside the toggle. The type label, the title and the meta line follow the row. (C25, C39; code in conformance batch B3.)
 
 #### Scenario: Open a note
 - **WHEN** the user opens any existing note
 - **THEN** it opens in Read mode
+
+#### Scenario: One header row (C25)
+- **WHEN** a note opened from Find is shown on a phone
+- **THEN** its first row reads "‹ Find", the status, the Read/Edit pill and "…", and Back returns to Find
 
 ### Requirement: Departures from the design in the read view
 The system SHALL keep the shipped read view behaviour in each scenario below where it departs from the design document. Each scenario names the finding (see `conformance-decisions.md`), the design page it supersedes, the reason and the decision that records it.

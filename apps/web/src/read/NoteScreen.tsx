@@ -14,11 +14,13 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type MutableRefObject,
   type ReactNode,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,6 +30,7 @@ import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { OverflowMenu } from '../components/OverflowMenu';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
 import { CreateSheet } from '../create/CreateSheet';
@@ -45,6 +48,7 @@ import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
 import { NotCachedError } from '../offline/cache';
+import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
 
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
@@ -128,6 +132,52 @@ interface NoteScreenProps {
 const NO_TAGS: readonly string[] = [];
 const NO_VIEWED: readonly Viewed[] = [];
 
+type PendingControl = 'back' | 'status';
+const PENDING_CONTROL: Record<PendingControl, string> = {
+  back: '[data-back-link]',
+  status: 'button[data-status]',
+};
+
+function isFocusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+/**
+ * The phone row that stands in for the note's header row while the note loads
+ * or fails to. Swapping rows unmounts the focused control, so the row records
+ * which one had focus as it goes; a row that replaces it (loading and the
+ * error state draw their own) gives that control focus again.
+ */
+function PendingRow({ focusedRef }: { focusedRef: MutableRefObject<PendingControl | null> }) {
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = row.current;
+    const kept = focusedRef.current;
+    if (node && kept && isFocusLost()) {
+      const el = node.querySelector<HTMLElement>(PENDING_CONTROL[kept]);
+      if (el) {
+        focusedRef.current = null;
+        el.focus();
+      }
+    }
+    return () => {
+      const active = document.activeElement;
+      if (!node || !active || !node.contains(active)) return;
+      if (active.closest(PENDING_CONTROL.back)) focusedRef.current = 'back';
+      else if (active.closest(PENDING_CONTROL.status)) focusedRef.current = 'status';
+    };
+  }, [focusedRef]);
+  return (
+    <div ref={row} className="contents">
+      <ScreenRow className="mb-2 lg:hidden">
+        <ShellBackLink />
+        <ShellStatus />
+      </ScreenRow>
+    </div>
+  );
+}
+
 /**
  * The read view (tasks 4.1 to 4.4): header, rendered body, MOC entries,
  * backlinks, and on wide screens an outline column. Opens in Read mode, or in
@@ -201,6 +251,8 @@ export function NoteScreen({
   const online = useOnline();
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
+  // Which control of the pending phone row had focus when it went away.
+  const pendingFocus = useRef<PendingControl | null>(null);
   /**
    * A Read/Edit switch the user made (toggle, Done, Back to Read): once the new
    * mode's toggle is in place, the selected radio gets focus back if the
@@ -397,6 +449,16 @@ export function NoteScreen({
     }
     const target = anchor === undefined ? null : document.getElementById(anchor);
     target?.scrollIntoView();
+    // The pending row's Back or status had focus as it gave way to the note's
+    // header row: its twin there takes focus (focus that is elsewhere stays).
+    const kept = pendingFocus.current;
+    pendingFocus.current = null;
+    if (kept && isFocusLost()) {
+      // preventScroll: focusing the header row must not undo the heading scroll above.
+      document
+        .querySelector<HTMLElement>(`[data-note-row] ${PENDING_CONTROL[kept]}`)
+        ?.focus({ preventScroll: true });
+    }
     if (!focusPending.current) return;
     focusPending.current = false;
     // The heading, or the note when there is none; the scroll above stays put.
@@ -411,11 +473,19 @@ export function NoteScreen({
     onFocused?.();
   }, [note, doc, heading, onFocused]);
 
+  // Below 1024px the note's header row carries Back and the status (C25), so
+  // the shell draws no row of its own: until the header is there (loading, an
+  // error) this row stands in for it. Outside the shell there is none.
+  const inShell = useContext(ShellChromeContext) !== null;
+  const phoneRow = inShell ? <PendingRow focusedRef={pendingFocus} /> : null;
   if (!note && noteLoad.status !== 'error') {
     return (
-      <p role="status" className="type-ui text-muted">
-        Loading note…
-      </p>
+      <>
+        {phoneRow}
+        <p role="status" className="type-ui text-muted">
+          Loading note…
+        </p>
+      </>
     );
   }
   if (!note || !doc) {
@@ -428,10 +498,42 @@ export function NoteScreen({
     // Just created, the batch 8 sentence wins: the note exists, the server is coming back.
     if (err instanceof NotCachedError && !reconnecting) {
       return (
+        <>
+          {phoneRow}
+          <EmptyState
+            heading
+            message={NOT_CACHED}
+            detail={NOT_CACHED_DETAIL}
+            action={
+              <Button
+                onClick={() => {
+                  void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+                }}
+              >
+                Retry
+              </Button>
+            }
+          />
+        </>
+      );
+    }
+    return (
+      <>
+        {phoneRow}
         <EmptyState
           heading
-          message={NOT_CACHED}
-          detail={NOT_CACHED_DETAIL}
+          message={
+            reconnecting
+              ? NOTE_CREATED_RECONNECTING
+              : restarting
+                ? SERVER_RESTARTING
+                : err instanceof ApiError && err.status === 404
+                  ? NOTE_NOT_FOUND
+                  : 'Could not load this note.'
+          }
+          {...(reconnecting || restarting
+            ? {}
+            : { detail: online ? 'Check the connection and try again.' : 'You are offline.' })}
           action={
             <Button
               onClick={() => {
@@ -442,33 +544,7 @@ export function NoteScreen({
             </Button>
           }
         />
-      );
-    }
-    return (
-      <EmptyState
-        heading
-        message={
-          reconnecting
-            ? NOTE_CREATED_RECONNECTING
-            : restarting
-              ? SERVER_RESTARTING
-              : err instanceof ApiError && err.status === 404
-                ? NOTE_NOT_FOUND
-                : 'Could not load this note.'
-        }
-        {...(reconnecting || restarting
-          ? {}
-          : { detail: online ? 'Check the connection and try again.' : 'You are offline.' })}
-        action={
-          <Button
-            onClick={() => {
-              void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-            }}
-          >
-            Retry
-          </Button>
-        }
-      />
+      </>
     );
   }
 
@@ -550,7 +626,7 @@ export function NoteScreen({
     const ordinal = roamLinkSites(doc).findIndex((site) => site.link === link);
     if (ordinal >= 0) setMissing({ title, raw: link.raw, ordinal, text: note.text });
   };
-  const header = (actions: ReactNode) => (
+  const header = (actions: ReactNode, menu?: ReactNode) => (
     <NoteHeader
       type={fileNode.type}
       title={title}
@@ -560,6 +636,7 @@ export function NoteScreen({
       backlinkCount={note.backlinks.length}
       fileTags={doc.fileTags}
       actions={actions}
+      menu={menu}
     />
   );
   // Entering Edit needs a connection and the server's note (offline edits
@@ -626,6 +703,14 @@ export function NoteScreen({
                 <div ref={toggleRef}>
                   <ReadEditToggle mode={mode} onChange={changeMode} />
                 </div>,
+                // The note's actions (C28), in Read only, as before.
+                mode === 'read' ? (
+                  <OverflowMenu
+                    label="More actions"
+                    items={mocLinking.menuItems}
+                    note={mocLinking.menuNote}
+                  />
+                ) : undefined,
               )}
               {note.fromCache && (
                 <p data-from-cache className="type-ui m-0 mb-4 text-muted">
@@ -633,7 +718,6 @@ export function NoteScreen({
                   {relativeTime(new Date(note.fromCache), new Date())}
                 </p>
               )}
-              {mode === 'read' && mocLinking.noteActions}
               {mode === 'read' ? (
                 <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                   <OrgBlocks blocks={doc.blocks} replace={replace} />

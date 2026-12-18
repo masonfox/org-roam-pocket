@@ -35,7 +35,12 @@ export interface Screen {
   /** Put the loaded page in this state. */
   open(page: Page, ctx: Ctx): Promise<void>;
   /** A modal sheet is open: Escape closes it and focus returns to its opener. */
-  sheet?: { name: string | RegExp; opener: (page: Page) => ReturnType<Page['getByRole']> };
+  sheet?: {
+    name: string | RegExp;
+    opener: (page: Page) => ReturnType<Page['getByRole']>;
+    /** Keys on the focused opener that open the sheet again (default Enter). */
+    reopen?: string[];
+  };
   /** Answer GET /api/sync with a blocked checkout (the blocked banner). */
   blocked?: boolean;
   /** Batch 11: shown with the network off, after a first online visit at `warm`. */
@@ -232,13 +237,18 @@ export const SCREENS: Screen[] = [
     hash: note('Basil cuttings'),
     open: async (page) => {
       await title(page, 'Basil cuttings');
-      await page.getByRole('button', { name: 'Link to MOC' }).click();
+      // The note's actions are in the header's "…" menu (C28).
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Link to MOC' }).click();
       const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
       await dialog.locator('[role="listbox"], [data-no-match]').first().waitFor();
     },
     sheet: {
       name: 'Link to MOC',
-      opener: (page) => page.getByRole('button', { name: 'Link to MOC' }),
+      // Focus returns to the menu's button, where the action was chosen.
+      opener: (page) => page.getByRole('button', { name: 'More actions' }),
+      // Enter opens the menu on "Link to MOC", Enter chooses it.
+      reopen: ['Enter', 'Enter'],
     },
   },
   {

@@ -37,12 +37,16 @@ interface MissingLinkSheetProps {
   now?: () => Date;
 }
 
+/** The sheet's eyebrow (C31). */
+export const MISSING_LINK_EYEBROW = 'Link to a missing note';
+
 /**
  * The missing-link sheet (tasks 4.3 and 8.4): names the missing title and
  * offers "Create as Note (permanent)", "Choose a template…" and "Cancel".
  * Creating also rewrites the tapped `roam:` link as an id link to the new
  * note, in the same commit. Offline both create actions are disabled with
- * "Creating notes needs a connection".
+ * "Creating notes needs a connection". An eyebrow, a 24px title, a sentence
+ * on what a `roam:` link becomes, and full-width 48px pill buttons (C31).
  */
 export function MissingLinkSheet(props: MissingLinkSheetProps) {
   const { link, onClose } = props;
@@ -50,6 +54,8 @@ export function MissingLinkSheet(props: MissingLinkSheetProps) {
     <Sheet
       open={link !== null}
       onClose={onClose}
+      eyebrow={MISSING_LINK_EYEBROW}
+      large
       title={`“${link?.title ?? ''}” doesn't exist yet`}
     >
       {/* A new body per tapped link: no step or message carries over. */}
@@ -100,13 +106,16 @@ function MissingLinkBody({
   }
   return (
     <>
-      <p className="type-ui m-0 mb-4 text-muted">
-        No note has this title or alias. Create it to turn this link into a real one.
+      <p data-missing-explain className="type-ui m-0 mb-4 text-muted">
+        No note has this title or alias yet, so this <code className="font-code">roam:</code> link
+        leads nowhere. Creating the note makes it an <code className="font-code">id:</code> link to
+        the new note.
       </p>
       <div className="flex flex-col gap-2">
         <Button
           variant="primary"
           block
+          size="large"
           disabled={why !== null || pending}
           aria-describedby={why ? 'missing-link-why' : undefined}
           onClick={() => {
@@ -119,6 +128,7 @@ function MissingLinkBody({
         <Button
           variant="secondary"
           block
+          size="large"
           disabled={!online || !source || pending}
           aria-describedby={!online || !source ? 'missing-link-why' : undefined}
           onClick={() => setChoosing(true)}
@@ -131,7 +141,7 @@ function MissingLinkBody({
           </p>
         )}
         <CreateOutcome state={state} onOpenExisting={onOpen} block />
-        <Button variant="quiet" block onClick={onClose}>
+        <Button variant="quiet" block size="large" onClick={onClose}>
           Cancel
         </Button>
       </div>

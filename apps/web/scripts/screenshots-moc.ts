@@ -87,11 +87,12 @@ const STATES: State[] = [
     slug: 'note-actions',
     task: '12.3',
     shows:
-      '"Mint runners" (parent "Herb Garden (MOC)"): "Link to MOC" opens its parent, "Choose a different MOC" opens the picker',
+      '"Mint runners" (parent "Herb Garden (MOC)"), the header\'s "…" menu open: "Link to MOC" opens its parent, "Choose a different MOC" opens the picker',
     hash: noteHash('Mint runners'),
     run: async (page) => {
       await heading(page, 'Mint runners');
-      await page.getByRole('button', { name: 'Choose a different MOC' }).waitFor();
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Choose a different MOC' }).waitFor();
     },
   },
   {
@@ -102,7 +103,8 @@ const STATES: State[] = [
     hash: noteHash('Basil cuttings'),
     run: async (page) => {
       await heading(page, 'Basil cuttings');
-      await page.getByRole('button', { name: 'Link to MOC' }).click();
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Link to MOC' }).click();
       await pickerReady(page, 'Link to MOC');
     },
   },
@@ -140,7 +142,8 @@ const STATES: State[] = [
     hash: noteHash('Basil cuttings'),
     run: async (page) => {
       await heading(page, 'Basil cuttings');
-      await page.getByRole('button', { name: 'Link to MOC' }).click();
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Link to MOC' }).click();
       const dialog = await pickerReady(page, 'Link to MOC');
       await dialog.getByRole('option', { name: /Herb Garden/u }).click();
       await page.getByRole('button', { name: 'Undo' }).waitFor();

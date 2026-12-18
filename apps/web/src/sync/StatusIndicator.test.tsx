@@ -25,12 +25,49 @@ describe('status vocabulary', () => {
 describe('StatusIndicator', () => {
   it('shows Saved as a 6px dot only, with the label for screen readers', () => {
     const { container } = render(<StatusIndicator status={{ kind: 'saved' }} />);
-    const dot = container.querySelector('[aria-hidden="true"]')!;
-    expect(dot.className).toContain('size-1.5');
-    expect(dot.className).toContain('bg-status-saved');
+    const dot = container.querySelector('svg[aria-hidden="true"]')!;
+    expect(dot.getAttribute('data-glyph')).toBe('dot');
+    // A filled circle of radius 3 in an 8-unit box drawn at 8px: a 6px dot.
+    const circle = dot.querySelector('circle')!;
+    expect(circle.getAttribute('r')).toBe('3');
+    expect(circle.getAttribute('fill')).toBe('currentColor');
+    expect(dot.getAttribute('viewBox')).toBe('0 0 8 8');
+    expect(dot.getAttribute('class')).toContain('size-2');
     expect(screen.getByText('Saved').className).toContain('sr-only');
     // No hover tooltip either: Saved is the dot and nothing more.
     expect((container.firstElementChild as HTMLElement).hasAttribute('title')).toBe(false);
+  });
+
+  it('gives each state its own glyph shape, never colour alone (C17)', () => {
+    const shapes: Record<string, { glyph: string; el: string; fill: string }> = {
+      saved: { glyph: 'dot', el: 'circle', fill: 'currentColor' },
+      saving: { glyph: 'open-ring', el: 'path', fill: 'none' },
+      queued: { glyph: 'ring', el: 'circle', fill: 'none' },
+      conflict: { glyph: 'diamond', el: 'path', fill: 'currentColor' },
+      'not-synced': { glyph: 'square', el: 'rect', fill: 'currentColor' },
+    };
+    const seen = new Set<string>();
+    for (const s of ALL) {
+      const { container, unmount } = render(<StatusIndicator status={s} />);
+      const svg = container.querySelector('svg[data-glyph]')!;
+      const want = shapes[s.kind]!;
+      expect(svg.getAttribute('data-glyph')).toBe(want.glyph);
+      expect(svg.getAttribute('aria-hidden')).toBe('true');
+      const shape = svg.firstElementChild!;
+      expect(shape.tagName.toLowerCase()).toBe(want.el);
+      expect(shape.getAttribute('fill')).toBe(want.fill);
+      if (s.kind === 'saving') {
+        // The open ring is drawn by its stroke: unfilled, in the text colour, visibly wide.
+        expect(shape.getAttribute('stroke')).toBe('currentColor');
+        expect(Number(shape.getAttribute('stroke-width'))).toBeGreaterThan(0);
+      }
+      // The drawing itself differs per state (an open ring is no full ring).
+      seen.add(shape.outerHTML);
+      // The label is still there for assistive technology.
+      expect(container.textContent).toContain(statusLabel(s));
+      unmount();
+    }
+    expect(seen.size).toBe(ALL.length);
   });
 
   it('keeps the hover title for the other states', () => {
