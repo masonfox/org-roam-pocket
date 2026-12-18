@@ -287,3 +287,31 @@ test('C16 at 320px and 200% text: a long unbroken parent name wraps inside the q
   expect(cb.x + cb.width).toBeLessThanOrEqual(320);
   await page.context().close();
 });
+
+test('C08 at 320px and 200% text: a long single-word tag wraps inside the reading column', async ({
+  browser,
+}) => {
+  const page = await show(browser, 'read-note', 320);
+  await textAt200(page);
+  const long = 'companionplantingandcroprotationthroughtheseasons';
+  const chips = [
+    page.getByRole('list', { name: 'Tags' }).locator('[data-tag-chip]').first(),
+    page.getByRole('heading', { name: /Turn the pile/u }).locator('[data-tag-chip]'),
+  ];
+  for (const chip of chips) {
+    await chip.evaluate((el, word) => {
+      el.textContent = word;
+    }, long);
+  }
+  await settle(page);
+  for (const chip of chips) {
+    const b = await box(chip);
+    expect(b.x + b.width).toBeLessThanOrEqual(320);
+  }
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+  await page.context().close();
+});

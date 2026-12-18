@@ -137,6 +137,12 @@ describe('Chip', () => {
       expect(cls, c).not.toContain(c);
     }
   });
+
+  it('a tag chip may wrap one long word inside its column instead of overflowing it', () => {
+    render(<TagChip tag="garden" />);
+    const cls = screen.getByText('garden').className.split(/\s+/u);
+    for (const c of ['max-w-full', 'wrap-anywhere']) expect(cls, c).toContain(c);
+  });
 });
 
 describe('SearchField', () => {
