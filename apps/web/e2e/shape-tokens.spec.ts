@@ -240,15 +240,19 @@ test('C39: the Read/Edit toggle is a sunken pill track about 36 px tall with a r
   await page.context().close();
 });
 
-test('Day stepper: the selected day is a token-shaped pill with no ad hoc shadow', async ({
+test('Day stepper: the track and the selected day are token-shaped pills with no ad hoc shadow', async ({
   browser,
 }) => {
   const page = await show(browser, 'today');
+  const pill = await token(page, '--radius-pill', 'radius');
+  const track = await box(page, '[data-day-stepper]');
+  expect(track.radius).toBe(pill);
+  expect(track.bg).toBe(await token(page, '--sunken', 'color'));
   const today = await page.locator('[data-day-stepper] [aria-current="date"]').evaluate((el) => {
     const s = getComputedStyle(el);
     return { radius: s.borderTopLeftRadius, shadow: s.boxShadow };
   });
-  expect(today.radius).toBe(await token(page, '--radius-pill', 'radius'));
+  expect(today.radius).toBe(pill);
   expect(today.shadow).toBe('none');
   await page.context().close();
 });
