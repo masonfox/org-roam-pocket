@@ -14,6 +14,8 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: ReactNode;
   /** Stretch to the container width. */
   block?: boolean;
+  /** `large`: 48px tall, for a sheet's full-width actions (C31). Default 44px. */
+  size?: 'default' | 'large';
 }
 
 /** Buttons: primary (accent), secondary, quiet (text) and danger. Pills (`--radius-pill`), always at least 44px. */
@@ -21,6 +23,7 @@ export function Button({
   variant = 'secondary',
   icon,
   block = false,
+  size = 'default',
   className = '',
   type = 'button',
   children,
@@ -29,7 +32,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-pill border px-4 type-ui motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`inline-flex ${size === 'large' ? 'min-h-12' : 'min-h-11'} min-w-11 cursor-pointer items-center justify-center gap-2 rounded-pill border px-4 type-ui motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
         block ? 'w-full' : ''
       } ${VARIANTS[variant]} ${className}`}
       {...rest}

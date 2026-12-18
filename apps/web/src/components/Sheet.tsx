@@ -5,6 +5,10 @@ import { Icon } from './icons';
 interface SheetPanelProps {
   title: string;
   titleId?: string;
+  /** A label-caps line above the title (the missing-link sheet's, C31); not part of the name. */
+  eyebrow?: string | undefined;
+  /** A larger serif title (24px) for a sheet that is a decision on its own (C31). */
+  large?: boolean | undefined;
   onClose?: () => void;
   /** From the `md` breakpoint up, drawn as a dialog: no grab handle, all corners rounded. */
   adaptive?: boolean;
@@ -25,6 +29,8 @@ interface SheetPanelProps {
 export function SheetPanel({
   title,
   titleId,
+  eyebrow,
+  large = false,
   onClose,
   adaptive = false,
   ownScroll = false,
@@ -44,9 +50,16 @@ export function SheetPanel({
         <span className="h-1 w-9 rounded-full bg-border" />
       </div>
       <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-1">
-        <h2 id={titleId} className="type-title-sm m-0">
-          {title}
-        </h2>
+        <div className="min-w-0">
+          {eyebrow && (
+            <p data-sheet-eyebrow className="type-label m-0 mt-2 mb-1 text-muted uppercase">
+              {eyebrow}
+            </p>
+          )}
+          <h2 id={titleId} className={`type-title-sm m-0 ${large ? 'fs-24' : ''}`}>
+            {title}
+          </h2>
+        </div>
         {onClose && (
           <button
             type="button"
@@ -81,6 +94,10 @@ interface SheetProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  /** See `SheetPanel`. */
+  eyebrow?: string;
+  /** See `SheetPanel`. */
+  large?: boolean;
   /**
    * From the `md` breakpoint (768px) up, a dialog instead of a bottom sheet:
    * a popover at `anchor` when one is given, else centred near the top. Below
@@ -158,6 +175,8 @@ export function Sheet({
   open,
   onClose,
   title,
+  eyebrow,
+  large = false,
   adaptive = false,
   anchor = null,
   keyboardInset = 0,
@@ -242,6 +261,8 @@ export function Sheet({
       <SheetPanel
         title={title}
         titleId={titleId}
+        eyebrow={eyebrow}
+        large={large}
         onClose={onClose}
         adaptive={adaptive}
         ownScroll={ownScroll}

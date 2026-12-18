@@ -52,7 +52,7 @@ The system SHALL show resolved id links as links, `roam:` links to missing notes
 - **THEN** it is styled as missing and tapping explains the note could not be found
 
 ### Requirement: Missing roam link
-The system SHALL, when a missing `roam:` link is tapped, open a sheet naming the missing title with the actions "Create as Note (permanent)", "Choose a template…" and "Cancel".
+The system SHALL, when a missing `roam:` link is tapped, open a sheet naming the missing title with the actions "Create as Note (permanent)", "Choose a template…" and "Cancel". The sheet SHALL show the eyebrow "Link to a missing note", the title in the display serif at about 24px, one sentence saying the \`roam:\` link becomes an \`id:\` link once the note exists (both as code), and the actions as full-width pill buttons about 48px tall. (C31; code in conformance batch B3.)
 
 #### Scenario: Create from a missing link
 - **WHEN** the user taps "Create as Note (permanent)"
