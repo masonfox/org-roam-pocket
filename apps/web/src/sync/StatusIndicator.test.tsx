@@ -56,6 +56,11 @@ describe('StatusIndicator', () => {
       const shape = svg.firstElementChild!;
       expect(shape.tagName.toLowerCase()).toBe(want.el);
       expect(shape.getAttribute('fill')).toBe(want.fill);
+      if (s.kind === 'saving') {
+        // The open ring is drawn by its stroke: unfilled, in the text colour, visibly wide.
+        expect(shape.getAttribute('stroke')).toBe('currentColor');
+        expect(Number(shape.getAttribute('stroke-width'))).toBeGreaterThan(0);
+      }
       // The drawing itself differs per state (an open ring is no full ring).
       seen.add(shape.outerHTML);
       // The label is still there for assistive technology.
