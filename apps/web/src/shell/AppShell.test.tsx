@@ -152,13 +152,15 @@ describe('navigation shell', () => {
     );
   });
 
-  it('C37: the footer reads "All changes saved" by its dot; the other states keep their labels', () => {
+  it('C37: the footer reads "All changes saved" by its dot; the other states keep their labels', async () => {
+    const user = userEvent.setup();
+    const onOpenStatus = vi.fn();
     const shell = (status: SyncStatus) => (
       <AppShell
         route="today"
         onNavigate={() => undefined}
         status={status}
-        onOpenStatus={() => undefined}
+        onOpenStatus={onOpenStatus}
         recent={[]}
       >
         content
@@ -182,9 +184,18 @@ describe('navigation shell', () => {
       expect(footer().querySelector(`[data-status="${kind}"]`)!.textContent).toContain(text);
       expect(within(footer()).queryByText('All changes saved')).toBeNull();
     }
-    // Conflict stays a button that opens the view.
-    rerender(shell({ kind: 'conflict' }));
-    expect(within(footer()).getByRole('button', { name: /Conflict/u })).toBeTruthy();
+    // Conflict, Not synced and N queued stay buttons that open their views.
+    const openers: [SyncStatus, RegExp][] = [
+      [{ kind: 'conflict' }, /Conflict/u],
+      [{ kind: 'not-synced' }, /Not synced/u],
+      [{ kind: 'queued', count: 2 }, /2 queued/u],
+    ];
+    for (const [status, name] of openers) {
+      rerender(shell(status));
+      onOpenStatus.mockClear();
+      await user.click(within(footer()).getByRole('button', { name }));
+      expect(onOpenStatus).toHaveBeenCalledWith(status);
+    }
   });
 
   it('C37: a note screen has no top bar at 1024px and above; other screens keep theirs', () => {
