@@ -7,6 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { buildDefines } from '../build-info.ts';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import { CLOCK } from './screens.ts';
 
@@ -73,7 +74,11 @@ test('More > About names the build: the root package version and its commit (poc
   const version = page
     .locator('dt', { hasText: /^Version$/u })
     .locator('xpath=following-sibling::dd');
-  await expect(version).toHaveText(/^\d+\.\d+\.\d+ \(([0-9a-f]{7}|dev)\)$/u);
+  // The label this checkout's `vite build` (run first by `npm run e2e`) stamped:
+  // same environment, same git HEAD, same resolver.
+  const d = buildDefines();
+  const expected = `${JSON.parse(d.__APP_VERSION__ ?? '""') as string} (${JSON.parse(d.__APP_COMMIT__ ?? '""') as string})`;
+  await expect(version).toHaveText(expected);
   const text = (await version.textContent()) ?? '';
   expect(text.startsWith(`${root.version} (`)).toBe(true);
   expect(text).not.toContain('0.0.0');

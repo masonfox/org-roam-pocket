@@ -32,5 +32,7 @@ describe('More > About: build version (pocket-real-version)', () => {
     expect(version).not.toBe('0.0.0');
     expect(version.startsWith(`${rootPackage.version} (`)).toBe(true);
     expect(version).toMatch(/^\d+\.\d+\.\d+ \(([0-9a-f]{7}|dev)\)$/);
+    // The exact commit the root vitest.config.ts stamps (build-info.test.ts checks its resolver).
+    expect(version).toBe(`${rootPackage.version} (${__APP_COMMIT__})`);
   });
 });
