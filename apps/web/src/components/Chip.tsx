@@ -18,7 +18,7 @@ interface ChipProps {
 export function Chip({ children, selected = false, onToggle, count }: ChipProps) {
   const face = `inline-flex items-center gap-1.5 ${
     onToggle ? 'rounded-pill' : 'rounded-sm'
-  } border border-solid px-3 py-1 type-ui ${
+  } border border-solid px-2.5 py-1 type-ui ${
     selected ? 'border-ink bg-ink text-surface' : 'border-border bg-surface text-ink'
   }`;
   const counter = count !== undefined && (
