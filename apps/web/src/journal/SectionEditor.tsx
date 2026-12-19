@@ -268,7 +268,7 @@ export default function SectionEditor({
           // Highest: the shared setup labels the field "Note text"; this one names the heading.
           Prec.highest(
             EditorView.contentAttributes.of({
-              'aria-label': under ? `Add under “${name}”` : `Edit “${name}”`,
+              'aria-label': under ? `Add under ${name}` : `Edit “${name}”`,
             }),
           ),
         ],
@@ -303,7 +303,7 @@ export default function SectionEditor({
 
   const conflict = flow.status.kind === 'conflict';
   const messageId = useId();
-  const label = under ? `Add under “${name}”` : `Edit “${name}”`;
+  const label = under ? `Add under ${name}` : `Edit “${name}”`;
   const shown =
     under && problem !== null && problem !== 'empty-text' && problem !== 'empty-heading'
       ? JOURNAL_PROBLEMS[problem as keyof typeof JOURNAL_PROBLEMS]
@@ -333,7 +333,12 @@ export default function SectionEditor({
         data-editor
         className="rounded-md border border-solid border-border bg-sunken px-3"
       />
-      {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
+      {under && (
+        // Always there, so a reason that appears is announced (the field's Add waits for it).
+        <p role="status" className="type-ui m-0 text-muted empty:hidden">
+          {shown}
+        </p>
+      )}
       {gone && (
         <p role="alert" className="type-ui m-0 text-ink">
           This heading changed on the server, so nothing can be added under it. Copy your text, then

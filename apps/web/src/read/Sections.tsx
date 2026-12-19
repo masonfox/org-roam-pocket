@@ -72,7 +72,12 @@ export function MocEntries({
   if (entries.length === 0) {
     return (
       <section data-moc-entries className="mt-6 scroll-mt-20" {...(anchor ? { id: anchor } : {})}>
-        {tools && <div className="flex justify-end">{tools}</div>}
+        {tools && (
+          <div className="mb-(--space-2) flex items-baseline justify-between gap-(--space-3)">
+            <h2 className="type-title-sm m-0 text-ink">Notes</h2>
+            {tools}
+          </div>
+        )}
         <EmptyState message={MOC_EMPTY} action={<AddToMap onAdd={onAdd} why={addWhy} />} />
       </section>
     );

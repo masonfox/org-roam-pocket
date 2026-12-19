@@ -201,7 +201,7 @@ export function NoteScreen({
   id,
   api,
   lookup,
-  onOpen,
+  onOpen: openNote,
   onLoaded,
   heading,
   focusOnOpen = false,
@@ -276,6 +276,24 @@ export function NoteScreen({
         return draft === null ? rest : { ...rest, [noteId]: draft };
       }),
   });
+  // A field holding text this device could not keep holds in-note navigation too.
+  const onOpen = section.guarded(openNote);
+  // The control that opened the field takes focus back when the field closes
+  // (it unmounts with the focus inside it).
+  const opener = useRef<string | null>(null);
+  const fieldOpen = section.editing !== null;
+  useLayoutEffect(() => {
+    if (fieldOpen || opener.current === null) return;
+    const label = opener.current;
+    opener.current = null;
+    if (!isFocusLost()) return;
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-note-body] button')) {
+      if (b.getAttribute('aria-label') === label && !b.disabled) {
+        b.focus({ preventScroll: true });
+        return;
+      }
+    }
+  }, [fieldOpen]);
   // Another note: the open field closes (its draft stays on this device).
   const [sectionsOf, setSectionsOf] = useState(id);
   if (sectionsOf !== id) {
@@ -454,6 +472,11 @@ export function NoteScreen({
   // classified against the server's text, or, while that is unknown, restored
   // as stored (a conflict draft then reopens read-only, a refused one with Save).
   const changeMode = (next: NoteMode) => {
+    // A field holding text this device could not keep: shown, not closed (as Today holds a day).
+    if (section.held) {
+      section.showHeld();
+      return;
+    }
     // One owner per note while a save is out, from any screen (round 2, GC).
     if (next === 'edit' && note && isSaving(note.id)) {
       setToast(NOTE_STILL_SAVING);
@@ -605,13 +628,19 @@ export function NoteScreen({
           icon="edit"
           aria-label={`Edit “${name}”`}
           disabled={!canOpen}
-          onClick={() => section.open(note, sections.sections[h.ordinal] as Section, name)}
+          onClick={() => {
+            opener.current = `Edit “${name}”`;
+            section.open(note, sections.sections[h.ordinal] as Section, name);
+          }}
         />
         <IconButton
           icon="new"
           aria-label={`Add under ${name}`}
           disabled={!canOpen}
-          onClick={() => section.openUnder(note, h, name)}
+          onClick={() => {
+            opener.current = `Add under ${name}`;
+            section.openUnder(note, h, name);
+          }}
         />
       </IconButtonGroup>
     );

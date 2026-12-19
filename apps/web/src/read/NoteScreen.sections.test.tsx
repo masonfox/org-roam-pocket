@@ -148,7 +148,7 @@ describe('section pencil and add-under on a plain note', () => {
     await renderIt(NOTE, api);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
-    const view = await field('Add under “Plants”');
+    const view = await field('Add under Plants');
     expect(view.state.doc.toString()).toBe('');
     // Nothing typed: nothing to add.
     expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
@@ -172,7 +172,7 @@ describe('section pencil and add-under on a plain note', () => {
     await renderIt(NOTE, api);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
-    typeAtEnd(await field('Add under “Wildlife”'), 'Frogs\n* Not a child');
+    typeAtEnd(await field('Add under Wildlife'), 'Frogs\n* Not a child');
     expect(await screen.findByText(/cannot start with “\* ”/u)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
     expect(saves).toHaveLength(0);
@@ -183,7 +183,7 @@ describe('section pencil and add-under on a plain note', () => {
     await renderIt(NOTE, api);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
-    typeAtEnd(await field('Add under “Plants”'), 'Typed, then dropped');
+    typeAtEnd(await field('Add under Plants'), 'Typed, then dropped');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(document.querySelector('[data-section-editor]')).toBeNull());
     expect(saves).toHaveLength(0);
@@ -198,7 +198,7 @@ describe('section pencil and add-under on a plain note', () => {
     await renderIt(NOTE, api);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
-    await field('Add under “Plants”');
+    await field('Add under Plants');
     for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
@@ -224,7 +224,7 @@ describe('section pencil and add-under on a plain note', () => {
     await renderIt(NOTE, api);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
-    typeAtEnd(await field('Add under “Wildlife”'), 'Herons');
+    typeAtEnd(await field('Add under Wildlife'), 'Herons');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
     expect(await screen.findByText(SECTION_NOTICE.unsaved, { exact: false })).toBeTruthy();
@@ -274,7 +274,7 @@ describe('section pencil and add-under on a map', () => {
     await renderIt(MOC, api);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add under Goals' }));
-    typeAtEnd(await field('Add under “Goals”'), 'Sweep');
+    typeAtEnd(await field('Add under Goals'), 'Sweep');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
     const out = saves[0]!.text;
@@ -296,5 +296,71 @@ describe('section pencil and add-under on a map', () => {
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
     expect(saves[0]!.text).toBe(MOC_TEXT.replace('Keep it tidy.', 'Keep it tidy. Daily.'));
     expect(within(document.body).queryByText('Daily.', { exact: false })).not.toBeNull();
+  });
+});
+
+describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
+  it('Cancel gives focus back to the control that opened the field', async () => {
+    const { api } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    await field('Add under Plants');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.querySelector('[data-section-editor]')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add under Plants' }));
+  });
+
+  it('Save of a pencil edit gives focus back to the pencil', async () => {
+    const { api, saves } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit “Wildlife”' }));
+    typeAtEnd(await field('Edit “Wildlife”'), '\nHerons.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit “Wildlife”' })),
+    );
+  });
+
+  it('a refusal reason is in a status region that is there before the reason is', async () => {
+    const { api } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    const view = await field('Add under Plants');
+    const status = screen
+      .getAllByRole('status')
+      .find((el) => el.closest('[data-section-editor]')) as HTMLElement;
+    expect(status.textContent).toBe('');
+    typeAtEnd(view, 'Frogs\n#+begin_src');
+    await waitFor(() => expect(status.textContent).toMatch(/cannot start with/u));
+  });
+
+  it('a draft kept on this device opens in the note editor when the note is opened again', async () => {
+    const { api } = memoryApi(NOTE, { kind: 'not-synced', rev: 'r2', message: 'Not synced.' });
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    typeAtEnd(await field('Add under Wildlife'), 'Herons');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await screen.findByText(SECTION_NOTICE.unsaved, { exact: false });
+    cleanup();
+    // The page is opened again: NoteScreen restores the stored draft in Edit.
+    const again = memoryApi(NOTE);
+    await renderIt(NOTE, again.api);
+    const editor = await screen.findByRole('textbox', { name: 'Note text' }, WAIT);
+    expect(EditorView.findFromDOM(editor as HTMLElement)!.state.doc.toString()).toContain(
+      '* Herons',
+    );
+  });
+
+  it('a map with a Notes heading and no entries still shows its title beside the pill', async () => {
+    const empty: NoteResponse = { ...MOC, text: MOC_TEXT.replace('- [[id:note-1][Pond]]\n', '') };
+    const { api } = memoryApi(empty);
+    await renderIt(empty, api);
+    expect(screen.getByRole('heading', { level: 2, name: 'Notes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add under Notes' })).toBeTruthy();
   });
 });
