@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
+import type { SyncStatus } from '../sync/status';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -72,8 +73,153 @@ describe('navigation shell', () => {
         .map((l) => l.textContent),
     ).toEqual(['Today', 'Find', 'New note', 'More']);
     expect(within(aside).getByRole('heading', { name: 'Recent' })).toBeTruthy();
-    expect(within(aside).getByText('Sync')).toBeTruthy();
-    expect(aside.querySelector('[data-status="saved"]')).not.toBeNull();
+    expect(aside.querySelector('[data-sidebar-footer] [data-status="saved"]')).not.toBeNull();
+  });
+
+  it('C37: the sidebar is titled "Notes", not the app name', async () => {
+    await renderApp();
+    const aside = document.querySelector('aside')!;
+    expect(aside.querySelector('[data-sidebar-title]')!.textContent).toBe('Notes');
+    expect(within(aside).queryByText('org-roam-pocket')).toBeNull();
+  });
+
+  it('C37: the sidebar search is a pill field that opens Find, or focuses its field on Find', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const aside = document.querySelector('aside')!;
+    const search = within(aside).getByRole('link', { name: 'Search notes…' });
+    expect(search.getAttribute('href')).toBe('#/find');
+    expect(search.className).toContain('rounded-pill');
+    expect(search.className).toContain('border-border');
+    expect(search.querySelector('svg[data-icon="find"]')).not.toBeNull();
+    // Above the areas.
+    const nav = within(aside).getByRole('navigation', { name: 'Primary' });
+    expect(search.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(search);
+    expect(window.location.hash).toBe('#/find');
+    const field = await screen.findByRole('searchbox', { name: 'Search titles and aliases' });
+    // On Find, the sidebar field puts focus in Find's own field.
+    field.blur();
+    expect(document.activeElement).not.toBe(field);
+    await user.click(search);
+    expect(document.activeElement).toBe(field);
+    expect(window.location.hash).toBe('#/find');
+  });
+
+  it('C37: the current area sits on a sunken pill; the others are muted pills on hover; More stays', async () => {
+    window.location.hash = '#/find';
+    await renderApp();
+    const nav = within(document.querySelector('aside')!).getByRole('navigation', {
+      name: 'Primary',
+    });
+    const find = within(nav).getByRole('link', { name: 'Find' });
+    expect(find.getAttribute('aria-current')).toBe('page');
+    expect(find.className).toContain('rounded-pill');
+    expect(find.className).toContain('bg-sunken');
+    const today = within(nav).getByRole('link', { name: 'Today' });
+    expect(today.className).toContain('rounded-pill');
+    expect(today.className).toContain('text-muted');
+    expect(today.className).not.toMatch(/(^|\s)bg-sunken(\s|$)/u);
+    expect(within(nav).getByRole('link', { name: 'More' })).toBeTruthy();
+  });
+
+  it('C37: Recent rows are one muted Inter line with the title only (no type label)', () => {
+    render(
+      <AppShell
+        route="today"
+        onNavigate={() => undefined}
+        status={{ kind: 'saved' }}
+        recent={[
+          { key: 'a', title: 'Sample Alpha', type: 'person', href: '#/note/a' },
+          { key: 'b', title: 'Sample Beta', type: 'moc' },
+        ]}
+      >
+        content
+      </AppShell>,
+    );
+    const aside = document.querySelector('aside')!;
+    const rows = [...aside.querySelectorAll<HTMLElement>('[data-recent-row]')];
+    expect(rows.map((r) => r.textContent)).toEqual(['Sample Alpha', 'Sample Beta']);
+    for (const row of rows) {
+      expect(row.className).toContain('type-ui');
+      expect(row.className).toContain('text-muted');
+      expect(row.className).not.toContain('flex-col');
+      expect(row.querySelector('.font-reading')).toBeNull();
+      expect(row.querySelector('.truncate')).not.toBeNull();
+    }
+    expect(within(aside).getByRole('link', { name: 'Sample Alpha' }).getAttribute('href')).toBe(
+      '#/note/a',
+    );
+  });
+
+  it('C37: the footer reads "All changes saved" by its dot; the other states keep their labels', async () => {
+    const user = userEvent.setup();
+    const onOpenStatus = vi.fn();
+    const shell = (status: SyncStatus) => (
+      <AppShell
+        route="today"
+        onNavigate={() => undefined}
+        status={status}
+        onOpenStatus={onOpenStatus}
+        recent={[]}
+      >
+        content
+      </AppShell>
+    );
+    const { rerender } = render(shell({ kind: 'saved' }));
+    const footer = () => document.querySelector<HTMLElement>('[data-sidebar-footer]')!;
+    expect(within(footer()).queryByText('Sync')).toBeNull();
+    const saved = footer().querySelector('[data-status="saved"]')!;
+    expect(saved.querySelector('svg')!.getAttribute('data-glyph')).toBe('dot');
+    const label = within(footer()).getByText('All changes saved');
+    expect(label.className).not.toContain('sr-only');
+    const states: [SyncStatus, string, string][] = [
+      [{ kind: 'saving' }, 'saving', 'Saving'],
+      [{ kind: 'queued', count: 2 }, 'queued', '2 queued'],
+      [{ kind: 'conflict' }, 'conflict', 'Conflict'],
+      [{ kind: 'not-synced' }, 'not-synced', 'Not synced'],
+    ];
+    for (const [status, kind, text] of states) {
+      rerender(shell(status));
+      expect(footer().querySelector(`[data-status="${kind}"]`)!.textContent).toContain(text);
+      expect(within(footer()).queryByText('All changes saved')).toBeNull();
+    }
+    // Conflict, Not synced and N queued stay buttons that open their views.
+    const openers: [SyncStatus, RegExp][] = [
+      [{ kind: 'conflict' }, /Conflict/u],
+      [{ kind: 'not-synced' }, /Not synced/u],
+      [{ kind: 'queued', count: 2 }, /2 queued/u],
+    ];
+    for (const [status, name] of openers) {
+      rerender(shell(status));
+      onOpenStatus.mockClear();
+      await user.click(within(footer()).getByRole('button', { name }));
+      expect(onOpenStatus).toHaveBeenCalledWith(status);
+    }
+  });
+
+  it('C37: a note screen has no top bar at 1024px and above; other screens keep theirs', () => {
+    const shell = (topBar: boolean) => (
+      <AppShell
+        route={null}
+        onNavigate={() => undefined}
+        status={{ kind: 'saved' }}
+        recent={[]}
+        title={null}
+        back={{ label: 'Find', onBack: () => undefined }}
+        ownRow
+        wide
+        topBar={topBar}
+      >
+        <h1>Sample note</h1>
+      </AppShell>
+    );
+    const { rerender } = render(shell(false));
+    expect(document.querySelector('header')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    rerender(shell(true));
+    expect(document.querySelector('header')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
   });
 
   it('opens Today by default with one "Add to today…" composer (Mason, 2026-12-16)', async () => {

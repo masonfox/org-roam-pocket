@@ -41,6 +41,11 @@ interface AppShellProps {
    * batch 13's wide layout). Below 1024 px both are 672 px.
    */
   wide?: boolean;
+  /**
+   * The sticky header at 1024px and above (Back and the screen title). A note
+   * draws none (C37): the sidebar and the note's own row stand in for it.
+   */
+  topBar?: boolean;
   /** A short notice above the content on every screen (batch 10: the blocked server). */
   banner?: ReactNode;
   /** The shell's toast, above the tab bar (batch 10: push failed, Keep … Undo). */
@@ -53,7 +58,7 @@ interface AppShellProps {
  * navigation"). Below 1024px there is no title bar (C01): each screen starts
  * with its header row, the eyebrow naming the screen (or a note's back link)
  * with the sync status at its right, and the bottom tab bar. At 1024px and
- * above: a sticky header with Back and the screen title, and the sidebar
+ * above: a sticky header with Back and the screen title (none on a note, C37), and the sidebar
  * replaces the tab bar and carries the sync status. Content is one centered
  * column with a readable line length. Safe-area insets pad every edge that
  * meets the screen, so no control sits under the notch or the home indicator.
@@ -68,6 +73,7 @@ export function AppShell({
   back,
   ownRow = false,
   wide = false,
+  topBar = true,
   banner,
   toast,
   children,
@@ -107,25 +113,27 @@ export function AppShell({
           {/* Wide screens only: phones have no title bar (C01). The title here
               repeats the page's h1 (the eyebrow, or the screen's own), so it is
               hidden from assistive technology. */}
-          <header className="sticky top-0 z-10 hidden border-0 border-b border-solid border-border bg-surface pt-safe pr-safe pl-safe lg:block">
-            <div className={`mx-auto flex ${width} min-h-16 items-center gap-1 px-8`}>
-              {back && (
-                <button
-                  type="button"
-                  onClick={back.onBack}
-                  className="-ml-3 flex min-h-11 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent pr-3 pl-2 type-ui text-accent hover:bg-sunken"
-                >
-                  <Icon name="back" size={20} />
-                  Back
-                </button>
-              )}
-              {heading && (
-                <p aria-hidden="true" className="type-title-sm m-0 text-ink">
-                  {heading}
-                </p>
-              )}
-            </div>
-          </header>
+          {topBar && (
+            <header className="sticky top-0 z-10 hidden border-0 border-b border-solid border-border bg-surface pt-safe pr-safe pl-safe lg:block">
+              <div className={`mx-auto flex ${width} min-h-16 items-center gap-1 px-8`}>
+                {back && (
+                  <button
+                    type="button"
+                    onClick={back.onBack}
+                    className="-ml-3 flex min-h-11 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent pr-3 pl-2 type-ui text-accent hover:bg-sunken"
+                  >
+                    <Icon name="back" size={20} />
+                    Back
+                  </button>
+                )}
+                {heading && (
+                  <p aria-hidden="true" className="type-title-sm m-0 text-ink">
+                    {heading}
+                  </p>
+                )}
+              </div>
+            </header>
+          )}
           <main
             id="main"
             tabIndex={-1}

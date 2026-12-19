@@ -214,7 +214,7 @@ describe('Recent rows open notes', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Gamma Person' })).toBeTruthy();
     // The note screen is no area: no tab is current, and Back is offered.
     expect(document.querySelector('[aria-current="page"]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Back to /u })).toBeTruthy();
     act(() => {
       window.location.hash = '#/find';
     });

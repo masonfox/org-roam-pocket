@@ -732,6 +732,8 @@ export function AppFrame() {
           wide={at.noteId !== null}
           // A note draws its own back-link row (C25); a detail screen takes the shell's.
           ownRow={at.noteId !== null}
+          // A note has no top bar on wide screens (C37); a detail screen keeps its Back.
+          topBar={at.noteId === null}
           back={back}
           {...shellExtras}
         >

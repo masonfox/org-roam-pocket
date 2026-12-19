@@ -40,11 +40,11 @@ The system SHALL pull on app open, when the app returns to the foreground, and e
 - **THEN** the view updates without user action within one pull cycle
 
 ### Requirement: One status vocabulary
-The system SHALL show sync state as exactly one of Saved (a 6px dot and nothing more), Saving (during the commit and push), N queued (offline writes waiting, with count), Conflict (opens the conflict view) and Not synced (opens the error detail), the same everywhere it appears. Each state SHALL have its own glyph shape in its status colour, so no state is told apart by colour alone: Saved a filled dot, Saving an open ring, N queued a hollow ring, Conflict a diamond, Not synced a square. (C17; code in conformance batch B3.)
+The system SHALL show sync state as exactly one of Saved (a 6px dot and nothing more), Saving (during the commit and push), N queued (offline writes waiting, with count), Conflict (opens the conflict view) and Not synced (opens the error detail), the same everywhere it appears, except that in the desktop sidebar footer Saved also reads "All changes saved" (C37; code in conformance batch B6). Each state SHALL have its own glyph shape in its status colour, so no state is told apart by colour alone: Saved a filled dot, Saving an open ring, N queued a hollow ring, Conflict a diamond, Not synced a square. (C17; code in conformance batch B3.)
 
 #### Scenario: Saved is quiet
 - **WHEN** everything is synced
-- **THEN** only a 6px dot is shown and no text or banner
+- **THEN** only a 6px dot is shown and no text or banner, except in the desktop sidebar footer, which reads "● All changes saved" (C37)
 
 #### Scenario: Glyph shape per state (C17)
 - **WHEN** the status is Saving, N queued, Conflict or Not synced

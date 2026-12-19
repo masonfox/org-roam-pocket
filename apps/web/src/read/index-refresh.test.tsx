@@ -4,7 +4,7 @@
  * until an index at the note's revision has been checked, and a failed or
  * older index is refetched once per note load, whichever settles first.
  */
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexNode, IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { installMatchMedia, type FakeDarkQuery } from '../test-utils';
@@ -114,9 +114,11 @@ describe('index loading alongside the note', () => {
     await act(async () => second.resolve(indexAt('r1')));
     await waitFor(() => expect(missingButtons()).toHaveLength(1));
     expect(missingButtons()[0]!.textContent).toContain('Far Hedge');
-    expect(screen.getByRole('link', { name: 'Target Orchard' }).getAttribute('href')).toBe(
-      '#/note/dst',
-    );
+    expect(
+      within(document.getElementById('main')!)
+        .getByRole('link', { name: 'Target Orchard' })
+        .getAttribute('href'),
+    ).toBe('#/note/dst');
     expect(getIndex).toHaveBeenCalledTimes(2);
   });
 
@@ -182,9 +184,11 @@ describe('index loading alongside the note', () => {
     await act(async () => first.resolve(indexAt('r1')));
     await waitFor(() => expect(getIndex).toHaveBeenCalledTimes(2));
     // The older snapshot resolves what it knows but labels nothing missing.
-    expect(screen.getByRole('link', { name: 'Target Orchard' }).getAttribute('href')).toBe(
-      '#/note/dst',
-    );
+    expect(
+      within(document.getElementById('main')!)
+        .getByRole('link', { name: 'Target Orchard' })
+        .getAttribute('href'),
+    ).toBe('#/note/dst');
     expect(missingButtons()).toHaveLength(0);
 
     await act(async () => second.resolve(indexAt('r2')));
@@ -213,9 +217,11 @@ describe('index loading alongside the note', () => {
     await act(async () => second.resolve(indexAt('r1')));
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect(missingButtons()).toHaveLength(0);
-    expect(screen.getByRole('link', { name: 'Target Orchard' }).getAttribute('href')).toBe(
-      '#/note/dst',
-    );
+    expect(
+      within(document.getElementById('main')!)
+        .getByRole('link', { name: 'Target Orchard' })
+        .getAttribute('href'),
+    ).toBe('#/note/dst');
     expect(getIndex).toHaveBeenCalledTimes(2);
   });
 });

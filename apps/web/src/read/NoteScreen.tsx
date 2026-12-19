@@ -45,7 +45,7 @@ import type { Viewed } from './recent';
 import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
-import { AddToMapAction, Backlinks, MocEntries, Outline } from './Sections';
+import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
@@ -755,8 +755,12 @@ export function NoteScreen({
             </article>
             <aside
               aria-label="About this note"
-              className="mt-10 rail:sticky rail:top-24 rail:mt-0 rail:max-h-[calc(100dvh-8rem)] rail:overflow-y-auto"
+              className="mt-10 rail:sticky rail:top-8 rail:mt-0 rail:max-h-[calc(100dvh-4rem)] rail:overflow-y-auto"
             >
+              {/* Wide screens only (C37), as the outline: phones keep the header's "in <parent>". */}
+              <div className="hidden lg:block">
+                <RailParent parent={parentOf(doc.parent, lookup)} />
+              </div>
               {outline.length > 0 && (
                 <div className="hidden lg:block">
                   <Outline headings={outline} onJump={jump} />

@@ -579,7 +579,7 @@ export default function EditorScreen({
       </article>
       <aside
         aria-label="About this note"
-        className="mt-10 hidden lg:block rail:sticky rail:top-24 rail:mt-0 rail:max-h-[calc(100dvh-8rem)] rail:overflow-y-auto"
+        className="mt-10 hidden lg:block rail:sticky rail:top-8 rail:mt-0 rail:max-h-[calc(100dvh-4rem)] rail:overflow-y-auto"
       >
         {outline.length > 0 && <Outline headings={outline} onJump={jump} />}
         {backlinks}

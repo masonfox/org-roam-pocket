@@ -12,7 +12,7 @@ import { installDialogPolyfill, renderWithQuery as render } from '../test-utils'
 import { NOTE_NOT_FOUND, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE, api as noteApi, lookup, renderNote } from './note-fixture';
-import { MOC_ADD_UNTAGGED, MOC_EMPTY } from './Sections';
+import { MOC_ADD_UNTAGGED, MOC_EMPTY, RailParent } from './Sections';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -64,6 +64,73 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     const aside = screen.getByRole('complementary', { name: 'About this note' });
     expect(within(aside).getByRole('heading', { name: /Linked from/u })).toBeTruthy();
     expect(within(aside).getByText('Dug the Sample Pond.')).toBeTruthy();
+  });
+
+  it('C37: the side column is PARENT (a link to the parent MOC), then OUTLINE, then LINKED FROM; PARENT is wide-only', async () => {
+    const MAP: NoteResponse = {
+      ...NOTE,
+      id: 'map-1',
+      title: 'Sample Ponds (MOC)',
+      file: 'maps/sample_ponds.org',
+      type: 'moc',
+      tags: ['moc'],
+      backlinks: [],
+    };
+    const text = NOTE.text.replace(
+      '#+created:',
+      '#+parent: [[id:map-1][Sample Ponds (MOC)]]\n#+created:',
+    );
+    render(
+      <NoteScreen
+        id="note-1"
+        api={noteApi({ ...NOTE, text })}
+        lookup={buildLookup({ nodes: [NOTE, MAP] })}
+        onOpen={() => undefined}
+      />,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    const aside = screen.getByRole('complementary', { name: 'About this note' });
+    expect(
+      within(aside)
+        .getAllByRole('heading', { level: 2 })
+        .map((h) => h.textContent),
+    ).toEqual(['Parent', 'Outline', expect.stringMatching(/^Linked from/u)]);
+    const parent = aside.querySelector('[data-rail-parent]')!;
+    expect(within(aside).getByRole('heading', { name: 'Parent' }).className).toContain('uppercase');
+    const link = within(parent as HTMLElement).getByRole('link', { name: 'Sample Ponds (MOC)' });
+    expect(link.getAttribute('href')).toBe('#/note/map-1');
+    expect(link.className).toContain('text-accent');
+    // Below 1024px the section is hidden, as the outline is: phones are unchanged.
+    expect(parent.parentElement!.className).toMatch(/(^|\s)hidden(\s|$)/u);
+    expect(parent.parentElement!.className).toContain('lg:block');
+  });
+
+  it('C37: a note without a parent MOC has no PARENT section', async () => {
+    await renderNote();
+    const aside = screen.getByRole('complementary', { name: 'About this note' });
+    expect(aside.querySelector('[data-rail-parent]')).toBeNull();
+    expect(within(aside).queryByRole('heading', { name: 'Parent' })).toBeNull();
+  });
+
+  it('C37: a resolved parent with no ID is accent text, not a link', () => {
+    render(<RailParent parent={{ id: null, title: 'Sample Map (MOC)', resolved: true }} />);
+    const parent = document.querySelector<HTMLElement>('[data-rail-parent]')!;
+    expect(within(parent).queryByRole('link')).toBeNull();
+    const text = within(parent).getByText('Sample Map (MOC)');
+    expect(text.className).toContain('text-accent');
+    expect(text.hasAttribute('data-missing')).toBe(false);
+    expect(text.className).not.toContain('decoration-dashed');
+  });
+
+  it('C37: a missing parent is marked missing, with a dashed underline and no link', () => {
+    render(<RailParent parent={{ id: 'gone-1', title: 'Sample Lost Map', resolved: false }} />);
+    const parent = document.querySelector<HTMLElement>('[data-rail-parent]')!;
+    expect(within(parent).queryByRole('link')).toBeNull();
+    const text = within(parent).getByText('Sample Lost Map');
+    expect(text.hasAttribute('data-missing')).toBe(true);
+    expect(text.className).toContain('underline');
+    expect(text.className).toContain('decoration-dashed');
+    expect(text.className).not.toContain('text-accent');
   });
 
   it('a note that cannot be loaded shows an error; Retry fetches it again', async () => {

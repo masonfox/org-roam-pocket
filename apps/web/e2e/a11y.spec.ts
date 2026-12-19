@@ -163,16 +163,17 @@ test.describe('keyboard', () => {
   }) => {
     for (const [width, nav] of [
       [390, null],
-      [1280, ['Today', 'Find', 'New note', 'More']],
+      // The sidebar's search field (C37) comes before the areas.
+      [1280, ['Search notes…', 'Today', 'Find', 'New note', 'More']],
     ] as const) {
       const page = await show(browser, byId('more'), { width });
       const names: string[] = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         await page.keyboard.press('Tab');
         names.push(await page.evaluate(() => (document.activeElement?.textContent ?? '').trim()));
       }
       expect(names[0]).toBe('Skip to content');
-      if (nav) expect(names.slice(1, 5)).toEqual(nav);
+      if (nav) expect(names.slice(1, 1 + nav.length)).toEqual(nav);
       // The skip link: Enter moves focus to the content, and the next Tab is in it.
       await page.reload();
       await byId('more').open(page, ctx);

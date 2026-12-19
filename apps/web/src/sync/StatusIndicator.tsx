@@ -61,18 +61,29 @@ interface StatusIndicatorProps {
    */
   onOpen?: (status: SyncStatus) => void;
   className?: string;
+  /**
+   * Saved shown with this text beside its dot (the desktop sidebar's "All
+   * changes saved", C37) instead of the bare dot; other states keep their labels.
+   */
+  savedLabel?: string;
 }
 
 /**
  * The sync status chip. Saved is a 6px dot and nothing more (its label is for
- * screen readers only); the other states show their glyph (GLYPH) and their label. Conflict
+ * screen readers only) unless `savedLabel` names it; the other states show their glyph (GLYPH) and their label. Conflict
  * and Not synced are buttons when `onOpen` is given, with a 44px hit area; so
  * is N queued (batch 11), which opens the queued items.
  * This component is not a live region: `StatusAnnouncer` announces changes once.
  */
-export function StatusIndicator({ status, onOpen, className = '' }: StatusIndicatorProps) {
-  const label = statusLabel(status);
-  const quiet = status.kind === 'saved';
+export function StatusIndicator({
+  status,
+  onOpen,
+  className = '',
+  savedLabel,
+}: StatusIndicatorProps) {
+  const saved = status.kind === 'saved';
+  const label = saved && savedLabel ? savedLabel : statusLabel(status);
+  const quiet = saved && !savedLabel;
   const content = (
     <>
       <StatusGlyph kind={status.kind} />

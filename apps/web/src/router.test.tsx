@@ -98,7 +98,7 @@ const tabBar = () =>
 const currentTab = () => within(tabBar()).getByRole('link', { current: 'page' }).textContent;
 
 async function shown(getNote: ReturnType<typeof api>['getNote']): Promise<AppLocation> {
-  if (screen.queryByRole('button', { name: 'Back' })) {
+  if (screen.queryByRole('button', { name: /^Back to /u })) {
     await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
     const id = getNote.mock.calls[0]![0];
     const heading = ['Tools', 'Seeds', 'Pots'].findIndex((h) => scrolledTo.includes(h));
@@ -252,10 +252,10 @@ describe('Back with the router', () => {
     goBack();
     await popped;
     await waitFor(() => expect(window.location.hash).toBe('#/note/abc'));
-    expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Back to /u })).toBeTruthy();
     // The note is the deep-linked entry: Back goes to Today as a new entry.
     const back = vi.spyOn(window.history, 'back');
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: /^Back to /u }));
     expect(back).not.toHaveBeenCalled();
     back.mockRestore();
     expect(window.location.hash).toBe('#/today');
