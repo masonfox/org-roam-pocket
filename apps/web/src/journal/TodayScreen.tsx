@@ -52,7 +52,7 @@ import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
-import { IconButton } from '../components/IconButton';
+import { IconButton, IconButtonGroup } from '../components/IconButton';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
@@ -1204,9 +1204,11 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
 
 /**
  * Quiet controls on the day (Mason, 2026-12-16; pill background 2026-12-19):
- * muted, never accent, always shown, 44 by 44 px boxes centred on the
- * heading's line, each with a pill behind its icon (`IconButton`). The two
- * boxes overlap by 6 px and the plus is on top there.
+ * muted, never accent, always shown, on ONE pill (`IconButtonGroup`, mockup
+ * v3) after the heading, centred on its line. Two real 44 by 44 px buttons,
+ * the pencil on the left half and the plus on the right, with no overlap: a
+ * tap in one half never reaches the other control. When another edit is open
+ * both are disabled and the whole pill dims; offline only the pencil is.
  */
 
 /**
@@ -1258,19 +1260,20 @@ function DayBody({
             const name = names[h.ordinal] ?? h.line;
             return (
               <>
-                <IconButton
-                  icon="edit"
-                  aria-label={`Edit “${name}”`}
-                  disabled={!canEdit}
-                  onClick={() => onEdit(sections[h.ordinal] as Section, name)}
-                />
-                <IconButton
-                  icon="new"
-                  position="follow"
-                  aria-label={`Add under ${name}`}
-                  disabled={!canAdd}
-                  onClick={() => onAdd(h, rev, name)}
-                />
+                <IconButtonGroup dimmed={!canEdit && !canAdd}>
+                  <IconButton
+                    icon="edit"
+                    aria-label={`Edit “${name}”`}
+                    disabled={!canEdit}
+                    onClick={() => onEdit(sections[h.ordinal] as Section, name)}
+                  />
+                  <IconButton
+                    icon="new"
+                    aria-label={`Add under ${name}`}
+                    disabled={!canAdd}
+                    onClick={() => onAdd(h, rev, name)}
+                  />
+                </IconButtonGroup>
               </>
             );
           },

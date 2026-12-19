@@ -35,8 +35,8 @@
   --toast-ink: #F4F2ED;     /* [PROPOSED] */
   --toast-accent: #8DA9F0;  /* [PROPOSED] action text, e.g. Undo */
 
-  /* Depth under the pill icon buttons (IconButton). */
-  --pill-shadow: 0 1px 2px rgba(28, 27, 25, 0.14), 0 2px 6px rgba(28, 27, 25, 0.08);
+  /* Depth under the icon button pill (IconButtonGroup). No other button has a shadow token (flat, 1px border), so this is the one; kept soft. */
+  --pill-shadow: 0 1px 2px rgba(28, 27, 25, 0.1), 0 1px 4px rgba(28, 27, 25, 0.05);
 }
 
 [data-theme="sepia"] {
@@ -67,8 +67,8 @@
   --toast-ink: #F4F2ED;
   --toast-accent: #8DA9F0;
 
-  /* Depth under the pill icon buttons (IconButton). */
-  --pill-shadow: 0 1px 2px rgba(47, 38, 23, 0.18), 0 2px 6px rgba(47, 38, 23, 0.1);
+  /* Depth under the icon button pill (IconButtonGroup). No other button has a shadow token (flat, 1px border), so this is the one; kept soft. */
+  --pill-shadow: 0 1px 2px rgba(47, 38, 23, 0.12), 0 1px 4px rgba(47, 38, 23, 0.06);
 }
 
 [data-theme="dark"] {
@@ -100,8 +100,8 @@
   --toast-ink: #F4F2ED;
   --toast-accent: #A9BEF5;
 
-  /* Depth under the pill icon buttons (IconButton). */
-  --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 3px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  /* Depth under the icon button pill (IconButtonGroup). No other button has a shadow token (flat, 1px border), so this is the one; kept soft. */
+  --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 /* Type, space, radius, elevation, touch (theme independent) [PDF] */

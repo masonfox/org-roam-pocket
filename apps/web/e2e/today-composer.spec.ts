@@ -323,82 +323,186 @@ test('C08 at 320px and 200% text: a long single-word tag wraps inside the readin
 });
 
 /**
- * T0 (pill icon buttons, v2 mockup approved 2026-12-19): the pencil and plus
- * are 44px boxes overlapping by 6px, plus on top, each with a 32x26 pill.
- * A tap on a pill reaches that pill's control; this maps every x across both
- * boxes at a phone width, including the old 20px overlap zone (24-44px from
- * the pencil box's left edge), and then taps for real.
+ * T0 (icon button pill, v3 mockup approved 2026-12-19): the pencil and the plus
+ * are the two 44px-wide, 44px-tall halves of ONE pill, side by side with no
+ * overlap. Left half = pencil, right half = plus, the 1px divider belongs to
+ * the plus. This maps every x across both halves at a phone width, at several
+ * heights (including the 7px the halves stick out above and below the pill),
+ * in three themes, then taps for real.
  */
-test('T0: pencil and plus pills: a tap on a pill hits that control, including the old 20px overlap zone; 6px overlap goes to the plus', async ({
+const hit = (page: Page, x: number, y: number) =>
+  page.evaluate(
+    ([px, py]) => {
+      const el = document.elementFromPoint(px as number, py as number);
+      return el?.closest('button')?.getAttribute('aria-label') ?? null;
+    },
+    [x, y] as const,
+  );
+
+test('T0: one pill, two halves: left half hits the pencil, right half the plus, the divider the plus, no tap in one half reaches the other', async ({
   browser,
 }) => {
   for (const theme of ['light', 'sepia', 'dark'] as const) {
     const page = await show(browser, 'today', 390, theme);
     const pencil = page.getByRole('button', { name: /^Edit “/u }).first();
     const plus = page.getByRole('button', { name: /^Add under / }).first();
+    const group = page.locator('[data-icon-button-group]').first();
     const pb = await box(pencil);
     const lb = await box(plus);
+    const gb = await box(group);
+    // Two 44px-wide, 44px-tall halves, side by side: no overlap zone.
     expect(Math.round(pb.width), theme).toBe(44);
     expect(Math.round(pb.height), theme).toBe(44);
     expect(Math.round(lb.width), theme).toBe(44);
-    // The boxes overlap by 6px, not the old 20px.
-    expect(Math.round(pb.x + pb.width - lb.x), theme).toBe(6);
-    // The visible pill: 32x26, a pill radius, raised, 1px border, with depth.
-    for (const [loc, name] of [
-      [pencil, 'pencil'],
-      [plus, 'plus'],
-    ] as const) {
-      expect(await style(loc, 'width', '::before'), `${theme} ${name}`).toBe('32px');
-      expect(await style(loc, 'height', '::before'), `${theme} ${name}`).toBe('26px');
-      expect(await style(loc, 'background-color', '::before'), `${theme} ${name}`).toBe(
-        await token(page, '--raised', 'color'),
+    expect(Math.round(lb.height), theme).toBe(44);
+    expect(Math.abs(lb.x - (pb.x + pb.width)), theme).toBeLessThan(0.5);
+    expect(Math.abs(lb.y - pb.y), theme).toBeLessThan(0.5);
+    // ONE visible pill behind both: 88 wide + 1px border, 30 tall, halves stick out 7px.
+    expect(Math.round(gb.width), theme).toBe(90);
+    expect(Math.round(gb.height), theme).toBe(30);
+    expect(Math.round(pb.y - gb.y), theme).toBe(-7);
+    expect(Math.round(gb.y + gb.height - (pb.y + pb.height)), theme).toBe(-7);
+    expect(await style(group, 'background-color'), theme).toBe(
+      await token(page, '--raised', 'color'),
+    );
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      expect(await style(group, `border-${side}-width`), theme).toBe('1px');
+      expect(await style(group, `border-${side}-color`), theme).toBe(
+        await token(page, '--border', 'color'),
       );
-      expect(await style(loc, 'border-top-width', '::before'), `${theme} ${name}`).toBe('1px');
-      expect(await style(loc, 'border-top-left-radius', '::before'), `${theme} ${name}`).toBe(
-        await token(page, '--radius-pill', 'radius'),
-      );
-      const shadow = await style(loc, 'box-shadow', '::before');
-      expect(shadow, `${theme} ${name}`).not.toBe('none');
-      expect(shadow.match(/rgba?\(/g)?.length, `${theme} ${name}`).toBeGreaterThanOrEqual(2);
-      if (theme === 'dark') expect(shadow).toContain('inset');
     }
-    // Hit-test every x across both boxes at the pill's mid-height and its edges.
-    const cy = pb.y + pb.height / 2;
-    const hit = (x: number, y: number) =>
-      page.evaluate(
-        ([px, py]) => {
-          const el = document.elementFromPoint(px as number, py as number);
-          return el?.closest('button')?.getAttribute('aria-label') ?? null;
-        },
-        [x, y] as const,
-      );
+    expect(await style(group, 'border-top-left-radius'), theme).toBe(
+      await token(page, '--radius-pill', 'radius'),
+    );
+    const shadow = await style(group, 'box-shadow');
+    expect(shadow, theme).not.toBe('none');
+    expect(shadow.match(/rgba?\(/g)?.length, theme).toBeGreaterThanOrEqual(2);
+    // The shadow is the soft one (not the heavier v2 one): blur radii at most 5px.
+    expect(shadow, theme).not.toMatch(/\b(6|8)px rgba/u);
+    // Icons stay muted; the halves have no fill of their own.
+    for (const b of [pencil, plus]) {
+      expect(await style(b, 'color'), theme).toBe(await token(page, '--muted', 'color'));
+      expect(await style(b, 'background-color'), theme).toMatch(/, 0\)$|^transparent$/u);
+    }
+    // The hairline divider: the plus's left edge, 1px, --border; the pencil has none.
+    expect(await style(plus, 'width', '::before'), theme).toBe('1px');
+    expect(await style(plus, 'background-color', '::before'), theme).toBe(
+      await token(page, '--border', 'color'),
+    );
+    expect(await style(pencil, 'content', '::before'), theme).toBe('none');
+
     const pencilName = await pencil.getAttribute('aria-label');
     const plusName = await plus.getAttribute('aria-label');
-    for (let dx = 0.5; dx < 44 + 38; dx += 1) {
+    // Hit-test every x across both halves at the pill's middle, near its edges,
+    // and in the 7px the halves stick out above and below the pill.
+    const mid = pb.y + pb.height / 2;
+    for (let dx = 0.5; dx < 88; dx += 1) {
       const x = pb.x + dx;
-      // Pencil pill is dx 6..38; the 6px overlap (38..44) and the plus box (38..82) are the plus.
-      // The browser snaps the edge to a device pixel: skip the pixel at the edge itself.
+      // The browser snaps the boundary to a device pixel: skip the pixel at the boundary itself.
       if (Math.abs(x - lb.x) < 1) continue;
       const want = x < lb.x ? pencilName : plusName;
-      for (const dy of [-12, 0, 12]) {
-        expect(await hit(x, cy + dy), `${theme} x=${dx} y=${dy}`).toBe(want);
+      for (const dy of [-21, -14, 0, 14, 21]) {
+        expect(await hit(page, x, mid + dy), `${theme} x=${dx} y=${dy}`).toBe(want);
       }
     }
-    // The old overlap zone (24-44): taps on the pill (24-38) are the pencil, as drawn.
-    expect(await hit(pb.x + 30, cy)).toBe(pencilName);
-    expect(await hit(pb.x + 41, cy)).toBe(plusName);
-    // Real taps: the pencil's pill opens its field; the plus's pill opens its composer.
+    // The divider (the plus's left 1px) is the plus; the pixel just left of it is the pencil.
+    expect(await hit(page, lb.x + 0.5, mid), theme).toBe(plusName);
+    expect(await hit(page, lb.x - 1.5, mid), theme).toBe(pencilName);
+    // Outside both halves (beyond 44px tall) neither control is hit.
+    for (const dx of [10, 66]) {
+      for (const dy of [-23, 23]) {
+        expect(await hit(page, pb.x + dx, mid + dy), `${theme} outside y=${dy}`).toBeNull();
+      }
+    }
+    // Real taps, light only: the pencil's half opens its field; the plus's half its composer.
     if (theme === 'light') {
-      await page.mouse.click(pb.x + 30, cy);
+      await page.mouse.click(pb.x + 6, pb.y + 4); // pencil half, high in its stick-out
       await page.getByRole('textbox', { name: /^Edit “/u }).waitFor();
     }
     await page.context().close();
     if (theme === 'light') {
       const p2 = await show(browser, 'today', 390, 'light');
       const l2 = await box(p2.getByRole('button', { name: /^Add under / }).first());
-      await p2.mouse.click(l2.x + 22, l2.y + 22);
+      await p2.mouse.click(l2.x + 38, l2.y + l2.height - 4); // plus half, low in its stick-out
       await p2.getByRole('textbox', { name: /^New subtopic under / }).waitFor();
       await p2.context().close();
     }
+  }
+});
+
+test('T0 states: unavailable add-under dims the whole pill (disabled, not removed); offline disables only the pencil; a long wrapping heading and a deep one keep the pill intact and tappable', async ({
+  browser,
+}) => {
+  for (const theme of ['light', 'sepia', 'dark'] as const) {
+    // A deeply nested heading (North bed, level 3) keeps both halves and the hit map.
+    let page = await show(browser, 'today', 390, theme);
+    const deep = page.getByRole('button', { name: 'Add under North bed' });
+    const deepPencil = page.getByRole('button', { name: /^Edit “North bed/u });
+    const db = await box(deep);
+    const dp = await box(deepPencil);
+    expect(Math.abs(db.x - (dp.x + dp.width)), theme).toBeLessThan(0.5);
+    expect(await hit(page, dp.x + 10, dp.y + 22), theme).toBe(
+      await deepPencil.getAttribute('aria-label'),
+    );
+    expect(await hit(page, db.x + 34, db.y + 22), theme).toBe('Add under North bed');
+    // Another edit open: add-under unavailable. The plus is DISABLED (not hidden) and
+    // the whole pill dims with it, shadow included; the pill keeps its place.
+    const frostGroup = page.locator('[data-icon-button-group]').nth(1);
+    const before = await box(frostGroup);
+    await page
+      .getByRole('button', { name: /^Edit “Frost/u })
+      .first()
+      .click();
+    await page.getByRole('textbox', { name: /^Edit “Frost/u }).waitFor();
+    const other = page.getByRole('button', { name: 'Add under Kitchen' });
+    await expect(other).toBeDisabled();
+    const group = other.locator('xpath=..');
+    expect(await style(group, 'opacity'), theme).toBe('0.55');
+    await expect(page.getByRole('button', { name: 'Edit “Kitchen”' })).toBeDisabled();
+    const after = await box(group);
+    expect(Math.round(after.width), theme).toBe(90);
+    expect(before.width).toBeGreaterThan(0);
+    await page.context().close();
+
+    // Offline: the plus still works (it queues); only the pencil is disabled.
+    page = await show(browser, 'today', 390, theme);
+    await page.context().setOffline(true);
+    await expect(page.getByText(/^Offline\./u).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit “Frost”' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Add under Frost' })).toBeEnabled();
+    const og = page.locator('[data-icon-button-group]').first();
+    expect(await style(og, 'opacity'), theme).toBe('1');
+    await page.context().close();
+
+    // A very long heading that wraps (320px, 200% text): the pill stays whole, inside the
+    // viewport, on the heading's last line, and both halves still hit their own control.
+    page = await show(browser, 'today', 320, theme);
+    const long = `Sowing the broad beans and peas under cover before the first hard frost arrives this year in ${theme}`;
+    await page.getByRole('textbox', { name: 'New topic for today' }).fill(long);
+    await page.getByRole('button', { name: 'Add to today' }).click();
+    const heading = page
+      .locator('[data-day-body]')
+      .getByRole('heading', { name: new RegExp(`^${long}`, 'u') });
+    await expect(heading).toBeVisible();
+    await textAt200(page);
+    await settle(page);
+    const lp = page.getByRole('button', { name: `Edit “${long}”` });
+    const ll = page.getByRole('button', { name: `Add under ${long}` });
+    await lp.scrollIntoViewIfNeeded();
+    const a = await box(lp);
+    const c = await box(ll);
+    expect(Math.round(a.width), theme).toBe(44);
+    expect(Math.abs(c.x - (a.x + a.width)), theme).toBeLessThan(0.5);
+    expect(c.x + c.width, theme).toBeLessThanOrEqual(320);
+    expect(await heading.evaluate((el) => el.getClientRects().length), theme).toBeGreaterThan(1);
+    expect(await hit(page, a.x + 10, a.y + 22), theme).toBe(`Edit “${long}”`);
+    expect(await hit(page, c.x + 34, c.y + 22), theme).toBe(`Add under ${long}`);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+      theme,
+    ).toBe(true);
+    await page.context().close();
   }
 });
