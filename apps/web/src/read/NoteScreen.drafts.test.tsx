@@ -14,6 +14,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
 import { CONFLICT_PLACEHOLDER } from '../editor/EditorScreen';
 import { readDraft, writeDraft, type Draft } from '../editor/drafts';
+import { beginSave } from '../editor/pending-saves';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import { DRAFT_WAITS_OFFLINE, NoteScreen, SECTION_NOTICE, SECTION_OFFLINE } from './NoteScreen';
 import { buildLookup } from './lookup';
@@ -178,6 +179,43 @@ describe('a draft the note editor keeps outranks the controls', () => {
     }, WAIT);
     expect(document.querySelector('[data-section-notice]')).toBeNull();
     expect(readDraft(localStorage, NOTE.id)).toBeNull();
+  });
+});
+
+describe('the editor-draft notice does not act on a field or a save in progress', () => {
+  it('a draft that appears in storage while a section field is open does not raise the notice over it', async () => {
+    const mem = memoryApi();
+    await renderIt(mem.api);
+    // Another tab keeps a draft of this note after this page loaded it.
+    writeDraft(localStorage, draftOf(WHOLE_DRAFT));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await fieldView('Add under Wildlife');
+    expect(document.querySelector('[data-section-notice]')).toBeNull();
+    expect(mem.saves).toHaveLength(0);
+  });
+
+  it('a save in flight holds the check; when it settles the stored draft is looked at', async () => {
+    const mem = memoryApi();
+    await renderIt(mem.api);
+    let end = () => undefined as void;
+    writeDraft(localStorage, draftOf(WHOLE_DRAFT));
+    // The save starting wakes the check; it holds while the save is out.
+    act(() => {
+      end = beginSave(NOTE.id);
+    });
+    expect(document.querySelector('[data-section-notice]')).toBeNull();
+    act(() => end());
+    await waitFor(() => expect(noticeText()).toContain(SECTION_NOTICE.elsewhere), WAIT);
+    allWait();
+  });
+
+  it('a stored draft equal to the server’s text is no draft: nothing waits', async () => {
+    writeDraft(localStorage, draftOf(NOTE.text, { baseRev: 'r0' }));
+    const mem = memoryApi();
+    await renderIt(mem.api);
+    await waitFor(() => expect(controls().every((b) => !b.disabled)).toBe(true), WAIT);
+    expect(document.querySelector('[data-section-notice]')).toBeNull();
   });
 });
 
