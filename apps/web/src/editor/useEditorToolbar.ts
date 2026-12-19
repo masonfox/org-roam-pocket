@@ -72,6 +72,12 @@ export interface EditorToolbarOptions {
    * nothing changes. Set by a section field.
    */
   headingOnly?: boolean;
+  /**
+   * The toolbar sits docked in the field's card (a section field) instead of
+   * fixed on the keyboard: on a phone it is shown whether or not the text has
+   * focus, and the field needs no bottom padding for a bar.
+   */
+  docked?: boolean;
 }
 
 export type EditorToolbarState = ReturnType<typeof useEditorToolbar>;
@@ -100,6 +106,7 @@ export function useEditorToolbar({
   now = () => new Date(),
   actions,
   headingOnly = false,
+  docked = false,
 }: EditorToolbarOptions) {
   const [picker, setPicker] = useState<PickerOpen | null>(null);
   /** The typed `[[` and query a pick replaces, mapped through later changes. */
@@ -255,7 +262,10 @@ export function useEditorToolbar({
     };
   }, []);
 
-  const showBar = !conflict && focused && keyboard;
+  const showBar = !docked && !conflict && focused && keyboard;
+  // Docked: under the text whenever the phone layout is in use (not tied to
+  // focus: the picker and the tag prompt blur the text and must not unmount it).
+  const showDocked = docked && !conflict && keyboard;
   // The inline toolbar whenever no on-screen keyboard is in use (wide screens,
   // and narrow desktop windows too); the accessory bar with the keyboard.
   const showInline = !conflict && !keyboard;
@@ -275,6 +285,7 @@ export function useEditorToolbar({
     mapTrigger,
     trackFocus,
     showBar,
+    showDocked,
     showInline,
     keyboardHeight,
     onBarBlur,
