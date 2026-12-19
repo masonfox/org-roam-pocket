@@ -39,3 +39,7 @@ Each of these is a "Departures from the design" scenario in the spec named.
 - `specs/sync-and-conflict/spec.md` (One status vocabulary) said Saved is the 6px dot only, the same everywhere. It now makes one exception for C37 (B6): in the desktop sidebar footer Saved also reads "All changes saved". The scenario "Saved is quiet" says the same. This amends `decision.md:98` (item 8), which is left as written.
 
 The other audit findings (visual drift to fix in B1 to B6) need no spec change and are not listed here.
+
+## Amendment: Saved is muted green (t_490eefee)
+
+- `--status-saved` was warm gray (light #6B6862, sepia #6A5B42, dark #A09C94), which read as idle or disabled even when everything was synced. It is now a muted green in every theme: light #37704A, sepia #33663F, dark #7FB88B. `specs/sync-and-conflict/spec.md` (One status vocabulary, "Saved is quiet") and the token blocks in `design.md` say the same. Saved stays a 6px filled dot, so state still does not rest on colour alone, and the sidebar "All changes saved" exception (C37) is unchanged. Contrast is checked by `check-contrast.py` at 4.5:1 against surface, raised and sunken.
