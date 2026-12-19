@@ -4,7 +4,7 @@ Classification: `user-facing`
 
 ## Context
 
-On a phone (iPhone Safari, notes.foxnas.net) the toolbar of an inline section edit is fixed to the keyboard while the card sits at its page position, so the bar covers the card's bottom edge and clips Save. Design card "org-roam-pocket: design a better home for the editing toolbar in the section-edit modal (design only) (t_feaea2ee)" compared four options (A docked in the card, B one footer row, C header strip, D Save in the header) from the source and recommended A.
+On a phone (iPhone Safari) the toolbar of an inline section edit is fixed to the keyboard while the card sits at its page position, so the bar covers the card's bottom edge and clips Save. Design card "org-roam-pocket: design a better home for the editing toolbar in the section-edit modal (design only) (t_feaea2ee)" compared four options (A docked in the card, B one footer row, C header strip, D Save in the header) from the source and recommended A.
 
 ## Decision
 
