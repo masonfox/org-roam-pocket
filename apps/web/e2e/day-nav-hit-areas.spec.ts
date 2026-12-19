@@ -44,9 +44,7 @@ const hitAtCenter = (page: Page, selector: string) =>
     if (!el) return 'missing';
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    return hit && (el === hit || el.contains(hit) || hit.closest('label')?.contains(el))
-      ? 'self'
-      : `other:${hit?.tagName.toLowerCase()}`;
+    return hit && (el === hit || el.contains(hit)) ? 'self' : `other:${hit?.tagName.toLowerCase()}`;
   }, selector);
 
 for (const [label, engine, device] of DEVICES) {
