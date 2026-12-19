@@ -1,0 +1,53 @@
+## Notes for the implementer
+
+Each numbered group is one PR, merged bottom-up one at a time (no stacked PRs). Every user-facing PR: Multi Review on its own diff, QA pass, root version bump per repo convention, docs updated, and no real note data in fixtures or screenshots (use the `ride-count` fixture block). `palettes.json` in this change folder is the starting palette file; move it, do not retype it. Design decisions D1 to D11 are in `design.md`.
+
+## 1. Token pipeline (PR 1, no UI change)
+
+- [ ] 1.1 Move `palettes.json` to `apps/web/src/styles/palettes.json` and write `scripts/gen-themes.mjs` (no new dependencies) that emits `themes.generated.css` (one `[data-theme]` block per half: palette tokens, derived toast and `--pill-shadow` per D7, `color-scheme`) and `themes.generated.ts` (dependency-free registry: families, labels, half ids, `colorScheme`, surface hex). Add `npm run tokens`.
+- [ ] 1.2 Pocket stays in `tokens.css`; add `@import` of the generated CSS; add the `--syn-*` aliases to Light, Sepia and Dark (D2) and the Tailwind `text-syn-*` / `bg-syn-*` mappings in `tailwind-theme.css`; move pocket's `color-scheme` into its blocks and delete the `app.css` theme list.
+- [ ] 1.3 Extend `no-color-literals` and `eslint.config.js` from one `TOKEN_FILE` to a list (`tokens.css` plus the two generated files). Add a hygiene check that regenerates in memory and fails on drift.
+- [ ] 1.4 `check-contrast.py`: tier map (strict = light, sepia, dark; floor = every themed half), floor rules, `info` lines for the rest, toast pairs strict everywhere, syntax tokens strict for pocket, unclassified block fails, parse both CSS files. Extend `contrast.test.ts` with the cases in D5. `npm run contrast` and the CI `contrast` job keep their names.
+- [ ] 1.5 Add the single `theme-color` meta to `index.html` and have the prepaint script set it from the registry; `applyTheme` keeps it in sync (D6). The registry holds pocket only until PR 5.
+- [ ] 1.6 Verify: contrast prints the strict pairs for pocket plus `syn-*` and exits 0; lint, typecheck, unit, hygiene, e2e and web-shell stay green; a one-line note in the PR that nothing visible changed.
+
+## 2. Two-axis state and picker (PR 2)
+
+- [ ] 2.1 `theme.ts`: `Appearance`, `FamilyId`, `resolveTheme(appearance, family, prefersDark)`, `readAppearance/readFamily`, `writeAppearance/writeFamily`, legacy `orp-theme` migration (D3), Sepia fallback to `dark`. Keep the old exports only where other modules still import them, then remove.
+- [ ] 2.2 `prepaint.ts`: new ES5 script reading both keys, in-memory migration, family id whitelist from the registry, `theme-color`; extend `prepaint.test.ts` to compare it with `theme.ts` over the full family × appearance × OS table.
+- [ ] 2.3 `ThemeProvider.tsx`: both settings, persists migrated keys on first mount, follows the OS only while Appearance is System, updates `data-theme` and `theme-color`.
+- [ ] 2.4 `ThemeSwitcher.tsx` and `MoreScreen.tsx`: Appearance `SegmentedControl` and the family tile radio group (D11) with Pocket and Sepia tiles; tiles set `data-theme` on their preview and use tokens only; Sepia tile text "Sepia (light only)"; 44px targets; selected marker not color-only.
+- [ ] 2.5 Tests: resolution table, migration table, bad stored values, storage throwing, tile preview follows Appearance, keyboard and radio semantics; e2e: More picker at phone width in the 3 pocket themes with axe clean, and a reload test per legacy value.
+- [ ] 2.6 Update `app-shell` docs and the More-tab screenshots.
+
+## 3. Highlighting in the read view (PR 3)
+
+- [ ] 3.1 Inventory and measure first: add `@codemirror/legacy-modes`, build, and record per-language gz sizes in the PR. Fix the allow-list (read-view spec) to what fits the budget in D8 (entry chunk plus under 2 KB; all modes under 30 KB gz); drop a language rather than raise the budget.
+- [ ] 3.2 `src/highlight/`: allow-list loaders (lazy `import()`), `highlight(code, lang)` returning runs, tag-to-token map (D8), size cap, plain fallback on any failure.
+- [ ] 3.3 `read/OrgView.tsx`: render plain text first, upgrade to token spans with `text-syn-*` classes; `textContent` unchanged; italic comments.
+- [ ] 3.4 Tests: runs per language fixture (`emacs-lisp`, `sh`, `python` at least), text invariance, unknown language, `text`/`example`, over-cap block, loader failure, offline (service-worker precache contains the language chunks).
+- [ ] 3.5 e2e and screenshots: an `emacs-lisp` fixture block in Light, Sepia, Dark; axe clean (pocket syntax is AA).
+
+## 4. Highlighting in the editor (PR 4)
+
+- [ ] 4.1 `editor/org-language.ts`: delegate the body of an allow-listed `src` block to the language's stream parser, keeping its state in `OrgLineState`; unknown language stays one `code` token. Update `orgHighlightStyle` to map tags to `var(--syn-*)`.
+- [ ] 4.2 "Unworkable" means one of: the nested parser's state cannot be carried in `OrgLineState` across edits without corrupting the org tokenizer's own state (a failing tokenizer test that survives one fix attempt), or the 4.3 latency budget cannot be met at the size cap. Then stop, record the finding and the read-view-only fallback in `decision.md`, and shrink the note-editor spec delta and AC11 to match before merging.
+- [ ] 4.3 Tests: tokenizer cases (state carries across lines, block end resets, nested `#+end_src` text), no change to text, selection or undo; a tokenizer benchmark at the 200-line / 20 KB cap with a median added cost under 8 ms per edited line, recorded in the PR; e2e: type in a block, theme switch while editing keeps the cursor.
+
+## 5. Tier 1 palettes (PR 5): Gruvbox, GitHub, Catppuccin, Nord
+
+- [ ] 5.1 Enable the four families in `palettes.json` (phase 1 entries) and regenerate; registry and picker show 4 new tiles (8 halves).
+- [ ] 5.2 Contrast: every half passes the floor tier; the lifted tokens match `floorLifted` (Gruvbox Light queued; Nord Snow saved, queued, conflict; Nord error; Catppuccin Latte saved, queued, conflict).
+- [ ] 5.3 `e2e/theme-families.spec.ts`: for every themed half, Today with a source block, read view with an `emacs-lisp` block, and More with the picker; assert `data-theme`, `color-scheme`, `theme-color`; one screenshot per half; axe with `color-contrast` off for themed halves (D10).
+- [ ] 5.4 Device check list for Mason (iPhone, installed app): status bar on a dark half, tile labels, System switching at dusk.
+
+## 6. Tier 2 palettes (PR 6): Solarized, Tokyo Night, Rosé Pine, Everforest
+
+- [ ] 6.1 Enable the four families and regenerate. Floor-lifted tokens per the sheet: Solarized Light ink, saved, queued; Solarized Dark ink, saving, conflict, error; Tokyo Night Day saving, error; Rosé Pine Dawn saved, queued, conflict; Everforest Light saved, saving, queued, conflict, error.
+- [ ] 6.2 Contrast passes; extend `theme-families.spec.ts` to the new halves; screenshots.
+
+## 7. Modus and wrap-up (PR 7)
+
+- [ ] 7.1 Enable Modus (Operandi, Vivendi): no lifted tokens; position it as the high-contrast choice in the tile caption or docs.
+- [ ] 7.2 Refresh docs and screenshots for the full picker; list the future non-goals (custom themes, Dracula, Material) in the docs.
+- [ ] 7.3 Final check: contrast prints both tiers across all 21 blocks, and the full e2e matrix plus `theme-families.spec.ts` are green.
