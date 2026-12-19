@@ -111,6 +111,21 @@ describe('generateThemes', () => {
     expect(enabled.css).toBe(fresh.css);
   });
 
+  it('registers the Tier 2 families once phase 2 is enabled (slice 6)', () => {
+    const enabled = generateThemes({
+      ...inputs,
+      palettes: palettesWith((d) => {
+        d.enabledPhase = 2;
+      }),
+    });
+    for (const id of ['solarized', 'tokyo-night', 'rose-pine', 'everforest']) {
+      expect(enabled.ts).toContain(`id: "${id}"`);
+    }
+    expect(enabled.ts).not.toContain('id: "modus"');
+    expect(enabled.ts).toContain('"everforest-light"');
+    expect(enabled.css).toBe(fresh.css);
+  });
+
   it('rejects a half with a missing or unexpected token, or a wrong id', () => {
     const missing = palettesWith((d) => {
       delete d.families[0]!.dark.tokens['syn-type'];

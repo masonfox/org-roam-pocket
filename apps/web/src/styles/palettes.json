@@ -1,6 +1,6 @@
 {
  "$comment": "Palette source for the theme-families change. Values are each theme's published palette mapped to pocket token names (concept sheet pocket-themes-concepts.html, sections 5 and 5b, 2026-12-19), with only the narrow floor applied: floorLifted names the tokens nudged so ink >= 4.5:1, status >= 3:1 and on-accent over accent >= 3:1 (no token needed lifting for the last row). Toast and pill-shadow tokens are not in the sheet; they are derived (see design.md D7). Implementation moves this file to apps/web/src/styles/palettes.json.",
- "enabledPhase": 1,
+ "enabledPhase": 2,
  "families": [
   {
    "id": "gruvbox",
