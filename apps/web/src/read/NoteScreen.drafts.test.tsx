@@ -198,7 +198,7 @@ describe('the editor-draft notice does not act on a field or a save in progress'
   it('a save in flight holds the check; when it settles the stored draft is looked at', async () => {
     const mem = memoryApi();
     await renderIt(mem.api);
-    let end = () => undefined as void;
+    let end: () => void = () => undefined;
     writeDraft(localStorage, draftOf(WHOLE_DRAFT));
     // The save starting wakes the check; it holds while the save is out.
     act(() => {
