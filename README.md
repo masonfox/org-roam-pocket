@@ -21,7 +21,7 @@ People who already use org-roam in Emacs, keep their notes in a git repository, 
 - **Safe syncing.** Saves are committed and pushed to your repository, never force-pushed, and a conflict shows both sides instead of losing text.
 - **Works with a bad connection.** Read cached notes offline, and queue new journal or capture text until you are back online.
 - **Private by design.** It has no login of its own: it is meant to sit behind a Cloudflare tunnel with Cloudflare Access, so only you can reach it. Your notes never go into the image.
-- **Comfortable to read.** System, Light, Sepia and Dark themes, on phone, iPad and desktop.
+- **Comfortable to read.** Appearance (System, Light or Dark) and a theme family (Pocket or Sepia, which is light only), on phone, iPad and desktop.
 
 ## Try it in two minutes
 

@@ -5,16 +5,35 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { THEME_STORAGE_KEY } from '../src/theme/prepaint.ts';
+import { APPEARANCE_KEY, FAMILY_KEY, LEGACY_THEME_KEY } from '../src/theme/prepaint.ts';
 
 export type Theme = 'light' | 'sepia' | 'dark';
 
 /** Heights per width, as the earlier harnesses use: iPhone, iPad portrait, desktop. */
 export const HEIGHTS: Record<number, number> = { 390: 844, 820: 1180, 1280: 800 };
 
-/** Saves `theme` before any page script runs (the pre-paint script reads it). */
-export function themeInit(theme: Theme): [(a: [string, string]) => void, [string, string]] {
-  return [([key, value]) => window.localStorage.setItem(key, value), [THEME_STORAGE_KEY, theme]];
+/**
+ * Saves `theme` (a pocket theme id) under the two-axis keys before any page
+ * script runs (the pre-paint script reads them): Sepia is the Sepia family with
+ * Light; Light and Dark are Pocket with that appearance. `legacy` saves the old
+ * single key instead, to exercise the migration.
+ */
+export function themeInit(
+  theme: Theme,
+  legacy = false,
+): [(a: [string, string][]) => void, [string, string][]] {
+  const entries: [string, string][] = legacy
+    ? [[LEGACY_THEME_KEY, theme]]
+    : [
+        [APPEARANCE_KEY, theme === 'sepia' ? 'light' : theme],
+        [FAMILY_KEY, theme === 'sepia' ? 'sepia' : 'pocket'],
+      ];
+  return [
+    (pairs) => {
+      for (const [key, value] of pairs) window.localStorage.setItem(key, value);
+    },
+    entries,
+  ];
 }
 
 /** Finishes running animations, then paints two frames. */

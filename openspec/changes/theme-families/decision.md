@@ -86,3 +86,12 @@ Non-blocking findings, all applied in this revision:
 4. The typing-latency criterion had no number. Set to a median added cost under 8 ms per edited line at the size cap, measured in a tokenizer benchmark (AC11 and task 4.3).
 
 Dev concurs with the reviewer: both verdicts are `proceed` for the spec. Nothing is outstanding, and no Mason decision is needed to merge this change. F1 (on-accent floor row) was approved by Mason on 2026-12-19 and applied in t_d23e2f66; dev recomputed all 18 halves against it (0 failures) and re-ran `openspec validate theme-families --strict`. The row is a small, evidence-backed addition to the already-reviewed revision.
+
+## Slice 2 implementation notes (t_e4bc0b11)
+
+- **F4 as built.** Migration writes appearance `light` for a legacy `sepia`, so a migrated Sepia user stays constant Sepia, also with a dark OS (unit, jsdom and e2e tests). A user who then picks Appearance System with the Sepia family follows the OS: Sepia by day, pocket Dark at night. The More tab says so: "Sepia is light only: with Dark in effect it shows Pocket Dark."
+- **Migration is persisted only when a legacy value actually migrates** (`light`, `dark`, `sepia`). A legacy `system`, an unknown value or no key writes nothing; the defaults (Pocket + System) are the same either way. The legacy key is never written or removed.
+- **One new key present is enough to skip migration** ("neither new key exists", D3): a lone `orp-appearance` or `orp-theme-family` is read with the other defaulted, and the legacy key is ignored.
+- **Picker markup.** Tiles are native radio inputs inside a `radiogroup` named Theme (arrow keys and checked state come from the platform), each tile 44px or taller, the selected one with a checkmark icon and a 2px accent outline. Tile previews set `data-theme` from `previewTheme(family)`, so Sepia previews pocket Dark while Dark is in effect, and everything uses tokens only.
+- **Version.** 0.2.8 to 0.3.0 (minor): the picker is a user-visible change and Sepia + System behaves differently.
+- **Harness note.** `e2e/audit.ts` `themeInit` now seeds the two new keys (and the legacy key with `themeInit(theme, true)`); the `scripts/screenshots*.ts` harnesses still seed the legacy key, which the migration reads, so they keep working unchanged.

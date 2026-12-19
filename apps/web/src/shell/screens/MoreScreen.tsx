@@ -122,7 +122,9 @@ export function MoreScreen({
     <>
       <Section title="Appearance">
         <ThemeSwitcher showLabel={false} />
-        <p className="type-ui mt-2 mb-0 text-muted">System follows your device: Light or Dark.</p>
+        <p className="type-ui mt-2 mb-0 text-muted">
+          System follows your device. Sepia is light only: with Dark in effect it shows Pocket Dark.
+        </p>
       </Section>
       <Section title="Sync">
         <dl className="m-0 border-0 border-t border-solid border-border">
