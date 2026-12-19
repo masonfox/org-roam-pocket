@@ -8,7 +8,8 @@
  * token block in `styles/tokens.css`.
  */
 
-import { DARK_QUERY, THEME_STORAGE_KEY } from './prepaint';
+import { THEMES } from '../styles/themes.generated';
+import { DARK_QUERY, THEME_COLOR_SELECTOR, THEME_STORAGE_KEY } from './prepaint';
 
 export { DARK_QUERY, THEME_STORAGE_KEY };
 
@@ -54,6 +55,15 @@ export function writeSetting(storage: StorageLike | undefined, setting: ThemeSet
   }
 }
 
+/**
+ * Writes the resolved theme to `data-theme` and keeps the one `theme-color`
+ * meta on that theme's surface (browser chrome follows the theme, design D6).
+ */
 export function applyTheme(root: HTMLElement, theme: Theme): void {
   if (root.getAttribute('data-theme') !== theme) root.setAttribute('data-theme', theme);
+  const surface = THEMES[theme]?.surface;
+  const meta = root.ownerDocument.querySelector(THEME_COLOR_SELECTOR);
+  if (surface && meta && meta.getAttribute('content') !== surface) {
+    meta.setAttribute('content', surface);
+  }
 }
