@@ -75,17 +75,24 @@ describe('generateThemes', () => {
   });
 
   it('registers pocket only until a phase is enabled, with surfaces read from tokens.css', () => {
-    expect(fresh.ts).toContain('"pocket"');
-    expect(fresh.ts).toContain('"sepia"');
-    expect(fresh.ts).not.toContain('gruvbox');
+    // The committed palettes enable phase 1 (slice 5); phase 0 is pocket only.
+    const phase0 = generateThemes({
+      ...inputs,
+      palettes: palettesWith((d) => {
+        d.enabledPhase = 0;
+      }),
+    });
+    expect(phase0.ts).toContain('"pocket"');
+    expect(phase0.ts).toContain('"sepia"');
+    expect(phase0.ts).not.toContain('gruvbox');
     for (const [theme, surface] of [
       ['light', 'F8F7F4'],
       ['sepia', 'F3EAD7'],
       ['dark', '161616'],
     ] as const) {
-      expect(fresh.ts).toMatch(new RegExp(`"${theme}": \\{[^}]*surface: "#${surface}"`));
+      expect(phase0.ts).toMatch(new RegExp(`"${theme}": \\{[^}]*surface: "#${surface}"`));
     }
-    expect(fresh.ts).toMatch(/"dark": \{[^}]*colorScheme: "dark"/);
+    expect(phase0.ts).toMatch(/"dark": \{[^}]*colorScheme: "dark"/);
   });
 
   it('registers the families of an enabled phase', () => {

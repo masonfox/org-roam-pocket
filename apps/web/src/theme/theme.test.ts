@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FAMILIES } from '../styles/themes.generated';
+import { FAMILIES, THEMES } from '../styles/themes.generated';
 import {
   APPEARANCES,
   APPEARANCE_KEY,
@@ -61,7 +61,7 @@ describe('resolveTheme (family x appearance x OS)', () => {
     for (const f of FAMILIES) {
       for (const a of APPEARANCES) {
         for (const dark of [true, false]) {
-          expect(['light', 'sepia', 'dark']).toContain(resolveTheme(a, f.id, dark));
+          expect(Object.keys(THEMES)).toContain(resolveTheme(a, f.id, dark));
         }
       }
     }

@@ -63,10 +63,21 @@ export async function settle(page: Page): Promise<void> {
  * `color-contrast` hits on the frozen status and org-syntax colours (task 3.5)
  * are returned apart, as `frozen`, and do not fail.
  */
-export async function axeProblems(page: Page): Promise<{ problems: string[]; frozen: string[] }> {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-    .analyze();
+export async function axeProblems(
+  page: Page,
+  opts: { colorContrast?: boolean } = {},
+): Promise<{ problems: string[]; frozen: string[] }> {
+  const builder = new AxeBuilder({ page }).withTags([
+    'wcag2a',
+    'wcag2aa',
+    'wcag21a',
+    'wcag21aa',
+    'wcag22aa',
+    'best-practice',
+  ]);
+  // Themed palettes are authentic (floor tier, design D10): axe's 4.5:1 does not apply to them.
+  if (opts.colorContrast === false) builder.disableRules(['color-contrast']);
+  const result = await builder.analyze();
   const problems: string[] = [];
   const frozen: string[] = [];
   for (const v of result.violations) {
