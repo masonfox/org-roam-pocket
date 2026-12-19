@@ -1,0 +1,220 @@
+/**
+ * The two-axis theme picker in a real browser (theme-families slice 2, tasks
+ * 2.2 to 2.5): the More picker at phone width in Pocket Light, Sepia and
+ * Dark with axe clean; a reload test per legacy `orp-theme` value; no flash on
+ * load with every app script blocked; System following the OS; and Sepia's
+ * light-only fallback to pocket Dark.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { startAppHarness, type AppHarness } from './app-harness.ts';
+import { HEIGHTS, axeProblems, layoutProblems, settle, themeInit, type Theme } from './audit.ts';
+import { APPEARANCE_KEY, FAMILY_KEY, LEGACY_THEME_KEY } from '../src/theme/prepaint.ts';
+
+let h: AppHarness;
+
+test.beforeAll(async () => {
+  h = await startAppHarness();
+});
+test.afterAll(async () => {
+  await h?.close();
+});
+
+const html = (page: Page) => page.evaluate(() => document.documentElement.dataset.theme);
+const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
+
+async function openMore(page: Page, width = 390): Promise<void> {
+  await page.setViewportSize({ width, height: HEIGHTS[width] ?? 800 });
+  await page.goto(`${h.base}/#/more`);
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  await settle(page);
+}
+
+for (const theme of ['light', 'sepia', 'dark'] as const satisfies readonly Theme[]) {
+  test(`More picker at phone width in ${theme}: axe clean, tiles wrap, targets 44px`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    await context.addInitScript(...themeInit(theme));
+    const page = await context.newPage();
+    await openMore(page);
+    expect(await html(page)).toBe(theme);
+    const { problems } = await axeProblems(page);
+    expect(problems).toEqual([]);
+    expect(await layoutProblems(page)).toEqual([]);
+    for (const radio of await page.getByRole('radio').all()) {
+      const box = await radio.boundingBox();
+      expect(
+        box?.height ?? 0,
+        (await radio.getAttribute('aria-label')) ?? 'radio',
+      ).toBeGreaterThanOrEqual(44);
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    await context.close();
+  });
+}
+
+/** Every old `orp-theme` value: what the app shows after a reload, and what it saved. */
+const LEGACY: [string, string, string | null, string | null][] = [
+  ['light', 'light', 'light', 'pocket'],
+  ['dark', 'dark', 'dark', 'pocket'],
+  ['sepia', 'sepia', 'light', 'sepia'],
+  ['system', 'light', null, null],
+  ['bogus', 'light', null, null],
+];
+
+for (const [legacy, theme, appearance, family] of LEGACY) {
+  test(`legacy orp-theme=${legacy}: reload shows ${theme}, migrated keys persist`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(`${h.base}/#/more`);
+    await page.evaluate(
+      ([key, value]) => {
+        localStorage.clear();
+        localStorage.setItem(key, value);
+      },
+      [LEGACY_THEME_KEY, legacy] as const,
+    );
+    await page.reload();
+    await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+    expect(await html(page)).toBe(theme);
+    // First mount saves the new keys (only for a value that actually migrates).
+    expect(await stored(page, APPEARANCE_KEY)).toBe(appearance);
+    expect(await stored(page, FAMILY_KEY)).toBe(family);
+    expect(await stored(page, LEGACY_THEME_KEY)).toBe(legacy);
+    // A second reload reads the new keys and shows the same theme.
+    await page.reload();
+    await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+    expect(await html(page)).toBe(theme);
+  });
+}
+
+test('a migrated Sepia user stays Sepia with a dark OS', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(`${h.base}/#/more`);
+  await page.evaluate(
+    ([key, value]) => {
+      localStorage.clear();
+      localStorage.setItem(key, value);
+    },
+    [LEGACY_THEME_KEY, 'sepia'] as const,
+  );
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  expect(await html(page)).toBe('sepia');
+});
+
+test.describe('no flash on load', () => {
+  const cases: [string, Record<string, string>, 'light' | 'dark', string][] = [
+    ['Sepia + Light', { [APPEARANCE_KEY]: 'light', [FAMILY_KEY]: 'sepia' }, 'dark', 'sepia'],
+    ['Pocket + Dark', { [APPEARANCE_KEY]: 'dark', [FAMILY_KEY]: 'pocket' }, 'light', 'dark'],
+    [
+      'Sepia + System, OS dark',
+      { [APPEARANCE_KEY]: 'system', [FAMILY_KEY]: 'sepia' },
+      'dark',
+      'dark',
+    ],
+    ['Sepia + Dark', { [APPEARANCE_KEY]: 'dark', [FAMILY_KEY]: 'sepia' }, 'light', 'dark'],
+    ['legacy sepia', { [LEGACY_THEME_KEY]: 'sepia' }, 'dark', 'sepia'],
+    ['legacy dark', { [LEGACY_THEME_KEY]: 'dark' }, 'light', 'dark'],
+  ];
+  for (const [label, saved, os, theme] of cases) {
+    test(`${label} (OS ${os}) paints ${theme} before any app script runs`, async ({ browser }) => {
+      const context = await browser.newContext({ colorScheme: os });
+      await context.addInitScript((entries) => {
+        for (const [k, v] of entries) localStorage.setItem(k, v);
+      }, Object.entries(saved));
+      const page = await context.newPage();
+      // Only the inline pre-paint script may run: the first paint must already be themed.
+      await page.route('**/*.js', (route) => route.abort());
+      await page.goto(`${h.base}/#/today`);
+      expect(await html(page)).toBe(theme);
+      const meta = await page.evaluate(() =>
+        document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
+      );
+      const surface = await page.evaluate(() => {
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = 'var(--surface)';
+        document.body.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      });
+      const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(bodyBg).toBe(surface);
+      // The theme-color meta is the same color as the theme's --surface.
+      const metaAsComputed = await page.evaluate((value) => {
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = value;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      }, meta ?? '');
+      expect(metaAsComputed).toBe(surface);
+      await context.close();
+    });
+  }
+});
+
+test('System follows the OS while Appearance is System, and an explicit choice ignores it', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openMore(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  expect(await html(page)).toBe('light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(() => html(page)).toBe('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(() => html(page)).toBe('light');
+
+  await page.getByRole('radio', { name: 'Light', exact: true }).check({ force: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await settle(page);
+  expect(await html(page)).toBe('light');
+  await page.getByRole('radio', { name: 'System', exact: true }).check({ force: true });
+  await expect.poll(() => html(page)).toBe('dark');
+});
+
+test('Sepia is light only: Dark (chosen or from the OS) shows pocket Dark, previews follow', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openMore(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+
+  const preview = (family: string) =>
+    page.getByTestId(`tile-preview-${family}`).evaluate((el) => el.getAttribute('data-theme'));
+  await page.getByRole('radio', { name: 'Sepia (light only)' }).check({ force: true });
+  await expect.poll(() => html(page)).toBe('sepia');
+  expect(await stored(page, FAMILY_KEY)).toBe('sepia');
+  expect(await preview('pocket')).toBe('light');
+  expect(await preview('sepia')).toBe('sepia');
+
+  await page.getByRole('radio', { name: 'Dark', exact: true }).check({ force: true });
+  await expect.poll(() => html(page)).toBe('dark');
+  expect(await preview('pocket')).toBe('dark');
+  expect(await preview('sepia')).toBe('dark');
+
+  // Back to System with a dark OS: still pocket Dark; with a light OS: Sepia.
+  await page.getByRole('radio', { name: 'System', exact: true }).check({ force: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(() => html(page)).toBe('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(() => html(page)).toBe('sepia');
+
+  // The choice survives a reload.
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  expect(await html(page)).toBe('sepia');
+  await expect(page.getByRole('radio', { name: 'Sepia (light only)' })).toBeChecked();
+});

@@ -1,55 +1,133 @@
 /**
- * Theme setting (theming-and-tokens spec, "Theme setting"; design D10).
+ * Theme settings (theming-and-tokens spec, "Theme setting"; design D3).
  *
- * The setting is one of System, Light, Sepia or Dark and is remembered on the
- * device. System follows the OS appearance and resolves to Light or Dark only:
- * it never picks Sepia (proposal Open Question 3, taken at its recommendation).
- * The resolved theme is written to `data-theme` on `<html>`, which selects the
- * token block in `styles/tokens.css`.
+ * Two independent choices, each remembered on the device: Appearance (System,
+ * Light or Dark) and the theme family (Pocket, Sepia, ...). They resolve to one
+ * theme id, written to `data-theme` on `<html>`, which selects the token block
+ * in `styles/tokens.css` or `styles/themes.generated.css`:
+ *
+ *     half  = appearance === 'system' ? (prefersDark ? 'dark' : 'light') : appearance
+ *     theme = family.halves[half] ?? 'dark'
+ *
+ * Only Sepia lacks a half (it is light only), so Sepia with Dark in effect
+ * shows pocket Dark. The legacy single `orp-theme` key migrates once, while
+ * neither new key exists.
  */
 
-import { THEMES } from '../styles/themes.generated';
-import { DARK_QUERY, THEME_COLOR_SELECTOR, THEME_STORAGE_KEY } from './prepaint';
+import { DEFAULT_FAMILY, FAMILIES, THEMES, type Half } from '../styles/themes.generated';
+import {
+  APPEARANCE_KEY,
+  DARK_QUERY,
+  FAMILY_KEY,
+  LEGACY_THEME_KEY,
+  THEME_COLOR_SELECTOR,
+} from './prepaint';
 
-export { DARK_QUERY, THEME_STORAGE_KEY };
+export { APPEARANCE_KEY, DARK_QUERY, FAMILY_KEY, LEGACY_THEME_KEY };
 
-export const THEME_SETTINGS = ['system', 'light', 'sepia', 'dark'] as const;
-export type ThemeSetting = (typeof THEME_SETTINGS)[number];
-export type Theme = Exclude<ThemeSetting, 'system'>;
+export const APPEARANCES = ['system', 'light', 'dark'] as const;
+export type Appearance = (typeof APPEARANCES)[number];
+/** A registered family id (`pocket`, `sepia`, ...). */
+export type FamilyId = string;
 
-export const THEME_LABELS: Record<ThemeSetting, string> = {
+export const APPEARANCE_LABELS: Record<Appearance, string> = {
   system: 'System',
   light: 'Light',
-  sepia: 'Sepia',
   dark: 'Dark',
 };
 
-export function isThemeSetting(value: unknown): value is ThemeSetting {
-  return typeof value === 'string' && (THEME_SETTINGS as readonly string[]).includes(value);
+export const DEFAULT_APPEARANCE: Appearance = 'system';
+
+export function isAppearance(value: unknown): value is Appearance {
+  return typeof value === 'string' && (APPEARANCES as readonly string[]).includes(value);
 }
 
-/** System resolves to Dark when the OS prefers dark, otherwise Light; never Sepia. */
-export function resolveTheme(setting: ThemeSetting, prefersDark: boolean): Theme {
-  if (setting === 'system') return prefersDark ? 'dark' : 'light';
-  return setting;
+export function isFamilyId(value: unknown): value is FamilyId {
+  return typeof value === 'string' && FAMILIES.some((family) => family.id === value);
+}
+
+/** The half in effect: System follows the OS, otherwise the chosen one. */
+export function resolveHalf(appearance: Appearance, prefersDark: boolean): Half {
+  if (appearance === 'system') return prefersDark ? 'dark' : 'light';
+  return appearance;
+}
+
+/**
+ * The theme id for an appearance and family. An unknown family resolves to
+ * Pocket; a family without that half (Sepia has no dark) falls back to the
+ * literal id `dark`, pocket Dark.
+ */
+export function resolveTheme(
+  appearance: Appearance,
+  family: FamilyId,
+  prefersDark: boolean,
+): string {
+  const info =
+    FAMILIES.find((f) => f.id === family) ?? FAMILIES.find((f) => f.id === DEFAULT_FAMILY);
+  return info?.halves[resolveHalf(appearance, prefersDark)] ?? 'dark';
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
-/** The saved setting, or System when nothing (or something unknown) is saved. */
-export function readSetting(storage: StorageLike | undefined): ThemeSetting {
+export interface ThemePrefs {
+  appearance: Appearance;
+  family: FamilyId;
+  /** True when the values came from the legacy key and the new keys are not saved yet. */
+  migrated: boolean;
+}
+
+function defaults(): ThemePrefs {
+  return { appearance: DEFAULT_APPEARANCE, family: DEFAULT_FAMILY, migrated: false };
+}
+
+/**
+ * The saved settings. New keys win whenever either is present (a bad value
+ * falls back to its default); only when neither exists is the legacy key read:
+ * `light`/`dark` become Pocket plus that appearance, `sepia` becomes Sepia plus
+ * Light (so it stays constant), anything else is the defaults. Never writes.
+ */
+export function readPrefs(storage: StorageLike | undefined): ThemePrefs {
   try {
-    const saved = storage?.getItem(THEME_STORAGE_KEY);
-    return isThemeSetting(saved) ? saved : 'system';
+    const appearance = storage?.getItem(APPEARANCE_KEY) ?? null;
+    const family = storage?.getItem(FAMILY_KEY) ?? null;
+    if (appearance === null && family === null) {
+      const legacy = storage?.getItem(LEGACY_THEME_KEY);
+      if (legacy === 'light' || legacy === 'dark') {
+        return { appearance: legacy, family: 'pocket', migrated: true };
+      }
+      if (legacy === 'sepia') return { appearance: 'light', family: 'sepia', migrated: true };
+      return defaults();
+    }
+    return {
+      appearance: isAppearance(appearance) ? appearance : DEFAULT_APPEARANCE,
+      family: isFamilyId(family) ? family : DEFAULT_FAMILY,
+      migrated: false,
+    };
   } catch {
-    // Storage can throw (private mode, disabled storage): fall back to System.
-    return 'system';
+    // Storage can throw (private mode, disabled storage): fall back to the defaults.
+    return defaults();
   }
 }
 
-export function writeSetting(storage: StorageLike | undefined, setting: ThemeSetting): void {
+export function readAppearance(storage: StorageLike | undefined): Appearance {
+  return readPrefs(storage).appearance;
+}
+
+export function readFamily(storage: StorageLike | undefined): FamilyId {
+  return readPrefs(storage).family;
+}
+
+export function writeAppearance(storage: StorageLike | undefined, appearance: Appearance): void {
   try {
-    storage?.setItem(THEME_STORAGE_KEY, setting);
+    storage?.setItem(APPEARANCE_KEY, appearance);
+  } catch {
+    // Not persisted; the setting still applies for this session.
+  }
+}
+
+export function writeFamily(storage: StorageLike | undefined, family: FamilyId): void {
+  try {
+    storage?.setItem(FAMILY_KEY, family);
   } catch {
     // Not persisted; the setting still applies for this session.
   }
@@ -59,7 +137,7 @@ export function writeSetting(storage: StorageLike | undefined, setting: ThemeSet
  * Writes the resolved theme to `data-theme` and keeps the one `theme-color`
  * meta on that theme's surface (browser chrome follows the theme, design D6).
  */
-export function applyTheme(root: HTMLElement, theme: Theme): void {
+export function applyTheme(root: HTMLElement, theme: string): void {
   if (root.getAttribute('data-theme') !== theme) root.setAttribute('data-theme', theme);
   const surface = THEMES[theme]?.surface;
   const meta = root.ownerDocument.querySelector(THEME_COLOR_SELECTOR);

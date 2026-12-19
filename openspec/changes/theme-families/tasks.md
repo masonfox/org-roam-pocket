@@ -19,12 +19,18 @@ Each numbered group is one PR, merged bottom-up one at a time (no stacked PRs). 
 
 ## 2. Two-axis state and picker (PR 2)
 
-- [ ] 2.1 `theme.ts`: `Appearance`, `FamilyId`, `resolveTheme(appearance, family, prefersDark)`, `readAppearance/readFamily`, `writeAppearance/writeFamily`, legacy `orp-theme` migration (D3), Sepia fallback to `dark`. Keep the old exports only where other modules still import them, then remove.
-- [ ] 2.2 `prepaint.ts`: new ES5 script reading both keys, in-memory migration, family id whitelist from the registry, `theme-color`; extend `prepaint.test.ts` to compare it with `theme.ts` over the full family × appearance × OS table.
-- [ ] 2.3 `ThemeProvider.tsx`: both settings, persists migrated keys on first mount, follows the OS only while Appearance is System, updates `data-theme` and `theme-color`.
-- [ ] 2.4 `ThemeSwitcher.tsx` and `MoreScreen.tsx`: Appearance `SegmentedControl` and the family tile radio group (D11) with Pocket and Sepia tiles; tiles set `data-theme` on their preview and use tokens only; Sepia tile text "Sepia (light only)"; 44px targets; selected marker not color-only.
-- [ ] 2.5 Tests: resolution table, migration table, bad stored values, storage throwing, tile preview follows Appearance, keyboard and radio semantics; e2e: More picker at phone width in the 3 pocket themes with axe clean, and a reload test per legacy value.
-- [ ] 2.6 Update `app-shell` docs and the More-tab screenshots.
+- [x] 2.1 `theme.ts`: `Appearance`, `FamilyId`, `resolveTheme(appearance, family, prefersDark)`, `readAppearance/readFamily`, `writeAppearance/writeFamily`, legacy `orp-theme` migration (D3), Sepia fallback to `dark`. Keep the old exports only where other modules still import them, then remove.
+  Evidence: `theme.ts` exports `Appearance`, `FamilyId`, `resolveTheme(appearance, family, prefersDark)`, `readPrefs`/`readAppearance`/`readFamily`, `writeAppearance`/`writeFamily` and the legacy migration; Sepia with Dark falls back to `dark`. The old `ThemeSetting` exports are removed (nothing else imported them); `THEME_STORAGE_KEY` became `LEGACY_THEME_KEY`. Tests: `theme.test.ts`.
+- [x] 2.2 `prepaint.ts`: new ES5 script reading both keys, in-memory migration, family id whitelist from the registry, `theme-color`; extend `prepaint.test.ts` to compare it with `theme.ts` over the full family × appearance × OS table.
+  Evidence: `prepaint.ts` is a new ES5 script reading both keys, migrating in memory (a pure read), with the family whitelist embedded from the registry, and setting `theme-color`. `prepaint.test.ts` runs it over every family x appearance x OS value against `resolveTheme`, plus every legacy value, bad values, throwing storage and an ES5 check.
+- [x] 2.3 `ThemeProvider.tsx`: both settings, persists migrated keys on first mount, follows the OS only while Appearance is System, updates `data-theme` and `theme-color`.
+  Evidence: `ThemeProvider.tsx` holds both settings, saves migrated keys on first mount (leaving `orp-theme` alone), follows the OS only while Appearance is System, and updates `data-theme` and `theme-color`; `previewTheme(family)` serves the tiles. Tests: `ThemeSwitcher.test.tsx` (provider section).
+- [x] 2.4 `ThemeSwitcher.tsx` and `MoreScreen.tsx`: Appearance `SegmentedControl` and the family tile radio group (D11) with Pocket and Sepia tiles; tiles set `data-theme` on their preview and use tokens only; Sepia tile text "Sepia (light only)"; 44px targets; selected marker not color-only.
+  Evidence: `ThemeSwitcher.tsx` renders the Appearance `SegmentedControl` and the tile radiogroup (native radios); `MoreScreen.tsx` shows both with the light-only note. Tiles preview through `data-theme`, use tokens only, are at least 44px, and mark the selected one with a checkmark and a 2px outline. The Sepia tile reads "Sepia (light only)".
+- [x] 2.5 Tests: resolution table, migration table, bad stored values, storage throwing, tile preview follows Appearance, keyboard and radio semantics; e2e: More picker at phone width in the 3 pocket themes with axe clean, and a reload test per legacy value.
+  Evidence: unit: `theme.test.ts` (resolution, migration table, bad values, throwing storage), `prepaint.test.ts`, `ThemeSwitcher.test.tsx` (previews follow Appearance, keyboard and radio semantics). e2e: `e2e/theme-picker.spec.ts` (More picker at 390px in Light, Sepia and Dark with axe clean, a reload per legacy value, no flash with every script blocked, System following the OS, the Sepia/Dark fallback).
+- [x] 2.6 Update `app-shell` docs and the More-tab screenshots.
+  Evidence: README feature line updated; before and after More-tab screenshots at 390 and 1280px in `docs/screenshots/theme-families-2/` (captured by `e2e/theme-picker-shots.spec.ts`, fixture data only). The `app-shell` spec delta already describes the picker; no other doc describes the old four-way switch.
 
 ## 3. Highlighting in the read view (PR 3)
 

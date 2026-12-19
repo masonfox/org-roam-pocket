@@ -1,20 +1,82 @@
 import { SegmentedControl } from '../components/SegmentedControl';
-import { THEME_LABELS, THEME_SETTINGS } from './theme';
+import { Icon } from '../components/icons';
+import { FAMILIES } from '../styles/themes.generated';
+import { APPEARANCES, APPEARANCE_LABELS } from './theme';
 import { useTheme } from './ThemeProvider';
 
-const OPTIONS = THEME_SETTINGS.map((value) => ({ value, label: THEME_LABELS[value] }));
+const OPTIONS = APPEARANCES.map((value) => ({ value, label: APPEARANCE_LABELS[value] }));
 
-/** System / Light / Sepia / Dark. Applies immediately and is remembered on the device. */
+/**
+ * Appearance (System / Light / Dark) and the theme family tiles. Applies
+ * immediately and is remembered on the device (app-shell spec, "More tab").
+ * Each tile previews the half currently in effect: its preview element sets
+ * `data-theme`, so it reads that theme's real tokens (no color literals). The
+ * tiles are one native radio group: arrow keys, a name and a checked state come
+ * from the platform; each tile is well over 44px, and the selected one carries a
+ * checkmark and a 2px outline, not color alone.
+ */
 export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
-  const { setting, setSetting } = useTheme();
+  const { appearance, family, previewTheme, setAppearance, setFamily } = useTheme();
   return (
-    <SegmentedControl
-      label="Theme"
-      showLabel={showLabel}
-      name="theme"
-      options={OPTIONS}
-      value={setting}
-      onChange={setSetting}
-    />
+    <div className="flex flex-col gap-4">
+      <SegmentedControl
+        label="Appearance"
+        showLabel={showLabel}
+        name="appearance"
+        options={OPTIONS}
+        value={appearance}
+        onChange={setAppearance}
+      />
+      <div>
+        <div id="theme-family-label" className="type-label mb-2 text-muted uppercase">
+          Theme
+        </div>
+        <div
+          role="radiogroup"
+          aria-labelledby="theme-family-label"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-3"
+        >
+          {FAMILIES.map((f) => {
+            const checked = f.id === family;
+            // Only Sepia lacks a dark half, and says so.
+            const label = f.halves.dark === undefined ? `${f.label} (light only)` : f.label;
+            return (
+              <label
+                key={f.id}
+                className={`relative flex min-h-11 cursor-pointer flex-col gap-2 rounded-md border border-solid bg-raised p-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
+                  checked
+                    ? 'border-accent outline outline-2 -outline-offset-1 outline-accent'
+                    : 'border-border'
+                }`}
+              >
+                <input
+                  type="radio"
+                  className="absolute inset-0 m-0 cursor-pointer appearance-none opacity-0"
+                  name="theme-family"
+                  value={f.id}
+                  checked={checked}
+                  aria-label={label}
+                  onChange={() => setFamily(f.id)}
+                />
+                <span
+                  aria-hidden="true"
+                  data-theme={previewTheme(f.id)}
+                  data-testid={`tile-preview-${f.id}`}
+                  className="flex flex-col gap-1.5 rounded-sm border border-solid border-border bg-surface p-2"
+                >
+                  <span className="block h-2 w-3/4 rounded-sm bg-ink" />
+                  <span className="block h-2 w-1/2 rounded-sm bg-muted" />
+                  <span className="block h-2 w-1/3 rounded-sm bg-accent" />
+                </span>
+                <span className="type-ui flex min-h-6 items-center justify-between gap-2 text-ink">
+                  <span>{label}</span>
+                  {checked ? <Icon name="check" size={18} aria-hidden="true" /> : null}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }

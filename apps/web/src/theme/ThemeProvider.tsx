@@ -3,17 +3,23 @@ import type { ReactNode } from 'react';
 import {
   DARK_QUERY,
   applyTheme,
-  readSetting,
+  readPrefs,
   resolveTheme,
-  writeSetting,
-  type Theme,
-  type ThemeSetting,
+  writeAppearance,
+  writeFamily,
+  type Appearance,
+  type FamilyId,
 } from './theme';
 
 interface ThemeContextValue {
-  setting: ThemeSetting;
-  theme: Theme;
-  setSetting: (setting: ThemeSetting) => void;
+  appearance: Appearance;
+  family: FamilyId;
+  /** The theme id in effect (`data-theme`). */
+  theme: string;
+  /** The theme a family would show under the current Appearance (tile previews). */
+  previewTheme: (family: FamilyId) => string;
+  setAppearance: (appearance: Appearance) => void;
+  setFamily: (family: FamilyId) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -31,14 +37,27 @@ function storage(): Storage | undefined {
 }
 
 /**
- * Holds the theme setting, applies the resolved theme to `<html>` immediately
- * (no reload) and follows OS appearance changes while the setting is System.
+ * Holds Appearance and the theme family, applies the resolved theme to `<html>`
+ * immediately (no reload), follows OS appearance changes only while Appearance
+ * is System, and saves a migrated legacy value under the new keys on first mount.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [setting, setSettingState] = useState<ThemeSetting>(() => readSetting(storage()));
+  const [initial] = useState(() => readPrefs(storage()));
+  const [appearance, setAppearanceState] = useState<Appearance>(initial.appearance);
+  const [family, setFamilyState] = useState<FamilyId>(initial.family);
   const [prefersDark, setPrefersDark] = useState<boolean>(() => darkQuery()?.matches ?? false);
 
   useEffect(() => {
+    // Migration: save once; the legacy key is left alone so a rollback still reads it.
+    if (!initial.migrated) return;
+    const store = storage();
+    writeAppearance(store, initial.appearance);
+    writeFamily(store, initial.family);
+  }, [initial]);
+
+  useEffect(() => {
+    // Always tracked, so going back to System is current; only System reads it
+    // (an explicit Light or Dark ignores the OS in `resolveTheme`).
     const mq = darkQuery();
     if (!mq) return;
     const onChange = (e: MediaQueryListEvent) => setPrefersDark(e.matches);
@@ -46,18 +65,31 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const theme = resolveTheme(setting, prefersDark);
+  const theme = resolveTheme(appearance, family, prefersDark);
 
   useEffect(() => {
     applyTheme(document.documentElement, theme);
   }, [theme]);
 
-  const setSetting = useCallback((next: ThemeSetting) => {
-    writeSetting(storage(), next);
-    setSettingState(next);
+  const setAppearance = useCallback((next: Appearance) => {
+    writeAppearance(storage(), next);
+    setAppearanceState(next);
   }, []);
 
-  const value = useMemo(() => ({ setting, theme, setSetting }), [setting, theme, setSetting]);
+  const setFamily = useCallback((next: FamilyId) => {
+    writeFamily(storage(), next);
+    setFamilyState(next);
+  }, []);
+
+  const previewTheme = useCallback(
+    (id: FamilyId) => resolveTheme(appearance, id, prefersDark),
+    [appearance, prefersDark],
+  );
+
+  const value = useMemo(
+    () => ({ appearance, family, theme, previewTheme, setAppearance, setFamily }),
+    [appearance, family, theme, previewTheme, setAppearance, setFamily],
+  );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
