@@ -447,8 +447,10 @@ test('T0 states: unavailable add-under dims the whole pill (disabled, not remove
     expect(await hit(page, db.x + 34, db.y + 22), theme).toBe('Add under North bed');
     // Another edit open: add-under unavailable. The plus is DISABLED (not hidden) and
     // the whole pill dims with it, shadow included; the pill keeps its place.
-    const frostGroup = page.locator('[data-icon-button-group]').nth(1);
-    const before = await box(frostGroup);
+    const kitchenGroup = page
+      .getByRole('button', { name: 'Add under Kitchen' })
+      .locator('xpath=..');
+    const before = await box(kitchenGroup);
     await page
       .getByRole('button', { name: /^Edit “Frost/u })
       .first()
@@ -461,7 +463,7 @@ test('T0 states: unavailable add-under dims the whole pill (disabled, not remove
     await expect(page.getByRole('button', { name: 'Edit “Kitchen”' })).toBeDisabled();
     const after = await box(group);
     expect(Math.round(after.width), theme).toBe(90);
-    expect(before.width).toBeGreaterThan(0);
+    expect(Math.abs(after.x - before.x), theme).toBeLessThan(0.5);
     await page.context().close();
 
     // Offline: the plus still works (it queues); only the pencil is disabled.

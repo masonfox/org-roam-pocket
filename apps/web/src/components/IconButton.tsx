@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons';
  * in `--raised` with the soft `--pill-shadow` of the theme, holding two or
  * more `IconButton`s. Each `IconButton` is its own real button with its own
  * label and handler: a 44 px wide, 44 px tall half of the pill, sticking out
- * 8 px above and below it so the target stays 44 px tall. The icon stays
+ * 7 px above and below it so the target stays 44 px tall. The icon stays
  * muted. A 1 px hairline divider sits on the left edge of every button after
  * the first.
  *
