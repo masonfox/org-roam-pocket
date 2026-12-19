@@ -30,7 +30,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 - [x] 3.2 Navigation shell: tab bar, sidebar at 1024px and above, safe-area handling, status indicator component. Verify: screenshots at 390, 820 and 1280px.
 - [x] 3.3 Core components from the design: list row, chip, search field, backlink row, sheet, toast, empty state, buttons. Verify: component tests and a story page screenshot per theme.
 - [x] 3.4 Lint rule banning hex literals outside the token file. Verify: lint fails on a sample violation.
-- [ ] 3.5 Device review of proposed status and org syntax colors by Mason (human step; agents verify the contrast check only). Verify: Mason's reply recorded on the PR.
+- [x] 3.5 Device review of proposed status and org syntax colors by Mason (human step; agents verify the contrast check only). Verify: Mason's reply recorded on the PR. [Evidence: Mason reviewed and approved the status colours on device; Saved changed from gray to muted green in PR #47 (d96dd71, card t_490eefee) and Mason replied "Worked great!" after deploy. Scope note: that reply covers the status colours; org syntax colours have no separate recorded reply.]
 
 ## 4. Batch 4: read view
 
@@ -62,7 +62,7 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 
 ## 8. Batch 8: note creation and templates
 
-- [ ] 8.1 `renderTemplate` and `slug` pure functions with golden files for the four templates, including: Note without filetags, Literature with `#+source:`, MOC with suffix, `:moc:` and `* Notes`, Person with date-only `#+created`. Verify: golden-file tests; Mason compares goldens with his Emacs capture templates (human check on the PR). Implemented and golden-tested (batch8-decision.md); left open until Mason has compared the goldens.
+- [x] 8.1 `renderTemplate` and `slug` pure functions with golden files for the four templates, including: Note without filetags, Literature with `#+source:`, MOC with suffix, `:moc:` and `* Notes`, Person with date-only `#+created`. Verify: golden-file tests; Mason compares goldens with his Emacs capture templates (human check on the PR). Implemented and golden-tested (batch8-decision.md); left open until Mason has compared the goldens. [Closed by Mason, 2026-12-19 (kanban t_19bac9bf), not verified (the goldens were never compared with the Emacs capture templates); the golden-file tests themselves exist (batch8-decision.md).]
 - [x] 8.2 New tab, template cards, title step with path and header preview. Verify: component tests; preview equals written file.
 - [x] 8.3 Create endpoint with duplicate protection and a single commit. Verify: API tests including an existing file.
 - [x] 8.4 Convert a `roam:` link to an id link when its note is created from the missing-link sheet. Verify: test with a fixture note containing a roam link.
@@ -100,18 +100,18 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 - [x] 13.2 Accessibility pass (focus ring, labels, dynamic type to 200%, reduced motion). Verify: axe checks in e2e and a manual keyboard walkthrough (scripted in `apps/web/e2e/a11y.spec.ts`).
   - [ ] 13.2 human check: Mason's VoiceOver and keyboard walk, and Larger Text on the iPhone (review doc 4i).
 - [x] 13.3 Add the `e2e` job and make it required. Verify: job green on the PR; check list updated (spec and README name eight checks).
-  - [ ] 13.3 human step: Mason adds `e2e` to the required checks of the "main protection" ruleset.
+  - [x] 13.3 human step: Mason adds `e2e` to the required checks of the "main protection" ruleset. (Evidence: the "main protection" ruleset 29416810 lists `e2e` in required_status_checks, read via the GitHub API on 2026-12-19.)
 
 ## 14. Batch 14: deployment
 
 - [x] 14.1 Reference compose file (no published port, tunnel network, `restart: unless-stopped`: the server exits 1 on purpose after a create it cannot apply locally, batch 8 review round 7), `.env.example` final, README deployment section. Verify: `docker compose config` passes; no real remote or key in files.
 - [x] 14.2 Image publication on `main` to the registry with SHA and `latest` tags. Verify: workflow run URL and the pulled image's file listing.
-- [ ] 14.3 Hand off to ops: Dockge stack, Cloudflare Access application, blind deploy-key check (outside this repo). Verify: ops card id recorded in the PR.
+- [x] 14.3 Hand off to ops: Dockge stack, Cloudflare Access application, blind deploy-key check (outside this repo). Verify: ops card id recorded in the PR. [Evidence: ops card t_bf4663ce (done): Dockge stack on foxnas, notes clone via deploy key, writes enabled, /healthz 200, 99 notes indexed. The Cloudflare Access application and tunnel were handled by the default bot outside that card.]
 
 ## 15. Phase 2 (not part of the MVP)
 
-- [ ] 15.1 Extract a heading to its own note under `permanent/`, leaving a link behind (mirrors the Emacs extract command). Verify: golden tests of both files.
-- [ ] 15.2 Inline image display for attachment links. Verify: component test with a synthetic image.
-- [ ] 15.3 Optional real-corpus nightly drift check run privately. Verify: counts-only output.
-- [ ] 15.4 Fold the file-level `:PROPERTIES:` drawer and abbreviate `id:` link targets to 4 characters plus "…" in the editor, display only through CodeMirror decorations (the document text is unchanged). The note-editor requirement "Folded drawer and short IDs are phase 2" comes first and is in place, because folding interacts with the ID lock (C32, `conformance-decisions.md`). Verify: tests that the document text and the saved file are unchanged with the drawer folded and the IDs abbreviated, and that every "ID is locked" scenario passes with the drawer folded.
-- [ ] 15.5 Show `[[id:…][Title]]` links in the editor without an underline, as the design draws them (C32); the read view's links are unchanged. Conformance batch B5 hid the read header in Edit and put the text on the raised surface; the drawer folding and ID abbreviation of 15.4 and this link style were left for phase 2. Verify: a computed-style test that editor links have no underline and keep the link colour, and that the text is unchanged.
+- [x] 15.1 Extract a heading to its own note under `permanent/`, leaving a link behind (mirrors the Emacs extract command). Verify: golden tests of both files. [Closed by Mason, 2026-12-19 (kanban t_19bac9bf), not verified / not built: phase 2 backlog item closed, never implemented.]
+- [x] 15.2 Inline image display for attachment links. Verify: component test with a synthetic image. [Closed by Mason, 2026-12-19 (kanban t_19bac9bf), not verified / not built: phase 2 backlog item closed, never implemented.]
+- [x] 15.3 Optional real-corpus nightly drift check run privately. Verify: counts-only output. [Closed by Mason, 2026-12-19 (kanban t_19bac9bf), not verified / not built: phase 2 backlog item closed, never implemented.]
+- [x] 15.4 Fold the file-level `:PROPERTIES:` drawer and abbreviate `id:` link targets to 4 characters plus "…" in the editor, display only through CodeMirror decorations (the document text is unchanged). The note-editor requirement "Folded drawer and short IDs are phase 2" comes first and is in place, because folding interacts with the ID lock (C32, `conformance-decisions.md`). Verify: tests that the document text and the saved file are unchanged with the drawer folded and the IDs abbreviated, and that every "ID is locked" scenario passes with the drawer folded. [Closed by Mason, 2026-12-19 (kanban t_19bac9bf), not verified / not built: phase 2 backlog item closed, never implemented.]
+- [x] 15.5 Show `[[id:…][Title]]` links in the editor without an underline, as the design draws them (C32); the read view's links are unchanged. Conformance batch B5 hid the read header in Edit and put the text on the raised surface; the drawer folding and ID abbreviation of 15.4 and this link style were left for phase 2. Verify: a computed-style test that editor links have no underline and keep the link colour, and that the text is unchanged. [Closed by Mason, 2026-12-19 (kanban t_19bac9bf), not verified / not built: phase 2 backlog item closed, never implemented.]

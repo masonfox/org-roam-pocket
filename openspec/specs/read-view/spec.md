@@ -1,0 +1,124 @@
+# read-view Specification
+
+## Purpose
+
+Defines the rendered, read-only view of a note: header, body, tags, outline, parent MOC, backlinks and missing-link handling, so reading feels like a good writing app.
+
+## Requirements
+
+### Requirement: Note header
+The system SHALL show, above the title, the note type label and, when the note has a parent MOC, "in" plus the parent's title, and below the title the aliases ("aka"), the created date and the backlink count, never the ID. "Link to MOC" and "Choose a different MOC" SHALL sit in a "…" overflow menu in the note header rather than inline. (C28, Mason's decision on 2026-12-17; code in conformance batch B3.) The parent SHALL be a link in the label's own type (UI caps, the same size), in the accent colour and not underlined. (C26; code in conformance batch B3.)
+
+#### Scenario: MOC actions in the overflow menu (C28)
+- **WHEN** a note is open in Read mode
+- **THEN** "Link to MOC" and, when the note has a parent, "Choose a different MOC" are in the header's "…" menu, and no MOC action button sits between the header and the body
+
+#### Scenario: The "…" menu by keyboard (C28)
+- **WHEN** a keyboard user tabs to "…" and presses Enter or Space
+- **THEN** a menu opens with focus on its first item, the arrow keys move between the items, Escape closes it and returns focus to "…", and a disabled item is announced as disabled with the reason
+
+#### Scenario: Person note with a parent
+- **WHEN** a person note with `#+parent` pointing at a MOC is opened
+- **THEN** the header reads `Person · in <MOC title>`, the title, then `aka <alias> · created <date>`
+
+#### Scenario: ID is hidden
+- **WHEN** any note is rendered
+- **THEN** the `:ID:` value does not appear in the read view
+
+### Requirement: Rendered org body
+The system SHALL render headings, paragraphs, lists, checkboxes, TODO and DONE keywords, timestamps, tables, quotes and inline emphasis, and SHALL show file tags as chips.
+
+#### Scenario: TODO heading with a tag
+- **WHEN** a heading reads `** TODO Pull quotes :quotes:` with a timestamp
+- **THEN** the TODO keyword is styled, the tag is a chip and the timestamp is styled as a date
+
+#### Scenario: Tag chip (C08)
+- **WHEN** a heading carries tags (in Read or on Today) or the file carries tags (in Read)
+- **THEN** each tag is a chip showing the bare word without the org colons (`quotes`, not `:quotes:`), in the UI face at 12px in the tag colour, with a 1px `--border` outline on no fill, the `--radius-sm` corners and about 18px tall, while Edit keeps showing the raw `:quotes:` text
+
+#### Scenario: Unrenderable construct
+- **WHEN** the body contains a construct the renderer does not support
+- **THEN** it is shown as literal text, never dropped
+
+#### Scenario: Comment lines
+- **WHEN** the note contains `# …` comment lines
+- **THEN** they are not shown in the read view (as org export hides them) and are still shown in edit mode
+
+### Requirement: Links in the body
+The system SHALL show resolved id links as links, `roam:` links to missing notes as a distinct "missing" style, and external links as links that open in a new tab.
+
+#### Scenario: Follow a resolved link
+- **WHEN** the user taps a resolved id link
+- **THEN** the linked note opens and Back returns to the previous note
+
+#### Scenario: Id link with no matching node
+- **WHEN** an id link points at an ID that is not in the index
+- **THEN** it is styled as missing and tapping explains the note could not be found
+
+### Requirement: Missing roam link
+The system SHALL, when a missing `roam:` link is tapped, open a sheet naming the missing title with the actions "Create as Note (permanent)", "Choose a template…" and "Cancel". The sheet SHALL show the eyebrow "Link to a missing note", the title in the display serif at about 24px, one sentence saying the `roam:` link becomes an `id:` link once the note exists (both as code), and the actions as full-width pill buttons about 48px tall. (C31; code in conformance batch B3.)
+
+#### Scenario: Create from a missing link
+- **WHEN** the user taps "Create as Note (permanent)"
+- **THEN** a note with that title is created from the Note template and the tapped `roam:` link is rewritten as an id link in the source note
+
+#### Scenario: Offline
+- **WHEN** the device is offline
+- **THEN** the create actions are disabled with the text "Creating notes needs a connection"
+
+### Requirement: Backlinks section
+The system SHALL show a "Linked from · N" section listing each source note as a row with a type label and title, plus a snippet for journal sources.
+
+#### Scenario: No backlinks
+- **WHEN** a note has no backlinks
+- **THEN** the section is hidden rather than shown empty
+
+### Requirement: MOC read view
+The system SHALL render a MOC's `* Notes` entries as a counted list of rows with type labels and an "Add a note to this map" action. A note listed more than once SHALL be shown once, at its first place; the file is not changed. The list SHALL be headed by "Notes" as a section title with the count right-aligned. "Add a note to this map" SHALL stay inline with the list as a quiet accent action with a plus icon, not in the "…" menu. (C28 and C30, Mason's decision on 2026-12-17; C30 code in conformance batch B2, the C28 menu in B3.)
+
+#### Scenario: MOC with five notes
+- **WHEN** a MOC has five entries under `* Notes`
+- **THEN** the list header shows `Notes` with the count 5 and five tappable rows
+
+#### Scenario: A note listed twice
+- **WHEN** a MOC's `* Notes` list links the same note twice
+- **THEN** one row is shown for it, at its first place, and the count includes it once
+
+#### Scenario: Add a note to a map
+- **WHEN** the user taps "Add a note to this map"
+- **THEN** the link picker opens and the chosen note is linked to this MOC on both sides as in `moc-linking`
+
+### Requirement: Outline and wide layout
+The system SHALL show an outline of the note's headings in a side column when the viewport is at least 1024px wide, and a single column below that.
+
+#### Scenario: Desktop read view
+- **WHEN** a note is opened at 1280px width
+- **THEN** the body, an outline column and the backlinks are visible without opening a sheet
+
+#### Scenario: Side column order (C37)
+- **WHEN** a note with a parent MOC (`#+parent`) is opened at 1024px or wider
+- **THEN** the side column starts with a "PARENT" section linking the parent MOC, then "OUTLINE", then "LINKED FROM · N"; a note without a parent has no PARENT section, and below 1024px the parent stays only in the header's "in <parent>"
+
+### Requirement: Read and Edit toggle
+The system SHALL provide a Read/Edit toggle in the note header, with Read as the default for existing notes. The header SHALL start with one row: below 1024px a quiet "‹ <previous screen>" back link in muted UI text and the sync status, then the toggle as a compact pill (a sunken track about 36px tall with a raised thumb, 14px labels, each option still a 44px target), then the "…" menu; in Edit, Done sits beside the toggle. The type label, the title and the meta line follow the row. (C25, C39; code in conformance batch B3.)
+
+#### Scenario: Open a note
+- **WHEN** the user opens any existing note
+- **THEN** it opens in Read mode
+
+#### Scenario: One header row (C25)
+- **WHEN** a note opened from Find is shown on a phone
+- **THEN** its first row reads "‹ Find", the status, the Read/Edit pill and "…", and Back returns to Find
+
+### Requirement: Departures from the design in the read view
+The system SHALL keep the shipped read view behaviour in each scenario below where it departs from the design document. Each scenario names the finding (see `conformance-decisions.md`), the design page it supersedes, the reason and the decision that records it.
+
+#### Scenario: Backlink count in the meta line (C27, supersedes design p07)
+- **WHEN** a note with backlinks is opened
+- **THEN** the meta line under the title ends with the backlink count (`linked from N`), which the design does not show
+- **AND** the reason is that the count was chosen in batch 4 and kept in review; decisions `decision.md:117` and `review-decisions-4-7.md:21-22`
+
+#### Scenario: Body indented for margin stars (C29, supersedes design p07 and p08)
+- **WHEN** a note is read on a phone
+- **THEN** the body sits 20px to the right of the title (`.org-body` padding), where the design sets the body flush with the title
+- **AND** the reason is that level-1 heading stars sit in the margin and must not be clipped; those pages predate the heading hierarchy; decision `batch9-decision.md:227-229`
