@@ -43,6 +43,10 @@ The system SHALL offer two settings: Appearance (System, Light, Dark) and Theme 
 - **WHEN** the user selects the Gruvbox family while Appearance is Dark
 - **THEN** the whole app switches to Gruvbox Dark immediately and keeps it after restart
 
+#### Scenario: Pick Sepia
+- **WHEN** the user selects the Sepia family while Appearance is Light
+- **THEN** the whole app switches to the Sepia tokens immediately and keeps Sepia after restart
+
 #### Scenario: System follows the OS
 - **WHEN** Appearance is System, the family is Catppuccin and the OS switches to dark
 - **THEN** the app switches from Catppuccin Latte to Catppuccin Mocha
@@ -68,7 +72,7 @@ In every theme the toast pairs SHALL stay strict: toast ink over toast surface a
 - **WHEN** the contrast check runs over `tokens.css` and the generated theme files
 - **THEN** it exits 0 and prints each pair's ratio with its tier
 
-#### Scenario: A pocket color is edited below AA
+#### Scenario: A color is edited below AA
 - **WHEN** a token change drops any strict-tier pair under its minimum
 - **THEN** the check exits non-zero and names the theme and pair
 
