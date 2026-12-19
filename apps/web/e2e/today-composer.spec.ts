@@ -321,3 +321,84 @@ test('C08 at 320px and 200% text: a long single-word tag wraps inside the readin
   ).toBe(true);
   await page.context().close();
 });
+
+/**
+ * T0 (pill icon buttons, v2 mockup approved 2026-12-19): the pencil and plus
+ * are 44px boxes overlapping by 6px, plus on top, each with a 32x26 pill.
+ * A tap on a pill reaches that pill's control; this maps every x across both
+ * boxes at a phone width, including the old 20px overlap zone (24-44px from
+ * the pencil box's left edge), and then taps for real.
+ */
+test('T0: pencil and plus pills: a tap on a pill hits that control, including the old 20px overlap zone; 6px overlap goes to the plus', async ({
+  browser,
+}) => {
+  for (const theme of ['light', 'sepia', 'dark'] as const) {
+    const page = await show(browser, 'today', 390, theme);
+    const pencil = page.getByRole('button', { name: /^Edit “/u }).first();
+    const plus = page.getByRole('button', { name: /^Add under / }).first();
+    const pb = await box(pencil);
+    const lb = await box(plus);
+    expect(Math.round(pb.width), theme).toBe(44);
+    expect(Math.round(pb.height), theme).toBe(44);
+    expect(Math.round(lb.width), theme).toBe(44);
+    // The boxes overlap by 6px, not the old 20px.
+    expect(Math.round(pb.x + pb.width - lb.x), theme).toBe(6);
+    // The visible pill: 32x26, a pill radius, raised, 1px border, with depth.
+    for (const [loc, name] of [
+      [pencil, 'pencil'],
+      [plus, 'plus'],
+    ] as const) {
+      expect(await style(loc, 'width', '::before'), `${theme} ${name}`).toBe('32px');
+      expect(await style(loc, 'height', '::before'), `${theme} ${name}`).toBe('26px');
+      expect(await style(loc, 'background-color', '::before'), `${theme} ${name}`).toBe(
+        await token(page, '--raised', 'color'),
+      );
+      expect(await style(loc, 'border-top-width', '::before'), `${theme} ${name}`).toBe('1px');
+      expect(await style(loc, 'border-top-left-radius', '::before'), `${theme} ${name}`).toBe(
+        await token(page, '--radius-pill', 'radius'),
+      );
+      const shadow = await style(loc, 'box-shadow', '::before');
+      expect(shadow, `${theme} ${name}`).not.toBe('none');
+      expect(shadow.match(/rgba?\(/g)?.length, `${theme} ${name}`).toBeGreaterThanOrEqual(2);
+      if (theme === 'dark') expect(shadow).toContain('inset');
+    }
+    // Hit-test every x across both boxes at the pill's mid-height and its edges.
+    const cy = pb.y + pb.height / 2;
+    const hit = (x: number, y: number) =>
+      page.evaluate(
+        ([px, py]) => {
+          const el = document.elementFromPoint(px as number, py as number);
+          return el?.closest('button')?.getAttribute('aria-label') ?? null;
+        },
+        [x, y] as const,
+      );
+    const pencilName = await pencil.getAttribute('aria-label');
+    const plusName = await plus.getAttribute('aria-label');
+    for (let dx = 0.5; dx < 44 + 38; dx += 1) {
+      const x = pb.x + dx;
+      // Pencil pill is dx 6..38; the 6px overlap (38..44) and the plus box (38..82) are the plus.
+      // The browser snaps the edge to a device pixel: skip the pixel at the edge itself.
+      if (Math.abs(x - lb.x) < 1) continue;
+      const want = x < lb.x ? pencilName : plusName;
+      for (const dy of [-12, 0, 12]) {
+        expect(await hit(x, cy + dy), `${theme} x=${dx} y=${dy}`).toBe(want);
+      }
+    }
+    // The old overlap zone (24-44): taps on the pill (24-38) are the pencil, as drawn.
+    expect(await hit(pb.x + 30, cy)).toBe(pencilName);
+    expect(await hit(pb.x + 41, cy)).toBe(plusName);
+    // Real taps: the pencil's pill opens its field; the plus's pill opens its composer.
+    if (theme === 'light') {
+      await page.mouse.click(pb.x + 30, cy);
+      await page.getByRole('textbox', { name: /^Edit “/u }).waitFor();
+    }
+    await page.context().close();
+    if (theme === 'light') {
+      const p2 = await show(browser, 'today', 390, 'light');
+      const l2 = await box(p2.getByRole('button', { name: /^Add under / }).first());
+      await p2.mouse.click(l2.x + 22, l2.y + 22);
+      await p2.getByRole('textbox', { name: /^New subtopic under / }).waitFor();
+      await p2.context().close();
+    }
+  }
+});

@@ -226,11 +226,16 @@ describe('spec: Today screen', () => {
       expect([...tools.children]).toEqual([p, plus]);
       for (const b of [p, plus]) {
         expect(b.className).toContain('text-muted');
-        expect(b.className).not.toMatch(/accent/u);
+        // The icon is never accent (only the keyboard focus ring is).
+        expect(b.className).not.toMatch(/(?<!outline-)accent/u);
         expect(b.className).toContain('size-11');
+        expect(b.className).toContain('before:rounded-pill');
       }
-      expect(p.className).toContain('pl-[5px]');
-      expect(plus.className).toContain('-ml-5');
+      // v2 (Mason, 2026-12-19): a pill behind each icon, the boxes overlap by 6px, plus on top.
+      expect(p.dataset.iconButton).toBe('lead');
+      expect(plus.dataset.iconButton).toBe('follow');
+      expect(p.className).not.toContain('-ml-');
+      expect(plus.className).toContain('-ml-1.5');
     }
     // No per-topic "Add under <topic>" text button remains.
     expect(within(body).queryByText(/^Add under/u)).toBeNull();
