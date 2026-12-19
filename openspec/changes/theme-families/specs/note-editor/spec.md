@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Source blocks are highlighted in the editor
-The system SHALL color the body of a `#+begin_src <lang>` block in the editor with the `--syn-*` tokens under the same allow-list, size cap and plain fallback as "Source blocks are highlighted" in the read view, without changing the text, the cursor, selection or undo history, and without noticeable typing lag in a block at the size cap. Org syntax outside source blocks keeps its existing org colors.
+The system SHALL color the body of a `#+begin_src <lang>` block in the editor with the `--syn-*` tokens under the same allow-list, size cap and plain fallback as "Source blocks are highlighted" in the read view (the editor cannot see where a block ends, so it colors a block's first 200 lines or 20 KB and leaves the rest plain), without changing the text, the cursor, selection or undo history, and without noticeable typing lag in a block at the size cap. Org syntax outside source blocks keeps its existing org colors.
 
 #### Scenario: Editing inside a source block
 - **WHEN** the user types in an `emacs-lisp` block

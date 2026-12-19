@@ -224,7 +224,7 @@ describe('org language mode', () => {
       'Unicode ✓ [[id:x][désc]] ünïcode',
     ];
     for (const line of lines) {
-      for (const state of [initialOrgLineState(), { rawBlock: 'src' }]) {
+      for (const state of [initialOrgLineState(), { ...initialOrgLineState(), rawBlock: 'src' }]) {
         const { tokens } = tokenizeOrgLine(line, state);
         expect(tokens.map((t) => line.slice(t.from, t.to)).join('')).toBe(line);
         let pos = 0;
@@ -246,7 +246,7 @@ describe('org language mode', () => {
 
   it('highlight style uses only org tokens', () => {
     const allowed =
-      /^var\(--(?:org-todo|org-done|org-tag|org-link|org-date|org-meta|ink|muted)\)$/u;
+      /^var\(--(?:org-todo|org-done|org-tag|org-link|org-date|org-meta|ink|muted|syn-(?:keyword|string|function|number|type|comment))\)$/u;
     expect(orgHighlightSpecs.length).toBeGreaterThan(0);
     expect(orgHighlightStyle.specs).toEqual(orgHighlightSpecs);
     for (const spec of orgHighlightStyle.specs) {
