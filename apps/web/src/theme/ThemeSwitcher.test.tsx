@@ -86,7 +86,7 @@ describe('ThemeSwitcher: Appearance', () => {
 });
 
 describe('ThemeSwitcher: theme family tiles', () => {
-  it('is one radio group named Theme: Pocket, Sepia (light only), then the Tier 1 families', () => {
+  it('is one radio group named Theme: Pocket, Sepia (light only), then the Tier 1 and 2 families', () => {
     renderSwitcher();
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     const names = within(group)
@@ -99,6 +99,10 @@ describe('ThemeSwitcher: theme family tiles', () => {
       'GitHub',
       'Catppuccin',
       'Nord',
+      'Solarized',
+      'Tokyo Night',
+      'Rosé Pine',
+      'Everforest',
     ]);
     expect(radio('Pocket').checked).toBe(true);
     expect(radio('Sepia (light only)').checked).toBe(false);

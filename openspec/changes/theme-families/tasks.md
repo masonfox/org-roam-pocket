@@ -60,8 +60,8 @@ Each numbered group is one PR, merged bottom-up one at a time (no stacked PRs). 
 
 ## 6. Tier 2 palettes (PR 6): Solarized, Tokyo Night, Rosé Pine, Everforest
 
-- [ ] 6.1 Enable the four families and regenerate. Floor-lifted tokens per the sheet: Solarized Light ink, saved, queued; Solarized Dark ink, saving, conflict, error; Tokyo Night Day saving, error; Rosé Pine Dawn saved, queued, conflict; Everforest Light saved, saving, queued, conflict, error.
-- [ ] 6.2 Contrast passes; extend `theme-families.spec.ts` to the new halves; screenshots.
+- [x] 6.1 Enable the four families and regenerate. Floor-lifted tokens per the sheet: Solarized Light ink, saved, queued; Solarized Dark ink, saving, conflict, error; Tokyo Night Day saving, error; Rosé Pine Dawn saved, queued, conflict; Everforest Light saved, saving, queued, conflict, error. Done: phase 2 enabled, regenerated, 8 new halves in the registry and picker (Solarized, Tokyo Night, Rosé Pine, Everforest); `floorLifted` pinned per half in `palette-floor-lifted.test.ts`.
+- [x] 6.2 Contrast passes; extend `theme-families.spec.ts` to the new halves; screenshots. Done: `check-contrast.py` reports 0 failures (3 strict, 18 floor); `theme-families.spec.ts` covers all 16 halves (51 e2e pass); screenshots in `docs/screenshots/theme-families-6/` (24 files).
 
 ## 7. Modus and wrap-up (PR 7)
 

@@ -14,8 +14,9 @@ import { expect, test } from '@playwright/test';
 const ASSETS = join(fileURLToPath(new URL('..', import.meta.url)), 'dist', 'assets');
 const ENTRY_BASELINE_GZ = 174_498;
 // Registry data for the enabled families, not highlighting: slice 5 (Tier 1) adds 304 B gz
-// (entry 176,368 B with phase 0, 176,672 B with phase 1). Each palette slice adds its own.
-const PALETTE_REGISTRY_GZ = 400;
+// (entry 176,368 B with phase 0, 176,672 B with phase 1); slice 6 (Tier 2) adds ~310 B more
+// (entry 176,979 B with phase 2). Each palette slice adds its own.
+const PALETTE_REGISTRY_GZ = 800;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));

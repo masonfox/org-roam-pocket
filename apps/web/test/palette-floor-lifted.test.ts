@@ -55,8 +55,19 @@ function tightest(h: Half, name: string): { min: number; floor: number } {
 const ENABLED = palettes.families.filter((f) => f.phase <= palettes.enabledPhase);
 const halves = ENABLED.flatMap((f) => [f.light, f.dark]);
 
-/** Per the design sheet and tasks.md 5.2 (Tier 1); Tier 2 and Modus join in slices 6 and 7. */
+/**
+ * Per the design sheet and tasks.md 5.2 (Tier 1) and 6.1 (Tier 2); Modus joins in slice 7.
+ * Name kept from slice 5; it now holds every enabled half.
+ */
 const TIER1_LIFTED: Record<string, string[]> = {
+  'solarized-light': ['ink', 'saved', 'queued'],
+  'solarized-dark': ['ink', 'saving', 'conflict', 'error'],
+  'tokyo-night-light': ['saving', 'error'],
+  'tokyo-night-dark': [],
+  'rose-pine-light': ['saved', 'queued', 'conflict'],
+  'rose-pine-dark': [],
+  'everforest-light': ['saved', 'saving', 'queued', 'conflict', 'error'],
+  'everforest-dark': [],
   'gruvbox-light': ['queued'],
   'gruvbox-dark': [],
   'github-light': [],
@@ -71,6 +82,13 @@ describe('floorLifted', () => {
   it('enables the four Tier 1 families (phase 1)', () => {
     expect(palettes.enabledPhase).toBeGreaterThanOrEqual(1);
     for (const id of ['gruvbox', 'github', 'catppuccin', 'nord']) {
+      expect(ENABLED.map((f) => f.id)).toContain(id);
+    }
+  });
+
+  it('enables the four Tier 2 families (phase 2)', () => {
+    expect(palettes.enabledPhase).toBeGreaterThanOrEqual(2);
+    for (const id of ['solarized', 'tokyo-night', 'rose-pine', 'everforest']) {
       expect(ENABLED.map((f) => f.id)).toContain(id);
     }
   });
