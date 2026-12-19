@@ -2,7 +2,7 @@ import type { PointerEvent, MouseEvent } from 'react';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
-import { ACTIONS, shortcutText, type ActionId, type ActionMeta } from './commands';
+import { actionsFor, shortcutText, type ActionId, type ActionMeta } from './commands';
 import { barBottom, useBarBottom } from './keyboard';
 
 // The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
@@ -81,6 +81,8 @@ function ariaKeys(key: string): string {
 
 interface AccessoryBarProps {
   onAction: (id: ActionId) => void;
+  /** The actions to show (all seven when omitted). */
+  actions?: readonly ActionId[] | undefined;
 }
 
 /**
@@ -89,7 +91,7 @@ interface AccessoryBarProps {
  * The editor screen renders it while the editor has focus and
  * `useKeyboardOpen()` is true.
  */
-export function AccessoryBar({ onAction }: AccessoryBarProps) {
+export function AccessoryBar({ onAction, actions }: AccessoryBarProps) {
   const bottom = useBarBottom();
   return (
     <div
@@ -104,7 +106,7 @@ export function AccessoryBar({ onAction }: AccessoryBarProps) {
       className="fixed inset-x-0 z-30 border-0 border-t border-solid border-border bg-raised pr-safe pl-safe"
     >
       <div className="mx-auto flex max-w-xl items-center justify-between gap-1 overflow-x-auto px-2 py-1">
-        {ACTIONS.map((a) => (
+        {actionsFor(actions).map((a) => (
           <ActionButton key={a.id} action={a} onAction={onAction} />
         ))}
       </div>

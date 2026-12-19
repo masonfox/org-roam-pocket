@@ -147,6 +147,11 @@ describe('tags', () => {
     check(addTag('tag'), '* Topic :a:b:  \nbo|dy\n', '* Topic :a:b:tag:  \nbo|dy\n');
     // Already there: unchanged.
     check(addTag('a'), '* To|pic :a:\n', '* To|pic :a:\n');
+    // A section field (`headingOnly`): a heading takes the tag as usual; with no
+    // heading in the text it is never turned into a file-level #+filetags line.
+    check(addTag('tag', { headingOnly: true }), '* To|pic\nbody\n', '* To|pic :tag:\nbody\n');
+    check(addTag('tag', { headingOnly: true }), 'just a |line\n', 'just a |line\n');
+    check(addTag('tag', { headingOnly: true }), '#+title: T\n|body\n', '#+title: T\n|body\n');
     // Characters outside org's tag set are removed.
     check(addTag('my tag!'), '* To|pic\n', '* To|pic :mytag:\n');
     expect(sanitizeTag('a-b c@d#e%f_g')).toBe('abc@d#e%f_g');
@@ -269,6 +274,37 @@ describe('CodeMirror wrappers', () => {
       new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }),
     );
     expect(v.state.doc.toString()).toBe('** A\n');
+  });
+
+  it('keymap with `actions`: only the listed actions keep their shortcuts', () => {
+    const onLink = vi.fn();
+    const v = mount('** Task', 4, [
+      editorKeymap({
+        onLink,
+        onSave: () => undefined,
+        actions: ['link', 'list', 'todo', 'tag'],
+      }) as never,
+    ]);
+    const key = (init: KeyboardEventInit) =>
+      v.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
+      );
+    // No heading level change; Mod-Enter is not a new sibling heading.
+    key({ key: 'ArrowLeft', altKey: true });
+    key({ key: 'ArrowRight', altKey: true });
+    expect(v.state.doc.toString()).toBe('** Task');
+    key({ key: 'Enter', ctrlKey: true });
+    expect(
+      v.state.doc
+        .toString()
+        .split('\n')
+        .filter((l) => l.startsWith('*')),
+    ).toEqual(['** Task']);
+    // TODO and link keep theirs.
+    key({ key: 't', code: 'KeyT', ctrlKey: true, altKey: true });
+    expect(v.state.doc.toString().startsWith('** TODO Task')).toBe(true);
+    key({ key: 'k', ctrlKey: true });
+    expect(onLink).toHaveBeenCalledTimes(1);
   });
 
   it('keymap: shortcuts run commands and handlers', () => {

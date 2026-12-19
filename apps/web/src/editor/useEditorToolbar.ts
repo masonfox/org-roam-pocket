@@ -62,6 +62,16 @@ export interface EditorToolbarOptions {
   viewed?: readonly Viewed[];
   createNote?: CreateNoteHandler;
   now?: () => Date;
+  /**
+   * The actions on offer (all seven when omitted). A section field passes
+   * `SECTION_ACTIONS` (no heading moves).
+   */
+  actions?: readonly ActionId[];
+  /**
+   * A tag never goes to `#+filetags:`: with no heading line in the text,
+   * nothing changes. Set by a section field.
+   */
+  headingOnly?: boolean;
 }
 
 export type EditorToolbarState = ReturnType<typeof useEditorToolbar>;
@@ -88,6 +98,8 @@ export function useEditorToolbar({
   viewed = NO_VIEWED,
   createNote,
   now = () => new Date(),
+  actions,
+  headingOnly = false,
 }: EditorToolbarOptions) {
   const [picker, setPicker] = useState<PickerOpen | null>(null);
   /** The typed `[[` and query a pick replaces, mapped through later changes. */
@@ -181,20 +193,21 @@ export function useEditorToolbar({
       const v = view.current;
       // The flow may have turned read-only since the prompt opened.
       if (v && !isReadOnly()) {
-        runTransform(v, addTag(tag));
+        runTransform(v, addTag(tag, { headingOnly }));
         v.focus();
       }
     },
-    [view, isReadOnly],
+    [view, isReadOnly, headingOnly],
   );
 
   const onAction = useCallback(
     (id: ActionId) => {
       const v = view.current;
       if (!v || isReadOnly()) return;
+      if (actions && !actions.includes(id)) return;
       runAction(v, id, { onLink: () => openLink('', null), onTag: () => setTagOpen(true) });
     },
-    [view, isReadOnly, openLink],
+    [view, isReadOnly, openLink, actions],
   );
 
   /** Moves the typed `[[` through changes folded in while the picker is open. */
@@ -256,6 +269,7 @@ export function useEditorToolbar({
   }, [showBar, keyboardHeight, view]);
 
   return {
+    actions,
     onAction,
     openLink,
     mapTrigger,

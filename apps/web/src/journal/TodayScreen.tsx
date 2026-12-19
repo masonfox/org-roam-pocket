@@ -44,6 +44,7 @@ import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
 import { NotCachedError } from '../offline/cache';
 import { noteQuery } from '../api/queries';
 import { useOnline } from '../api/useOnline';
+import type { Viewed } from '../read/recent';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
@@ -127,6 +128,8 @@ export interface TodayScreenProps {
   indexError: boolean;
   onRetryIndex: () => void;
   lookup: NoteLookup;
+  /** Notes opened on this device, newest first (the section field's link picker). */
+  viewed?: readonly Viewed[];
   claimStatus?: ClaimStatus | undefined;
   recent?: readonly NoteSummary[];
   /** Opens a note (a recent row, the day as a note). */
@@ -315,6 +318,7 @@ export function TodayScreen(props: TodayScreenProps) {
     unkeptDrafts: drafts.sections,
     keep: keepSection,
     beforeOpen: () => closeUnder(),
+    toolbar: { index, indexError, onRetryIndex, viewed: props.viewed },
   });
   const { editing } = section;
   // On the live Today the shown day is pinned while a composer or a section

@@ -24,7 +24,7 @@ import { queryKeys } from '../api/queries';
 import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
 import { isSaving } from '../editor/pending-saves';
 import type { StatusUpdate } from '../sync/status';
-import type { SectionClose } from './SectionEditor';
+import type { SectionClose, SectionEditorProps } from './SectionEditor';
 
 /** The section field: CodeMirror and the save flow load with the first pencil tap. */
 const SectionEditor = lazy(() => import('./SectionEditor'));
@@ -72,10 +72,12 @@ export interface UseSectionEditOptions {
   keep: (id: string, draft: Draft | null) => void;
   /** Runs when a field opens (one composer or section at a time: an empty composer closes). */
   beforeOpen?: () => void;
+  /** What the field's toolbar needs: the index (link picker, tags) and recent notes. */
+  toolbar?: Pick<SectionEditorProps, 'index' | 'indexError' | 'onRetryIndex' | 'viewed'>;
 }
 
 export function useSectionEdit(opts: UseSectionEditOptions) {
-  const { api, online, onStatus, unkeptDrafts, keep, beforeOpen } = opts;
+  const { api, online, onStatus, unkeptDrafts, keep, beforeOpen, toolbar } = opts;
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<Editing | null>(null);
   /** The section field holds text this device could not keep, or its save is out (HC). */
@@ -273,6 +275,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
           onClose={(how) => close(session, how)}
           onHeld={setHeld}
           onFallback={(d) => keep(session.note.id, d)}
+          {...toolbar}
         />
       </Suspense>
     );
