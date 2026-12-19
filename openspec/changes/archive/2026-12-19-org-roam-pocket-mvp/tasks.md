@@ -92,13 +92,13 @@ Ordered into small, PR-sized build batches. Each batch is one pull request that 
 - [x] 12.1 Pure functions for parent line placement, filetags top/nest rule, entry insertion and target heading choice. Verify: unit tests for every scenario in `moc-linking`, including root.
 - [x] 12.2 Two-file atomic commit, self-link refusal, toast with Undo. Verify: API tests and an undo test.
 - [x] 12.3 UI entry points: "Link to MOC" on notes, "Add a note to this map" on MOCs, optional parent when creating. Verify: component tests; Mason compares outputs with his Emacs command on a throwaway copy (human check).
-  - [ ] 12.3 human check: Mason compares outputs with his Emacs command on a throwaway copy (still open; review doc 4g).
+  - [x] 12.3 human check: Mason compares outputs with his Emacs command on a throwaway copy. [Waived by Mason, 2026-12-19 (kanban t_859051d5), not verified (outputs never compared with the Emacs command); component tests exist.]
 
 ## 13. Batch 13: wide layouts and polish
 
 - [x] 13.1 Verify every MVP screen at 390, 820 and 1280px; fix gaps. Verify: screenshot set attached to the PR (`docs/screenshots/batch13/`; layout audit in `apps/web/e2e/a11y.spec.ts`).
 - [x] 13.2 Accessibility pass (focus ring, labels, dynamic type to 200%, reduced motion). Verify: axe checks in e2e and a manual keyboard walkthrough (scripted in `apps/web/e2e/a11y.spec.ts`).
-  - [ ] 13.2 human check: Mason's VoiceOver and keyboard walk, and Larger Text on the iPhone (review doc 4i).
+  - [x] 13.2 human check: Mason's VoiceOver and keyboard walk, and Larger Text on the iPhone. [Waived by Mason, 2026-12-19 (kanban t_859051d5), not verified (VoiceOver, keyboard walk and Larger Text on iPhone never done by a human); automated axe checks in e2e only.]
 - [x] 13.3 Add the `e2e` job and make it required. Verify: job green on the PR; check list updated (spec and README name eight checks).
   - [x] 13.3 human step: Mason adds `e2e` to the required checks of the "main protection" ruleset. (Evidence: the "main protection" ruleset 29416810 lists `e2e` in required_status_checks, read via the GitHub API on 2026-12-19.)
 
