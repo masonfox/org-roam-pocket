@@ -83,11 +83,12 @@ describe('navigation shell', () => {
     expect(within(aside).queryByText('org-roam-pocket')).toBeNull();
   });
 
-  it('the sidebar carries the brand mark, named for assistive technology', async () => {
+  it('the sidebar carries the brand mark, decorative so the title stays "Notes" (C37)', async () => {
     await renderApp();
     const aside = document.querySelector('aside')!;
-    const mark = within(aside).getByRole('img', { name: 'org-roam-pocket' });
-    expect(mark.hasAttribute('data-brand-mark')).toBe(true);
+    const mark = aside.querySelector('[data-sidebar-title] img[data-brand-mark]')!;
+    expect(mark.getAttribute('alt')).toBe('');
+    expect(within(aside).queryByRole('img', { name: /org-roam-pocket/u })).toBeNull();
     expect(mark.getAttribute('width')).toBe('32');
     expect(mark.getAttribute('height')).toBe('32');
   });

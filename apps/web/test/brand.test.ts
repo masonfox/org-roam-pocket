@@ -33,6 +33,7 @@ function readPng(path: string): Png {
 
 interface Manifest {
   name: string;
+  id: string;
   start_url: string;
   display: string;
   icons: { src: string; sizes: string; type: string; purpose: string }[];
@@ -43,6 +44,7 @@ describe('web app manifest', () => {
   it('is installable: name, start_url, standalone display', () => {
     expect(manifest.name).toBe('org-roam-pocket');
     expect(manifest.start_url).toBe('/');
+    expect(manifest.id).toBe('/');
     expect(manifest.display).toBe('standalone');
   });
 

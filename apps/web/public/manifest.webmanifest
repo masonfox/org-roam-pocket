@@ -2,6 +2,7 @@
   "name": "org-roam-pocket",
   "short_name": "org-roam",
   "description": "Read and edit org-roam notes from your phone, alongside Emacs.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

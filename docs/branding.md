@@ -13,4 +13,4 @@ Where the org-roam-pocket artwork lives and how it is used.
 
 The install icons (manifest and apple-touch) come from the sepia-background artwork; the favicon and the in-app mark come from the transparent logo placed on a cream tile. The full-size originals (a 1254 px logo and a 2048 px banner) are not committed.
 
-`apps/web/public/` is copied as is into the build (`dist/`), served by `apps/api/src/static.ts` (`/manifest.webmanifest`, `/favicon.ico`, `/apple-touch-icon.png`, `/icons/<file>`), and precached by the service worker.
+`apps/web/public/` is copied as is into the build (`dist/`), served by `apps/api/src/static.ts` (`/manifest.webmanifest`, `/favicon.ico`, `/apple-touch-icon.png`, `/icons/<file>`). The service worker does not precache them (it caches the emitted bundle only); they load from the network.
