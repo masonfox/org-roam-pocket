@@ -19,7 +19,7 @@ import { Icon, type IconName } from './icons';
 export const ICON_BUTTON_BOX = 44;
 
 const GROUP =
-  'relative isolate inline-flex h-[30px] shrink-0 items-center rounded-pill border border-solid border-border bg-raised align-middle shadow-[var(--pill-shadow)]';
+  'relative isolate ml-1.5 inline-flex h-[30px] shrink-0 items-center rounded-pill border border-solid border-border bg-raised align-middle shadow-[var(--pill-shadow)]';
 
 /**
  * The halves are plain rectangles, so every pixel of the 44 by 44 px box is a
