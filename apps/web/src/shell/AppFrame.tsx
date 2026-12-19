@@ -811,6 +811,7 @@ export function TodayArea({ date }: { date: string | null }) {
       indexError={s.indexError}
       onRetryIndex={s.retryIndex}
       lookup={s.lookup}
+      viewed={s.viewed}
       claimStatus={s.claimStatus}
       recent={s.recent}
       onOpen={s.openNote}
