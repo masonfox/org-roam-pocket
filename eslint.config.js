@@ -8,8 +8,16 @@ import tseslint from 'typescript-eslint';
 import local from './eslint-rules/no-color-literals.js';
 
 const CODE = ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'];
-/** The only file allowed to define colors (theming spec, "No literal colors"). */
-export const TOKEN_FILE = 'apps/web/src/styles/tokens.css';
+/**
+ * The only files allowed to define colors (theming spec, "No literal colors"):
+ * pocket's token file and the two files generated from palettes.json. The
+ * palette source itself is JSON, which no rule reads.
+ */
+export const TOKEN_FILES = [
+  'apps/web/src/styles/tokens.css',
+  'apps/web/src/styles/themes.generated.css',
+  'apps/web/src/styles/themes.generated.ts',
+];
 
 export default defineConfig(
   {
@@ -44,6 +52,7 @@ export default defineConfig(
   // Color literals: banned in all code and all CSS except the token file (task 3.4).
   {
     files: CODE,
+    ignores: TOKEN_FILES,
     plugins: { local },
     rules: { 'local/no-color-literals': 'error' },
   },
@@ -54,7 +63,7 @@ export default defineConfig(
   },
   {
     files: ['**/*.css'],
-    ignores: [TOKEN_FILE],
+    ignores: TOKEN_FILES,
     language: 'css/css',
     // Tailwind at-rules (@theme, @utility, @apply) are not standard CSS: parse tolerantly.
     languageOptions: { tolerant: true },

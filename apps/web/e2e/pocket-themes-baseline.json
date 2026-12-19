@@ -1,0 +1,101 @@
+{
+  "light": {
+    "colorScheme": "light",
+    "page": {
+      "background": "rgb(248, 247, 244)",
+      "color": "rgb(28, 27, 25)"
+    },
+    "tokens": {
+      "surface": "rgb(248, 247, 244)",
+      "raised": "rgb(255, 255, 255)",
+      "sunken": "rgb(236, 234, 229)",
+      "ink": "rgb(28, 27, 25)",
+      "muted": "rgb(107, 104, 98)",
+      "border": "rgb(227, 224, 218)",
+      "accent": "rgb(43, 89, 195)",
+      "on-accent": "rgb(255, 255, 255)",
+      "status-saved": "rgb(55, 112, 74)",
+      "status-saving": "rgb(43, 89, 195)",
+      "status-queued": "rgb(138, 90, 0)",
+      "status-conflict": "rgb(168, 68, 26)",
+      "status-error": "rgb(179, 38, 30)",
+      "org-todo": "rgb(179, 64, 26)",
+      "org-done": "rgb(107, 104, 98)",
+      "org-tag": "rgb(107, 104, 98)",
+      "org-link": "rgb(43, 89, 195)",
+      "org-date": "rgb(92, 107, 31)",
+      "org-meta": "rgb(107, 104, 98)",
+      "org-star": "rgb(107, 104, 98)",
+      "toast-surface": "rgb(31, 31, 30)",
+      "toast-ink": "rgb(244, 242, 237)",
+      "toast-accent": "rgb(141, 169, 240)",
+      "pill-shadow": "rgba(28, 27, 25, 0.1) 0px 1px 2px 0px, rgba(28, 27, 25, 0.05) 0px 1px 4px 0px"
+    }
+  },
+  "sepia": {
+    "colorScheme": "light",
+    "page": {
+      "background": "rgb(243, 234, 215)",
+      "color": "rgb(47, 38, 23)"
+    },
+    "tokens": {
+      "surface": "rgb(243, 234, 215)",
+      "raised": "rgb(251, 246, 234)",
+      "sunken": "rgb(232, 220, 194)",
+      "ink": "rgb(47, 38, 23)",
+      "muted": "rgb(106, 91, 66)",
+      "border": "rgb(220, 205, 173)",
+      "accent": "rgb(45, 87, 168)",
+      "on-accent": "rgb(255, 255, 255)",
+      "status-saved": "rgb(51, 102, 63)",
+      "status-saving": "rgb(45, 87, 168)",
+      "status-queued": "rgb(127, 82, 0)",
+      "status-conflict": "rgb(154, 62, 20)",
+      "status-error": "rgb(168, 35, 26)",
+      "org-todo": "rgb(163, 59, 20)",
+      "org-done": "rgb(106, 91, 66)",
+      "org-tag": "rgb(106, 91, 66)",
+      "org-link": "rgb(45, 87, 168)",
+      "org-date": "rgb(86, 96, 22)",
+      "org-meta": "rgb(106, 91, 66)",
+      "org-star": "rgb(106, 91, 66)",
+      "toast-surface": "rgb(31, 31, 30)",
+      "toast-ink": "rgb(244, 242, 237)",
+      "toast-accent": "rgb(141, 169, 240)",
+      "pill-shadow": "rgba(47, 38, 23, 0.12) 0px 1px 2px 0px, rgba(47, 38, 23, 0.06) 0px 1px 4px 0px"
+    }
+  },
+  "dark": {
+    "colorScheme": "dark",
+    "page": {
+      "background": "rgb(22, 22, 22)",
+      "color": "rgb(233, 231, 226)"
+    },
+    "tokens": {
+      "surface": "rgb(22, 22, 22)",
+      "raised": "rgb(31, 31, 30)",
+      "sunken": "rgb(38, 37, 36)",
+      "ink": "rgb(233, 231, 226)",
+      "muted": "rgb(160, 156, 148)",
+      "border": "rgb(46, 45, 43)",
+      "accent": "rgb(141, 169, 240)",
+      "on-accent": "rgb(17, 17, 17)",
+      "status-saved": "rgb(127, 184, 139)",
+      "status-saving": "rgb(141, 169, 240)",
+      "status-queued": "rgb(232, 193, 90)",
+      "status-conflict": "rgb(240, 136, 74)",
+      "status-error": "rgb(240, 120, 120)",
+      "org-todo": "rgb(240, 138, 108)",
+      "org-done": "rgb(160, 156, 148)",
+      "org-tag": "rgb(160, 156, 148)",
+      "org-link": "rgb(141, 169, 240)",
+      "org-date": "rgb(181, 196, 106)",
+      "org-meta": "rgb(160, 156, 148)",
+      "org-star": "rgb(160, 156, 148)",
+      "toast-surface": "rgb(56, 55, 52)",
+      "toast-ink": "rgb(244, 242, 237)",
+      "toast-accent": "rgb(169, 190, 245)",
+      "pill-shadow": "rgba(0, 0, 0, 0.4) 0px 1px 2px 0px, rgba(0, 0, 0, 0.25) 0px 2px 5px 0px, rgba(255, 255, 255, 0.05) 0px 1px 0px 0px inset"
+    }
+  }
+}

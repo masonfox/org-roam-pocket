@@ -184,12 +184,21 @@ describe('local/no-color-literals', () => {
     }
   });
 
-  it('exempts the token file, and only the token file', async () => {
-    const tokens = await eslint.calculateConfigForFile('apps/web/src/styles/tokens.css');
-    expect(tokens?.rules?.[RULE]).toBeUndefined();
+  it('exempts the token file and the two generated theme files, and only those', async () => {
+    for (const rel of [
+      'apps/web/src/styles/tokens.css',
+      'apps/web/src/styles/themes.generated.css',
+      'apps/web/src/styles/themes.generated.ts',
+    ]) {
+      const config = await eslint.calculateConfigForFile(rel);
+      expect(config?.rules?.[RULE], rel).toBeUndefined();
+    }
     for (const rel of [
       'apps/web/src/app.css',
       'apps/web/src/styles/tailwind-theme.css',
+      'apps/web/src/styles/themes.other.css',
+      'apps/web/src/styles/themes.other.ts',
+      'scripts/gen-themes.mjs',
       'apps/web/src/components/Button.tsx',
       'apps/api/src/server.ts',
     ]) {

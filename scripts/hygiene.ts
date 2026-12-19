@@ -24,7 +24,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export type Rule = 'org-outside-fixtures' | 'index-file' | 'uuid-outside-fixtures' | 'private-key';
+import { GENERATED_FILES, INPUT_FILES, generateThemes } from './gen-themes.mjs';
+
+export type Rule =
+  'org-outside-fixtures' | 'index-file' | 'uuid-outside-fixtures' | 'private-key' | 'theme-drift';
 
 export interface Finding {
   rule: Rule;
@@ -184,9 +187,54 @@ function* readEntries(cwd: string, paths: string[]): Generator<TreeEntry> {
   }
 }
 
+/**
+ * Theme drift (theming spec, "Generated files are not hand-edited"): regenerates
+ * the two theme files in memory from palettes.json and tokens.css and reports
+ * each committed file that differs, or is missing. `read` returns a file's text
+ * by repository-relative path, or null when it does not exist.
+ */
+export function checkThemeDrift(read: (path: string) => string | null): Finding[] {
+  const palettes = read(INPUT_FILES.palettes);
+  const tokensCss = read(INPUT_FILES.tokens);
+  if (palettes === null || tokensCss === null) return [];
+  let fresh: { css: string; ts: string };
+  try {
+    fresh = generateThemes({ palettes, tokensCss });
+  } catch (err) {
+    return [
+      {
+        rule: 'theme-drift',
+        path: INPUT_FILES.palettes,
+        message: `the theme generator rejects its inputs: ${(err as Error).message}`,
+      },
+    ];
+  }
+  const out: Finding[] = [];
+  for (const kind of ['css', 'ts'] as const) {
+    const path = GENERATED_FILES[kind];
+    if (read(path) !== fresh[kind]) {
+      out.push({
+        rule: 'theme-drift',
+        path,
+        message: 'differs from a fresh generation: run `npm run tokens` and commit the result',
+      });
+    }
+  }
+  return out;
+}
+
 export function main(cwd = process.cwd()): number {
   const paths = listGitFiles(cwd);
   const findings = checkTree(readEntries(cwd, paths));
+  findings.push(
+    ...checkThemeDrift((path) => {
+      try {
+        return readFileSync(`${cwd}/${path}`, 'utf8');
+      } catch {
+        return null;
+      }
+    }),
+  );
   const ci = isCi();
   for (const f of findings) console.error(formatFinding(f, ci));
   console.log(`hygiene: ${paths.length} files checked, ${findings.length} finding(s)`);

@@ -68,14 +68,6 @@
 }
 
 @layer base {
-  [data-theme='light'],
-  [data-theme='sepia'] {
-    color-scheme: light;
-  }
-  [data-theme='dark'] {
-    color-scheme: dark;
-  }
-
   /* The root keeps the user's text size (1rem), which every type token
    * follows through --type-unit; the UI face is set on body (batch 13). */
   html {

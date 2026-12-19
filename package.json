@@ -1,6 +1,6 @@
 {
   "name": "org-roam-pocket",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,7 +16,8 @@
     "format": "prettier --write .",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "contrast": "node scripts/run-python.mjs apps/web/src/styles/check-contrast.py apps/web/src/styles/tokens.css",
+    "tokens": "node scripts/gen-themes.mjs",
+    "contrast": "node scripts/run-python.mjs apps/web/src/styles/check-contrast.py apps/web/src/styles/tokens.css apps/web/src/styles/themes.generated.css",
     "hygiene": "tsx scripts/hygiene.ts",
     "golden": "tsx packages/org/test/write-golden.ts",
     "conformance": "tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details && tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --notes-dir fixtures/templates/notes && tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --notes-dir fixtures/journal/notes && tsx --tsconfig conformance/tsconfig.json conformance/src/run.ts --details --no-build --notes-dir fixtures/moc-link/notes && tsx --tsconfig conformance/tsconfig.json conformance/src/slug.ts --no-build",

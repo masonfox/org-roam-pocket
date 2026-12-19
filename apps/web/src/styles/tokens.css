@@ -3,8 +3,12 @@
  * [PROPOSED] were not printed in the design and are chosen to pass WCAG AA
  * (checked by scripts/check-contrast.py). Themes swap on [data-theme]. */
 
+/* The themed families' blocks, generated from palettes.json (npm run tokens). */
+@import "./themes.generated.css";
+
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   --surface: #F8F7F4;   /* [PDF] */
   --raised: #FFFFFF;    /* [PDF] */
   --sunken: #ECEAE5;    /* [PDF] */
@@ -30,6 +34,15 @@
    * review (task 3.5) gives it its own value; checked at 3:1 (decoration). */
   --org-star: var(--org-meta);
 
+  /* Source-code syntax (theme-families D2): aliases of org tokens, so they stay
+   * in the strict contrast tier with no new values to maintain. */
+  --syn-keyword: var(--org-todo);
+  --syn-string: var(--org-date);
+  --syn-function: var(--org-link);
+  --syn-number: var(--status-conflict);
+  --syn-type: var(--status-queued);
+  --syn-comment: var(--muted);
+
   /* Toasts are dark in every theme (theming spec, "Toasts"). */
   --toast-surface: #1F1F1E; /* [PROPOSED] */
   --toast-ink: #F4F2ED;     /* [PROPOSED] */
@@ -40,6 +53,7 @@
 }
 
 [data-theme="sepia"] {
+  color-scheme: light;
   --surface: #F3EAD7;   /* [PDF] */
   --raised: #FBF6EA;    /* [PDF] */
   --sunken: #E8DCC2;    /* [PDF] */
@@ -63,6 +77,13 @@
   --org-meta: #6A5B42;
   --org-star: var(--org-meta);
 
+  --syn-keyword: var(--org-todo);
+  --syn-string: var(--org-date);
+  --syn-function: var(--org-link);
+  --syn-number: var(--status-conflict);
+  --syn-type: var(--status-queued);
+  --syn-comment: var(--muted);
+
   --toast-surface: #1F1F1E;
   --toast-ink: #F4F2ED;
   --toast-accent: #8DA9F0;
@@ -72,6 +93,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --surface: #161616;   /* [PDF] */
   --raised: #1F1F1E;    /* [PDF] */
   --sunken: #262524;    /* [PDF] */
@@ -94,6 +116,13 @@
   --org-date: #B5C46A;
   --org-meta: #A09C94;
   --org-star: var(--org-meta);
+
+  --syn-keyword: var(--org-todo);
+  --syn-string: var(--org-date);
+  --syn-function: var(--org-link);
+  --syn-number: var(--status-conflict);
+  --syn-type: var(--status-queued);
+  --syn-comment: var(--muted);
 
   /* Lifted off the dark surface so the toast still reads as a layer. */
   --toast-surface: #383734;
