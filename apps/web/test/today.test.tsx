@@ -231,7 +231,7 @@ describe('spec: Today screen', () => {
       expect([...group.children]).toEqual([p, plus]);
       for (const b of [p, plus]) {
         expect(b.className).toContain('text-muted');
-        // The icon is never accent (only the keyboard focus ring is, via ::after).
+        // The icon is never accent (only the keyboard focus outline is).
         expect(b.className).not.toContain('text-accent');
         expect(b.className).toContain('size-11');
         expect(b.dataset.iconButton).toBe('true');
