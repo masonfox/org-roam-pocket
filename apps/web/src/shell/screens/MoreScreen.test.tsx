@@ -35,4 +35,19 @@ describe('More > About: build version (pocket-real-version)', () => {
     // The exact commit the root vitest.config.ts stamps (build-info.test.ts checks its resolver).
     expect(version).toBe(`${rootPackage.version} (${__APP_COMMIT__})`);
   });
+
+  it('lists only the Version row: no App row with the app name', () => {
+    installMatchMedia(false);
+    renderWithQuery(
+      <ThemeProvider>
+        <MoreScreen status={{ kind: 'saved' }} />
+      </ThemeProvider>,
+    );
+    const about = screen.getByRole('heading', { name: 'About' }).closest('section');
+    if (!about) throw new Error('no About section');
+    const terms = Array.from(about.querySelectorAll('dt')).map((dt) => dt.textContent);
+    expect(terms).toEqual(['Version']);
+    expect(within(about).queryByText('org-roam-pocket')).toBeNull();
+    expect(about.querySelector('img')).toBeNull();
+  });
 });
