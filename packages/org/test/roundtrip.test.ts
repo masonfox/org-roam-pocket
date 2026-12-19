@@ -335,7 +335,7 @@ describe.each(NOTES)('round trip: $name', ({ text }) => {
     }
   });
 
-  it('a splice then an append, and an append then a splice, leave the same untouched bytes', () => {
+  it('a splice then an append on the same heading keeps the untouched bytes of both', () => {
     for (const h of heads) {
       const s = sections[h.ordinal] as Section;
       const spliced = spliceSection(text, s, `${sectionText(text, s)} (edited)`);
