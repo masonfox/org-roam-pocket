@@ -3,6 +3,9 @@
 // name, and every other byte comes back identical, line endings and a missing
 // final newline included.
 //
+// (apps/web/test/byte-preservation.test.ts covers the same constraint through the real
+// editor and API; this file covers the pure functions over many more notes.)
+//
 // The corpus is the inline fixtures (roundtrip-fixtures.ts) plus every .org file
 // under fixtures/, each also rewritten with CRLF endings and with the final
 // newline cut. Properties are checked for every heading of every note.
@@ -300,12 +303,13 @@ describe.each(NOTES)('round trip: $name', ({ text }) => {
       if ((seen.get(h.line) ?? 0) < 2) continue;
       const out = appendUnderTopic(text, { ordinal: h.ordinal, line: h.line }, 'Marker') as string;
       const ins = insertion(text, out) as { lo: number; hi: number };
-      const start = sectionsStart(text, h.ordinal);
-      const nextSameOrHigher = heads.find((x) => x.ordinal > h.ordinal && x.level <= h.level);
-      const limit = nextSameOrHigher ? sectionsStart(text, nextSameOrHigher.ordinal) : text.length;
-      // Inside this occurrence's subtree, never in another with the same heading line.
-      expect(ins.hi).toBeGreaterThan(start);
-      expect(ins.lo).toBeLessThanOrEqual(limit);
+      // Exactly where this occurrence's subtree ends (after its own break), never in
+      // another subtree that shares the heading line.
+      const subtree = topicSubtree(text, { ordinal: h.ordinal, line: h.line }) as string;
+      const end = sectionsStart(text, h.ordinal) + subtree.length;
+      const brk = /^(?:\r\n|\r|\n)/u.exec(text.slice(end))?.[0] ?? '';
+      expect(ins.lo).toBeLessThanOrEqual(end + brk.length);
+      expect(ins.hi).toBeGreaterThanOrEqual(end);
       // The new heading comes after the topic and the topic itself is unchanged.
       const after = journalHeadings(out);
       expect(after.findIndex((x) => x.line.endsWith('Marker'))).toBeGreaterThan(h.ordinal);
@@ -337,8 +341,13 @@ describe.each(NOTES)('round trip: $name', ({ text }) => {
       const spliced = spliceSection(text, s, `${sectionText(text, s)} (edited)`);
       const both = appendUnderTopic(spliced, journalHeadings(spliced)[h.ordinal] as never, 'Added');
       if (both === null) continue; // an edit that changed the heading itself
-      // Everything before the heading's own section is still the original's.
+      // Everything before the heading's own section is still the original's, and the
+      // append added to the spliced text only: the rest of it is kept byte for byte.
       expect(both.startsWith(text.slice(0, s.from))).toBe(true);
+      const ins = insertion(spliced, both) as { lo: number; hi: number; n: number };
+      expect(ins).not.toBeNull();
+      expect(bytes(both.slice(ins.hi + ins.n)).equals(bytes(spliced.slice(ins.hi)))).toBe(true);
+      expect(bytes(both.slice(0, ins.lo)).equals(bytes(spliced.slice(0, ins.lo)))).toBe(true);
     }
   });
 });

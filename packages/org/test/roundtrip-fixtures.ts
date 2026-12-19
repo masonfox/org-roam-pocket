@@ -120,6 +120,11 @@ export const FIXTURES: RoundTripFixture[] = [
     text: '#+title: Deep\n\n* L1\n**** L4 skipped levels\ndeep body\n*** L3\nbody\n** L2\nbody\n* L1 again\n*** L3 right under L1\n',
   },
   {
+    name: 'nasty-paste-characters',
+    why: 'NUL, BOM, NBSP, U+2028 and a lone surrogate in headings and bodies (clipboard junk) stay byte-exact',
+    text: '#+title: Paste\n\n* One\u00a0nbsp heading\nbody\u0000nul\u2028ls\n\u00a0\n* Two \ud800 lone\n\u00a0\n\ufeff* BOM-prefixed is no heading\nend\n',
+  },
+  {
     name: 'single-heading',
     why: 'the smallest note with a heading',
     text: '* A\n',
