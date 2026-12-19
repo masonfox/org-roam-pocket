@@ -30,6 +30,13 @@
   --color-org-meta: var(--org-meta);
   --color-org-star: var(--org-star);
 
+  --color-syn-keyword: var(--syn-keyword);
+  --color-syn-string: var(--syn-string);
+  --color-syn-function: var(--syn-function);
+  --color-syn-number: var(--syn-number);
+  --color-syn-type: var(--syn-type);
+  --color-syn-comment: var(--syn-comment);
+
   --color-toast-surface: var(--toast-surface);
   --color-toast-ink: var(--toast-ink);
   --color-toast-accent: var(--toast-accent);
