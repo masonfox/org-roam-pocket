@@ -6,6 +6,9 @@ import { useTheme } from './ThemeProvider';
 
 const OPTIONS = APPEARANCES.map((value) => ({ value, label: APPEARANCE_LABELS[value] }));
 
+/** One-line positioning under a tile. Modus is the high-contrast choice (theme-families slice 7). */
+const CAPTIONS: Record<string, string> = { modus: 'High contrast' };
+
 /**
  * Appearance (System / Light / Dark) and the theme family tiles. Applies
  * immediately and is remembered on the device (app-shell spec, "More tab").
@@ -56,6 +59,9 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
                   value={f.id}
                   checked={checked}
                   aria-label={label}
+                  aria-describedby={
+                    CAPTIONS[f.id] === undefined ? undefined : `theme-caption-${f.id}`
+                  }
                   onChange={() => setFamily(f.id)}
                 />
                 <span
@@ -72,6 +78,11 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
                   <span>{label}</span>
                   {checked ? <Icon name="check" size={18} aria-hidden="true" /> : null}
                 </span>
+                {CAPTIONS[f.id] === undefined ? null : (
+                  <span id={`theme-caption-${f.id}`} className="type-label -mt-1 text-muted">
+                    {CAPTIONS[f.id]}
+                  </span>
+                )}
               </label>
             );
           })}

@@ -86,7 +86,7 @@ describe('ThemeSwitcher: Appearance', () => {
 });
 
 describe('ThemeSwitcher: theme family tiles', () => {
-  it('is one radio group named Theme: Pocket, Sepia (light only), then the Tier 1 and 2 families', () => {
+  it('is one radio group named Theme: Pocket, Sepia (light only), then the Tier 1 and 2 families and Modus', () => {
     renderSwitcher();
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     const names = within(group)
@@ -103,9 +103,19 @@ describe('ThemeSwitcher: theme family tiles', () => {
       'Tokyo Night',
       'Rosé Pine',
       'Everforest',
+      'Modus',
     ]);
     expect(radio('Pocket').checked).toBe(true);
     expect(radio('Sepia (light only)').checked).toBe(false);
+  });
+
+  it('positions Modus as the high-contrast choice, and no other tile carries a caption', () => {
+    renderSwitcher();
+    const modus = radio('Modus');
+    const caption = document.getElementById(modus.getAttribute('aria-describedby') ?? '');
+    expect(caption?.textContent).toBe('High contrast');
+    expect(radio('Gruvbox').hasAttribute('aria-describedby')).toBe(false);
+    expect(document.querySelectorAll('[id^="theme-caption-"]')).toHaveLength(1);
   });
 
   it('applies Sepia immediately and remembers it across a restart', async () => {
