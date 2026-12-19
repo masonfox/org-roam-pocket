@@ -200,8 +200,14 @@ export default function SectionEditor({
     ...(viewed ? { viewed } : {}),
     createNote: noCreate,
     actions,
+    headingOnly: true,
   });
-  const { openLink, mapTrigger, trackFocus } = toolbar;
+  const { openLink, mapTrigger, trackFocus, closePicker } = toolbar;
+  // Dropping offline with the link picker open closes it (it is online-only).
+  const pickerOpen = toolbar.picker !== null;
+  useEffect(() => {
+    if (!online && pickerOpen) closePicker();
+  }, [online, pickerOpen, closePicker]);
   const onlineRef = useRef(online);
   useLayoutEffect(() => {
     onlineRef.current = online;
@@ -286,6 +292,7 @@ export default function SectionEditor({
         onLink: (q, at) => {
           if (onlineRef.current) openLink(q, at);
         },
+        // Keymap: no heading shortcuts. (Mod-k is gated by `onLink` above, not by this.)
         actions: SECTION_ACTIONS,
         onSave: () => save(),
         extra: [

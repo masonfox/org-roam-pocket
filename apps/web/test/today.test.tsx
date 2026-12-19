@@ -1671,7 +1671,10 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
         'Pat Sample',
       );
       await user.click(await within(dialog).findByRole('option', { name: /Pat Sample/u }, WAIT));
-      const link = '[[id:bbbbbbbb-0000-4000-8000-000000000002][Pat Sample]]';
+      // Pat Sample's ID, as the day's own link to it has it.
+      const patId = /\[\[id:([^\]]+)\]\[Pat Sample\]\]/u.exec(before)?.[1];
+      expect(patId).toBeTruthy();
+      const link = `[[id:${patId}][Pat Sample]]`;
       expect(view.state.doc.toString()).toBe(field + link);
       await user.click(screen.getByRole('button', { name: 'Save' }));
       await s.saved();
