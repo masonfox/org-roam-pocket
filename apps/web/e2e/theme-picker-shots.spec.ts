@@ -40,6 +40,14 @@ const SHOTS: { name: string; saved: [string, string][] }[] = [
       [FAMILY_KEY, 'sepia'],
     ],
   },
+  // Slice 7 (full picker with Modus and a Tier 1 and a Tier 2 family selected; new build only).
+  ...(['modus-light', 'modus-dark', 'gruvbox-dark', 'solarized-light'] as const).map((id) => ({
+    name: id,
+    saved: [
+      [APPEARANCE_KEY, id.endsWith('-dark') ? 'dark' : 'light'],
+      [FAMILY_KEY, id.replace(/-(light|dark)$/, '')],
+    ] as [string, string][],
+  })),
 ];
 
 for (const width of [390, 1280]) {
