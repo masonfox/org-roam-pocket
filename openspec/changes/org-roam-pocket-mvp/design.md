@@ -109,7 +109,7 @@ The files below shipped with this change in `tokens/` and were moved into `apps/
   --accent: #2B59C3;    /* [PDF] */
   --on-accent: #FFFFFF; /* [PDF] */
 
-  --status-saved: #6B6862;    /* [PROPOSED] */
+  --status-saved: #37704A;    /* [PROPOSED] muted green; was warm gray, read as idle */
   --status-saving: #2B59C3;   /* [PROPOSED] = accent */
   --status-queued: #8A5A00;   /* [PROPOSED] */
   --status-conflict: #A8441A; /* [PROPOSED] */
@@ -133,7 +133,7 @@ The files below shipped with this change in `tokens/` and were moved into `apps/
   --accent: #2D57A8;    /* [PDF] */
   --on-accent: #FFFFFF; /* [PDF] */
 
-  --status-saved: #6A5B42;
+  --status-saved: #33663F;
   --status-saving: #2D57A8;
   --status-queued: #7F5200;
   --status-conflict: #9A3E14;
@@ -157,7 +157,7 @@ The files below shipped with this change in `tokens/` and were moved into `apps/
   --accent: #8DA9F0;    /* [PDF] */
   --on-accent: #111111; /* [PDF] */
 
-  --status-saved: #A09C94;
+  --status-saved: #7FB88B;
   --status-saving: #8DA9F0;
   --status-queued: #E8C15A;
   --status-conflict: #F0884A;
