@@ -126,6 +126,19 @@ describe('generateThemes', () => {
     expect(enabled.css).toBe(fresh.css);
   });
 
+  it('registers Modus once phase 3 is enabled (slice 7)', () => {
+    const enabled = generateThemes({
+      ...inputs,
+      palettes: palettesWith((d) => {
+        d.enabledPhase = 3;
+      }),
+    });
+    expect(enabled.ts).toContain('id: "modus"');
+    expect(enabled.ts).toContain('"modus-light"');
+    expect(enabled.ts).toContain('"modus-dark"');
+    expect(enabled.css).toBe(fresh.css);
+  });
+
   it('rejects a half with a missing or unexpected token, or a wrong id', () => {
     const missing = palettesWith((d) => {
       delete d.families[0]!.dark.tokens['syn-type'];

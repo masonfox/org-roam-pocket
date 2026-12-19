@@ -32,6 +32,7 @@ export const FAMILIES: readonly FamilyInfo[] = [
   { id: "tokyo-night", label: "Tokyo Night", halves: { light: "tokyo-night-light", dark: "tokyo-night-dark" } },
   { id: "rose-pine", label: "Rosé Pine", halves: { light: "rose-pine-light", dark: "rose-pine-dark" } },
   { id: "everforest", label: "Everforest", halves: { light: "everforest-light", dark: "everforest-dark" } },
+  { id: "modus", label: "Modus", halves: { light: "modus-light", dark: "modus-dark" } },
 ];
 
 export const THEMES: Readonly<Record<string, ThemeInfo>> = {
@@ -54,4 +55,6 @@ export const THEMES: Readonly<Record<string, ThemeInfo>> = {
   "rose-pine-dark": { family: "rose-pine", half: "dark", name: "Rosé Pine", colorScheme: "dark", surface: "#191724" },
   "everforest-light": { family: "everforest", half: "light", name: "Everforest Light", colorScheme: "light", surface: "#FDF6E3" },
   "everforest-dark": { family: "everforest", half: "dark", name: "Everforest Dark", colorScheme: "dark", surface: "#2D353B" },
+  "modus-light": { family: "modus", half: "light", name: "Modus Operandi", colorScheme: "light", surface: "#FFFFFF" },
+  "modus-dark": { family: "modus", half: "dark", name: "Modus Vivendi", colorScheme: "dark", surface: "#000000" },
 };
