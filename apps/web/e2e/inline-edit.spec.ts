@@ -5,6 +5,9 @@
  * iPad 820, desktop 1280, light/sepia/dark. The a11y lens: axe and layout
  * with the field open; focus returns to the pencil after save.
  *
+ * On a phone the section card ends above the keyboard and Safari's form bar
+ * (with and without the bar), toolbar docked under the text, Save rightmost.
+ *
  * Screenshots go to docs/screenshots/t7-inline-edit/ only when `T7_SHOTS=1`
  * (regenerate: `T7_SHOTS=1 npx playwright test e2e/inline-edit.spec.ts`).
  * The test that writes to the remote runs last.
@@ -14,6 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
+import { emulateKeyboard, insideAbove, setKeyboard } from './keyboard-emulation.ts';
 import { axeProblems, HEIGHTS, layoutProblems, settle, themeInit, type Theme } from './audit.ts';
 
 const OUT = fileURLToPath(new URL('../../../docs/screenshots/t7-inline-edit/', import.meta.url));
@@ -26,22 +30,8 @@ const THEMES = ['light', 'sepia', 'dark'] as const;
 const TOOLBAR = ['Insert link', 'List item', 'Toggle TODO', 'Add tag'];
 
 const KEYBOARD = 336;
-/** A shorter visualViewport and a grey block where an on-screen keyboard would sit (as in section-toolbar.spec.ts). */
-const EMULATE_KEYBOARD = `(() => {
-  const keyboard = ${KEYBOARD};
-  if (typeof VisualViewport === 'undefined') return;
-  Object.defineProperty(VisualViewport.prototype, 'height', {
-    configurable: true,
-    get: function () { return window.innerHeight - keyboard; },
-  });
-  document.addEventListener('DOMContentLoaded', function () {
-    const kb = document.createElement('div');
-    kb.setAttribute('aria-hidden', 'true');
-    kb.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:' + keyboard + 'px;background:var(--border);z-index:40;pointer-events:none';
-    document.body.appendChild(kb);
-    window.visualViewport.dispatchEvent(new Event('resize'));
-  });
-})();`;
+/** Safari's form bar (up/down/done, autofill) above the keyboard: outside the visual viewport, not ours to remove. */
+const FORM_BAR = 46;
 
 let h: AppHarness;
 test.beforeAll(async () => {
@@ -61,7 +51,7 @@ async function open(browser: Browser, width: number, theme: Theme = 'light') {
     deviceScaleFactor: SHOTS ? 2 : 1,
   });
   await context.addInitScript(...themeInit(theme));
-  if (touch) await context.addInitScript(EMULATE_KEYBOARD);
+  if (touch) await context.addInitScript(emulateKeyboard(KEYBOARD));
   const page = await context.newPage();
   await page.goto(`${h.base}/#/note/${encodeURIComponent(h.idOfFile(PLAIN))}`);
   await page.locator('[data-note-body]').waitFor();
@@ -104,6 +94,49 @@ for (const theme of THEMES) {
       await page.context().close();
     });
   }
+}
+
+for (const theme of THEMES) {
+  test(`T7 phone, keyboard up with and without the form bar: field, toolbar, Cancel and Save all in view, Save rightmost (${theme})`, async ({
+    browser,
+  }) => {
+    const page = await open(browser, 390, theme);
+    await openField(page);
+    const part = async (sel: string) => {
+      const b = await page.locator(sel).first().boundingBox();
+      if (!b) throw new Error(`no box for ${sel}`);
+      return b;
+    };
+    const check = async (below: number) => {
+      const viewport = page.viewportSize() as { width: number; height: number };
+      const card = await part('[data-section-editor]');
+      const field = await part('[data-section-editor] [data-editor]');
+      const toolbar = await part('[data-docked-toolbar]');
+      const cancel = await part('[data-section-actions] button:has-text("Cancel")');
+      const save = await part('[data-section-actions] button:has-text("Save")');
+      for (const b of [card, field, toolbar, cancel, save]) {
+        expect(insideAbove(b, viewport, below)).toBe(true);
+      }
+      expect(toolbar.y).toBeGreaterThanOrEqual(field.y + field.height - 1);
+      expect(save.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
+      expect(cancel.x + cancel.width).toBeLessThanOrEqual(save.x);
+      expect(Math.abs(save.x + save.width - (card.x + card.width - 13))).toBeLessThanOrEqual(2);
+      // 44px targets.
+      expect(Math.min(save.height, cancel.height, toolbar.height - 10)).toBeGreaterThanOrEqual(44);
+    };
+    await check(KEYBOARD);
+    if (SHOTS) {
+      await page.screenshot({ path: join(OUT, `${theme}-phone-keyboard.png`) });
+    }
+    await setKeyboard(page, KEYBOARD, FORM_BAR);
+    await expect.poll(() => page.locator('[data-section-editor-fixed]').count()).toBe(1);
+    await check(KEYBOARD + FORM_BAR);
+    expect(await layoutProblems(page)).toEqual([]);
+    if (SHOTS) {
+      await page.screenshot({ path: join(OUT, `${theme}-phone-keyboard-formbar.png`) });
+    }
+    await page.context().close();
+  });
 }
 
 test('T7 cancel: cancelling returns focus to the pencil and writes nothing', async ({
