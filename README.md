@@ -2,13 +2,53 @@
 
 # org-roam-pocket
 
-A self-hosted web app (PWA) for reading and editing [org-roam](https://www.orgroam.com/) notes from a phone, alongside Emacs.
+**Read and edit your org-roam notes from your phone, without giving up Emacs.** org-roam-pocket is a self-hosted web app (PWA) that works on the same git repository of `.org` files that Emacs uses, so your phone and your computer always agree. It runs in Docker.
 
-It reads the same git repository of `.org` files that Emacs uses, understands org-roam IDs, links and backlinks, and writes files exactly as Emacs would. It runs in Docker.
+## The problem
+
+If you keep your notes in [org-roam](https://www.orgroam.com/), the phone is where it falls apart. Ordinary note apps don't understand org-roam: no search by title, no backlinks, no link picker, no capture templates. Anything more than typing a sentence waits until you are back at a computer, or a mobile editor rewrites your files in ways Emacs doesn't expect.
+
+## Who it's for
+
+People who already use org-roam in Emacs, keep their notes in a git repository, and are comfortable running one small Docker container at home or on a server. It is built for a single owner, not for teams or shared notebooks.
+
+## What you get
+
+- **Your notes stay yours.** It reads and writes the same `.org` files in the same git repository as Emacs, and writes files exactly as Emacs would. There is no second copy and no import or export step.
+- **Notes that make sense on a phone.** org-roam IDs, links and backlinks work, so you can follow a link and see what links back.
+- **Find things fast.** Search by title and alias, filter by type, and jump back to recent notes.
+- **Capture and edit in the moment.** Open today's journal entry, create notes from your templates, and edit one section at a time with a toolbar for links, lists, TODOs and tags.
+- **Safe syncing.** Saves are committed and pushed to your repository, never force-pushed, and a conflict shows both sides instead of losing text.
+- **Works with a bad connection.** Read cached notes offline, and queue new journal or capture text until you are back online.
+- **Private by design.** It has no login of its own: it is meant to sit behind a Cloudflare tunnel with Cloudflare Access, so only you can reach it. Your notes never go into the image.
+- **Comfortable to read.** System, Light, Sepia and Dark themes, on phone, iPad and desktop.
+
+## Try it in two minutes
+
+You need Node 24 or newer and git. This runs the whole app over invented sample notes, so nothing touches your real notes.
+
+```sh
+git clone https://github.com/masonfox/org-roam-pocket.git
+cd org-roam-pocket
+npm ci
+npm run dev
+```
+
+Open <http://127.0.0.1:5173/>. You can edit and save: saves go only to a temporary git remote that is deleted when you press Ctrl+C.
+
+## Use it with your own notes
+
+Run the published image `ghcr.io/masonfox/org-roam-pocket` with your notes repository's SSH address and a deploy key. Setup, safety and health checks are in [Deployment](#deployment).
+
+---
+
+# Reference
+
+Everything below is for running locally in detail, developing, deploying and contributing.
 
 Status: in development. The org-roam indexer (`packages/org`), the API (`apps/api`) and the PWA shell (`apps/web`: navigation, theming, core components) are in place; note screens arrive in later batches. Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run conformance` (see [conformance/README.md](conformance/README.md)), `npm run hygiene` and `npm run contrast`.
 
-## Run it locally
+## Run it locally (details)
 
 You need Node 24 or newer and git.
 
@@ -23,7 +63,7 @@ Open <http://127.0.0.1:5173/>. This is the full app (the real API and the web ap
 
 Running against a real notes repository: see [Deployment](#deployment).
 
-## Web app
+## Development (web app)
 
 Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`. `web-shell` runs too but is not required.
 
