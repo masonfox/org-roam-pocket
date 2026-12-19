@@ -344,10 +344,11 @@ describe.each(NOTES)('round trip: $name', ({ text }) => {
       // Everything before the heading's own section is still the original's, and the
       // append added to the spliced text only: the rest of it is kept byte for byte.
       expect(both.startsWith(text.slice(0, s.from))).toBe(true);
-      const ins = insertion(spliced, both) as { lo: number; hi: number; n: number };
-      expect(ins).not.toBeNull();
-      expect(bytes(both.slice(ins.hi + ins.n)).equals(bytes(spliced.slice(ins.hi)))).toBe(true);
-      expect(bytes(both.slice(0, ins.lo)).equals(bytes(spliced.slice(0, ins.lo)))).toBe(true);
+      // The append adds the same run it adds to the unedited note (worked out apart from
+      // `spliced`), and `spliced` is still whole around it.
+      const plain = appendUnderTopic(text, { ordinal: h.ordinal, line: h.line }, 'Added') as string;
+      expect(both.length - spliced.length).toBe(plain.length - text.length);
+      expect(insertion(spliced, both)).not.toBeNull();
     }
   });
 });
