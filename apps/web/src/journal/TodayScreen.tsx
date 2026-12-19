@@ -16,24 +16,19 @@
 import {
   addDays,
   dayNodeOf,
-  editedSection,
   dayOutline,
   journalTitle,
   subtopicOf,
   underProblem,
-  sectionText,
   JOURNAL_PROBLEMS,
   type DayOutline,
   type Section,
   type TopicSite,
 } from '@org-roam-pocket/org';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
-  lazy,
-  Suspense,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -47,7 +42,7 @@ import {
 import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
 import { NotCachedError } from '../offline/cache';
-import { noteQuery, queryKeys } from '../api/queries';
+import { noteQuery } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
@@ -56,9 +51,9 @@ import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup, NoteSummary } from '../read/lookup';
-import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
-import { isSaving, NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
-import type { SectionClose } from './SectionEditor';
+import type { Draft } from '../editor/drafts';
+import { NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
+import { useSectionEdit } from './useSectionEdit';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useKeyboardOpen } from '../editor/keyboard';
@@ -84,9 +79,6 @@ import {
   type QueueState,
 } from '../offline/queue';
 import { queuedMarker } from '../offline/QueueScreen';
-
-/** The section field: CodeMirror and the save flow load with the first pencil tap. */
-const SectionEditor = lazy(() => import('./SectionEditor'));
 
 export const EMPTY_TODAY = 'Nothing written today yet';
 /**
@@ -152,21 +144,6 @@ export interface TodayScreenProps {
   queueState?: QueueState;
   /** An entry was queued while online (the shell flushes). */
   onQueued?: () => void;
-}
-
-/** A heading's section open for editing. */
-interface Editing {
-  /** This opening of the field: a late close of an earlier one never closes it. */
-  session: number;
-  /** The heading as named in the text the field started from. */
-  target: { ordinal: number; line: string };
-  name: string;
-  note: { id: string; file: string; rev: string; text: string };
-  range: { from: number; end: number };
-  initial: string;
-  restored: Draft | null;
-  /** `restored` came from the shell's memory, not from storage (HC). */
-  unkept: boolean;
 }
 
 /**
@@ -243,9 +220,6 @@ export type TodayDraftsState = readonly [TodayDrafts, Dispatch<SetStateAction<To
 const NO_TOPIC: TopicDraft = { text: '', day: null, gen: 0, sending: null };
 export const NO_TODAY_DRAFTS: TodayDrafts = { topic: NO_TOPIC, unders: {} };
 
-/** A new section-field session number (unique for the page's life). */
-let sessionCount = 0;
-const newSession = () => ++sessionCount;
 /** A new composer draft instance number (unique for the page's life). */
 let draftCount = 0;
 export const newDraftGen = () => ++draftCount;
@@ -324,9 +298,6 @@ export function TodayScreen(props: TodayScreenProps) {
       const others = Object.entries(d.unders).filter(([k]) => k !== on);
       return { ...d, unders: Object.fromEntries(now ? [...others, [on, now]] : others) };
     });
-  const [editing, setEditing] = useState<Editing | null>(null);
-  /** The section field holds text this device could not keep, or its save is out (HC). */
-  const [sectionHeld, setSectionHeld] = useState(false);
   /** The shell's copy of a section field's draft storage could not keep (HC). */
   const keepSection = (id: string, draft: Draft | null) =>
     setDrafts((d) => {
@@ -335,6 +306,16 @@ export function TodayScreen(props: TodayScreenProps) {
       const rest = Object.fromEntries(Object.entries(sections).filter(([k]) => k !== id));
       return { ...d, sections: draft === null ? rest : { ...rest, [id]: draft } };
     });
+  const online = useOnline();
+  const section = useSectionEdit({
+    api,
+    online,
+    onStatus: props.onStatus,
+    unkeptDrafts: drafts.sections,
+    keep: keepSection,
+    beforeOpen: () => closeUnder(),
+  });
+  const { editing } = section;
   // On the live Today the shown day is pinned while a composer or a section
   // field holds text: midnight never clears what is being written (round 1).
   // Only the shown day's subtopic counts: another day's keeps its own day (HD).
@@ -355,7 +336,6 @@ export function TodayScreen(props: TodayScreenProps) {
   const pinned = date === null && !isToday;
   /** The day an entry is captured on: the day shown when pinned, else D12's. */
   const captureTarget = () => (pinned ? day : captureDay(clock, date));
-  const online = useOnline();
   const touch = useKeyboardOpen();
   const hint = touch ? TOUCH_COMPOSER_HINT : COMPOSER_HINT;
   const node = index ? dayNodeOf(index.nodes, day) : null;
@@ -379,7 +359,6 @@ export function TodayScreen(props: TodayScreenProps) {
     write.state.kind === 'pending' ||
     topicSending ||
     Object.values(drafts.unders).some((u) => u.sending !== null);
-  const queryClient = useQueryClient();
   // Batch 11: offline, or while entries wait (captured order: nothing
   // overtakes them), new text goes to the queue.
   const queuedAll = props.queueState?.entries ?? [];
@@ -411,30 +390,13 @@ export function TodayScreen(props: TodayScreenProps) {
   const underRef = useRef<HTMLTextAreaElement | null>(null);
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
-  // A stored draft of the shown day that the pencils and pluses wait for.
-  const [draftNotice, setDraftNotice] = useState<
-    | { kind: 'elsewhere' }
-    | { kind: 'conflict' }
-    | { kind: 'unsaved'; name: string; offline?: true }
-    | null
-  >(null);
-  const openSession = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    openSession.current = editing?.session ?? null;
-  });
-
   // Another day: the open section closes (its draft stays on this device,
   // unsent) and the next day's draft is looked at afresh. An empty subtopic
   // composer closes; one holding text keeps its day and heading, and shows
   // again on its day.
-  const [checkedFor, setCheckedFor] = useState<string | null>(null);
-  // The check ran on the device's copy: it runs again on the server's day (round 2, QA).
-  const [checkedCache, setCheckedCache] = useState(false);
   if (shownDay !== day) {
     setShownDay(day);
-    setEditing(null);
-    setDraftNotice(null);
-    setCheckedFor(null);
+    section.reset();
   }
   // (The composers' state is the shell's: changed after rendering, not during it.)
   const emptyUnderElsewhere = Object.values(drafts.unders).some(
@@ -460,131 +422,12 @@ export function TodayScreen(props: TodayScreenProps) {
     () => (loadedText === undefined ? null : dayOutline(loadedText)),
     [loadedText],
   );
-  // Back online with the server's day: a draft that waited offline opens (PE).
-  if (
-    draftNotice?.kind === 'unsaved' &&
-    draftNotice.offline &&
-    online &&
-    loaded &&
-    !loaded.fromCache &&
-    checkedFor !== null
-  ) {
-    setDraftNotice(null);
-    setCheckedFor(null);
-  }
-  if (loaded && (checkedFor !== loaded.id || (checkedCache && !loaded.fromCache)) && !daySaving) {
-    setCheckedFor(loaded.id);
-    setCheckedCache(loaded.fromCache !== undefined);
-    const storage = defaultStorage();
-    // A draft the shell holds because storage could not is newer than storage's (HC).
-    const unkept = drafts.sections?.[loaded.id] ?? null;
-    const found = unkept
-      ? ({ kind: 'restore', draft: unkept } as const)
-      : storage
-        ? classifyDraft(storage, loaded)
-        : ({ kind: 'none' } as const);
-    if (found.kind === 'restore') {
-      const d = found.draft;
-      const es = d.conflictId === undefined ? editedSection(d.baseText, d.text) : null;
-      const name = es ? (dayOutline(d.baseText).names[es.section.ordinal] ?? es.section.line) : '';
-      // Offline, or the day from the device: the draft waits, shown, not
-      // editable (review round 1, PE); it opens once the server's day is back.
-      if (es && (!online || loaded.fromCache)) {
-        setDraftNotice({ kind: 'unsaved', name, offline: true });
-      } else if (es) {
-        setEditing({
-          session: newSession(),
-          target: { ordinal: es.section.ordinal, line: es.section.line },
-          name,
-          note: loaded,
-          range: { from: es.section.from, end: es.section.end },
-          initial: es.field,
-          restored: d,
-          unkept: unkept !== null,
-        });
-      } else setDraftNotice({ kind: d.conflictId === undefined ? 'elsewhere' : 'conflict' });
-    }
-  }
-  const openSection = (s: Section, name: string) => {
-    // Never on the device's copy, never offline (PC, PE).
-    if (!loaded || loaded.fromCache || !online || isSaving(loaded.id)) return;
-    // One composer or section at a time: an empty composer closes.
-    closeUnder();
-    setEditing({
-      session: newSession(),
-      target: { ordinal: s.ordinal, line: s.line },
-      name,
-      note: loaded,
-      range: { from: s.from, end: s.end },
-      initial: sectionText(loaded.text, s),
-      restored: null,
-      unkept: false,
-    });
-  };
-  /**
-   * The field of `from` closed. Only that session's field closes (a late
-   * Save of another day's field leaves the open one alone), and only a saved
-   * text reaches the Query cache: a kept draft (Not synced, Conflict) stays
-   * on this device, and every pencil and plus of the day waits for it.
-   */
-  const closeSection = (from: Editing, how: SectionClose) => {
-    const id = from.note.id;
-    const current = openSession.current === from.session;
-    if (current) setEditing(null);
-    if (how.kind === 'kept') {
-      if (current) {
-        setDraftNotice(how.conflict ? { kind: 'conflict' } : { kind: 'unsaved', name: from.name });
-      }
-      return;
-    }
-    if (how.kind === 'saved') {
-      // The saved text at once, then the saved rev from the server (D14 rule 4).
-      queryClient.setQueryData(queryKeys.note(id), (n: typeof loaded) =>
-        n ? { ...n, text: how.text } : n,
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
-    }
-    // Discarded: the server's text again (a restored draft may have been shown).
-    void queryClient.invalidateQueries({ queryKey: queryKeys.note(id), exact: true });
-  };
-  /**
-   * Day navigation and leaving Today wait while the section field holds text
-   * this device could not keep, or its save is out (round 3, HC): the field
-   * and its warning are brought into view instead.
-   */
-  const showHeld = () =>
-    document.querySelector('[data-section-editor]')?.scrollIntoView?.({ block: 'nearest' });
-  const goDay = (to: string | null) => (sectionHeld ? showHeld() : onDay(to));
-  const open = (id: string) => (sectionHeld ? showHeld() : onOpen(id));
-  const sectionEditor = (s: Section | null) => {
-    if (!editing) return null;
-    if (s && !(s.ordinal === editing.target.ordinal && s.line === editing.target.line)) return null;
-    const session = editing;
-    return (
-      <Suspense
-        fallback={
-          <p role="status" className="type-ui text-muted">
-            Loading editor…
-          </p>
-        }
-      >
-        <SectionEditor
-          key={editing.session}
-          api={api}
-          note={editing.note}
-          range={editing.range}
-          initial={editing.initial}
-          restored={editing.restored}
-          unkept={editing.unkept}
-          name={editing.name}
-          onStatus={props.onStatus}
-          onClose={(how) => closeSection(session, how)}
-          onHeld={setSectionHeld}
-          onFallback={(d) => keepSection(session.note.id, d)}
-        />
-      </Suspense>
-    );
-  };
+  section.restore(loaded, daySaving);
+  const draftNotice = section.notice;
+  const sectionHeld = section.held;
+  const { showHeld } = section;
+  const goDay = section.guarded(onDay);
+  const open = section.guarded(onOpen);
   const underHeld = under !== null && underText.trim() !== '';
   const blockedBy = editing
     ? finishEditingFirst(editing.name)
@@ -906,7 +749,7 @@ export function TodayScreen(props: TodayScreenProps) {
     const free = !pending && editing === null && !underHeld;
     content = (
       <>
-        {editing && !placed && sectionEditor(null)}
+        {editing && !placed && section.editor(null)}
         <DayBody
           outline={outline ?? dayOutline(note.data.text)}
           rev={note.data.rev}
@@ -920,9 +763,9 @@ export function TodayScreen(props: TodayScreenProps) {
           )}
           onAdd={openUnder}
           canAdd={free && draftNotice === null}
-          onEdit={openSection}
+          onEdit={(sec, name) => section.open(loaded, sec, name)}
           canEdit={online && free && draftNotice === null && !daySaving}
-          editor={(x) => (placed ? sectionEditor(x) : null)}
+          editor={(x) => (placed ? section.editor(x) : null)}
         />
       </>
     );

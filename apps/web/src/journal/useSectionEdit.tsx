@@ -1,0 +1,237 @@
+/**
+ * The section field's host (extracted from TodayScreen, no behavior change):
+ * which heading's section is open for editing, a stored draft of the note that
+ * opens again, closing the field (and what reaches the Query cache), and the
+ * guards that hold day navigation while the field holds text this device could
+ * not keep. Reusable by any screen that renders a note with `SectionHooks`.
+ *
+ * The screen owns what depends on the note it shows (`loaded`, the day, the
+ * online state), so those are given to `restore` and `open` rather than to the
+ * hook: the open field decides which day is shown, and the shown day decides
+ * the note.
+ */
+import { editedSection, dayOutline, sectionText, type Section } from '@org-roam-pocket/org';
+import { useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import type { NotesApi } from '../api/client';
+import { queryKeys } from '../api/queries';
+import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
+import { isSaving } from '../editor/pending-saves';
+import type { StatusUpdate } from '../sync/status';
+import type { SectionClose } from './SectionEditor';
+
+/** The section field: CodeMirror and the save flow load with the first pencil tap. */
+const SectionEditor = lazy(() => import('./SectionEditor'));
+
+/** A note as the screen has loaded it (the query's data). */
+export type LoadedNote = Awaited<ReturnType<NotesApi['getNote']>>;
+
+/** A heading's section open for editing. */
+export interface Editing {
+  /** This opening of the field: a late close of an earlier one never closes it. */
+  session: number;
+  /** The heading as named in the text the field started from. */
+  target: { ordinal: number; line: string };
+  name: string;
+  note: { id: string; file: string; rev: string; text: string };
+  range: { from: number; end: number };
+  initial: string;
+  restored: Draft | null;
+  /** `restored` came from the shell's memory, not from storage (HC). */
+  unkept: boolean;
+}
+
+/** A stored draft of the shown note that the pencils and pluses wait for. */
+export type DraftNotice =
+  { kind: 'elsewhere' } | { kind: 'conflict' } | { kind: 'unsaved'; name: string; offline?: true };
+
+/** A new section-field session number (unique for the page's life). */
+let sessionCount = 0;
+const newSession = () => ++sessionCount;
+
+export interface UseSectionEditOptions {
+  api: NotesApi;
+  online: boolean;
+  /** The shell's sync status, told by the section field's save flow. */
+  onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
+  /** Drafts the shell holds because this device's storage could not (by note id). */
+  unkeptDrafts: Readonly<Record<string, Draft>> | undefined;
+  /** The shell's copy of a section field's draft that storage could not keep (HC). */
+  keep: (id: string, draft: Draft | null) => void;
+  /** Runs when a field opens (one composer or section at a time: an empty composer closes). */
+  beforeOpen?: () => void;
+}
+
+export function useSectionEdit(opts: UseSectionEditOptions) {
+  const { api, online, onStatus, unkeptDrafts, keep, beforeOpen } = opts;
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState<Editing | null>(null);
+  /** The section field holds text this device could not keep, or its save is out (HC). */
+  const [held, setHeld] = useState(false);
+  const [notice, setNotice] = useState<DraftNotice | null>(null);
+  // The day's draft is looked at once per loaded note.
+  const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  // The check ran on the device's copy: it runs again on the server's day (round 2, QA).
+  const [checkedCache, setCheckedCache] = useState(false);
+  const openSession = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    openSession.current = editing?.session ?? null;
+  });
+
+  /**
+   * Another note or day: the open section closes (its draft stays on this
+   * device, unsent) and the next one's draft is looked at afresh. Called while
+   * rendering, as the screen changes what it shows.
+   */
+  const reset = () => {
+    setEditing(null);
+    setNotice(null);
+    setCheckedFor(null);
+  };
+
+  /**
+   * Each note's draft, once loaded: a draft of it on this device (the editor's
+   * or a section's, one key per note) opens again, as the editor reopens one.
+   * A draft that changes one section opens in that section's field; any other
+   * is left to the note view, and the pencils wait. Called while rendering.
+   */
+  const restore = (loaded: LoadedNote | undefined, saving: boolean) => {
+    // Back online with the server's note: a draft that waited offline opens (PE).
+    if (
+      notice?.kind === 'unsaved' &&
+      notice.offline &&
+      online &&
+      loaded &&
+      !loaded.fromCache &&
+      checkedFor !== null
+    ) {
+      setNotice(null);
+      setCheckedFor(null);
+    }
+    if (loaded && (checkedFor !== loaded.id || (checkedCache && !loaded.fromCache)) && !saving) {
+      setCheckedFor(loaded.id);
+      setCheckedCache(loaded.fromCache !== undefined);
+      const storage = defaultStorage();
+      // A draft the shell holds because storage could not is newer than storage's (HC).
+      const unkept = unkeptDrafts?.[loaded.id] ?? null;
+      const found = unkept
+        ? ({ kind: 'restore', draft: unkept } as const)
+        : storage
+          ? classifyDraft(storage, loaded)
+          : ({ kind: 'none' } as const);
+      if (found.kind === 'restore') {
+        const d = found.draft;
+        const es = d.conflictId === undefined ? editedSection(d.baseText, d.text) : null;
+        const name = es
+          ? (dayOutline(d.baseText).names[es.section.ordinal] ?? es.section.line)
+          : '';
+        // Offline, or the note from the device: the draft waits, shown, not
+        // editable (review round 1, PE); it opens once the server's is back.
+        if (es && (!online || loaded.fromCache)) {
+          setNotice({ kind: 'unsaved', name, offline: true });
+        } else if (es) {
+          setEditing({
+            session: newSession(),
+            target: { ordinal: es.section.ordinal, line: es.section.line },
+            name,
+            note: loaded,
+            range: { from: es.section.from, end: es.section.end },
+            initial: es.field,
+            restored: d,
+            unkept: unkept !== null,
+          });
+        } else setNotice({ kind: d.conflictId === undefined ? 'elsewhere' : 'conflict' });
+      }
+    }
+  };
+
+  /** Opens heading section `s` of `loaded` (the pencil). */
+  const open = (loaded: LoadedNote | undefined, s: Section, name: string) => {
+    // Never on the device's copy, never offline (PC, PE).
+    if (!loaded || loaded.fromCache || !online || isSaving(loaded.id)) return;
+    beforeOpen?.();
+    setEditing({
+      session: newSession(),
+      target: { ordinal: s.ordinal, line: s.line },
+      name,
+      note: loaded,
+      range: { from: s.from, end: s.end },
+      initial: sectionText(loaded.text, s),
+      restored: null,
+      unkept: false,
+    });
+  };
+
+  /**
+   * The field of `from` closed. Only that session's field closes (a late
+   * Save of another note's field leaves the open one alone), and only a saved
+   * text reaches the Query cache: a kept draft (Not synced, Conflict) stays
+   * on this device, and every pencil and plus of the note waits for it.
+   */
+  const close = (from: Editing, how: SectionClose) => {
+    const id = from.note.id;
+    const current = openSession.current === from.session;
+    if (current) setEditing(null);
+    if (how.kind === 'kept') {
+      if (current) {
+        setNotice(how.conflict ? { kind: 'conflict' } : { kind: 'unsaved', name: from.name });
+      }
+      return;
+    }
+    if (how.kind === 'saved') {
+      // The saved text at once, then the saved rev from the server (D14 rule 4).
+      queryClient.setQueryData(queryKeys.note(id), (n: LoadedNote | undefined) =>
+        n ? { ...n, text: how.text } : n,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
+    }
+    // Discarded: the server's text again (a restored draft may have been shown).
+    void queryClient.invalidateQueries({ queryKey: queryKeys.note(id), exact: true });
+  };
+
+  /**
+   * Navigation (to another day, out of the screen) waits while the section
+   * field holds text this device could not keep, or its save is out (round 3,
+   * HC): the field and its warning are brought into view instead.
+   */
+  const showHeld = () =>
+    document.querySelector('[data-section-editor]')?.scrollIntoView?.({ block: 'nearest' });
+  /** `go` unless the field holds text: then the field is shown instead. */
+  const guarded =
+    <A extends unknown[]>(go: (...args: A) => void) =>
+    (...args: A) =>
+      held ? showHeld() : go(...args);
+
+  /** The field for section `s` (null: wherever the open section is not in this text). */
+  const editor = (s: Section | null) => {
+    if (!editing) return null;
+    if (s && !(s.ordinal === editing.target.ordinal && s.line === editing.target.line)) return null;
+    const session = editing;
+    return (
+      <Suspense
+        fallback={
+          <p role="status" className="type-ui text-muted">
+            Loading editor…
+          </p>
+        }
+      >
+        <SectionEditor
+          key={editing.session}
+          api={api}
+          note={editing.note}
+          range={editing.range}
+          initial={editing.initial}
+          restored={editing.restored}
+          unkept={editing.unkept}
+          name={editing.name}
+          onStatus={onStatus}
+          onClose={(how) => close(session, how)}
+          onHeld={setHeld}
+          onFallback={(d) => keep(session.note.id, d)}
+        />
+      </Suspense>
+    );
+  };
+
+  return { editing, held, notice, reset, restore, open, close, showHeld, guarded, editor };
+}
