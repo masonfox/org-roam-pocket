@@ -30,13 +30,13 @@ export function EditorToolbar({ toolbar, children }: EditorToolbarProps) {
   const t = toolbar;
   return (
     <>
-      {t.showInline && <InlineToolbar onAction={t.onAction} />}
+      {t.showInline && <InlineToolbar onAction={t.onAction} actions={t.actions} />}
       {children}
       {/* Placed right after the text (it is fixed above the keyboard), so Tab
           from the text reaches it next; Escape goes back to the text (C22). */}
       {t.showBar && (
         <div data-accessory-bar-host="" onBlur={t.onBarBlur} onKeyDown={t.onBarKeyDown}>
-          <AccessoryBar onAction={t.onAction} />
+          <AccessoryBar onAction={t.onAction} actions={t.actions} />
         </div>
       )}
       {/* Both sheets close when the editor turns read-only (a conflict). */}

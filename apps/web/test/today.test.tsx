@@ -76,6 +76,10 @@ let now = new Date(2026, 11, 14, 9, 30);
 const clock: Clock = () => now;
 
 beforeAll(async () => {
+  // jsdom has no layout: CodeMirror measures ranges when scrolling the cursor into view.
+  const rect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => rect() as DOMRect;
   fx = await startFixtureApi([READ_VIEW, JOURNAL_DAYS]);
 });
 afterAll(async () => {
@@ -1587,6 +1591,106 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     await fx.settled();
     expect(await head()).toBe(before);
     expect(window.localStorage.getItem('orp-draft:2026-12-14')).toBeNull();
+  });
+
+  describe('toolbar (pilot T4)', () => {
+    const toolbarNames = () =>
+      within(screen.getByRole('toolbar', { name: 'Formatting' }))
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label'));
+
+    it('offers link, list, TODO and tag only: no heading moves, no new sibling', async () => {
+      await openApp('#/today/2026-12-15');
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Edit “Market”' }));
+      const view = await sectionView('Market');
+      expect(toolbarNames()).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
+      // The heading shortcuts are not bound: no heading changes level, none is added.
+      const text = view.state.doc.toString();
+      for (const k of [
+        { key: 'ArrowLeft', altKey: true },
+        { key: 'ArrowRight', altKey: true },
+      ]) {
+        fireEvent.keyDown(view.contentDOM, k);
+      }
+      expect(view.state.doc.toString()).toBe(text);
+      // Mod-Enter is CodeMirror's own blank line here, not a new sibling heading.
+      fireEvent.keyDown(view.contentDOM, { key: 'Enter', ctrlKey: true });
+      expect(
+        view.state.doc
+          .toString()
+          .split('\n')
+          .filter((l) => l.startsWith('*')),
+      ).toEqual(['* Market']);
+      act(() => {
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+      });
+      // The enabled actions still work: List item.
+      await user.click(screen.getByRole('button', { name: 'List item' }));
+      expect(view.state.doc.toString().split('\n')).toContain('- ');
+    });
+
+    it('a tag in a heading section goes on the heading, never into #+filetags', async () => {
+      const DAY11 = 'journal/2026-12-11.org';
+      const before = blob(DAY11) as string;
+      const s = savesOf();
+      await openApp('#/today/2026-12-11', s.api);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Edit “Pruning”' }));
+      const view = await sectionView('Pruning');
+      const field = view.state.doc.toString();
+      expect(field.startsWith('* Pruning\n')).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Add tag' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add tag' });
+      await user.type(within(dialog).getByRole('textbox', { name: 'Tag' }), 'errand{Enter}');
+      expect(view.state.doc.toString()).toBe(field.replace('* Pruning\n', '* Pruning :errand:\n'));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await s.saved();
+      const after = blob(DAY11) as string;
+      // Only the heading line changed; the file's own tags line is as it was.
+      expect(after).toBe(before.replace('* Pruning\n', '* Pruning :errand:\n'));
+      expect(after).toContain('#+filetags: :journal:\n');
+      expect(after.match(/#\+filetags/gu)).toHaveLength(1);
+    });
+
+    it('link insert is a byte-preserving splice of the saved file', async () => {
+      const before = blob(DAY15) as string;
+      const s = savesOf();
+      await openApp('#/today/2026-12-15', s.api);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Edit “Call with Pat”' }));
+      const view = await sectionView('Call with Pat');
+      const field = view.state.doc.toString();
+      act(() => {
+        view.dispatch({ selection: { anchor: view.state.doc.length } });
+      });
+      await user.click(screen.getByRole('button', { name: 'Insert link' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+      await user.type(
+        within(dialog).getByRole('combobox', { name: 'Search titles and aliases' }),
+        'Pat Sample',
+      );
+      await user.click(await within(dialog).findByRole('option', { name: /Pat Sample/u }, WAIT));
+      // Pat Sample's ID, as the day's own link to it has it.
+      const patId = /\[\[id:([^\]]+)\]\[Pat Sample\]\]/u.exec(before)?.[1];
+      expect(patId).toBeTruthy();
+      const link = `[[id:${patId}][Pat Sample]]`;
+      expect(view.state.doc.toString()).toBe(field + link);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await s.saved();
+      // Every byte outside the inserted link is the file as it was.
+      expect(before.includes(field)).toBe(true);
+      expect(blob(DAY15)).toBe(before.replace(field, field + link));
+    });
+
+    it('offline: no link button (the picker needs a connection); the rest stay', async () => {
+      await openApp('#/today/2026-12-15');
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Edit “Market”' }));
+      await sectionView('Market');
+      act(() => setOnline(false));
+      await waitFor(() => expect(toolbarNames()).toEqual(['List item', 'Toggle TODO', 'Add tag']));
+    });
   });
 
   it('Cancel after typing and a pause longer than the old idle save: nothing committed, Today shows the original (round 1)', async () => {

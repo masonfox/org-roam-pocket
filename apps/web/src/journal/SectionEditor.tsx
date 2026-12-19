@@ -14,11 +14,17 @@
  */
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, Prec, Transaction, type ChangeSet } from '@codemirror/state';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { NotesApi } from '../api/client';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { IndexSnapshot, NotesApi } from '../api/client';
+import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
+import { SECTION_ACTIONS, type ActionId } from '../editor/commands';
+import type { CreateNoteHandler } from '../editor/create-note';
 import type { Draft } from '../editor/drafts';
 import { CONFLICT_PLACEHOLDER, conflictHref } from '../editor/EditorScreen';
+import { EditorToolbar, editorBarPadding } from '../editor/EditorToolbar';
+import { useEditorToolbar } from '../editor/useEditorToolbar';
+import type { Viewed } from '../read/recent';
 import { REMOTE } from '../editor/id-lock';
 import { createEditorState } from '../editor/setup';
 import { DRAFT_NOT_KEPT, useSaveFlow } from '../editor/useSaveFlow';
@@ -57,7 +63,25 @@ export interface SectionEditorProps {
    * storage could not keep (null: nothing to hold), round 3, HC.
    */
   onFallback?: (draft: Draft | null) => void;
+  /** The index snapshot (the link picker's search, the tag prompt's tags); null while it loads. */
+  index?: IndexSnapshot | null;
+  indexError?: boolean;
+  onRetryIndex?: (() => void) | undefined;
+  /** Notes opened on this device, newest first (the picker's recent rows). */
+  viewed?: readonly Viewed[] | undefined;
 }
+
+/**
+ * Creating a note from the link picker is not offered in a section field (v1):
+ * the picker says so instead.
+ */
+export const SECTION_CREATE_UNAVAILABLE = 'Create the note first, then link it here';
+const noCreate: CreateNoteHandler = () =>
+  Promise.resolve({ kind: 'unavailable', message: SECTION_CREATE_UNAVAILABLE });
+
+const NO_TAGS: readonly string[] = [];
+/** Without a connection the field has no link button or shortcut (the picker needs the index). */
+const OFFLINE_ACTIONS: readonly ActionId[] = SECTION_ACTIONS.filter((a) => a !== 'link');
 
 /**
  * How the field closed: `saved` with the note's whole text as the server took
@@ -82,6 +106,10 @@ export default function SectionEditor({
   unkept = false,
   onHeld,
   onFallback,
+  index = null,
+  indexError = false,
+  onRetryIndex,
+  viewed,
 }: SectionEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -145,6 +173,45 @@ export default function SectionEditor({
     // Once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The toolbar: link, list, TODO and tag. No heading moves (the field is one
+  // heading's text), and the link picker is online-only.
+  const online = useOnline();
+  const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
+  const tags = useMemo(
+    () =>
+      index
+        ? [...new Set(index.nodes.flatMap((n) => n.tags))].sort((a, b) => a.localeCompare(b))
+        : NO_TAGS,
+    [index],
+  );
+  const isReadOnly = useCallback(() => flowRef.current.current().readOnly, []);
+  const toolbar = useEditorToolbar({
+    view,
+    isReadOnly,
+    readOnly: flow.readOnly,
+    conflict: flow.status.kind === 'conflict',
+    noteId: note.id,
+    file: note.file,
+    tags,
+    index,
+    indexError,
+    ...(onRetryIndex ? { onRetryIndex } : {}),
+    ...(viewed ? { viewed } : {}),
+    createNote: noCreate,
+    actions,
+    headingOnly: true,
+  });
+  const { openLink, mapTrigger, trackFocus, closePicker } = toolbar;
+  // Dropping offline with the link picker open closes it (it is online-only).
+  const pickerOpen = toolbar.picker !== null;
+  useEffect(() => {
+    if (!online && pickerOpen) closePicker();
+  }, [online, pickerOpen, closePicker]);
+  const onlineRef = useRef(online);
+  useLayoutEffect(() => {
+    onlineRef.current = online;
+  });
 
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
@@ -221,6 +288,12 @@ export default function SectionEditor({
     const v = new EditorView({
       parent: host.current,
       state: createEditorState(initial, {
+        // `[[` and Mod-k: only with a connection (the picker searches the index).
+        onLink: (q, at) => {
+          if (onlineRef.current) openLink(q, at);
+        },
+        // Keymap: no heading shortcuts. (Mod-k is gated by `onLink` above, not by this.)
+        actions: SECTION_ACTIONS,
         onSave: () => save(),
         extra: [
           editable.current.of(editableExt(!flowRef.current.readOnly)),
@@ -231,14 +304,18 @@ export default function SectionEditor({
       dispatchTransactions(trs, ed) {
         ed.update(trs);
         lastField.current = ed.state.doc.toString();
+        // Server text folded in while the picker is open moves the typed `[[`.
+        if (trs.some((t) => t.docChanged)) mapTrigger(trs);
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) flowRef.current.onChange();
       },
     });
     view.current = v;
+    const untrackFocus = trackFocus(v);
     v.dispatch({ selection: { anchor: v.state.doc.line(1).to } });
     v.focus();
     v.dom.closest('form')?.scrollIntoView?.({ block: 'nearest' });
     return () => {
+      untrackFocus();
       lastField.current = v.state.doc.toString();
       view.current = null;
       v.destroy();
@@ -259,9 +336,14 @@ export default function SectionEditor({
   return (
     <form
       data-section-editor
+      // Room to scroll the last line above the accessory bar and the keyboard.
+      style={editorBarPadding(toolbar)}
       aria-label={`Edit “${name}”`}
       onSubmit={(e) => {
         e.preventDefault();
+        // The tag prompt's form is a portal child: its submit bubbles here
+        // through React's tree. Only this form's own submit saves.
+        if (e.target !== e.currentTarget) return;
         save();
       }}
       className="my-3 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] flex-col gap-3 rounded-lg border border-solid border-border bg-raised p-4"
@@ -269,11 +351,13 @@ export default function SectionEditor({
       {restored && !conflict && (
         <p className="type-ui m-0 text-muted">Unsaved changes from this device.</p>
       )}
-      <div
-        ref={host}
-        data-editor
-        className="rounded-md border border-solid border-border bg-sunken px-3"
-      />
+      <EditorToolbar toolbar={toolbar}>
+        <div
+          ref={host}
+          data-editor
+          className="rounded-md border border-solid border-border bg-sunken px-3"
+        />
+      </EditorToolbar>
       {flow.draftFailed && (
         <p role="alert" className="type-ui m-0 text-ink">
           {DRAFT_NOT_KEPT}

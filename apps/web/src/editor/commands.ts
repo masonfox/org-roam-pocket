@@ -363,7 +363,7 @@ function tagList(tags: string): string[] {
  * not re-aligned; characters outside org's tag set are removed; a tag that is
  * already there is not added again.
  */
-export function addTag(rawTag: string): Transform {
+export function addTag(rawTag: string, opts: { headingOnly?: boolean } = {}): Transform {
   return (doc, sel) => {
     const tag = sanitizeTag(rawTag);
     if (!tag) return unchanged(sel);
@@ -381,6 +381,9 @@ export function addTag(rawTag: string): Transform {
       const space = /[ \t]$/.test(heading.content) ? '' : ' ';
       return mapped([{ from: at, to: at, insert: `${space}:${tag}:` }], sel);
     }
+    // A section field holds one heading's text, never the file's preamble:
+    // with its heading line gone there is nowhere a tag may go.
+    if (opts.headingOnly) return unchanged(sel);
     return addFileTag(doc, lines, tag, sel);
   };
 }
@@ -476,6 +479,14 @@ export function shortcutText(key: string, mac = isMacPlatform()): string {
   return parts.join(mac ? '' : '+');
 }
 
+/** The actions a heading's section field offers (no heading moves: the field is one heading's text). */
+export const SECTION_ACTIONS: readonly ActionId[] = ['link', 'list', 'todo', 'tag'];
+
+/** The actions of `ACTIONS` that `ids` names (all of them when `ids` is undefined). */
+export function actionsFor(ids?: readonly ActionId[]): readonly ActionMeta[] {
+  return ids ? ACTIONS.filter((a) => ids.includes(a.id)) : ACTIONS;
+}
+
 /** Pure transform of each text action (link and tag open a sheet instead). */
 export const TRANSFORMS: Partial<Record<ActionId, Transform>> = {
   headingDown,
@@ -533,6 +544,8 @@ export function runAction(view: EditorView, id: ActionId, handlers: ActionHandle
 export interface KeymapHandlers {
   onLink: () => void;
   onSave: () => void;
+  /** The actions whose shortcuts are bound (all when omitted); the rest keep CodeMirror's keys. */
+  actions?: readonly ActionId[] | undefined;
 }
 
 /**
@@ -542,6 +555,19 @@ export interface KeymapHandlers {
  * `Mod-Alt-t` TODO, `Mod-s` save.
  */
 export function editorKeymap(handlers: KeymapHandlers): Extension {
+  const all: { id: ActionId; key: string; fn: Transform }[] = [
+    { id: 'headingUp', key: 'Alt-ArrowLeft', fn: headingUp },
+    { id: 'headingDown', key: 'Alt-ArrowRight', fn: headingDown },
+    { id: 'sibling', key: 'Mod-Enter', fn: newSiblingHeading },
+    { id: 'todo', key: 'Mod-Alt-t', fn: cycleTodo },
+  ];
+  const bindings = all
+    .filter((b) => handlers.actions === undefined || handlers.actions.includes(b.id))
+    .map((b) => ({
+      key: b.key,
+      preventDefault: true,
+      run: (v: EditorView) => runTransform(v, b.fn),
+    }));
   return Prec.high(
     keymap.of([
       {
@@ -552,10 +578,7 @@ export function editorKeymap(handlers: KeymapHandlers): Extension {
           return true;
         },
       },
-      { key: 'Alt-ArrowLeft', preventDefault: true, run: (v) => runTransform(v, headingUp) },
-      { key: 'Alt-ArrowRight', preventDefault: true, run: (v) => runTransform(v, headingDown) },
-      { key: 'Mod-Enter', preventDefault: true, run: (v) => runTransform(v, newSiblingHeading) },
-      { key: 'Mod-Alt-t', preventDefault: true, run: (v) => runTransform(v, cycleTodo) },
+      ...bindings,
       {
         key: 'Mod-s',
         preventDefault: true,

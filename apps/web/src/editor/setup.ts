@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, highlightSpecialChars, keymap } from '@codemirror/view';
 import { cursorAboveBar } from './AccessoryBar';
-import { editorKeymap } from './commands';
+import { editorKeymap, type ActionId } from './commands';
 import { crlfKeymap, crlfLineBreaks } from './crlf';
 import { idLock, lockedHistoryKeymap } from './id-lock';
 import type { LinkTrigger } from './link-insert';
@@ -19,6 +19,8 @@ export interface EditorSetupOptions {
   onSave?: () => void;
   /** Every document change (draft, idle timer). */
   onChange?: (text: string) => void;
+  /** The toolbar actions on offer (all when omitted): the others get no shortcut either. */
+  actions?: readonly ActionId[];
   /** More extensions (for example a compartment for read-only after a conflict). */
   extra?: Extension;
 }
@@ -68,7 +70,11 @@ export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
     EditorState.lineSeparator.of('\n'),
     highlightSpecialChars({ render: renderSpecial, addSpecialChars: /\r/ }),
     history(),
-    editorKeymap({ onLink: () => onLink('', null), onSave: opts.onSave ?? noop }),
+    editorKeymap({
+      onLink: () => onLink('', null),
+      onSave: opts.onSave ?? noop,
+      actions: opts.actions,
+    }),
     keymap.of([...crlfKeymap(defaultKeymap), ...lockedHistoryKeymap(historyKeymap)]),
     orgLanguage(),
     idLock(),
