@@ -134,7 +134,14 @@ interface NoteScreenProps {
   onAddToToday?: (link: string) => void;
 }
 
-/** Offline, the section controls wait (no offline queue for notes other than the journal). */
+/**
+ * Offline, the section controls wait: v1 has no offline queue for notes (only
+ * the journal queues), so an edit or an add under a heading needs a connection.
+ */
+export const SECTION_OFFLINE =
+  'Editing a section or adding under a heading needs a connection. Nothing you type here is queued while you are offline.';
+
+/** A draft of this note waits on this device, so the section controls wait. */
 export const SECTION_NOTICE: Record<DraftNotice['kind'], string> = {
   elsewhere: 'This note has unsaved changes on this device.',
   conflict: 'This note has a conflicting change kept on this device.',
@@ -442,6 +449,30 @@ export function NoteScreen({
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
   const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
   const noteSaving = useNoteSaving(note?.id ?? null);
+  // A draft of this note that the note's own editor holds (left with Back to
+  // Read, or kept by a failed Done) outranks the section controls: they wait
+  // for it and say so (T6). Looked at after the editor has unmounted, so its
+  // last write is in storage; a section field's own kept text is the hook's notice.
+  const [editorDraft, setEditorDraft] = useState<DraftNotice | null>(null);
+  const draftNoteId = note?.id ?? null;
+  const draftText = note?.text;
+  const draftFromCache = note?.fromCache;
+  const sectionFieldOpen = section.editing !== null;
+  useEffect(() => {
+    let next: DraftNotice | null = null;
+    if (mode === 'read' && draftNoteId !== null && !sectionFieldOpen && !noteSaving) {
+      const found = classifyDraft(defaultStorage(), {
+        id: draftNoteId,
+        text: draftText ?? '',
+        fromCache: draftFromCache,
+      });
+      if (found.kind === 'restore') {
+        next = { kind: found.draft.conflictId === undefined ? 'elsewhere' : 'conflict' };
+      }
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- storage is outside React; read once the editor has unmounted
+    setEditorDraft((was) => (was?.kind === next?.kind ? was : next));
+  }, [mode, draftNoteId, draftText, draftFromCache, sectionFieldOpen, noteSaving]);
 
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
   // the file (a heading node's file); only from the server's copy (draft guard).
@@ -615,7 +646,14 @@ export function NoteScreen({
   // offline, never while another field is open, a save is out or a draft of the
   // note waits on this device; the preamble and the file's ID drawer have none.
   const canOpen =
-    online && !note.fromCache && section.editing === null && section.notice === null && !noteSaving;
+    online &&
+    !note.fromCache &&
+    section.editing === null &&
+    section.notice === null &&
+    editorDraft === null &&
+    !noteSaving;
+  // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
+  const waitingNotice = section.notice ?? editorDraft;
   const byLine = new Map((sections?.heads ?? []).map((h) => [h.lineNo, h]));
   /** The pill on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
@@ -845,9 +883,18 @@ export function NoteScreen({
               )}
               {mode === 'read' ? (
                 <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
-                  {section.notice && (
+                  {sections && (
+                    <p
+                      data-section-offline
+                      aria-live="polite"
+                      className={`type-ui m-0 text-muted ${!online ? 'mb-3' : ''}`}
+                    >
+                      {online ? '' : SECTION_OFFLINE}
+                    </p>
+                  )}
+                  {waitingNotice && (
                     <p data-section-notice role="status" className="type-ui m-0 mb-3 text-muted">
-                      {SECTION_NOTICE[section.notice.kind]}{' '}
+                      {SECTION_NOTICE[waitingNotice.kind]}{' '}
                       <Button variant="quiet" onClick={() => changeMode('edit')}>
                         Open in Edit
                       </Button>
