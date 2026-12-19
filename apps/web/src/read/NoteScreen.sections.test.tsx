@@ -57,7 +57,12 @@ function memoryApi(initial: NoteResponse, answer?: SaveResult) {
 
 async function renderIt(note: NoteResponse, api: NotesApi) {
   render(
-    <NoteScreen id={note.id} api={api} lookup={buildLookup({ nodes: [note] })} onOpen={() => undefined} />,
+    <NoteScreen
+      id={note.id}
+      api={api}
+      lookup={buildLookup({ nodes: [note] })}
+      onOpen={() => undefined}
+    />,
   );
   await screen.findByRole('heading', { level: 1, name: note.title });
 }
