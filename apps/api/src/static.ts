@@ -8,6 +8,9 @@
  *   GET /sw.js         the service worker (batch 11), no-cache: the browser checks it on every
  *                      open, so a new deploy's worker (and its precache list) is found at once
  *
+ *   GET /manifest.webmanifest, /favicon.ico, /apple-touch-icon.png and /icons/<file>
+ *                      the install files (branding): the manifest no-cache, icons for a day
+ *
  * Nothing else: the app uses hash routing, so there is no catch-all that could
  * shadow /api or /healthz, and any other path keeps Fastify's 404. An asset name
  * is a single path segment of letters, digits, `.`, `_` and `-` (Vite's flat
@@ -23,6 +26,15 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 
 export const INDEX_CACHE = 'no-cache';
 export const ASSET_CACHE = 'public, max-age=31536000, immutable';
+
+/** Unhashed install files (icons): revalidated daily. */
+export const PUBLIC_CACHE = 'public, max-age=86400';
+/** The files served at the root besides index.html and sw.js: the exact names, nothing else. */
+export const PUBLIC_ROOT_FILES = [
+  'manifest.webmanifest',
+  'favicon.ico',
+  'apple-touch-icon.png',
+] as const;
 
 const TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
@@ -77,6 +89,27 @@ export function registerStatic(app: FastifyInstance, dir: string): void {
       .header('x-content-type-options', 'nosniff')
       .type(TYPES['.js'] as string)
       .send(js);
+  });
+
+  // The install files (public/ of the web app: not hashed, so a day, not a year):
+  // the manifest, the favicon, the iOS home-screen icon, and /icons/*.
+  const sendPublic = async (reply: FastifyReply, path: string, name: string, cache: string) => {
+    const body = await readOrNull(path);
+    if (!body) return notFound(reply);
+    return reply
+      .header('cache-control', cache)
+      .header('x-content-type-options', 'nosniff')
+      .type(TYPES[extname(name).toLowerCase()] ?? 'application/octet-stream')
+      .send(body);
+  };
+  for (const file of PUBLIC_ROOT_FILES) {
+    const cache = file === 'manifest.webmanifest' ? INDEX_CACHE : PUBLIC_CACHE;
+    app.get(`/${file}`, (_req, reply) => sendPublic(reply, join(dir, file), file, cache));
+  }
+  app.get<{ Params: { '*': string } }>('/icons/*', (req, reply) => {
+    const name = req.params['*'];
+    if (!ASSET_NAME.test(name) || name.includes('..')) return notFound(reply);
+    return sendPublic(reply, join(dir, 'icons', name), name, PUBLIC_CACHE);
   });
 
   app.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {

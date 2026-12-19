@@ -25,6 +25,8 @@ COPY apps/web/index.html apps/web/vite.config.ts apps/web/vite.shared.ts apps/we
      apps/web/sw-plugin.ts apps/web/tsconfig.json apps/web/tsconfig.node.json apps/web/
 COPY apps/web/scripts/api-proxy.ts apps/web/scripts/
 COPY apps/web/src apps/web/src
+# Manifest, favicon and icons (served by apps/api/src/static.ts).
+COPY apps/web/public apps/web/public
 # The commit the PWA names in More > About (pocket-real-version; CI passes github.sha).
 # Empty or not a hex SHA: the build reports `dev` (the context has no .git).
 # Declared after the COPYs so only this stage's build step depends on it.
@@ -48,6 +50,9 @@ COPY --from=build /src/apps/api/dist/server.mjs /app/server.mjs
 COPY --from=web /src/apps/web/dist/index.html /app/public/index.html
 COPY --from=web /src/apps/web/dist/sw.js /app/public/sw.js
 COPY --from=web /src/apps/web/dist/assets /app/public/assets
+# The install files: manifest, favicon, home-screen icon and icons/ (branding).
+COPY --from=web /src/apps/web/dist/manifest.webmanifest /src/apps/web/dist/favicon.ico /src/apps/web/dist/apple-touch-icon.png /app/public/
+COPY --from=web /src/apps/web/dist/icons /app/public/icons
 ENV NODE_ENV=production \
     DATA_DIR=/data \
     PORT=8080 \

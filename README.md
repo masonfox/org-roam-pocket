@@ -1,3 +1,5 @@
+![org-roam pocket: a unicorn peeking out of a pocket, beside the org-roam pocket wordmark](docs/assets/banner.jpg)
+
 # org-roam-pocket
 
 A self-hosted web app (PWA) for reading and editing [org-roam](https://www.orgroam.com/) notes from a phone, alongside Emacs.
@@ -30,6 +32,7 @@ Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conforma
 - `npm run e2e`: builds the app and runs the Playwright suite in `apps/web/e2e/` against the real API over a temporary git remote: axe checks, layout at 390, 820 and 1280 px, 200% text, reduced motion, the keyboard walkthrough and the smoke path (run `npx playwright install chromium webkit` once).
 - `npm run screenshots`: builds the app and regenerates [`docs/screenshots/batch3/`](docs/screenshots/batch3/), [`batch4/`](docs/screenshots/batch4/) and [`batch5/`](docs/screenshots/batch5/) with Playwright (run `npx playwright install chromium` once; harness details in [docs/run-read-view.md](docs/run-read-view.md)). It also checks the no-flash first paint and 44px touch targets.
 - Inline edit (pencil and Add-under on every heading, shared toolbar): [docs/inline-edit.md](docs/inline-edit.md).
+- Branding (logo, icons, banner; where each file is used): [docs/branding.md](docs/branding.md).
 - Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css); `npm run lint` rejects color literals anywhere else (`local/no-color-literals`).
 
 ## Deployment

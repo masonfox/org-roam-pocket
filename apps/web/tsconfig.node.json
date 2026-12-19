@@ -11,6 +11,7 @@
     "vite.shared.ts",
     "build-info.ts",
     "src/build-info.d.ts",
+    "src/brand/png.d.ts",
     "sw-plugin.ts",
     "playwright.config.ts",
     "e2e/**/*.ts",

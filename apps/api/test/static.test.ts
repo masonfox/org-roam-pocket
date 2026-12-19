@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { NotesRepo } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { buildApp, refreshIndex } from '../src/server';
-import { ASSET_CACHE, INDEX_CACHE, registerStatic } from '../src/static';
+import { ASSET_CACHE, INDEX_CACHE, PUBLIC_CACHE, registerStatic } from '../src/static';
 import { APP_AUTHOR, BRANCH, makeRemote, type Remote } from './bare-remote';
 
 const HTML = '<!doctype html><html><head><title>org-roam-pocket</title></head></html>';
@@ -30,6 +30,12 @@ beforeAll(() => {
   writeFileSync(join(web, 'assets', 'main-AbC123.js'), JS);
   writeFileSync(join(web, 'assets', 'inter-latin-400-normal-X1.woff2'), Buffer.from([0x77, 0x4f]));
   mkdirSync(join(web, 'assets', 'nested'));
+  mkdirSync(join(web, 'icons'));
+  mkdirSync(join(web, 'icons', 'nested'));
+  writeFileSync(join(web, 'manifest.webmanifest'), '{"name":"org-roam-pocket"}');
+  writeFileSync(join(web, 'favicon.ico'), Buffer.from([0, 0, 1, 0]));
+  writeFileSync(join(web, 'apple-touch-icon.png'), Buffer.from([0x89, 0x50]));
+  writeFileSync(join(web, 'icons', 'icon-192.png'), Buffer.from([0x89, 0x50]));
   // A secret one level above the assets directory, and one beside the web root.
   writeFileSync(join(web, 'secret.txt'), 'SECRET-BYTES');
   writeFileSync(join(web, '..', `${web.split(/[\\/]/).pop()}-outside.txt`), 'OUTSIDE-BYTES');
@@ -98,6 +104,36 @@ describe('static PWA serving', () => {
     expect(res.headers['cache-control']).toBe(INDEX_CACHE);
     expect(res.headers['content-type']).toBe('text/javascript; charset=utf-8');
     for (const url of ['/sw.js/', '/sw.js/../secret.txt', '/assets/sw.js', '/sw.jsx']) {
+      expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
+    }
+  });
+
+  it('serves the install files: manifest no-cache, icons for a day, with their content types', async () => {
+    const m = await app.inject({ method: 'GET', url: '/manifest.webmanifest' });
+    expect(m.statusCode).toBe(200);
+    expect(m.headers['content-type']).toBe('application/manifest+json; charset=utf-8');
+    expect(m.headers['cache-control']).toBe(INDEX_CACHE);
+    const icon = await app.inject({ method: 'GET', url: '/icons/icon-192.png' });
+    expect(icon.statusCode).toBe(200);
+    expect(icon.headers['content-type']).toBe('image/png');
+    expect(icon.headers['cache-control']).toBe(PUBLIC_CACHE);
+    for (const [url, type] of [
+      ['/apple-touch-icon.png', 'image/png'],
+      ['/favicon.ico', 'image/x-icon'],
+    ] as const) {
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(200);
+      expect(res.headers['content-type'], url).toBe(type);
+      expect(res.headers['cache-control'], url).toBe(PUBLIC_CACHE);
+    }
+    for (const url of [
+      '/icons/',
+      '/icons/missing.png',
+      '/icons/..%2fsecret.txt',
+      '/icons/%2e%2e%2fsecret.txt',
+      '/icons/nested',
+      '/manifest.json',
+    ]) {
       expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
     }
   });

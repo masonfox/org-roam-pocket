@@ -1,3 +1,4 @@
+import { BrandMark } from '../brand/BrandMark';
 import { Icon } from '../components/icons';
 import type { NoteSummary } from '../read/lookup';
 import { StatusIndicator } from '../sync/StatusIndicator';
@@ -40,7 +41,11 @@ function focusFindField() {
 export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: SidebarProps) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-68 shrink-0 flex-col border-0 border-r border-solid border-border bg-raised pt-safe pl-safe lg:flex">
-      <div data-sidebar-title className="px-5 pt-6 pb-4 font-reading fs-19 font-semibold text-ink">
+      <div
+        data-sidebar-title
+        className="flex items-center gap-3 px-5 pt-6 pb-4 font-reading fs-19 font-semibold text-ink"
+      >
+        <BrandMark />
         {SIDEBAR_TITLE}
       </div>
       <div className="px-3 pb-4">
