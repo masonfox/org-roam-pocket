@@ -499,12 +499,17 @@ test('T0 states: unavailable add-under dims the whole pill (disabled, not remove
     expect(await heading.evaluate((el) => el.getClientRects().length), theme).toBeGreaterThan(1);
     expect(await hit(page, a.x + 10, a.y + 22), theme).toBe(`Edit “${long}”`);
     expect(await hit(page, c.x + 34, c.y + 22), theme).toBe(`Add under ${long}`);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-      ),
-      theme,
-    ).toBe(true);
+    const wide = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      ...[...document.querySelectorAll('body *')]
+        .filter((e) => e.getBoundingClientRect().right > 321)
+        .slice(0, 6)
+        .map(
+          (e) =>
+            `${e.tagName}.${String(e.className).slice(0, 30)} ${Math.round(e.getBoundingClientRect().right)}`,
+        ),
+    ]);
+    expect(wide, `${theme}: scrollWidth then the elements past 320px`).toEqual([320]);
     await page.context().close();
   }
 });

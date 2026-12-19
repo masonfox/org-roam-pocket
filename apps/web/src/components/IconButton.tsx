@@ -22,14 +22,16 @@ const GROUP =
   'relative isolate ml-1.5 inline-flex h-[30px] shrink-0 items-center rounded-pill border border-solid border-border bg-raised align-middle shadow-[var(--pill-shadow)]';
 
 /**
- * The halves are plain rectangles, so every pixel of the 44 by 44 px box is a
- * hit (a radius would clip the corners out of hit-testing). The focus ring is
- * drawn by `::after` over the half of the pill, rounded at the pill's ends.
+ * The first and last half round off the pill's ends so the 2 px focus outline
+ * follows them. A border radius clips a box's own corners out of hit-testing,
+ * so an invisible `::after` covers the whole 44 by 44 px box: every pixel of
+ * it is a hit on this button.
  */
 const BUTTON =
   'relative inline-flex size-11 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 -my-2 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40 ' +
   "not-first:before:absolute not-first:before:inset-y-[13px] not-first:before:left-0 not-first:before:w-px not-first:before:bg-border not-first:before:content-[''] " +
-  "focus-visible:outline-none focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-x-0 focus-visible:after:inset-y-2 focus-visible:after:border-2 focus-visible:after:border-solid focus-visible:after:border-accent focus-visible:after:content-[''] first:after:rounded-l-pill last:after:rounded-r-pill";
+  "first:rounded-l-pill last:rounded-r-pill after:absolute after:inset-0 after:content-[''] " +
+  'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent';
 
 interface IconButtonGroupProps {
   /** The whole pill dims with its row (another edit is open), shadow included. */
