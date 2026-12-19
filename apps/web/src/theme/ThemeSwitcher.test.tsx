@@ -86,13 +86,20 @@ describe('ThemeSwitcher: Appearance', () => {
 });
 
 describe('ThemeSwitcher: theme family tiles', () => {
-  it('is one radio group named Theme with a Pocket and a Sepia (light only) tile', () => {
+  it('is one radio group named Theme: Pocket, Sepia (light only), then the Tier 1 families', () => {
     renderSwitcher();
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     const names = within(group)
       .getAllByRole('radio')
       .map((r) => r.getAttribute('aria-label'));
-    expect(names).toEqual(['Pocket', 'Sepia (light only)']);
+    expect(names).toEqual([
+      'Pocket',
+      'Sepia (light only)',
+      'Gruvbox',
+      'GitHub',
+      'Catppuccin',
+      'Nord',
+    ]);
     expect(radio('Pocket').checked).toBe(true);
     expect(radio('Sepia (light only)').checked).toBe(false);
   });

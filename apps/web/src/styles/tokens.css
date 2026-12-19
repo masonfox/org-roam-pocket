@@ -6,7 +6,8 @@
 /* The themed families' blocks, generated from palettes.json (npm run tokens). */
 @import "./themes.generated.css";
 
-:root,
+/* :where(:root) has no specificity, so a generated [data-theme] block above is never overridden by the default. */
+:where(:root),
 [data-theme="light"] {
   color-scheme: light;
   --surface: #F8F7F4;   /* [PDF] */

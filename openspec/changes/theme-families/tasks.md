@@ -53,10 +53,10 @@ Each numbered group is one PR, merged bottom-up one at a time (no stacked PRs). 
 
 ## 5. Tier 1 palettes (PR 5): Gruvbox, GitHub, Catppuccin, Nord
 
-- [ ] 5.1 Enable the four families in `palettes.json` (phase 1 entries) and regenerate; registry and picker show 4 new tiles (8 halves).
-- [ ] 5.2 Contrast: every half passes the floor tier (ink, status and on-accent over accent); the lifted tokens match `floorLifted` (Gruvbox Light queued; Nord Snow saved, queued, conflict; Nord error; Catppuccin Latte saved, queued, conflict).
-- [ ] 5.3 `e2e/theme-families.spec.ts`: for every themed half, Today with a source block, read view with an `emacs-lisp` block, and More with the picker; assert `data-theme`, `color-scheme`, `theme-color`; one screenshot per half; axe with `color-contrast` off for themed halves (D10).
-- [ ] 5.4 Device check list for Mason (iPhone, installed app): status bar on a dark half, tile labels, System switching at dusk.
+- [x] 5.1 Enable the four families in `palettes.json` (phase 1 entries) and regenerate; registry and picker show 4 new tiles (8 halves).
+- [x] 5.2 Contrast: every half passes the floor tier (ink, status and on-accent over accent); the lifted tokens match `floorLifted` (Gruvbox Light queued; Nord Snow saved, queued, conflict; Nord error; Catppuccin Latte saved, queued, conflict).
+- [x] 5.3 `e2e/theme-families.spec.ts`: for every themed half, Today with a source block, read view with an `emacs-lisp` block, and More with the picker; assert `data-theme`, `color-scheme`, `theme-color`; one screenshot per half; axe with `color-contrast` off for themed halves (D10).
+- [x] 5.4 Device check list for Mason (iPhone, installed app): status bar on a dark half, tile labels, System switching at dusk.
 
 ## 6. Tier 2 palettes (PR 6): Solarized, Tokyo Night, Rosé Pine, Everforest
 

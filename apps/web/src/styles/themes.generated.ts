@@ -24,10 +24,22 @@ export const DEFAULT_FAMILY = 'pocket';
 export const FAMILIES: readonly FamilyInfo[] = [
   { id: "pocket", label: "Pocket", halves: { light: "light", dark: "dark" } },
   { id: "sepia", label: "Sepia", halves: { light: "sepia" } },
+  { id: "gruvbox", label: "Gruvbox", halves: { light: "gruvbox-light", dark: "gruvbox-dark" } },
+  { id: "github", label: "GitHub", halves: { light: "github-light", dark: "github-dark" } },
+  { id: "catppuccin", label: "Catppuccin", halves: { light: "catppuccin-light", dark: "catppuccin-dark" } },
+  { id: "nord", label: "Nord", halves: { light: "nord-light", dark: "nord-dark" } },
 ];
 
 export const THEMES: Readonly<Record<string, ThemeInfo>> = {
   "light": { family: "pocket", half: "light", name: "Pocket Light", colorScheme: "light", surface: "#F8F7F4" },
   "sepia": { family: "sepia", half: "light", name: "Sepia", colorScheme: "light", surface: "#F3EAD7" },
   "dark": { family: "pocket", half: "dark", name: "Pocket Dark", colorScheme: "dark", surface: "#161616" },
+  "gruvbox-light": { family: "gruvbox", half: "light", name: "Gruvbox Light", colorScheme: "light", surface: "#FBF1C7" },
+  "gruvbox-dark": { family: "gruvbox", half: "dark", name: "Gruvbox Dark", colorScheme: "dark", surface: "#282828" },
+  "github-light": { family: "github", half: "light", name: "GitHub Light", colorScheme: "light", surface: "#FFFFFF" },
+  "github-dark": { family: "github", half: "dark", name: "GitHub Dark", colorScheme: "dark", surface: "#0D1117" },
+  "catppuccin-light": { family: "catppuccin", half: "light", name: "Catppuccin Latte", colorScheme: "light", surface: "#EFF1F5" },
+  "catppuccin-dark": { family: "catppuccin", half: "dark", name: "Catppuccin Mocha", colorScheme: "dark", surface: "#1E1E2E" },
+  "nord-light": { family: "nord", half: "light", name: "Nord Snow", colorScheme: "light", surface: "#ECEFF4" },
+  "nord-dark": { family: "nord", half: "dark", name: "Nord", colorScheme: "dark", surface: "#2E3440" },
 };
