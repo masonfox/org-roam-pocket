@@ -223,14 +223,21 @@ describe('spec: Today screen', () => {
       const tools = h.nextElementSibling as HTMLElement;
       expect(tools.dataset.headingTools).toBe('true');
       expect(h.nextSibling?.textContent).toBe('\u2060');
-      expect([...tools.children]).toEqual([p, plus]);
+      // v3 (Mason, 2026-12-19): ONE pill (the group) holds the pencil then the plus.
+      const group = tools.firstElementChild as HTMLElement;
+      expect([...tools.children]).toEqual([group]);
+      expect(group.dataset.iconButtonGroup).toBe('true');
+      expect(group.className).toContain('rounded-pill');
+      expect([...group.children]).toEqual([p, plus]);
       for (const b of [p, plus]) {
         expect(b.className).toContain('text-muted');
-        expect(b.className).not.toMatch(/accent/u);
+        // The icon is never accent (only the keyboard focus outline is).
+        expect(b.className).not.toContain('text-accent');
         expect(b.className).toContain('size-11');
+        expect(b.dataset.iconButton).toBe('true');
+        // No overlap between the halves.
+        expect(b.className).not.toMatch(/(^|\s)-m[lr]-/u);
       }
-      expect(p.className).toContain('pl-[5px]');
-      expect(plus.className).toContain('-ml-5');
     }
     // No per-topic "Add under <topic>" text button remains.
     expect(within(body).queryByText(/^Add under/u)).toBeNull();

@@ -47,6 +47,7 @@ import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
+import { IconButton, IconButtonGroup } from '../components/IconButton';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
@@ -1045,18 +1046,13 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
 }
 
 /**
- * Quiet controls on the day (Mason, 2026-12-16): muted, never accent, always
- * shown, 44 by 44 px boxes centred on the heading's line. Tight to the
- * heading: the pencil's icon 5 px after the text, the plus's 3 px after the
- * pencil's. Neither box covers the heading text, so the two boxes overlap by
- * 20 px and the plus is on top there: a tap reaches the pencil in the 24 px
- * from the text to the plus's icon, and the plus in its whole box.
- * Their focus ring follows a pill (`--radius-pill`), like the composer (C12).
+ * Quiet controls on the day (Mason, 2026-12-16; pill background 2026-12-19):
+ * muted, never accent, always shown, on ONE pill (`IconButtonGroup`, mockup
+ * v3) after the heading, centred on its line. Two real 44 by 44 px buttons,
+ * the pencil on the left half and the plus on the right, with no overlap: a
+ * tap in one half never reaches the other control. When another edit is open
+ * both are disabled and the whole pill dims; offline only the pencil is.
  */
-const QUIET_ICON =
-  'inline-flex size-11 shrink-0 cursor-pointer items-center justify-start rounded-pill border-0 bg-transparent py-0 pr-0 text-muted hover:text-ink disabled:cursor-default disabled:opacity-40';
-const PENCIL = `${QUIET_ICON} pl-[5px]`;
-const PLUS = `${QUIET_ICON} -ml-5 pl-0`;
 
 /**
  * The day's text in the read view's nested sections: every heading with a
@@ -1107,24 +1103,20 @@ function DayBody({
             const name = names[h.ordinal] ?? h.line;
             return (
               <>
-                <button
-                  type="button"
-                  className={PENCIL}
-                  aria-label={`Edit “${name}”`}
-                  disabled={!canEdit}
-                  onClick={() => onEdit(sections[h.ordinal] as Section, name)}
-                >
-                  <Icon name="edit" size={16} />
-                </button>
-                <button
-                  type="button"
-                  className={PLUS}
-                  aria-label={`Add under ${name}`}
-                  disabled={!canAdd}
-                  onClick={() => onAdd(h, rev, name)}
-                >
-                  <Icon name="new" size={16} />
-                </button>
+                <IconButtonGroup dimmed={!canEdit && !canAdd}>
+                  <IconButton
+                    icon="edit"
+                    aria-label={`Edit “${name}”`}
+                    disabled={!canEdit}
+                    onClick={() => onEdit(sections[h.ordinal] as Section, name)}
+                  />
+                  <IconButton
+                    icon="new"
+                    aria-label={`Add under ${name}`}
+                    disabled={!canAdd}
+                    onClick={() => onAdd(h, rev, name)}
+                  />
+                </IconButtonGroup>
               </>
             );
           },
