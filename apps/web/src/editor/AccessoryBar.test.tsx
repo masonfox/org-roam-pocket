@@ -147,6 +147,29 @@ describe('cursorAboveBar', () => {
     expect(scrolls).toBe(1);
     view.destroy();
   });
+
+  it('no bar over the text (barHeight 0): no scroll margin, the cursor still follows the keyboard', () => {
+    let scrolls = 0;
+    const doc = 'line';
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(doc.length),
+        extensions: [
+          cursorAboveBar(0),
+          EditorView.updateListener.of((u) => {
+            scrolls += u.transactions.filter((tr) => tr.scrollIntoView).length;
+          }),
+        ],
+      }),
+    });
+    expect(view.state.facet(EditorView.scrollMargins)).toEqual([]);
+    view.focus();
+    act(() => vv.set(464));
+    expect(scrolls).toBe(1);
+    view.destroy();
+  });
 });
 
 describe('InlineToolbar', () => {

@@ -58,6 +58,37 @@ export function useBarBottom(): number {
   return useViewportValue(barBottom);
 }
 
+/** Whether an on-screen keyboard is up (the visual viewport is much shorter), whatever the pointer. */
+export function useKeyboardUp(): boolean {
+  return useViewportValue(viewportKeyboardUp);
+}
+
+function viewportKeyboardUp(): boolean {
+  return typeof window !== 'undefined' && viewportKeyboard();
+}
+
+/**
+ * The visual viewport's height and its offset from the layout viewport's top
+ * (iOS scrolls the layout viewport when the keyboard opens), for a card that
+ * must end above the keyboard and the browser's form bar. Both are 0 without
+ * `visualViewport`; callers only use them while `useKeyboardUp()` is true.
+ */
+export function useVisualViewportBox(): { height: number; offsetTop: number } {
+  const height = useViewportValue(visualViewportHeight);
+  const offsetTop = useViewportValue(visualViewportOffsetTop);
+  return { height, offsetTop };
+}
+
+function visualViewportHeight(): number {
+  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+  return vv ? Math.round(vv.height) : 0;
+}
+
+function visualViewportOffsetTop(): number {
+  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+  return vv ? Math.round(vv.offsetTop) : 0;
+}
+
 function keyboardOpen(): boolean {
   return coarsePointer() || viewportKeyboard();
 }

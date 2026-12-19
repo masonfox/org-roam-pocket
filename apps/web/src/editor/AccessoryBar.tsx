@@ -7,7 +7,14 @@ import { barBottom, useBarBottom } from './keyboard';
 
 // The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
 // Today can use them without the editor's chunk.
-export { barBottom, KEYBOARD_THRESHOLD, useBarBottom, useKeyboardOpen } from './keyboard';
+export {
+  barBottom,
+  KEYBOARD_THRESHOLD,
+  useBarBottom,
+  useKeyboardOpen,
+  useKeyboardUp,
+  useVisualViewportBox,
+} from './keyboard';
 
 /**
  * Height of the accessory bar in px: 44px targets, 4px padding above and
@@ -26,7 +33,8 @@ export function cursorAboveBar(barHeight = ACCESSORY_BAR_HEIGHT): Extension {
   return [
     // CodeMirror measures margins from the layout viewport's bottom, so the
     // keyboard (layout minus visual viewport) is added to the bar's height.
-    EditorView.scrollMargins.of(() => ({ bottom: barHeight + barBottom() })),
+    // No bar (a section field, whose toolbar is in its card): no margin.
+    barHeight > 0 ? EditorView.scrollMargins.of(() => ({ bottom: barHeight + barBottom() })) : [],
     ViewPlugin.define((view) => {
       const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
       const onResize = () => {
@@ -48,10 +56,17 @@ interface ActionButtonProps {
   onAction: (id: ActionId) => void;
   /** Show the shortcut as a tooltip (inline toolbar). */
   tooltip?: boolean;
+  /** Share a row's width equally with its siblings (the docked toolbar). */
+  fill?: boolean;
 }
 
 /** One action button: at least 44 × 44 px, accessible name, never takes focus from the editor. */
-export function ActionButton({ action, onAction, tooltip = false }: ActionButtonProps) {
+export function ActionButton({
+  action,
+  onAction,
+  tooltip = false,
+  fill = false,
+}: ActionButtonProps) {
   const shortcut = action.key ? shortcutText(action.key) : undefined;
   return (
     <button
@@ -63,7 +78,7 @@ export function ActionButton({ action, onAction, tooltip = false }: ActionButton
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
       onClick={() => onAction(action.id)}
-      className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-2 font-code fs-15 text-ink hover:bg-sunken"
+      className={`inline-flex min-h-11 min-w-11 ${fill ? 'min-w-0 flex-1' : 'shrink-0'} cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-2 font-code fs-15 text-ink hover:bg-sunken`}
     >
       {action.id === 'link' ? <Icon name="link" size={22} /> : action.label}
     </button>

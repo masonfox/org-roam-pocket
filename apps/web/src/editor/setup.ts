@@ -21,6 +21,11 @@ export interface EditorSetupOptions {
   onChange?: (text: string) => void;
   /** The toolbar actions on offer (all when omitted): the others get no shortcut either. */
   actions?: readonly ActionId[];
+  /**
+   * The height of a bar fixed over the text (the cursor line stays above it).
+   * 0 where the toolbar sits in the card instead (a section field on a phone).
+   */
+  barHeight?: number;
   /** More extensions (for example a compartment for read-only after a conflict). */
   extra?: Extension;
 }
@@ -80,7 +85,7 @@ export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
     idLock(),
     crlfLineBreaks(),
     linkTrigger(onLink),
-    cursorAboveBar(),
+    cursorAboveBar(opts.barHeight),
     EditorView.lineWrapping,
     editorTheme,
     EditorView.contentAttributes.of({ 'aria-label': 'Note text', autocapitalize: 'sentences' }),
