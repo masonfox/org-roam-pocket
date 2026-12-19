@@ -198,14 +198,18 @@ describe('the editor-draft notice does not act on a field or a save in progress'
   it('a save in flight holds the check; when it settles the stored draft is looked at', async () => {
     const mem = memoryApi();
     await renderIt(mem.api);
-    let end: () => void = () => undefined;
     writeDraft(localStorage, draftOf(WHOLE_DRAFT));
     // The save starting wakes the check; it holds while the save is out.
+    let end: (() => void) | null = null;
     act(() => {
       end = beginSave(NOTE.id);
     });
-    expect(document.querySelector('[data-section-notice]')).toBeNull();
-    act(() => end());
+    try {
+      expect(document.querySelector('[data-section-notice]')).toBeNull();
+    } finally {
+      // A failed assertion must not leave a save out for the next tests.
+      act(() => (end as (() => void) | null)?.());
+    }
     await waitFor(() => expect(noticeText()).toContain(SECTION_NOTICE.elsewhere), WAIT);
     allWait();
   });
