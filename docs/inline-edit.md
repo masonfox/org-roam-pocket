@@ -24,9 +24,10 @@ every note (plain notes and maps).
 
 On a note, both halves of the pill disable and dim while the app is offline
 (v1 has no offline queue for notes; Today still queues), while another field is
-open or saving, or while a draft the note's own editor keeps waits on this
-device (that draft outranks the section controls: open the note editor to
-resolve it). Offline, the note view says a connection is needed and that
+open or saving, while the note shows a cached copy, while a kept section draft
+is waiting (for example after a save that is not synced), or while a draft the
+note's own editor keeps waits on this device (that draft outranks the section
+controls: open the note editor to resolve it). Offline, the note view says a connection is needed and that
 nothing typed is queued.
 
 ## Keyboard and screen reader
@@ -34,7 +35,7 @@ nothing typed is queued.
 - The field is named “Edit “heading”” or “Add under heading”.
 - Add-under reasons (empty heading, a line the file format cannot hold) are in
   a `role="status"` line and are announced.
-- After Save or Cancel, focus returns to the pencil that opened the field.
+- After Save or Cancel, focus returns to the button that opened the field (pencil or plus). The e2e covers the pencil path; the plus path is covered in the unit tests.
 - With a hardware keyboard, Tab reaches the toolbar and Escape returns to the text; Escape also cancels the link picker.
 
 ## Tests

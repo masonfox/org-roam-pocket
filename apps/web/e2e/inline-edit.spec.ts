@@ -92,7 +92,7 @@ for (const theme of THEMES) {
       expect(await layoutProblems(page)).toEqual([]);
       const { problems } = await axeProblems(page);
       expect(problems).toEqual([]);
-      // Save and Cancel are real buttons, reachable by keyboard.
+      // Save and Cancel are present as buttons.
       await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
       if (SHOTS) {
