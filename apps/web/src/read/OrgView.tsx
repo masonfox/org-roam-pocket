@@ -5,8 +5,9 @@ import {
   type Inline,
   type ListItem,
 } from '@org-roam-pocket/org';
-import { createContext, Fragment, useContext, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { TagChip } from '../components/Chip';
+import { highlight, runClass, type Run } from '../highlight/highlight';
 import { EMPTY_LOOKUP, noteHref, type NoteLookup } from './lookup';
 
 /**
@@ -325,6 +326,38 @@ function Table({ b }: { b: Extract<Block, { t: 'table' }> }) {
 
 const PRE = 'my-4 overflow-x-auto rounded-md bg-sunken p-3 type-code whitespace-pre text-ink';
 
+/**
+ * A source block's body: plain text first (first paint, copy and selection
+ * never change), upgraded to token spans once the language loads. Unknown
+ * languages, oversized blocks and load failures stay plain.
+ */
+function SrcCode({ code, lang }: { code: string; lang: string | undefined }): ReactNode {
+  const [done, setDone] = useState<{ code: string; runs: Run[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void highlight(code, lang).then((runs) => {
+      if (live && runs) setDone({ code, runs });
+    });
+    return () => {
+      live = false;
+    };
+  }, [code, lang]);
+  if (!done || done.code !== code) return <code>{code}</code>;
+  return (
+    <code>
+      {done.runs.map((r, i) =>
+        r.token ? (
+          <span key={i} className={runClass(r.token)}>
+            {r.text}
+          </span>
+        ) : (
+          r.text
+        ),
+      )}
+    </code>
+  );
+}
+
 /** `start`: the first number of an ordered list continued from an earlier part. */
 export function OrgBlock({ b, start }: { b: Block; start?: number }): ReactNode {
   switch (b.t) {
@@ -386,8 +419,16 @@ export function OrgBlock({ b, start }: { b: Block; start?: number }): ReactNode 
       );
     case 'src':
       return (
-        <pre className={PRE} data-lang={b.lang || undefined}>
-          <code>{b.v}</code>
+        // Focusable so a long line that scrolls sideways can be scrolled by
+        // keyboard (axe scrollable-region-focusable); a group names it.
+        <pre
+          className={PRE}
+          data-lang={b.lang || undefined}
+          tabIndex={0}
+          role="group"
+          aria-label={b.lang ? `${b.lang} source` : 'Source'}
+        >
+          <SrcCode code={b.v} lang={b.lang} />
         </pre>
       );
     case 'example':
