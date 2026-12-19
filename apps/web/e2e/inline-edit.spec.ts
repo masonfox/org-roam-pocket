@@ -2,8 +2,8 @@
  * Pilot T7: the whole inline-edit feature together (pencil and Add-under from
  * T2, the shared toolbar from T4, the pill from T0) on a note's read view, in a
  * real browser against the real API and a temporary git remote. Phone 390,
- * iPad 820, desktop 1280, light/sepia/dark. The a11y lens: axe, layout, and
- * target sizes with the field open; focus returns to the pencil after save.
+ * iPad 820, desktop 1280, light/sepia/dark. The a11y lens: axe and layout
+ * with the field open; focus returns to the pencil after save.
  *
  * Screenshots go to docs/screenshots/t7-inline-edit/ only when `T7_SHOTS=1`
  * (regenerate: `T7_SHOTS=1 npx playwright test e2e/inline-edit.spec.ts`).
@@ -96,6 +96,7 @@ for (const theme of THEMES) {
       await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
       if (SHOTS) {
+        await page.keyboard.press('Enter');
         await page.keyboard.type('A line typed in the field.');
         await settle(page);
         await page.screenshot({ path: join(OUT, `${theme}-${DEVICE[width]}-edit-toolbar.png`) });
@@ -105,7 +106,7 @@ for (const theme of THEMES) {
   }
 }
 
-test('T7 Cancel and Escape-free exit: cancelling returns focus to the pencil and writes nothing', async ({
+test('T7 cancel: cancelling returns focus to the pencil and writes nothing', async ({
   browser,
 }) => {
   const before = h.blob(PLAIN);
@@ -119,7 +120,7 @@ test('T7 Cancel and Escape-free exit: cancelling returns focus to the pencil and
   await page.context().close();
 });
 
-test('T7 toolbar then save: a list item and a tag land in the one section, every other byte stays', async ({
+test('T7 toolbar then save: a list item lands in the one section, every other byte stays', async ({
   browser,
 }) => {
   const before = h.blob(PLAIN) as string;

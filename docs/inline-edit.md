@@ -8,15 +8,15 @@ every note (plain notes and maps).
 - Every heading has one pill with two halves: the **pencil** (Edit “heading”)
   and the **plus** (Add under “heading”). Today and the note view share the
   same pill component (`IconButtonGroup`).
-- The pencil opens a field holding that section's text, the heading line
-  excluded. Save writes the section back; every other byte of the note stays.
+- The pencil opens a field holding that section's raw text, heading line
+  included, with the cursor at the end of the heading line. Save writes the section back; every other byte of the note stays.
 - The plus opens a field for a new subtopic. The first line is its heading and
   further lines are its text. It goes after the last line under the heading,
   after any nested subheadings. On a map, the `* Notes` heading takes the new
   subtopic and its pill sits beside the title and count.
 - The field has the shared toolbar: **Insert link**, **List item**, **Toggle
-  TODO**, **Add tag**. Heading moves are left out because the heading is not in
-  the field. On a phone it is the accessory bar fixed on the keyboard; on iPad
+  TODO**, **Add tag**. Heading promote, demote and new-sibling actions are left
+  out so a section edit cannot change the outline. On a phone it is the accessory bar fixed on the keyboard; on iPad
   and desktop it is the inline toolbar above the field. Ctrl/Cmd-K opens the
   link picker.
 
@@ -36,12 +36,12 @@ waiting. There is no on-screen reason yet (follow-up).
 
 ## Tests
 
-| What | Where |
-| --- | --- |
-| Splice and append round-trip, 6 injected regressions caught | `packages/org` round-trip harness (T5) |
-| Today field with toolbar, tag prompt does not save the field | `apps/web/e2e/section-toolbar.spec.ts` |
-| Note pill per heading, Add under, map Notes | `apps/web/e2e/note-sections.spec.ts` |
-| The whole feature: toolbar, axe and layout with the field open on 3 devices x 3 themes, cancel, save | `apps/web/e2e/inline-edit.spec.ts` |
+| What                                                                                                 | Where                                  |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Splice and append round-trip, 6 injected regressions caught                                          | `packages/org` round-trip harness (T5) |
+| Today field with toolbar, tag prompt does not save the field                                         | `apps/web/e2e/section-toolbar.spec.ts` |
+| Note pill per heading, Add under, map Notes                                                          | `apps/web/e2e/note-sections.spec.ts`   |
+| The whole feature: toolbar, axe and layout with the field open on 3 devices x 3 themes, cancel, save | `apps/web/e2e/inline-edit.spec.ts`     |
 
 Run one: `npm run e2e -w @org-roam-pocket/web -- e2e/inline-edit.spec.ts`.
 
