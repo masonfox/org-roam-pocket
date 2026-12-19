@@ -28,6 +28,10 @@ export const FAMILIES: readonly FamilyInfo[] = [
   { id: "github", label: "GitHub", halves: { light: "github-light", dark: "github-dark" } },
   { id: "catppuccin", label: "Catppuccin", halves: { light: "catppuccin-light", dark: "catppuccin-dark" } },
   { id: "nord", label: "Nord", halves: { light: "nord-light", dark: "nord-dark" } },
+  { id: "solarized", label: "Solarized", halves: { light: "solarized-light", dark: "solarized-dark" } },
+  { id: "tokyo-night", label: "Tokyo Night", halves: { light: "tokyo-night-light", dark: "tokyo-night-dark" } },
+  { id: "rose-pine", label: "Rosé Pine", halves: { light: "rose-pine-light", dark: "rose-pine-dark" } },
+  { id: "everforest", label: "Everforest", halves: { light: "everforest-light", dark: "everforest-dark" } },
 ];
 
 export const THEMES: Readonly<Record<string, ThemeInfo>> = {
@@ -42,4 +46,12 @@ export const THEMES: Readonly<Record<string, ThemeInfo>> = {
   "catppuccin-dark": { family: "catppuccin", half: "dark", name: "Catppuccin Mocha", colorScheme: "dark", surface: "#1E1E2E" },
   "nord-light": { family: "nord", half: "light", name: "Nord Snow", colorScheme: "light", surface: "#ECEFF4" },
   "nord-dark": { family: "nord", half: "dark", name: "Nord", colorScheme: "dark", surface: "#2E3440" },
+  "solarized-light": { family: "solarized", half: "light", name: "Solarized Light", colorScheme: "light", surface: "#FDF6E3" },
+  "solarized-dark": { family: "solarized", half: "dark", name: "Solarized Dark", colorScheme: "dark", surface: "#002B36" },
+  "tokyo-night-light": { family: "tokyo-night", half: "light", name: "Tokyo Night Day", colorScheme: "light", surface: "#E1E2E7" },
+  "tokyo-night-dark": { family: "tokyo-night", half: "dark", name: "Tokyo Night", colorScheme: "dark", surface: "#1A1B26" },
+  "rose-pine-light": { family: "rose-pine", half: "light", name: "Rosé Pine Dawn", colorScheme: "light", surface: "#FAF4ED" },
+  "rose-pine-dark": { family: "rose-pine", half: "dark", name: "Rosé Pine", colorScheme: "dark", surface: "#191724" },
+  "everforest-light": { family: "everforest", half: "light", name: "Everforest Light", colorScheme: "light", surface: "#FDF6E3" },
+  "everforest-dark": { family: "everforest", half: "dark", name: "Everforest Dark", colorScheme: "dark", surface: "#2D353B" },
 };
