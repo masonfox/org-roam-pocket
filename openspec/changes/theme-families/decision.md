@@ -9,7 +9,7 @@ Mason approved a theme-family design on 2026-12-19 from the concept sheet `pocke
 ## Decisions by Mason (2026-12-19)
 
 1. Themed palettes ship authentic, not AA-corrected; pocket's Light, Sepia and Dark stay AA-guaranteed.
-2. Narrow floor for themed palettes: ink at least 4.5:1 on surface, raised and sunken; saved, saving, queued, conflict and error at least 3:1. Everything else untouched. The contrast check has two tiers.
+2. Narrow floor for themed palettes: ink at least 4.5:1 on surface, raised and sunken; saved, saving, queued, conflict and error at least 3:1. Amended 2026-12-19 (F1, t_d23e2f66): plus on-accent over accent at least 3:1. Everything else untouched. The contrast check has two tiers.
 3. Two-axis picker (Appearance plus Theme family tiles); System picks the family's half; Sepia is light-only and shows pocket Dark; keys `orp-appearance` + `orp-theme-family` with migration from `orp-theme`; the pre-paint script resolves both to one `data-theme`.
 4. Six `--syn-*` tokens per theme: authentic for themed palettes, derived AA for pocket; exempt from the floor; dev chooses the highlighting approach.
 5. Launch set: Gruvbox, GitHub, Catppuccin, Nord; then Solarized, Tokyo Night, Rosé Pine, Everforest; Modus as the high-contrast slot. Dracula and Material deferred; custom or imported themes are a future non-goal.
@@ -26,7 +26,7 @@ Mason approved a theme-family design on 2026-12-19 from the concept sheet `pocke
 
 ## Flags: where the facts stretch or contradict a decision
 
-- **F1: `on-accent` over `accent` is outside the floor, and 7 authentic halves are under 4.5:1** (lowest Everforest Light 3.13, Solarized Light 3.41, Rosé Pine Dawn 3.47). Primary buttons use it. This follows decision 2 as written ("everything else untouched"), but it means the docked toolbar's "Save at least 4.5:1" holds for pocket's themes only, and axe `color-contrast` cannot run on themed halves. Specs follow the decision: the pair is printed as `info`, not enforced. Optional for Mason: add one floor row, `on-accent` over `accent` at least 3:1; every launch half already passes, so it needs no palette change.
+- **F1 (RESOLVED 2026-12-19, Mason, t_d23e2f66): `on-accent` over `accent` gets a 3:1 floor row for every themed half.** Before: the pair was outside the floor and 7 authentic halves are under 4.5:1 (lowest Everforest Light 3.13, Solarized Light 3.41, Rosé Pine Dawn 3.47). Now: it fails under 3:1 and prints `info` between 3:1 and 4.5:1; pocket's Light, Sepia and Dark stay at 4.5:1. All 18 halves pass (recomputed; lowest 3.13), so no palette change. Still true: the docked toolbar's "Save at least 4.5:1" holds for pocket's themes only. axe `color-contrast` stays off for themed halves: it enforces 4.5:1 for normal text, so the 7 halves under 4.5:1 would fail it (design D10).
 - **F2: weak authentic text, by design.** Examples on surface: Nord Snow `org-date` 1.8:1, Rosé Pine Dawn `org-date` 2.1:1, Everforest Light `org-date` 2.7:1; syntax comments as low as 1.7:1 (Nord) and strings 1.7:1 (Nord Snow). Allowed by decisions 1 and 4. Flagged because dates are content, not chrome.
 - **F3: the sheet omits toast and pill-shadow tokens.** Dev proposes neutral reuse of pocket's toast triples and shadows per half (D7); tinting toasts from the palette fails the strict toast pairs in 8 of 9 dark halves.
 - **F4: Sepia + System behavior changes.** An explicit Sepia was constant before; now Sepia + System follows the OS (pocket Dark at night). Migration keeps old Sepia users constant (appearance `light`). This is decision 3 working as written; stated so it is not a surprise.
@@ -41,7 +41,7 @@ Mason approved a theme-family design on 2026-12-19 from the concept sheet `pocke
 ## Acceptance criteria
 
 - AC1: Pocket's Light, Sepia and Dark keep the strict tier unchanged, now including the six `--syn-*` aliases at least 4.5:1.
-- AC2: Every themed half passes the floor tier (ink 4.5:1; saved, saving, queued, conflict, error 3:1 on surface, raised and sunken); other pairs print `info` and do not fail; toast pairs stay strict everywhere.
+- AC2: Every themed half passes the floor tier (ink 4.5:1; saved, saving, queued, conflict, error 3:1 on surface, raised and sunken; on-accent over accent 3:1); other pairs print `info` and do not fail; toast pairs stay strict everywhere.
 - AC3: An unclassified theme block fails the check, and a pocket theme cannot be demoted to the floor tier.
 - AC4: More shows Appearance (System, Light, Dark) and family tiles that preview the half in effect; selection applies immediately and survives restart; tiles are a keyboard-operable radio group with 44px targets and a non-color selected marker.
 - AC5: System follows the OS by choosing the family's light or dark half; Sepia with Dark or OS-dark shows pocket Dark.
@@ -60,7 +60,7 @@ Mason approved a theme-family design on 2026-12-19 from the concept sheet `pocke
 | AC | Verification |
 | --- | --- |
 | AC1 | `apps/web/test/contrast.test.ts` › strict tier cases over `tokens.css`; `npm run contrast` exit 0 with `syn-*` rows printed |
-| AC2 | `contrast.test.ts` › floor cases (ink 4.49 fails, status 2.99 fails, dim org passes as `info`, toast pairs strict); `npm run contrast` over all blocks |
+| AC2 | `contrast.test.ts` › floor cases (ink 4.49 fails, status 2.99 fails, on-accent 2.99 fails and 3.41 passes as `info`, dim org passes as `info`, toast pairs strict); `npm run contrast` over all blocks |
 | AC3 | `contrast.test.ts` › "unclassified block fails" and "strict list is exactly light, sepia, dark" |
 | AC4 | `src/theme/ThemeSwitcher.test.tsx` (radio group, checked state, preview follows Appearance); e2e `theme-picker.spec.ts` at phone width, axe clean in the 3 pocket themes; manual: none |
 | AC5 | `theme.test.ts` › resolution table over family × appearance × OS; e2e emulating `prefers-color-scheme` |
@@ -85,4 +85,4 @@ Non-blocking findings, all applied in this revision:
 3. "Unworkable" in task 4.2 had no criterion. Defined (state corruption surviving one fix attempt, or the latency budget missed).
 4. The typing-latency criterion had no number. Set to a median added cost under 8 ms per edited line at the size cap, measured in a tokenizer benchmark (AC11 and task 4.3).
 
-Dev concurs with the reviewer: both verdicts are `proceed` for the spec. Nothing is outstanding, and no Mason decision is needed to merge this change; F1 is an optional opt-in.
+Dev concurs with the reviewer: both verdicts are `proceed` for the spec. Nothing is outstanding, and no Mason decision is needed to merge this change. F1 (on-accent floor row) was approved by Mason on 2026-12-19 and applied in t_d23e2f66; dev recomputed all 18 halves against it (0 failures) and re-ran `openspec validate theme-families --strict`. The row is a small, evidence-backed addition to the already-reviewed revision.

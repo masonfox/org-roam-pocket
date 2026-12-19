@@ -60,7 +60,7 @@ The system SHALL check contrast over every theme block in two tiers, and a theme
 
 Strict tier (Light, Sepia and Dark): every text token SHALL stay above WCAG AA over every background token: ink at least 7:1, and muted, accent, status, org and syntax tokens (except org meta) at least 4.5:1, org meta and the heading star at least 3:1, and on-accent over accent at least 4.5:1.
 
-Floor tier (every themed half): ink SHALL be at least 4.5:1 over surface, raised and sunken, and each of status saved, saving, queued, conflict and error SHALL be at least 3:1 over surface, raised and sunken. Every other pair in a themed half is authentic to its published palette: the check SHALL print its ratio as `info` and SHALL NOT fail on it.
+Floor tier (every themed half): ink SHALL be at least 4.5:1 over surface, raised and sunken, and each of status saved, saving, queued, conflict and error SHALL be at least 3:1 over surface, raised and sunken, and on-accent over accent SHALL be at least 3:1. Every other pair in a themed half is authentic to its published palette: the check SHALL print its ratio as `info` and SHALL NOT fail on it.
 
 In every theme the toast pairs SHALL stay strict: toast ink over toast surface at least 7:1 and toast accent over toast surface at least 4.5:1.
 
@@ -75,6 +75,14 @@ In every theme the toast pairs SHALL stay strict: toast ink over toast surface a
 #### Scenario: A themed ink drops under the floor
 - **WHEN** a themed half's ink is under 4.5:1 on its sunken background, or a status color is under 3:1 on its surface
 - **THEN** the check exits non-zero and names the theme and pair
+
+#### Scenario: A themed on-accent drops under the floor
+- **WHEN** a themed half's on-accent over accent is under 3:1
+- **THEN** the check exits non-zero and names the theme and pair
+
+#### Scenario: A themed on-accent is between 3:1 and 4.5:1
+- **WHEN** a themed half's on-accent over accent is at least 3:1 and under 4.5:1
+- **THEN** the check still exits 0 and prints that pair with its ratio as `info`
 
 #### Scenario: A themed muted color is dim
 - **WHEN** a themed half's muted, accent, org or syntax color is under 4.5:1

@@ -7,7 +7,7 @@ Each numbered group is one PR, merged bottom-up one at a time (no stacked PRs). 
 - [ ] 1.1 Move `palettes.json` to `apps/web/src/styles/palettes.json` and write `scripts/gen-themes.mjs` (no new dependencies) that emits `themes.generated.css` (one `[data-theme]` block per half: palette tokens, derived toast and `--pill-shadow` per D7, `color-scheme`) and `themes.generated.ts` (dependency-free registry: families, labels, half ids, `colorScheme`, surface hex). Add `npm run tokens`.
 - [ ] 1.2 Pocket stays in `tokens.css`; add `@import` of the generated CSS; add the `--syn-*` aliases to Light, Sepia and Dark (D2) and the Tailwind `text-syn-*` / `bg-syn-*` mappings in `tailwind-theme.css`; move pocket's `color-scheme` into its blocks and delete the `app.css` theme list.
 - [ ] 1.3 Extend `no-color-literals` and `eslint.config.js` from one `TOKEN_FILE` to a list (`tokens.css` plus the two generated files). Add a hygiene check that regenerates in memory and fails on drift.
-- [ ] 1.4 `check-contrast.py`: tier map (strict = light, sepia, dark; floor = every themed half), floor rules, `info` lines for the rest, toast pairs strict everywhere, syntax tokens strict for pocket, unclassified block fails, parse both CSS files. Extend `contrast.test.ts` with the cases in D5. `npm run contrast` and the CI `contrast` job keep their names.
+- [ ] 1.4 `check-contrast.py`: tier map (strict = light, sepia, dark; floor = every themed half), floor rules (ink 4.5:1; status 3:1; on-accent over accent 3:1), `info` lines for the rest (including on-accent between 3:1 and 4.5:1), toast pairs strict everywhere, syntax tokens strict for pocket, unclassified block fails, parse both CSS files. Extend `contrast.test.ts` with the cases in D5. `npm run contrast` and the CI `contrast` job keep their names.
 - [ ] 1.5 Add the single `theme-color` meta to `index.html` and have the prepaint script set it from the registry; `applyTheme` keeps it in sync (D6). The registry holds pocket only until PR 5.
 - [ ] 1.6 Verify: contrast prints the strict pairs for pocket plus `syn-*` and exits 0; lint, typecheck, unit, hygiene, e2e and web-shell stay green; a one-line note in the PR that nothing visible changed.
 
@@ -37,7 +37,7 @@ Each numbered group is one PR, merged bottom-up one at a time (no stacked PRs). 
 ## 5. Tier 1 palettes (PR 5): Gruvbox, GitHub, Catppuccin, Nord
 
 - [ ] 5.1 Enable the four families in `palettes.json` (phase 1 entries) and regenerate; registry and picker show 4 new tiles (8 halves).
-- [ ] 5.2 Contrast: every half passes the floor tier; the lifted tokens match `floorLifted` (Gruvbox Light queued; Nord Snow saved, queued, conflict; Nord error; Catppuccin Latte saved, queued, conflict).
+- [ ] 5.2 Contrast: every half passes the floor tier (ink, status and on-accent over accent); the lifted tokens match `floorLifted` (Gruvbox Light queued; Nord Snow saved, queued, conflict; Nord error; Catppuccin Latte saved, queued, conflict).
 - [ ] 5.3 `e2e/theme-families.spec.ts`: for every themed half, Today with a source block, read view with an `emacs-lisp` block, and More with the picker; assert `data-theme`, `color-scheme`, `theme-color`; one screenshot per half; axe with `color-contrast` off for themed halves (D10).
 - [ ] 5.4 Device check list for Mason (iPhone, installed app): status bar on a dark half, tile labels, System switching at dusk.
 
