@@ -16,6 +16,7 @@
 !apps/web/tsconfig.node.json
 !apps/web/scripts/api-proxy.ts
 !apps/web/src/**
+!apps/web/public/**
 !packages/org/package.json
 !packages/org/src/**
 !conformance/package.json
