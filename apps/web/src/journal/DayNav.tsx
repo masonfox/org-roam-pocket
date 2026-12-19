@@ -134,11 +134,15 @@ export function DayNav({
           <Icon name="chevron" size={16} />
         </button>
       </div>
+      {/* #51: the input is positioned, so it paints over an unpositioned later
+          sibling. iOS gives a date input an intrinsic width that can spill past
+          this box, so the label clips it and the note link below is `relative`
+          (later in the DOM, so it wins) to keep the two hit areas apart. */}
       {/* The calendar (#26): the native date input, transparent over the icon,
           is the tap target in every browser, so a tap opens the platform's own
           picker (iOS opens it only from the input; its showPicker() does
           nothing). The label draws the focus ring. */}
-      <label className="group relative inline-flex shrink-0 rounded-md has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+      <label className="group relative inline-flex shrink-0 overflow-hidden rounded-md has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
         <span aria-hidden="true" className={`${QUIET_ICON} group-hover:text-ink`}>
           <Icon name="today" size={20} />
         </span>
@@ -166,7 +170,7 @@ export function DayNav({
             pointer.current = '';
           }}
           onKeyDown={onKey}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
+          className="absolute inset-0 size-full min-w-0 max-w-full cursor-pointer appearance-none opacity-0"
         />
       </label>
       {noteHref && (
@@ -178,7 +182,7 @@ export function DayNav({
             onHeld?.();
           }}
           aria-label="Open as note"
-          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md type-ui whitespace-nowrap text-muted hover:text-ink sm:px-2"
+          className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md type-ui whitespace-nowrap text-muted hover:text-ink sm:px-2"
         >
           <Icon name="note" size={20} />
           {/* The words where they fit; on phones the icon, named "Open as note". */}
