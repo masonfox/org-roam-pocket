@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { CopyMeta, OfflineCache } from '../../offline/cache';
 import type { JournalQueue, Persistence, QueueState } from '../../offline/queue';
 import type { SyncDetails, SyncOutcome } from '../../api/client';
+import { BrandMark } from '../../brand/BrandMark';
 import { Button } from '../../components/Button';
 import { StatusIndicator } from '../../sync/StatusIndicator';
 import type { SyncStatus } from '../../sync/status';
@@ -210,7 +211,12 @@ export function MoreScreen({
       </Section>
       <Section title="About">
         <dl className="m-0 border-0 border-t border-solid border-border">
-          <Detail term="App">org-roam-pocket</Detail>
+          <Detail term="App">
+            <span className="inline-flex items-center gap-2">
+              <BrandMark size={24} />
+              org-roam-pocket
+            </span>
+          </Detail>
           <Detail term="Version">
             <VersionText label={version} />
           </Detail>

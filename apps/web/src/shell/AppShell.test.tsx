@@ -83,6 +83,15 @@ describe('navigation shell', () => {
     expect(within(aside).queryByText('org-roam-pocket')).toBeNull();
   });
 
+  it('the sidebar carries the brand mark, named for assistive technology', async () => {
+    await renderApp();
+    const aside = document.querySelector('aside')!;
+    const mark = within(aside).getByRole('img', { name: 'org-roam-pocket' });
+    expect(mark.hasAttribute('data-brand-mark')).toBe(true);
+    expect(mark.getAttribute('width')).toBe('32');
+    expect(mark.getAttribute('height')).toBe('32');
+  });
+
   it('C37: the sidebar search is a pill field that opens Find, or focuses its field on Find', async () => {
     const user = userEvent.setup();
     await renderApp();
