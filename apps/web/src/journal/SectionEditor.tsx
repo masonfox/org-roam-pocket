@@ -12,6 +12,13 @@
  * explicit Discard (round 2, GB). Loaded lazily, like the editor, so Today does not carry
  * CodeMirror until a pencil is tapped.
  */
+import {
+  appendUnderTopic,
+  JOURNAL_PROBLEMS,
+  relocateTopic,
+  underProblem,
+  type TopicTarget,
+} from '@org-roam-pocket/org';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, Prec, Transaction, type ChangeSet } from '@codemirror/state';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -39,6 +46,16 @@ export interface SectionEditorProps {
   restored: Draft | null;
   /** The heading's name, for the field's label. */
   name: string;
+  /**
+   * Add-under mode (a note's plus): the field starts empty, `range` is unused,
+   * and what is typed is added as a subtopic after the end of the subtree of
+   * the heading `target` names (`appendUnderTopic`). The text saved is the
+   * flow's text with that insertion; a heading the server's text no longer
+   * has leaves the field with its text and no Save.
+   */
+  under?: boolean;
+  /** Add-under mode: the heading, as named in the text the field started from. */
+  target?: TopicTarget;
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
   /** The field closes: see `SectionClose`. */
   onClose: (how: SectionClose) => void;
@@ -77,6 +94,8 @@ export default function SectionEditor({
   initial,
   restored,
   name,
+  under = false,
+  target,
   onStatus,
   onClose,
   unkept = false,
@@ -94,14 +113,21 @@ export default function SectionEditor({
   /** After Cancel: the flow holds the server's text again (a leave then sends nothing). */
   const discarded = useRef(false);
   const field = () => view.current?.state.doc.toString() ?? lastField.current;
-  const getText = useCallback(
-    () =>
-      discarded.current
-        ? full.current
-        : full.current.slice(0, at.current.from) + field() + full.current.slice(at.current.end),
-    [],
-  );
-  const applyRemote = useCallback((changes: ChangeSet, text: string) => {
+  // Add-under mode: the heading in the text the flow holds (null once it is gone).
+  const where = useRef<TopicTarget | null>(under && target ? target : null);
+  const [gone, setGone] = useState(false);
+  const [problem, setProblem] = useState(under ? 'empty-text' : null);
+  const getText = useCallback(() => {
+    if (discarded.current) return full.current;
+    if (under) {
+      const f = field();
+      // Nothing valid typed, or no heading to go under: the text as it is.
+      if (!where.current || underProblem(f) !== null) return full.current;
+      return appendUnderTopic(full.current, where.current, f) ?? full.current;
+    }
+    return full.current.slice(0, at.current.from) + field() + full.current.slice(at.current.end);
+  }, [under]);
+  const applySection = useCallback((changes: ChangeSet, text: string) => {
     const from = changes.mapPos(at.current.from, 1);
     const end = Math.max(from, changes.mapPos(at.current.from + field().length, -1));
     const next = text.slice(from, end);
@@ -121,6 +147,19 @@ export default function SectionEditor({
       annotations: [REMOTE.of(true), Transaction.addToHistory.of(false)],
     });
   }, []);
+  const applyRemote = useCallback(
+    (changes: ChangeSet, text: string) => {
+      if (under) {
+        const moved = where.current ? relocateTopic(full.current, text, where.current) : null;
+        full.current = text;
+        where.current = moved;
+        setGone(moved === null);
+        return;
+      }
+      applySection(changes, text);
+    },
+    [under, applySection],
+  );
   const flow = useSaveFlow({
     api,
     note,
@@ -166,12 +205,14 @@ export default function SectionEditor({
     };
   }, []);
   const held = flow.draftFailed || busy;
+  const blocked = under && (problem !== null || gone);
   useEffect(() => {
     onHeld?.(held);
     return () => onHeld?.(false);
   }, [held, onHeld]);
   const save = useCallback(() => {
     const f = flowRef.current;
+    if (under && f.current().status.kind !== 'conflict' && blocked) return;
     if (f.current().status.kind === 'conflict') {
       // Close (or Save again when the draft was not kept): only once this
       // device holds the conflict draft.
@@ -197,7 +238,7 @@ export default function SectionEditor({
         onClose({ kind: 'kept', conflict: false });
       }
     });
-  }, [getText, onClose]);
+  }, [getText, onClose, under, blocked]);
   /** Cancel, or the explicit Discard of a draft this device could not keep. */
   const discard = () => {
     const f = flowRef.current;
@@ -225,12 +266,18 @@ export default function SectionEditor({
         extra: [
           editable.current.of(editableExt(!flowRef.current.readOnly)),
           // Highest: the shared setup labels the field "Note text"; this one names the heading.
-          Prec.highest(EditorView.contentAttributes.of({ 'aria-label': `Edit “${name}”` })),
+          Prec.highest(
+            EditorView.contentAttributes.of({
+              'aria-label': under ? `Add under “${name}”` : `Edit “${name}”`,
+            }),
+          ),
         ],
       }),
       dispatchTransactions(trs, ed) {
         ed.update(trs);
         lastField.current = ed.state.doc.toString();
+        if (under && trs.some((t) => t.docChanged))
+          setProblem(underProblem(ed.state.doc.toString()));
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) flowRef.current.onChange();
       },
     });
@@ -256,16 +303,28 @@ export default function SectionEditor({
 
   const conflict = flow.status.kind === 'conflict';
   const messageId = useId();
+  const label = under ? `Add under “${name}”` : `Edit “${name}”`;
+  const shown =
+    under && problem !== null && problem !== 'empty-text' && problem !== 'empty-heading'
+      ? JOURNAL_PROBLEMS[problem as keyof typeof JOURNAL_PROBLEMS]
+      : null;
   return (
     <form
       data-section-editor
-      aria-label={`Edit “${name}”`}
+      data-section-editor-kind={under ? 'under' : 'section'}
+      aria-label={label}
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
       className="my-3 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] flex-col gap-3 rounded-lg border border-solid border-border bg-raised p-4"
     >
+      {under && (
+        <p className="type-ui m-0 fs-13 text-muted">
+          The first line is the new heading; further lines are its text. It goes after the last line
+          under “{name}”.
+        </p>
+      )}
       {restored && !conflict && (
         <p className="type-ui m-0 text-muted">Unsaved changes from this device.</p>
       )}
@@ -274,6 +333,13 @@ export default function SectionEditor({
         data-editor
         className="rounded-md border border-solid border-border bg-sunken px-3"
       />
+      {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
+      {gone && (
+        <p role="alert" className="type-ui m-0 text-ink">
+          This heading changed on the server, so nothing can be added under it. Copy your text, then
+          cancel.
+        </p>
+      )}
       {flow.draftFailed && (
         <p role="alert" className="type-ui m-0 text-ink">
           {DRAFT_NOT_KEPT}
@@ -291,7 +357,7 @@ export default function SectionEditor({
       )}
       {flow.draftFailed ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy || blocked}>
             {busy ? 'Saving…' : 'Save again'}
           </Button>
           <Button variant="quiet" onClick={discard} disabled={busy}>
@@ -301,8 +367,8 @@ export default function SectionEditor({
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           {!conflict && (
-            <Button type="submit" variant="primary" disabled={busy}>
-              {busy ? 'Saving…' : 'Save'}
+            <Button type="submit" variant="primary" disabled={busy || blocked}>
+              {busy ? 'Saving…' : under ? 'Add' : 'Save'}
             </Button>
           )}
           {conflict && (

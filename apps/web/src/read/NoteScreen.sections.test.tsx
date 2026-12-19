@@ -1,0 +1,295 @@
+/** @vitest-environment jsdom */
+/**
+ * Pilot T2: a pencil and an Add-under plus on every heading of a note's read
+ * view. The pencil opens the heading's section in the section field, the plus
+ * an empty field whose text is added as a subtopic after the heading's subtree;
+ * both save the whole note through the section field's save flow (a manual
+ * Save, no new route). In-memory API; the field is the real lazy SectionEditor.
+ */
+import { appendUnderTopic, findSection, spliceSection } from '@org-roam-pocket/org';
+import { EditorView } from '@codemirror/view';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
+import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
+import { SECTION_NOTICE, NoteScreen } from './NoteScreen';
+import { buildLookup } from './lookup';
+import { NOTE, TEXT } from './note-fixture';
+
+let restoreDialog: () => void;
+beforeAll(() => {
+  // jsdom has no layout: CodeMirror measures ranges when scrolling the cursor into view.
+  const rect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => rect() as DOMRect;
+});
+beforeEach(() => {
+  localStorage.clear();
+  restoreDialog = installDialogPolyfill();
+});
+afterEach(() => {
+  cleanup();
+  restoreDialog();
+  vi.restoreAllMocks();
+});
+
+const WAIT = { timeout: 4000 };
+
+function memoryApi(initial: NoteResponse, answer?: SaveResult) {
+  let note = initial;
+  let n = 1;
+  const saves: SaveRequest[] = [];
+  const api: NotesApi = {
+    getIndex: () => Promise.reject(new Error('unused')),
+    search: () => Promise.reject(new Error('unused')),
+    createNote: () => Promise.reject(new Error('unused')),
+    getNote: () => Promise.resolve(note),
+    saveNote: (_id, body) => {
+      saves.push(body);
+      if (answer) return Promise.resolve(answer);
+      note = { ...note, rev: `r${++n}`, text: body.text };
+      return Promise.resolve({ kind: 'saved', rev: note.rev, changed: true });
+    },
+  };
+  return { api, saves, current: () => note };
+}
+
+async function renderIt(note: NoteResponse, api: NotesApi) {
+  render(
+    <NoteScreen id={note.id} api={api} lookup={buildLookup({ nodes: [note] })} onOpen={() => undefined} />,
+  );
+  await screen.findByRole('heading', { level: 1, name: note.title });
+}
+
+const field = async (label: string) => {
+  const content = await screen.findByRole('textbox', { name: label }, WAIT);
+  const view = EditorView.findFromDOM(content as HTMLElement);
+  if (!view) throw new Error('no editor');
+  return view;
+};
+const typeAtEnd = (view: EditorView, text: string) =>
+  act(() => {
+    view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
+  });
+
+/** A map: a file ID drawer, a Notes list (rows), and ordinary headings. */
+const MOC_TEXT = [
+  ':PROPERTIES:',
+  ':ID:       map-1',
+  ':END:',
+  '#+title: Sample Map',
+  '#+filetags: :moc:',
+  '',
+  'Intro line.',
+  '',
+  '* Notes',
+  '- [[id:note-1][Pond]]',
+  '',
+  '* Goals',
+  'Keep it tidy.',
+  '** Later',
+  '',
+].join('\n');
+const MOC: NoteResponse = {
+  ...NOTE,
+  id: 'map-1',
+  title: 'Sample Map',
+  file: 'maps/sample_map.org',
+  type: 'moc',
+  tags: ['moc'],
+  text: MOC_TEXT,
+  backlinks: [],
+};
+
+describe('section pencil and add-under on a plain note', () => {
+  it('every heading has both controls, the preamble none; the controls are named for the heading', async () => {
+    const { api } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    for (const name of ['Plants', 'Marginal', 'Wildlife']) {
+      expect(screen.getByRole('button', { name: `Edit “${name}”` })).toBeTruthy();
+      expect(screen.getByRole('button', { name: `Add under ${name}` })).toBeTruthy();
+    }
+    expect(screen.getAllByRole('button', { name: /^Edit “/u })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^Add under /u })).toHaveLength(3);
+    // One pill per heading (T0).
+    expect(document.querySelectorAll('[data-icon-button-group]')).toHaveLength(3);
+  });
+
+  it('pencil: edits one section and saves the whole note with only that section changed', async () => {
+    const { api, saves, current } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit “Plants”' }));
+    const view = await field('Edit “Plants”');
+    expect(view.state.doc.toString()).toBe('* Plants');
+    typeAtEnd(view, '\nReeds and rushes.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    const expected = spliceSection(
+      TEXT,
+      findSection(TEXT, { ordinal: 0, line: '* Plants' })!,
+      '* Plants\nReeds and rushes.',
+    );
+    expect(saves[0]!.text).toBe(expected);
+    expect(saves[0]!.baseRev).toBe('r1');
+    await screen.findByText('Reeds and rushes.');
+    expect(document.querySelector('[data-section-editor]')).toBeNull();
+    expect(current().text).toBe(expected);
+  });
+
+  it('plus: an empty field; Add saves a subtopic after the last line of the subtree', async () => {
+    const { api, saves } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    const view = await field('Add under “Plants”');
+    expect(view.state.doc.toString()).toBe('');
+    // Nothing typed: nothing to add.
+    expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+    typeAtEnd(view, 'Reeds\nTall and green.');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    const expected = appendUnderTopic(
+      TEXT,
+      { ordinal: 0, line: '* Plants' },
+      'Reeds\nTall and green.',
+    );
+    expect(saves[0]!.text).toBe(expected);
+    // After "** Marginal" (Plants' last child), one level below Plants, before "* Wildlife".
+    expect(expected).toContain('** Marginal\n** Reeds\nTall and green.\n* Wildlife');
+    await screen.findByRole('heading', { name: 'Reeds' });
+    expect(document.querySelector('[data-section-editor]')).toBeNull();
+  });
+
+  it('plus: a line that would change the outline is refused with its reason, nothing is sent', async () => {
+    const { api, saves } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    typeAtEnd(await field('Add under “Wildlife”'), 'Frogs\n* Not a child');
+    expect(await screen.findByText(/cannot start with “\* ”/u)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(saves).toHaveLength(0);
+  });
+
+  it('Cancel closes the field and sends nothing', async () => {
+    const { api, saves } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    typeAtEnd(await field('Add under “Plants”'), 'Typed, then dropped');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.querySelector('[data-section-editor]')).toBeNull());
+    expect(saves).toHaveLength(0);
+    // Every control is back.
+    expect(
+      (screen.getByRole('button', { name: 'Edit “Plants”' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it('one field at a time: while one is open every other control is disabled', async () => {
+    const { api } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    await field('Add under “Plants”');
+    for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  it('offline: both controls wait (no offline queue for notes)', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const { api } = memoryApi(NOTE);
+    await renderIt(NOTE, api);
+    for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    }
+    const pill = document.querySelector('[data-icon-button-group]') as HTMLElement;
+    expect(pill.getAttribute('data-dimmed')).toBe('true');
+  });
+
+  it('a failed send keeps the text as a draft: the controls wait and the note view says so', async () => {
+    const { api, saves } = memoryApi(NOTE, {
+      kind: 'not-synced',
+      rev: 'r2',
+      message: 'Saved here, not synced yet.',
+    });
+    await renderIt(NOTE, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    typeAtEnd(await field('Add under “Wildlife”'), 'Herons');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    expect(await screen.findByText(SECTION_NOTICE.unsaved, { exact: false })).toBeTruthy();
+    for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    }
+    // The note's own editor holds the draft.
+    await user.click(screen.getByRole('button', { name: 'Open in Edit' }));
+    const editor = await screen.findByRole('textbox', { name: 'Note text' }, WAIT);
+    expect(EditorView.findFromDOM(editor as HTMLElement)!.state.doc.toString()).toContain(
+      '* Herons',
+    );
+  });
+});
+
+describe('section pencil and add-under on a map', () => {
+  it('every heading has both controls, the Notes heading (the entry rows) included', async () => {
+    const { api } = memoryApi(MOC);
+    await renderIt(MOC, api);
+    for (const name of ['Notes', 'Goals', 'Later']) {
+      expect(screen.getByRole('button', { name: `Edit “${name}”` })).toBeTruthy();
+      expect(screen.getByRole('button', { name: `Add under ${name}` })).toBeTruthy();
+    }
+    // The controls sit beside the Notes title, not inside the heading's name.
+    expect(screen.getByRole('heading', { level: 2, name: /^Notes\b/u }).textContent).not.toMatch(
+      /Edit|Add under/u,
+    );
+    expect(screen.getAllByRole('button', { name: /^Edit “/u })).toHaveLength(3);
+  });
+
+  it('pencil on Notes opens the raw section in place of the rows; Cancel brings the rows back', async () => {
+    const { api, saves } = memoryApi(MOC);
+    await renderIt(MOC, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit “Notes”' }));
+    expect((await field('Edit “Notes”')).state.doc.toString()).toBe(
+      '* Notes\n- [[id:note-1][Pond]]\n',
+    );
+    expect(document.querySelector('[data-moc-entries]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.querySelector('[data-moc-entries]')).not.toBeNull());
+    expect(saves).toHaveLength(0);
+  });
+
+  it('add under a map heading: only the new lines are added; the ID drawer is untouched', async () => {
+    const { api, saves } = memoryApi(MOC);
+    await renderIt(MOC, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add under Goals' }));
+    typeAtEnd(await field('Add under “Goals”'), 'Sweep');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    const out = saves[0]!.text;
+    expect(out.startsWith(':PROPERTIES:\n:ID:       map-1\n:END:\n#+title: Sample Map')).toBe(true);
+    expect(out).toBe(appendUnderTopic(MOC_TEXT, { ordinal: 1, line: '* Goals' }, 'Sweep'));
+    expect(out).toContain('** Later\n** Sweep\n');
+    await screen.findByRole('heading', { name: 'Sweep' });
+  });
+
+  it('pencil on a map heading edits only that section', async () => {
+    const { api, saves } = memoryApi(MOC);
+    await renderIt(MOC, api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit “Goals”' }));
+    const view = await field('Edit “Goals”');
+    expect(view.state.doc.toString()).toBe('* Goals\nKeep it tidy.');
+    typeAtEnd(view, ' Daily.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    expect(saves[0]!.text).toBe(MOC_TEXT.replace('Keep it tidy.', 'Keep it tidy. Daily.'));
+    expect(within(document.body).queryByText('Daily.', { exact: false })).not.toBeNull();
+  });
+});

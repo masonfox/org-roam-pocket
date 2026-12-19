@@ -37,14 +37,33 @@ interface RowListProps {
   heading?: 'label' | 'title';
   /** Anchor id for the section heading (outline targets). */
   id?: string;
+  /** Controls at the end of a `title` heading, outside it (a MOC Notes heading's pencil and plus). */
+  tools?: ReactNode;
   children: ReactNode;
 }
 
 /** A list of rows with an optional section label (or title) and count. */
-export function RowList({ label, count, heading = 'label', id, children }: RowListProps) {
+export function RowList({ label, count, heading = 'label', id, tools, children }: RowListProps) {
   return (
     <section className="mt-6">
-      {label && heading === 'title' && (
+      {label && heading === 'title' && tools && (
+        <div className="mb-(--space-2) flex items-baseline gap-(--space-3)">
+          <h2
+            id={id}
+            className="type-title-sm m-0 flex min-w-0 flex-1 scroll-mt-20 items-baseline justify-between gap-(--space-3) text-ink"
+          >
+            <span>{label}</span>
+            {count !== undefined && (
+              <span className="type-ui text-muted">
+                <span className="sr-only">, </span>
+                <span data-count>{count}</span>
+              </span>
+            )}
+          </h2>
+          {tools}
+        </div>
+      )}
+      {label && heading === 'title' && !tools && (
         <h2
           id={id}
           className="type-title-sm m-0 mb-(--space-2) flex scroll-mt-20 items-baseline justify-between gap-(--space-3) text-ink"

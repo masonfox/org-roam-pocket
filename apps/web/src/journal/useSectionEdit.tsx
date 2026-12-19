@@ -10,7 +10,13 @@
  * hook: the open field decides which day is shown, and the shown day decides
  * the note.
  */
-import { editedSection, dayOutline, sectionText, type Section } from '@org-roam-pocket/org';
+import {
+  editedSection,
+  dayOutline,
+  sectionText,
+  type Section,
+  type TopicTarget,
+} from '@org-roam-pocket/org';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import type { NotesApi } from '../api/client';
@@ -30,6 +36,12 @@ export type LoadedNote = Awaited<ReturnType<NotesApi['getNote']>>;
 export interface Editing {
   /** This opening of the field: a late close of an earlier one never closes it. */
   session: number;
+  /**
+   * `section`: the heading's own text is the field. `under`: the field is empty
+   * and what is typed is added as a subtopic after the heading's subtree
+   * (`appendUnderTopic`), its whole text then saved through the same flow.
+   */
+  kind: 'section' | 'under';
   /** The heading as named in the text the field started from. */
   target: { ordinal: number; line: string };
   name: string;
@@ -132,6 +144,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
         } else if (es) {
           setEditing({
             session: newSession(),
+            kind: 'section',
             target: { ordinal: es.section.ordinal, line: es.section.line },
             name,
             note: loaded,
@@ -152,11 +165,32 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     beforeOpen?.();
     setEditing({
       session: newSession(),
+      kind: 'section',
       target: { ordinal: s.ordinal, line: s.line },
       name,
       note: loaded,
       range: { from: s.from, end: s.end },
       initial: sectionText(loaded.text, s),
+      restored: null,
+      unkept: false,
+    });
+  };
+
+  /**
+   * Opens an empty field that adds a subtopic under heading `h` of `loaded`
+   * (the plus on a note's read view; same guards as the pencil).
+   */
+  const openUnder = (loaded: LoadedNote | undefined, h: TopicTarget, name: string) => {
+    if (!loaded || loaded.fromCache || !online || isSaving(loaded.id)) return;
+    beforeOpen?.();
+    setEditing({
+      session: newSession(),
+      kind: 'under',
+      target: { ordinal: h.ordinal, line: h.line },
+      name,
+      note: loaded,
+      range: { from: 0, end: 0 },
+      initial: '',
       restored: null,
       unkept: false,
     });
@@ -202,8 +236,17 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     (...args: A) =>
       held ? showHeld() : go(...args);
 
-  /** The field for section `s` (null: wherever the open section is not in this text). */
+  /**
+   * The field for section `s` (null: wherever the open section is not in this
+   * text). An add-under field never shows in place of a section: `underEditor`.
+   */
   const editor = (s: Section | null) => {
+    if (editing?.kind === 'under' && s) return null;
+    return field(s);
+  };
+  /** The add-under field, at the end of heading `h`'s subtree (null for any other heading). */
+  const underEditor = (h: TopicTarget) => (editing?.kind === 'under' ? field(h) : null);
+  const field = (s: TopicTarget | null) => {
     if (!editing) return null;
     if (s && !(s.ordinal === editing.target.ordinal && s.line === editing.target.line)) return null;
     const session = editing;
@@ -220,6 +263,8 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
           api={api}
           note={editing.note}
           range={editing.range}
+          under={editing.kind === 'under'}
+          target={editing.target}
           initial={editing.initial}
           restored={editing.restored}
           unkept={editing.unkept}
@@ -233,5 +278,18 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     );
   };
 
-  return { editing, held, notice, reset, restore, open, close, showHeld, guarded, editor };
+  return {
+    editing,
+    held,
+    notice,
+    reset,
+    restore,
+    open,
+    openUnder,
+    close,
+    showHeld,
+    guarded,
+    editor,
+    underEditor,
+  };
 }

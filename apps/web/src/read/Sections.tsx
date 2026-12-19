@@ -1,5 +1,6 @@
 import { headingText } from './OrgView';
 import type { Block, MocEntry } from '@org-roam-pocket/org';
+import type { ReactNode } from 'react';
 import type { BacklinkRowData } from '../api/client';
 import { BacklinkRow } from '../components/BacklinkRow';
 import { Button } from '../components/Button';
@@ -54,7 +55,10 @@ export function MocEntries({
   onOpen,
   onAdd = null,
   addWhy = null,
+  tools = null,
 }: {
+  /** The Notes heading's pencil and plus (note view, T2), at the heading's end. */
+  tools?: ReactNode;
   /** Opens the picker; null when this note cannot take entries (no `moc` tag, not the root). */
   onAdd?: (() => void) | null;
   /** Why the action is disabled (offline), or null. */
@@ -68,6 +72,7 @@ export function MocEntries({
   if (entries.length === 0) {
     return (
       <section data-moc-entries className="mt-6 scroll-mt-20" {...(anchor ? { id: anchor } : {})}>
+        {tools && <div className="flex justify-end">{tools}</div>}
         <EmptyState message={MOC_EMPTY} action={<AddToMap onAdd={onAdd} why={addWhy} />} />
       </section>
     );
@@ -78,6 +83,7 @@ export function MocEntries({
         label="Notes"
         heading="title"
         count={entries.length}
+        tools={tools}
         {...(anchor ? { id: anchor } : {})}
       >
         {entries.map((e, i) => {

@@ -1,4 +1,5 @@
 import {
+  dayOutline,
   linkIdOf,
   MOC_TAG,
   mocEntries,
@@ -7,8 +8,10 @@ import {
   parseOrgDocument,
   roamLinkSites,
   type Block,
+  type DayOutline,
   type Inline,
   type ListItem,
+  type Section,
 } from '@org-roam-pocket/org';
 import {
   lazy,
@@ -30,6 +33,7 @@ import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { IconButton, IconButtonGroup } from '../components/IconButton';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
@@ -37,14 +41,15 @@ import { CreateSheet } from '../create/CreateSheet';
 import type { Created } from '../create/useCreateNote';
 import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note';
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
-import { isSaving, NOTE_STILL_SAVING } from '../editor/pending-saves';
+import { isSaving, NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
+import { useSectionEdit, type DraftNotice } from '../journal/useSectionEdit';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
 import type { Viewed } from './recent';
 import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
-import { OrgBlock, OrgBlocks, OrgProvider } from './OrgView';
+import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
 import { NotCachedError } from '../offline/cache';
@@ -128,6 +133,13 @@ interface NoteScreenProps {
    */
   onAddToToday?: (link: string) => void;
 }
+
+/** Offline, the section controls wait (no offline queue for notes other than the journal). */
+export const SECTION_NOTICE: Record<DraftNotice['kind'], string> = {
+  elsewhere: 'This note has unsaved changes on this device.',
+  conflict: 'This note has a conflicting change kept on this device.',
+  unsaved: 'Your change is kept on this device but is not saved yet.',
+};
 
 const NO_TAGS: readonly string[] = [];
 const NO_VIEWED: readonly Viewed[] = [];
@@ -249,6 +261,27 @@ export function NoteScreen({
    */
   const [serverNote, setServerNote] = useState<NoteResponse | null>(null);
   const online = useOnline();
+  // The pencils and pluses on headings (T2): one field open at a time, saved
+  // through the section field's own save flow (a manual Save, drafts, conflicts).
+  const [unkeptDrafts, setUnkeptDrafts] = useState<Readonly<Record<string, Draft>>>({});
+  const section = useSectionEdit({
+    api,
+    online,
+    onStatus,
+    unkeptDrafts,
+    keep: (noteId, draft) =>
+      setUnkeptDrafts((d) => {
+        if (draft === null && !(noteId in d)) return d;
+        const rest = Object.fromEntries(Object.entries(d).filter(([k]) => k !== noteId));
+        return draft === null ? rest : { ...rest, [noteId]: draft };
+      }),
+  });
+  // Another note: the open field closes (its draft stays on this device).
+  const [sectionsOf, setSectionsOf] = useState(id);
+  if (sectionsOf !== id) {
+    setSectionsOf(id);
+    section.reset();
+  }
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
   // Which control of the pending phone row had focus when it went away.
@@ -389,6 +422,8 @@ export function NoteScreen({
     [id, queryClient, reload],
   );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
+  const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
+  const noteSaving = useNoteSaving(note?.id ?? null);
 
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
   // the file (a heading node's file); only from the server's copy (draft guard).
@@ -433,6 +468,8 @@ export function NoteScreen({
         setRestored(found.kind === 'restore' ? found.draft : null);
       } else setRestored(readDraft(storage, note.id));
     }
+    // The open section field closes; what it holds stays as a draft on this device.
+    if (next === 'edit') section.reset();
     focusToggle.current = true;
     setMode(next);
   };
@@ -551,6 +588,60 @@ export function NoteScreen({
   const fileNode = note.level === 0 ? note : (lookup.fileNode(note.file) ?? note);
   const title = (note.level === 0 && doc.title) || fileNode.title || doc.title;
   const outline = outlineOf(doc);
+  // Every heading's pencil and plus (T2). Never on the device's copy, never
+  // offline, never while another field is open, a save is out or a draft of the
+  // note waits on this device; the preamble and the file's ID drawer have none.
+  const canOpen =
+    online && !note.fromCache && section.editing === null && section.notice === null && !noteSaving;
+  const byLine = new Map((sections?.heads ?? []).map((h) => [h.lineNo, h]));
+  /** The pill on heading block `b` (null: not a heading of this text). */
+  const controls = (b: { from: number }): ReactNode => {
+    const h = byLine.get(b.from);
+    if (!h || !sections || mode !== 'read') return null;
+    const name = sections.names[h.ordinal] ?? h.line;
+    return (
+      <IconButtonGroup dimmed={!canOpen}>
+        <IconButton
+          icon="edit"
+          aria-label={`Edit “${name}”`}
+          disabled={!canOpen}
+          onClick={() => section.open(note, sections.sections[h.ordinal] as Section, name)}
+        />
+        <IconButton
+          icon="new"
+          aria-label={`Add under ${name}`}
+          disabled={!canOpen}
+          onClick={() => section.openUnder(note, h, name)}
+        />
+      </IconButtonGroup>
+    );
+  };
+  const sectionHooks: SectionHooks | undefined = sections
+    ? {
+        sectionData: (b) => {
+          const h = byLine.get(b.from);
+          return h ? { 'data-section': h.ordinal } : {};
+        },
+        headingEnd: controls,
+        replaceOwn: (b) => {
+          const h = byLine.get(b.from);
+          return h ? section.editor(sections.sections[h.ordinal] as Section) : null;
+        },
+        sectionEnd: (b) => {
+          const h = byLine.get(b.from);
+          return h ? section.underEditor(h) : null;
+        },
+      }
+    : undefined;
+  // An open field whose heading is not in this text (the note changed under
+  // it) keeps its text, after the body.
+  const fieldPlaced =
+    section.editing === null ||
+    (sections?.heads.some(
+      (h) =>
+        h.ordinal === section.editing?.target.ordinal && h.line === section.editing.target.line,
+    ) ??
+      false);
   const replace = new Map<Block, ReactNode>();
   // A map without a Notes heading shows its empty state after the body.
   let mocEmpty: ReactNode = null;
@@ -566,6 +657,7 @@ export function NoteScreen({
           onOpen={onOpen}
           onAdd={mocLinking.addToMap}
           addWhy={mocLinking.addWhy}
+          tools={controls(moc.heading)}
         />,
       );
       // Entry items move into the rows above. A list made only of entries is
@@ -724,7 +816,20 @@ export function NoteScreen({
               )}
               {mode === 'read' ? (
                 <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
-                  <OrgBlocks blocks={doc.blocks} replace={replace} />
+                  {section.notice && (
+                    <p data-section-notice role="status" className="type-ui m-0 mb-3 text-muted">
+                      {SECTION_NOTICE[section.notice.kind]}{' '}
+                      <Button variant="quiet" onClick={() => changeMode('edit')}>
+                        Open in Edit
+                      </Button>
+                    </p>
+                  )}
+                  <OrgBlocks
+                    blocks={doc.blocks}
+                    replace={replace}
+                    {...(sectionHooks ? { hooks: sectionHooks } : {})}
+                  />
+                  {!fieldPlaced && section.editor(null)}
                   {mocEmpty}
                 </div>
               ) : (
