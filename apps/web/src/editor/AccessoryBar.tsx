@@ -33,7 +33,8 @@ export function cursorAboveBar(barHeight = ACCESSORY_BAR_HEIGHT): Extension {
   return [
     // CodeMirror measures margins from the layout viewport's bottom, so the
     // keyboard (layout minus visual viewport) is added to the bar's height.
-    EditorView.scrollMargins.of(() => ({ bottom: barHeight + barBottom() })),
+    // No bar (a section field, whose toolbar is in its card): no margin.
+    barHeight > 0 ? EditorView.scrollMargins.of(() => ({ bottom: barHeight + barBottom() })) : [],
     ViewPlugin.define((view) => {
       const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
       const onResize = () => {

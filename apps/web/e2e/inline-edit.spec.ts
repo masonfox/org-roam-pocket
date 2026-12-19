@@ -129,7 +129,10 @@ for (const theme of THEMES) {
       await page.screenshot({ path: join(OUT, `${theme}-phone-keyboard.png`) });
     }
     await setKeyboard(page, KEYBOARD, FORM_BAR);
-    await expect.poll(() => page.locator('[data-section-editor-fixed]').count()).toBe(1);
+    // The card is the visual viewport (layout height - keyboard - form bar) minus 16px.
+    await expect
+      .poll(async () => Math.round((await part('[data-section-editor]')).height))
+      .toBe(844 - KEYBOARD - FORM_BAR - 16);
     await check(KEYBOARD + FORM_BAR);
     expect(await layoutProblems(page)).toEqual([]);
     if (SHOTS) {

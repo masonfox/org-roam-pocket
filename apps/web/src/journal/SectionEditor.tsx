@@ -396,8 +396,13 @@ export default function SectionEditor({
   // The card's own height while it is in the page: the slot keeps it while the card is fixed.
   useEffect(() => {
     const el = card.current;
-    if (fixed || !el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setNatural(el.offsetHeight));
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    // While fixed the card's height is the keyboard's, not its own: keep the
+    // last in-page height (a field opened with the keyboard already up has
+    // none, so the first reading stands in).
+    const ro = new ResizeObserver(() =>
+      setNatural((n) => (fixed ? n || el.offsetHeight : el.offsetHeight)),
+    );
     ro.observe(el);
     return () => ro.disconnect();
   }, [fixed]);
@@ -467,7 +472,9 @@ export default function SectionEditor({
           save();
         }}
         className={`flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] flex-col gap-3 rounded-lg border border-solid border-border bg-raised ${
-          fixed ? 'fixed inset-x-[max(8px,env(safe-area-inset-left))] z-20 p-3 shadow-sheet' : 'p-4'
+          fixed
+            ? 'fixed left-[max(8px,env(safe-area-inset-left))] right-[max(8px,env(safe-area-inset-right))] z-[25] p-3 shadow-sheet'
+            : 'p-4'
         }`}
       >
         {under && (

@@ -46,13 +46,20 @@ export function EditorToolbar({ toolbar, children, footer }: EditorToolbarProps)
           <AccessoryBar onAction={t.onAction} actions={t.actions} />
         </div>
       )}
-      {t.showDocked ? (
-        // Phone section field: toolbar then actions, never overlapping. Wide
-        // but short (landscape): one row, toolbar left and actions right.
-        <div
-          data-docked-footer=""
-          className="flex flex-none flex-col gap-3 [@media(min-width:600px)_and_(max-height:500px)]:flex-row [@media(min-width:600px)_and_(max-height:500px)]:items-center"
-        >
+      {/* One wrapper whether or not the toolbar is docked (`contents` when it
+          is not), so the footer (Save, Cancel) is never re-parented: a
+          conflict hides the toolbar while focus is on Save or Close.
+          Phone: toolbar then actions, never overlapping. Wide but short
+          (landscape): one row, toolbar left and actions right. */}
+      <div
+        data-docked-footer=""
+        className={
+          t.showDocked
+            ? 'flex flex-none flex-col gap-3 [@media(min-width:600px)_and_(max-height:500px)]:flex-row [@media(min-width:600px)_and_(max-height:500px)]:items-center'
+            : 'contents'
+        }
+      >
+        {t.showDocked && (
           <div
             data-accessory-bar-host=""
             onBlur={t.onBarBlur}
@@ -61,11 +68,9 @@ export function EditorToolbar({ toolbar, children, footer }: EditorToolbarProps)
           >
             <DockedToolbar onAction={t.onAction} actions={t.actions} />
           </div>
-          {footer}
-        </div>
-      ) : (
-        footer
-      )}
+        )}
+        {footer}
+      </div>
       {/* Both sheets close when the editor turns read-only (a conflict). */}
       <LinkPicker
         open={t.picker !== null && !t.readOnly}

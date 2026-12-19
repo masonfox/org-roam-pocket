@@ -107,7 +107,10 @@ for (const theme of ['light', 'sepia', 'dark'] as const) {
     }
     if (SHOTS) await page.screenshot({ path: join(OUT, `phone-${theme}.png`) });
     await setKeyboard(page, KEYBOARD, FORM_BAR);
-    await expect.poll(async () => (await geometry(page)).save.y).toBeGreaterThan(0);
+    // The card is the visual viewport (layout height - keyboard - form bar) minus 16px.
+    await expect
+      .poll(async () => Math.round((await geometry(page)).card.height))
+      .toBe(844 - KEYBOARD - FORM_BAR - 16);
     const withBar = await geometry(page);
     for (const b of [withBar.card, withBar.field, withBar.toolbar, withBar.cancel, withBar.save]) {
       expect(insideAbove(b, withBar.viewport, KEYBOARD + FORM_BAR)).toBe(true);

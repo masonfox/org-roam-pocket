@@ -146,6 +146,72 @@ describe('docked toolbar in the section card', () => {
   });
 });
 
+describe('the slot that keeps the card in place while it is fixed', () => {
+  let resize: (() => void) | undefined;
+  let height = 300;
+  beforeEach(() => {
+    height = 300;
+    resize = undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          resize = cb;
+        }
+        observe() {
+          resize?.();
+        }
+        disconnect(): void {
+          resize = undefined;
+        }
+      },
+    );
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get: () => height,
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    // @ts-expect-error test-only: remove the stub getter
+    delete HTMLElement.prototype.offsetHeight;
+  });
+
+  it('holds the in-page height of the card while it is fixed', async () => {
+    const { form } = await openField();
+    const slot = form.parentElement as HTMLElement;
+    expect(slot.hasAttribute('data-section-editor-slot')).toBe(true);
+    expect(slot.style.minHeight).toBe('');
+    act(() => vv.set(464));
+    // The card is now 448px tall and fixed; the slot keeps the 300px it had in the page.
+    height = 448;
+    act(() => resize?.());
+    expect(slot.style.minHeight).toBe('300px');
+    // Back in the page: the slot lets go.
+    act(() => vv.set(800));
+    expect(slot.style.minHeight).toBe('');
+  });
+
+  it('a field opened with the keyboard already up still gets a slot', async () => {
+    act(() => vv.set(464));
+    const { form } = await openField();
+    expect(form.hasAttribute('data-section-editor-fixed')).toBe(true);
+    expect((form.parentElement as HTMLElement).style.minHeight).toBe('300px');
+  });
+});
+
+describe('the footer is not re-parented when the toolbar docks or undocks', () => {
+  it('Cancel stays the same element (a conflict hides the toolbar while focus is on it)', async () => {
+    coarse = false;
+    const { form } = await openField();
+    const cancel = form.querySelector('[data-section-actions] button');
+    coarse = true;
+    act(() => vv.set(800));
+    expect(document.querySelector('[data-docked-toolbar]')).toBeTruthy();
+    expect(form.querySelector('[data-section-actions] button')).toBe(cancel);
+  });
+});
+
 describe('DockedToolbar', () => {
   it('four equal columns, 44px targets, same role and name as the accessory bar', () => {
     const onAction = vi.fn();
