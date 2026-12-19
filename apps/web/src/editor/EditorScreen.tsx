@@ -20,24 +20,19 @@ import {
 } from 'react';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
-import type { SheetAnchor } from '../components/Sheet';
-import { Toast } from '../components/Toast';
 import type { Viewed } from '../read/recent';
 import { relativeTime } from '../search/relative-time';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { Outline } from '../read/Sections';
-import { ACCESSORY_BAR_HEIGHT, AccessoryBar, useBarBottom, useKeyboardOpen } from './AccessoryBar';
-import { addTag, runAction, runTransform, type ActionId } from './commands';
 import type { Draft } from './drafts';
 import { REMOTE } from './id-lock';
-import { InlineToolbar } from './InlineToolbar';
+import { EditorToolbar, editorBarPadding } from './EditorToolbar';
 import type { CreateNoteHandler } from './create-note';
-import { insertLink, selectionDescription, type LinkTarget, type LinkTrigger } from './link-insert';
-import { LinkPicker } from './LinkPicker';
-import { recentAndRelated, type PickerRow } from './picker-model';
 import { createEditorState } from './setup';
-import { TagPrompt } from './TagPrompt';
+import { LINK_IN_ID_LINE, useEditorToolbar } from './useEditorToolbar';
 import { useSaveFlow } from './useSaveFlow';
+
+export { LINK_IN_ID_LINE };
 
 export const CONFLICT_PLACEHOLDER =
   'This note changed elsewhere while you were editing. Your text is kept on this device. Open the conflict to choose which version to keep.';
@@ -48,24 +43,7 @@ export function conflictHref(noteId: string, conflictId: string | null): string 
   return `#/conflict/${encodeURIComponent(routeId)}`;
 }
 
-/** The open link picker: its initial query, where it sits, and its "Recent and related" rows. */
-interface PickerOpen {
-  query: string;
-  anchor: SheetAnchor | null;
-  /**
-   * The context it opened in (editor text, device time, Recent store): its
-   * "Recent and related" rows are worked out from it against the index
-   * snapshot, again when the snapshot arrives or changes while it is open.
-   */
-  text: string;
-  now: Date;
-  viewed: readonly Viewed[];
-}
-
 const NO_VIEWED: readonly Viewed[] = [];
-
-/** The toast when the ID lock refuses a picked link (review decision 55). */
-export const LINK_IN_ID_LINE = "Links can't go in the ID line";
 
 const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -153,28 +131,12 @@ export default function EditorScreen({
   const host = useRef<HTMLDivElement>(null);
   const editable = useRef(new Compartment());
   const view = useRef<EditorView | null>(null);
-  const [picker, setPicker] = useState<PickerOpen | null>(null);
-  /** The typed `[[` and query a pick replaces, mapped through later changes. */
-  const trigger = useRef<LinkTrigger | null>(null);
-  /** Give the editor focus back once the picker has closed. */
-  const refocus = useRef(false);
-  const pickerInputs = useRef({ viewed, now });
-  useLayoutEffect(() => {
-    pickerInputs.current = { viewed, now };
-  });
-  const [tagOpen, setTagOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  /** Focus is in the editor text or in the accessory bar (C22). */
-  const [focused, setFocused] = useState(false);
-  const barHost = useRef<HTMLDivElement>(null);
   // A conflict draft gets the conflict placeholder only: no Save or Discard
   // (it stays read-only until the conflict view, batch 10).
   const [banner, setBanner] = useState<Draft | null>(
     restored && restored.conflictId === undefined ? restored : null,
   );
   const [liveText, setLiveText] = useState(restored?.text ?? note.text);
-  const keyboard = useKeyboardOpen();
-  const keyboardHeight = useBarBottom();
 
   // The editor's last document, kept past teardown: a save started on the way
   // out (unmount) finishes later and must keep (and send) this text, never the
@@ -217,72 +179,24 @@ export default function EditorScreen({
     flowRef.current = flow;
   });
 
-  /**
-   * Opens the link picker (Link button, `Mod-k`, `[[`). The editor keeps its
-   * selection; focus moves to the picker's field. On wide screens the picker
-   * sits at the cursor.
-   */
-  const openPicker = useCallback((query: string, at: LinkTrigger | null) => {
-    const v = view.current;
-    if (!v || flowRef.current.current().readOnly) return;
-    const inputs = pickerInputs.current;
-    trigger.current = at;
-    // Selected text (Link button, Mod-k) is the starting query, as Emacs'
-    // org-roam-node-insert starts from the region (review decision 54).
-    const start = at === null && query === '' ? (selectionDescription(v.state) ?? '') : query;
-    let anchor: SheetAnchor | null = null;
-    try {
-      const c = v.coordsAtPos(v.state.selection.main.head);
-      if (c) anchor = { left: c.left, top: c.top, bottom: c.bottom };
-    } catch {
-      anchor = null;
-    }
-    setPicker({
-      query: start,
-      anchor,
-      text: v.state.doc.toString(),
-      now: inputs.now(),
-      viewed: inputs.viewed,
-    });
-  }, []);
-  const indexNodes = index?.nodes ?? null;
-  const related = useMemo<PickerRow[]>(
-    () =>
-      picker && indexNodes
-        ? recentAndRelated({
-            nodes: indexNodes,
-            viewed: picker.viewed,
-            noteId: note.id,
-            file: note.file,
-            text: picker.text,
-            now: picker.now,
-          })
-        : [],
-    [picker, indexNodes, note.id, note.file],
-  );
-  const closePicker = useCallback(() => {
-    trigger.current = null;
-    refocus.current = true;
-    setPicker(null);
-  }, []);
-  const pickLink = useCallback(
-    (target: LinkTarget) => {
-      const v = view.current;
-      // The flow may have turned read-only since the picker opened.
-      if (v && !flowRef.current.current().readOnly && !insertLink(v, target, trigger.current)) {
-        // Refused by the ID lock: say why instead of closing silently.
-        setToast(LINK_IN_ID_LINE);
-      }
-      closePicker();
-    },
-    [closePicker],
-  );
-  // After the picker's sheet has handed focus back (its cleanup runs first).
-  useEffect(() => {
-    if (picker !== null || !refocus.current) return;
-    refocus.current = false;
-    view.current?.focus();
-  }, [picker]);
+  // The toolbar (action handler, link picker, tag prompt, bar or inline).
+  const isReadOnly = useCallback(() => flowRef.current.current().readOnly, []);
+  const toolbar = useEditorToolbar({
+    view,
+    isReadOnly,
+    readOnly: flow.readOnly,
+    conflict: flow.status.kind === 'conflict',
+    noteId: note.id,
+    file: note.file,
+    tags,
+    index,
+    indexError,
+    ...(onRetryIndex ? { onRetryIndex } : {}),
+    viewed,
+    ...(createNote ? { createNote } : {}),
+    now,
+  });
+  const { openLink, mapTrigger, trackFocus } = toolbar;
 
   // The status as this editor opens; later changes are reported by the save
   // flow itself, also once the editor is gone (a save started by Back, C21).
@@ -311,7 +225,7 @@ export default function EditorScreen({
     const v = new EditorView({
       parent: host.current,
       state: createEditorState(restored?.text ?? note.text, {
-        onLink: (q, at) => openPicker(q, at),
+        onLink: (q, at) => openLink(q, at),
         onSave: () => {
           // A save trigger: the restored draft is being sent, no longer offered.
           setBanner(null);
@@ -323,13 +237,7 @@ export default function EditorScreen({
         ed.update(trs);
         if (!trs.some((t) => t.docChanged)) return;
         // Server text folded in while the picker is open moves the typed `[[`.
-        const at = trigger.current;
-        if (at) {
-          for (const t of trs) {
-            at.from = t.changes.mapPos(at.from, 1);
-            at.to = t.changes.mapPos(at.to, -1);
-          }
-        }
+        mapTrigger(trs);
         lastDoc.current = ed.state.doc;
         // Server text folded in is not the user's edit: no draft, no idle timer.
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) {
@@ -341,15 +249,7 @@ export default function EditorScreen({
       },
     });
     view.current = v;
-    const onFocus = () => setFocused(true);
-    // Tabbing from the text into the accessory bar keeps the bar (C22).
-    const onBlur = (e: FocusEvent) => {
-      const to = e.relatedTarget;
-      if (to instanceof Node && barHost.current?.contains(to)) return;
-      setFocused(false);
-    };
-    v.contentDOM.addEventListener('focus', onFocus);
-    v.contentDOM.addEventListener('blur', onBlur);
+    const untrackFocus = trackFocus(v);
     if (cursorAtEnd) {
       // A new note (note-creation "Open after create"): the cursor in the body.
       v.dispatch({ selection: EditorSelection.cursor(v.state.doc.length), scrollIntoView: true });
@@ -357,8 +257,7 @@ export default function EditorScreen({
     }
     return () => {
       clearTimeout(outline);
-      v.contentDOM.removeEventListener('focus', onFocus);
-      v.contentDOM.removeEventListener('blur', onBlur);
+      untrackFocus();
       lastDoc.current = v.state.doc;
       view.current = null;
       v.destroy();
@@ -372,15 +271,6 @@ export default function EditorScreen({
     if (!v) return;
     v.dispatch({ effects: editable.current.reconfigure(editableExt(!flow.readOnly)) });
   }, [flow.readOnly]);
-
-  const onAction = useCallback(
-    (id: ActionId) => {
-      const v = view.current;
-      if (!v || flowRef.current.current().readOnly) return;
-      runAction(v, id, { onLink: () => openPicker('', null), onTag: () => setTagOpen(true) });
-    },
-    [openPicker],
-  );
 
   // Done and the toggle: save now; back to Read once saved (or kept as a
   // draft when it could not be sent), but stay on a conflict so it is seen.
@@ -440,18 +330,6 @@ export default function EditorScreen({
     region.focus({ preventScroll: true });
     region.scrollIntoView?.({ block: 'nearest' });
   }, [conflict]);
-  const showBar = !conflict && focused && keyboard;
-  // The inline toolbar whenever no on-screen keyboard is in use (wide screens,
-  // and narrow desktop windows too); the accessory bar with the keyboard.
-  const showToolbar = !conflict && !keyboard;
-
-  // Once the bar and the room below it are in place, bring the cursor line back above the bar.
-  useEffect(() => {
-    if (!showBar) return;
-    // After the padding is laid out (next frame), scroll the cursor line into view.
-    const raf = requestAnimationFrame(() => view.current?.dispatch({ scrollIntoView: true }));
-    return () => cancelAnimationFrame(raf);
-  }, [showBar, keyboardHeight]);
 
   return (
     <div
@@ -540,42 +418,17 @@ export default function EditorScreen({
             </div>
           </div>
         )}
-        {showToolbar && <InlineToolbar onAction={onAction} />}
-        <div
-          ref={host}
-          data-editor
-          // The text on the raised surface (C32): edge to edge below 1024px
-          // under a hairline, a bordered card at 1024px and above.
-          className="mr-[calc(-1*max(var(--space-5),env(safe-area-inset-right)))] ml-[calc(-1*max(var(--space-5),env(safe-area-inset-left)))] min-h-[50vh] border-0 border-t border-solid border-border bg-raised pr-[max(var(--space-5),env(safe-area-inset-right))] pl-[max(var(--space-5),env(safe-area-inset-left))] lg:mx-0 lg:rounded-lg lg:border lg:px-6"
-          // Room to scroll the last line above the bar and the keyboard (spec "Bar
-          // follows the keyboard"): the page alone may be too short to.
-          style={
-            showBar
-              ? { paddingBottom: `${keyboardHeight + ACCESSORY_BAR_HEIGHT + 16}px` }
-              : undefined
-          }
-        />
-        {/* Placed right after the text (it is fixed above the keyboard), so Tab
-            from the text reaches it next; Escape goes back to the text (C22). */}
-        {showBar && (
+        <EditorToolbar toolbar={toolbar}>
           <div
-            ref={barHost}
-            onBlur={(e) => {
-              const to = e.relatedTarget;
-              const inside =
-                to instanceof Node &&
-                (barHost.current?.contains(to) === true || view.current?.contentDOM === to);
-              if (!inside) setFocused(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Escape') return;
-              e.preventDefault();
-              view.current?.focus();
-            }}
-          >
-            <AccessoryBar onAction={onAction} />
-          </div>
-        )}
+            ref={host}
+            data-editor
+            // The text on the raised surface (C32): edge to edge below 1024px
+            // under a hairline, a bordered card at 1024px and above.
+            className="mr-[calc(-1*max(var(--space-5),env(safe-area-inset-right)))] ml-[calc(-1*max(var(--space-5),env(safe-area-inset-left)))] min-h-[50vh] border-0 border-t border-solid border-border bg-raised pr-[max(var(--space-5),env(safe-area-inset-right))] pl-[max(var(--space-5),env(safe-area-inset-left))] lg:mx-0 lg:rounded-lg lg:border lg:px-6"
+            // Room to scroll the last line above the bar and the keyboard.
+            style={editorBarPadding(toolbar)}
+          />
+        </EditorToolbar>
       </article>
       <aside
         aria-label="About this note"
@@ -584,36 +437,6 @@ export default function EditorScreen({
         {outline.length > 0 && <Outline headings={outline} onJump={jump} />}
         {backlinks}
       </aside>
-      {/* Both sheets close when the editor turns read-only (a conflict). */}
-      <LinkPicker
-        open={picker !== null && !flow.readOnly}
-        initialQuery={picker?.query ?? ''}
-        anchor={picker?.anchor ?? null}
-        nodes={indexNodes}
-        indexError={indexError}
-        {...(onRetryIndex ? { onRetryIndex } : {})}
-        related={related}
-        noteId={note.id}
-        {...(picker ? { now: picker.now } : {})}
-        {...(createNote ? { createNote } : {})}
-        onPick={pickLink}
-        onClose={closePicker}
-      />
-      <TagPrompt
-        open={tagOpen && !flow.readOnly}
-        tags={tags}
-        onPick={(tag) => {
-          setTagOpen(false);
-          const v = view.current;
-          // The flow may have turned read-only since the prompt opened.
-          if (v && !flowRef.current.current().readOnly) {
-            runTransform(v, addTag(tag));
-            v.focus();
-          }
-        }}
-        onClose={() => setTagOpen(false)}
-      />
-      {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </div>
   );
 }
