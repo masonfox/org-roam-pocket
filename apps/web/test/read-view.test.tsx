@@ -101,7 +101,9 @@ describe('read view against the API: read-view fixtures', () => {
     // A title heading with the count right-aligned (C30), no "·" separator.
     expect(within(moc).getByRole('heading').textContent).toMatch(/^Notes, 5$/u);
     const rows = within(moc).getAllByRole('button', { name: /./u });
-    const entryRows = rows.filter((r) => !/Add a note/u.test(r.textContent ?? ''));
+    const entryRows = rows.filter(
+      (r) => !/Add a note/u.test(r.textContent ?? '') && !r.hasAttribute('data-icon-button'),
+    );
     expect(entryRows.map((r) => r.textContent)).toEqual([
       'NoteCompost basics',
       'NoteSeed starting indoors',
@@ -227,7 +229,9 @@ describe('read view against the API: edge-notes fixtures (person, MOC, note)', (
     expect(within(moc).getByRole('heading').textContent).toMatch(/^Notes, 2$/u);
     const rows = within(moc)
       .getAllByRole('button')
-      .filter((b) => !/Add a note/u.test(b.textContent ?? ''));
+      .filter(
+        (b) => !/Add a note/u.test(b.textContent ?? '') && !b.hasAttribute('data-icon-button'),
+      );
     expect(rows.map((r) => r.textContent)).toEqual(['NoteSample Idea', 'PersonSample Person']);
     // The file still lists it twice: Read changes nothing in it.
     const body = document.querySelector('[data-note-body]') as HTMLElement;
