@@ -13,7 +13,7 @@
  * code never touches bytes it was not asked to change.
  */
 import { TAGS_EXCLUDE_FROM_INHERITANCE } from './indexer';
-import { dayOutline, headingSections, lineEndingOf, type Section } from './journal';
+import { dayOutline, headingSections, type Section } from './journal';
 import { outlineOf } from './render';
 
 // ---------------------------------------------------------------------------
@@ -125,7 +125,7 @@ export interface Task {
   priority: string | null;
   /** The title as the read view shows it (no stars, keyword, priority or tags). */
   title: string;
-  /** Own tags, then inherited ones (file tags and ancestors, `crypt` excluded), de-duplicated. */
+  /** File tags, ancestors' tags (`crypt` excluded from both), then the heading's own, de-duplicated. */
   tags: string[];
   scheduled: TaskDate | null;
   deadline: TaskDate | null;
@@ -246,7 +246,8 @@ const CLOSED_ITEM_G = new RegExp(
  * Complete the task at `section` (a section of `text`, as `findSection` gives
  * it): the keyword becomes DONE and a CLOSED stamp goes first on the planning
  * line (design D3). Null when the heading's keyword is not an open task
- * keyword. Every byte outside the heading line and the planning line is kept.
+ * keyword, or when SCHEDULED or DEADLINE carries a repeater (Emacs shifts the
+ * date of such a task instead of completing it). Every byte outside the heading line and the planning line is kept.
  */
 export function completionEdit(text: string, section: Section, now: Date): CompletionEdit | null {
   LINE_BREAK_G.lastIndex = section.from;
@@ -257,7 +258,8 @@ export function completionEdit(text: string, section: Section, now: Date): Compl
   if (!kw || !OPEN_TASK_KEYWORDS.has(kw[2] as string)) return null;
   const newHead = `${kw[1]}DONE${headLine.slice((kw[1] as string).length + (kw[2] as string).length)}`;
   const stamp = `CLOSED: ${closedStamp(now)}`;
-  const eol = brk ? brk[0] : lineEndingOf(text);
+  // The heading's own break; a last line without one takes the file's first (CRLF, CR or LF).
+  const eol = brk ? brk[0] : (/\r\n|\r|\n/u.exec(text)?.[0] ?? '\n');
   const afterHead = headEnd + (brk ? brk[0].length : 0);
 
   let result: string;
@@ -268,6 +270,10 @@ export function completionEdit(text: string, section: Section, now: Date): Compl
   })();
   const planLine = brk ? text.slice(afterHead, planEnd) : '';
   if (brk && afterHead < section.to && PLANNING_LINE_RE.test(planLine)) {
+    // Emacs does not complete a repeating task: it shifts the date and keeps the keyword (design
+    // D3, last rows). Nothing here may pretend otherwise, so a repeater refuses the write.
+    const dates = planningDates(planLine);
+    if (dates.scheduled?.repeater || dates.deadline?.repeater) return null;
     const [, indent = '', rest = ''] = PLANNING_SPLIT_RE.exec(planLine) as RegExpExecArray;
     const kept = rest.replace(CLOSED_ITEM_G, '').replace(/^[ \t]+/u, '');
     // Items keep their own spacing; the stamp is followed by one space.

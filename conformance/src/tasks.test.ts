@@ -3,7 +3,11 @@
  * no Docker, no file I/O. A planted difference must fail; the tag-padding
  * normalisation must accept only that one whitespace difference.
  */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { runTasksConformance } from './tasks';
 import {
   collapseTagPadding,
   compareCompletion,
@@ -190,5 +194,28 @@ describe('compareCompletion', () => {
 
   it('unaffected by the unchanged part of the file', () => {
     expect(compareCompletion(before, before).ok).toBe(true);
+  });
+});
+
+describe('an empty comparison is not a pass', () => {
+  it('fails with a usage-style error when there is nothing to compare', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orp-tasks-empty-'));
+    try {
+      for (const sub of ['extraction', 'completion', 'oracle/completion']) {
+        mkdirSync(join(dir, sub), { recursive: true });
+      }
+      writeFileSync(join(dir, 'oracle', 'tasks.json'), JSON.stringify({ files: [] }));
+      expect(() =>
+        runTasksConformance({
+          notesDir: dir,
+          image: 'unused',
+          noBuild: true,
+          oracleDir: join(dir, 'oracle'),
+          details: false,
+        }),
+      ).toThrow(/nothing to compare/u);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

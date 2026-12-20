@@ -225,6 +225,13 @@ export function runTasksConformance(opts: TasksRunOptions): TasksRunResult {
       if (!result.ok) completionMismatches.push({ file: f.path, detail: result.detail ?? '' });
     }
 
+    // A comparison over nothing is not a pass: an emptied corpus or an empty oracle dump must fail.
+    const empty: string[] = [];
+    if (extraction.counts.headings === 0) empty.push('no headings compared');
+    if (completionCorpus.length === 0) empty.push('no completion cases');
+    if (empty.length > 0) {
+      throw new ConformanceError(`nothing to compare: ${empty.join(', ')}`);
+    }
     const totalMismatches = extraction.mismatches.length + completionMismatches.length;
     const lines: string[] = [];
     if (opts.details) {

@@ -591,3 +591,52 @@ describe('undoCompletion restores the exact bytes', () => {
     );
   });
 });
+
+describe('completeTask edge cases found in review', () => {
+  it('a file with lone CR line breaks gets a CR stamp line, even on a last heading with no break', () => {
+    const text = '#+title: X\rsome body text\r* TODO Last heading no newline';
+    const done = complete(text, 0) as string;
+    expect(done).toBe(`#+title: X\rsome body text\r* DONE Last heading no newline\r${STAMP}`);
+    expect(done.includes('\n')).toBe(false);
+    const withBody = '* TODO A\rbody\r';
+    expect(complete(withBody)).toBe(`* DONE A\r${STAMP}\rbody\r`);
+  });
+
+  it('a mixed file stamps with the heading’s own break', () => {
+    const text = '* Intro\r\ntext\n* TODO A\nbody\r\n';
+    expect(complete(text, 1)).toBe(`* Intro\r\ntext\n* DONE A\n${STAMP}\nbody\r\n`);
+  });
+
+  it('refuses a repeating task: Emacs shifts its date and keeps the keyword instead', () => {
+    for (const planning of [
+      'SCHEDULED: <2026-12-20 Sun +1w>',
+      'DEADLINE: <2026-12-24 Thu .+1d>',
+      'SCHEDULED: <2026-12-20 Sun ++1m> DEADLINE: <2026-12-24 Thu>',
+      'DEADLINE: <2026-12-24 Thu> SCHEDULED: <2026-12-20 Sun +2w -1d>',
+    ]) {
+      const text = `* TODO Water the ferns\n${planning}\nbody\n`;
+      expect(complete(text), planning).toBeNull();
+      expect(completionEdit(text, headingSections(text)[0] as never, NOW), planning).toBeNull();
+    }
+    // A LOOP heading without a repeater is an ordinary completion (the UI disables it, not this).
+    expect(complete(`* LOOP Water the ferns\n${S}\n`)).toBe(
+      `* DONE Water the ferns\n${STAMP} ${S}\n`,
+    );
+  });
+
+  it('a warning period or a time of day is not a repeater', () => {
+    const text = '* TODO A\nSCHEDULED: <2026-12-20 Sun 09:00 -2d>\n';
+    expect(complete(text)).toBe(`* DONE A\n${STAMP} SCHEDULED: <2026-12-20 Sun 09:00 -2d>\n`);
+  });
+});
+
+describe('extractTasks, file tags', () => {
+  it('leaves crypt out of the file tags a task inherits, and keeps the others in order', () => {
+    const text = '#+filetags: :crypt:garden:seasonal:\n* TODO Seal the jars\n';
+    expect(tasksOf(text)[0]?.tags).toEqual(['garden', 'seasonal']);
+  });
+
+  it('inherits nothing from a file with no filetags', () => {
+    expect(tasksOf('* TODO Plain\n')[0]?.tags).toEqual([]);
+  });
+});
