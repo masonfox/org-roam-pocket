@@ -77,6 +77,8 @@ describe('Today: Quick Add toolbar', () => {
     // Rests on the bar: its 53px up, and on the keyboard by the bar's own transform.
     expect(dock().style.bottom).toBe('53px');
     expect(dock().style.transform).toBe('translate3d(0px, -336px, 0px)');
+    // Not inside the dock: its transform would become the fixed bar's containing block.
+    expect(dock().contains(bar)).toBe(false);
     act(() => field.blur());
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
     expect(dock().style.bottom).toBe('');

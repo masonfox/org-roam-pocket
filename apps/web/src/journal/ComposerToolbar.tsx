@@ -44,10 +44,14 @@ export interface ComposerToolbarProps {
   viewed?: readonly Viewed[] | undefined;
   /**
    * A fixed element resting at the bottom of the page (Quick Add's dock):
-   * while the bar is shown it is lifted onto the bar, which sits on the
+   * while `liftDock` is true it is lifted onto the bar, which sits on the
    * keyboard, so the bar never covers it. Anchored like the bar itself.
+   * `liftDock` is the host's reading of the field's focus (it lets go only
+   * once a press on the dock is over, so a tap on Add is not lost to a dock
+   * that moved under the finger); the bar itself goes with the focus.
    */
   dock?: RefObject<HTMLElement | null> | undefined;
+  liftDock?: boolean | undefined;
 }
 
 export default function ComposerToolbar({
@@ -62,6 +66,7 @@ export default function ComposerToolbar({
   onRetryIndex,
   viewed,
   dock,
+  liftDock = false,
 }: ComposerToolbarProps) {
   const online = useOnline();
   const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
@@ -121,13 +126,12 @@ export default function ComposerToolbar({
       view.current = null;
     };
   }, [field, trackFocus]);
-  // The dock rests on the bar while the bar shows: its bottom is the bar's
-  // height, and it follows the keyboard by the same transform as the bar.
-  const showBar = toolbar.showBar;
+  // The dock rests on the bar while the field has the focus: its bottom is the
+  // bar's height, and it follows the keyboard by the same transform as the bar.
   useLayoutEffect(() => {
     const el = dock?.current;
-    return el && showBar ? liftOntoBar(el) : undefined;
-  }, [dock, showBar]);
+    return el && liftDock ? liftOntoBar(el) : undefined;
+  }, [dock, liftDock]);
   // After every render the field shows the text of the last change: put the caret back.
   useLayoutEffect(() => {
     adapter.current?.settle();

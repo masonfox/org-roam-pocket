@@ -69,6 +69,7 @@ function Host({
   index = INDEX,
   withToolbar = true,
   dockPosition,
+  lift = false,
 }: {
   initial?: string;
   readOnly?: boolean;
@@ -77,6 +78,8 @@ function Host({
   withToolbar?: boolean;
   /** Renders a dock element with this position, handed to the toolbar. */
   dockPosition?: 'fixed' | 'static';
+  /** The host's reading of the field's focus, for the dock. */
+  lift?: boolean;
 }) {
   const dock = useRef<HTMLDivElement | null>(null);
   const [text, setText] = useState(initial);
@@ -97,6 +100,7 @@ function Host({
         <ComposerToolbar
           field={ref}
           dock={dockPosition ? dock : undefined}
+          liftDock={lift}
           text={text}
           onText={setText}
           readOnly={readOnly}
@@ -149,25 +153,23 @@ describe('ComposerToolbar', () => {
     expect(bar()).not.toBeNull();
   });
 
-  it('lifts a fixed dock onto the bar while the bar shows, and puts it back after', async () => {
-    const user = userEvent.setup();
-    render(<Host dockPosition="fixed" />);
+  it('lifts a fixed dock onto the bar while the host says so, and puts it back after', async () => {
+    const { rerender } = render(<Host dockPosition="fixed" />);
     const dock = document.querySelector('[data-dock]') as HTMLElement;
+    act(() => vv.set(464));
     expect(dock.style.bottom).toBe('');
-    await focusField(user);
+    rerender(<Host dockPosition="fixed" lift />);
     expect(dock.style.bottom).toBe('53px');
     await waitFor(() => expect(dock.style.transform).toBe('translate3d(0px, -336px, 0px)'));
-    act(() => field().blur());
+    rerender(<Host dockPosition="fixed" />);
     expect(dock.style.bottom).toBe('');
     expect(dock.style.transform).toBe('');
   });
 
-  it('leaves a dock that is in the page (not fixed) alone', async () => {
-    const user = userEvent.setup();
-    render(<Host dockPosition="static" />);
-    await focusField(user);
+  it('leaves a dock that is in the page (not fixed) alone', () => {
+    render(<Host dockPosition="static" lift />);
+    act(() => vv.set(464));
     const dock = document.querySelector('[data-dock]') as HTMLElement;
-    expect(bar()).not.toBeNull();
     expect(dock.style.bottom).toBe('');
     expect(dock.style.transform).toBe('');
   });

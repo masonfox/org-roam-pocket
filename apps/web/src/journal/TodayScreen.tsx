@@ -918,18 +918,21 @@ export function TodayScreen(props: TodayScreenProps) {
           />
         </div>
       </form>
-      {/* Outside the form: the tag prompt's own form must not submit this one. */}
-      {touch && topicToolbar && (
-        <ComposerToolbarSlot
-          field={topicRef}
-          text={topicText}
-          onText={changeTopic}
-          readOnly={topicSending}
-          dock={dockRef}
-          {...toolbarProps}
-        />
-      )}
     </div>
+  );
+  // Outside the form (the tag prompt's own form must not submit it) and outside
+  // the dock (the dock is moved by a transform, which would make the fixed bar
+  // position itself against the dock).
+  const composerToolbar = touch && topicToolbar && (
+    <ComposerToolbarSlot
+      field={topicRef}
+      text={topicText}
+      onText={changeTopic}
+      readOnly={topicSending}
+      dock={dockRef}
+      liftDock={topicFocused}
+      {...toolbarProps}
+    />
   );
 
   return (
@@ -962,6 +965,7 @@ export function TodayScreen(props: TodayScreenProps) {
           onHeld={showHeld}
         />
         {composer}
+        {composerToolbar}
         {!online && (
           <p id={whyId} data-why data-offline className="type-ui -mt-2 mb-6 text-muted">
             {TODAY_OFFLINE}
