@@ -242,7 +242,7 @@ h4.org-heading {
  * Colors are tokens: the spec's exact values in the pocket dark theme, derived
  * from the theme's own tokens everywhere else. */
 [data-today] {
-  --today-gutter: 48px;
+  --today-gutter: 34px;
 }
 [data-today] [data-day-body] {
   padding-left: 0;
@@ -331,6 +331,20 @@ h4.org-heading {
   margin: 0;
   font: 600 calc(17 * var(--type-unit)) / 1 var(--font-ui);
   color: var(--today-rail);
+}
+/* The 34px gutter holds `***` at 17px. Deeper runs shrink so they still fit
+ * unclipped and never run into the title (`****` is ~37px at 17px). */
+[data-today] section[data-level='4'] > .org-heading-row .org-stars {
+  font-size: calc(14 * var(--type-unit));
+}
+[data-today] section[data-level='5'] > .org-heading-row .org-stars {
+  font-size: calc(11 * var(--type-unit));
+}
+[data-today]
+  section:is([data-level='6'], [data-level='7'], [data-level='8'])
+  > .org-heading-row
+  .org-stars {
+  font-size: calc(9 * var(--type-unit));
 }
 [data-today] [data-day-body] .org-heading:not(.text-muted) {
   color: var(--today-low);

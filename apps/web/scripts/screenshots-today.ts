@@ -499,7 +499,7 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
   const { frost, beds, north } = m;
   if (!frost || !beds || !north) throw new Error(`hierarchy ${file}: headings not found`);
   // The redesign (2026-12-20): one size at every level, +6px indent per level, the
-  // stars in a fixed 48px gutter before the title, rows at least 56px tall.
+  // stars in a fixed 34px gutter before the title, rows at least 56px tall.
   const near = (a: number, b: number, tol = 1.5) => Math.abs(a - b) <= tol;
   if (`${frost.tag}${beds.tag}${north.tag}` !== 'H2H3H4')
     problems.push('levels are not h2, h3, h4');
@@ -515,8 +515,8 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
   ] as const) {
     if (h.nextLeft !== null && !near(h.nextLeft, h.left))
       problems.push(`${name}: body not at its indent`);
-    if (h.starsLeft === null || !near(h.left - h.starsLeft, 48, 2))
-      problems.push(`${name}: stars not in the 48px gutter before the text`);
+    if (h.starsLeft === null || !near(h.left - h.starsLeft, 34, 2))
+      problems.push(`${name}: stars not in the 34px gutter before the text`);
     if ((h.starsLeft ?? -1) < 0) problems.push(`${name}: stars clipped`);
     if (h.starsHidden !== 'true') problems.push(`${name}: stars not aria-hidden`);
     if (h.bottom - h.rowTop < 55.5) problems.push(`${name}: row ${h.bottom - h.rowTop}px < 56px`);

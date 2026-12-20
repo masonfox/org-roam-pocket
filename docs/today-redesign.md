@@ -6,7 +6,8 @@ Code: `apps/web/src/app.css` (`[data-today]` rows), `components/IconButton.tsx`
 (`--today-*`). Checks: `apps/web/e2e/today-rows.spec.ts`.
 
 - **Rows.** Every heading is one row, at least 56 px tall. The marker gutter is
-  a fixed 48 px, so `*`, `**` and `***` titles start at one x per level (+6 px
+  a fixed 34 px (tightened from 48 px after the device check; mockup
+  `3-gutter.html` variant B; it just fits `***`), so `*`, `**` and `***` titles start at one x per level (+6 px
   per level). The title wraps and never runs under the controls.
 - **Row controls.** Edit (pencil) and add-child (indent arrow) are ghost icons
   at 55% opacity in a fixed right-hand column, each 44 by 44 px with a 4 px gap.
