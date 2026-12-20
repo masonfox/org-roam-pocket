@@ -307,6 +307,14 @@ describe('fixtures extract', () => {
     expect(withNode.size).toBe(files.length - 1);
   });
 
+  it('the CRLF completion fixtures are stored with CRLF (.gitattributes -text)', () => {
+    for (const f of ['completion/31-crlf.org', 'completion/32-crlf-no-planning.org']) {
+      const text = read(f);
+      expect(text.split('\r\n').join('').includes('\n'), f).toBe(false);
+      expect(text.includes('\r\n'), f).toBe(true);
+    }
+  });
+
   it('keywords, dates and tags come out of the invented notes', () => {
     const kw = extractTasks(read('extraction/keywords.org'), 'k.org', NOTE);
     expect(kw.map((t) => t.keyword)).toEqual([
