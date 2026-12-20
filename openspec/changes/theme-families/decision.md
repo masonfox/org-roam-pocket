@@ -95,3 +95,10 @@ Dev concurs with the reviewer: both verdicts are `proceed` for the spec. Nothing
 - **Picker markup.** Tiles are native radio inputs inside a `radiogroup` named Theme (arrow keys and checked state come from the platform), each tile 44px or taller, the selected one with a checkmark icon and a 2px accent outline. Tile previews set `data-theme` from `previewTheme(family)`, so Sepia previews pocket Dark while Dark is in effect, and everything uses tokens only.
 - **Version.** 0.2.8 to 0.3.0 (minor): the picker is a user-visible change and Sepia + System behaves differently.
 - **Harness note.** `e2e/audit.ts` `themeInit` now seeds the two new keys (and the legacy key with `themeInit(theme, true)`); the `scripts/screenshots*.ts` harnesses still seed the legacy key, which the migration reads, so they keep working unchanged.
+
+## Slice 4 implementation notes (t_ba7f57b1)
+
+- **F5 resolved: delegation inside the org `StreamLanguage` works.** The nested parser state rides in `OrgLineState` (`lang`, `inner`, `lines`, `bytes`) and is deep-copied by the language-defined `copyState`, using the parser own `copyState` (or CodeMirror default). Task 4.2 "unworkable" was not hit, so the read-view-only fallback was NOT used and the note-editor spec delta and AC11 stand as written.
+- **Limits, stated.** (1) The editor tokenizer cannot look ahead to the end of a block, so the size cap colours the first 200 lines / 20 KB of a block and leaves the rest plain; the read view drops a whole over-cap block. (2) CodeMirror parsers cannot await, so a language chunk loads on first sight of its `#+begin_src` line; until then the block is plain ink and a Compartment reconfigure re-parses once it arrives (no text, selection or undo change). A chunk that cannot load leaves plain ink with no error.
+- **Measured:** worst-case re-parse of a capped block adds 1.35 ms per edit (0.0067 ms per line) against the 8 ms per-line budget (jsdom). See task 4.3.
+- **Version.** 0.3.1 to 0.3.2 (patch), then rebased onto main 7b6d933 (slice 5 merged, 0.3.2) and bumped to 0.3.4 (slice 6, PR 63, takes 0.3.3; merge order is 63 then 61). Not stacked.
