@@ -16,7 +16,7 @@ import type { SheetAnchor } from '../components/Sheet';
 import type { Viewed } from '../read/recent';
 import { addTag, runAction, runTransform, type ActionId } from './commands';
 import type { CreateNoteHandler } from './create-note';
-import { useBarBottom, useKeyboardOpen } from './keyboard';
+import { useKeyboardInset, useKeyboardOpen } from './keyboard';
 import {
   editLink,
   insertLink,
@@ -139,7 +139,10 @@ export function useEditorToolbar({
   /** Focus is in the editor text or in the accessory bar (C22). */
   const [focused, setFocused] = useState(false);
   const keyboard = useKeyboardOpen();
-  const keyboardHeight = useBarBottom();
+  // The keyboard's height, not the bar's `bottom`: the bar follows the visual
+  // viewport as it pans, but the editor's room and its scroll must not (a pan
+  // re-scrolling the editor moved the viewport again: the bar bounced).
+  const keyboardHeight = useKeyboardInset();
 
   /**
    * Opens the link picker (Link button, `Mod-k`, `[[`). The editor keeps its

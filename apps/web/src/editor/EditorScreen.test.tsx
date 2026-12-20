@@ -34,6 +34,11 @@ class FakeVisualViewport extends EventTarget {
     this.height = height;
     this.dispatchEvent(new Event('resize'));
   }
+  /** A pan inside the layout viewport (iOS): only `offsetTop` moves, then `scroll` fires. */
+  pan(offsetTop: number) {
+    this.offsetTop = offsetTop;
+    this.dispatchEvent(new Event('scroll'));
+  }
 }
 
 let fx: FixtureApi;
@@ -403,6 +408,51 @@ describe('editor screen', () => {
     });
     expect(bar.style.bottom).toBe('336px');
     expect(document.querySelector('[data-inline-toolbar]')).toBeNull();
+  });
+
+  it('a pan of the visual viewport does not re-scroll the editor or resize its bottom room', async () => {
+    wide = false;
+    const view = await openEditor('Compost basics');
+    act(() => {
+      view.focus();
+      view.contentDOM.dispatchEvent(new FocusEvent('focus'));
+      vv.set(464);
+    });
+    await waitFor(() => {
+      if (!document.querySelector('[data-accessory-bar]')) throw new Error('no bar');
+    });
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    // Let the keyboard opening settle (its own scroll into view), then count.
+    await act(async () => {
+      await frame();
+      await frame();
+    });
+    const dispatch = view.dispatch.bind(view) as (...a: unknown[]) => void;
+    let scrolls = 0;
+    view.dispatch = ((...args: unknown[]) => {
+      const spec = args[0] as { scrollIntoView?: boolean } | undefined;
+      if (spec && spec.scrollIntoView) scrolls++;
+      dispatch(...args);
+    }) as typeof view.dispatch;
+    const room = () => {
+      const host = view.dom.closest('[style*="padding-bottom"]') as HTMLElement | null;
+      return host ? host.style.paddingBottom : 'none';
+    };
+    const rooms = new Set<string>([room()]);
+    // A 12-step pan with a frame between each: iOS keeps firing `scroll`.
+    for (let i = 1; i <= 12; i++) {
+      await act(async () => {
+        vv.pan(i * 8);
+        await frame();
+      });
+      rooms.add(room());
+    }
+    await act(async () => {
+      await frame();
+      await frame();
+    });
+    expect(scrolls).toBe(0);
+    expect(rooms.size).toBe(1);
   });
 
   it('C22: a hardware keyboard on a touch device can Tab into the accessory bar and Escape back', async () => {

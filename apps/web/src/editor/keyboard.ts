@@ -15,6 +15,18 @@ export function barBottom(): number {
   return Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
 }
 
+/**
+ * How much of the layout viewport the keyboard covers: `innerHeight - vv.height`,
+ * leaving out `vv.offsetTop`. Unlike `barBottom()` it does not move while the
+ * visual viewport pans, so layout and scroll decisions that must not chase a
+ * pan (the editor's bottom room, scrolling the cursor into view) use it.
+ */
+export function keyboardInset(): number {
+  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+  if (!vv) return 0;
+  return Math.max(0, Math.round(window.innerHeight - vv.height));
+}
+
 function viewportKeyboard(): boolean {
   const vv = window.visualViewport;
   return !!vv && window.innerHeight - vv.height >= KEYBOARD_THRESHOLD;
@@ -56,6 +68,11 @@ function useViewportValue<T>(read: () => T): T {
  */
 export function useBarBottom(): number {
   return useViewportValue(barBottom);
+}
+
+/** The keyboard's height (see `keyboardInset`); steady while the visual viewport pans. */
+export function useKeyboardInset(): number {
+  return useViewportValue(keyboardInset);
 }
 
 /** Whether an on-screen keyboard is up (the visual viewport is much shorter), whatever the pointer. */
