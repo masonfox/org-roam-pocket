@@ -56,7 +56,7 @@ const ENABLED = palettes.families.filter((f) => f.phase <= palettes.enabledPhase
 const halves = ENABLED.flatMap((f) => [f.light, f.dark]);
 
 /**
- * Per the design sheet and tasks.md 5.2 (Tier 1) and 6.1 (Tier 2); Modus joins in slice 7.
+ * Per the design sheet and tasks.md 5.2 (Tier 1) and 6.1 (Tier 2); Modus (slice 7) lifts nothing.
  * Name kept from slice 5; it now holds every enabled half.
  */
 const TIER1_LIFTED: Record<string, string[]> = {
@@ -68,6 +68,8 @@ const TIER1_LIFTED: Record<string, string[]> = {
   'rose-pine-dark': [],
   'everforest-light': ['saved', 'saving', 'queued', 'conflict', 'error'],
   'everforest-dark': [],
+  'modus-light': [],
+  'modus-dark': [],
   'gruvbox-light': ['queued'],
   'gruvbox-dark': [],
   'github-light': [],
@@ -91,6 +93,13 @@ describe('floorLifted', () => {
     for (const id of ['solarized', 'tokyo-night', 'rose-pine', 'everforest']) {
       expect(ENABLED.map((f) => f.id)).toContain(id);
     }
+  });
+
+  it('enables Modus, the high-contrast family, with no lifted token (phase 3)', () => {
+    expect(palettes.enabledPhase).toBeGreaterThanOrEqual(3);
+    expect(ENABLED.map((f) => f.id)).toContain('modus');
+    const modus = ENABLED.find((f) => f.id === 'modus');
+    expect([modus?.light.floorLifted, modus?.dark.floorLifted]).toEqual([[], []]);
   });
 
   for (const [id, lifted] of Object.entries(TIER1_LIFTED)) {

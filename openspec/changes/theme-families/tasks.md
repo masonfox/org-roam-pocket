@@ -68,6 +68,9 @@ Each numbered group is one PR, merged bottom-up one at a time (no stacked PRs). 
 
 ## 7. Modus and wrap-up (PR 7)
 
-- [ ] 7.1 Enable Modus (Operandi, Vivendi): no lifted tokens; position it as the high-contrast choice in the tile caption or docs.
-- [ ] 7.2 Refresh docs and screenshots for the full picker; list the future non-goals (custom themes, Dracula, Material) in the docs.
-- [ ] 7.3 Final check: contrast prints both tiers across all 21 blocks, and the full e2e matrix plus `theme-families.spec.ts` are green.
+- [x] 7.1 Enable Modus (Operandi, Vivendi): no lifted tokens; position it as the high-contrast choice in the tile caption or docs.
+  Evidence: `enabledPhase` 2 to 3 in `palettes.json`, `themes.generated.ts` regenerated (`npm run tokens`; CSS unchanged, it already holds all blocks). `floorLifted` is `[]` for `modus-light` and `modus-dark`, pinned in `palette-floor-lifted.test.ts`. The Modus tile carries the caption "High contrast" (`aria-describedby` on its radio; no other tile has a caption), tested in `ThemeSwitcher.test.tsx`; `gen-themes.test.ts` covers phase 3 registration.
+- [x] 7.2 Refresh docs and screenshots for the full picker; list the future non-goals (custom themes, Dracula, Material) in the docs.
+  Evidence: new `docs/themes.md` (the eleven families, Modus as the high-contrast choice, the two contrast tiers, and a Future non-goals list: custom or imported themes, Dracula, Material); README feature line links it. Full-picker screenshots at 390 and 1280px in `docs/screenshots/theme-families-7/` (`more-390-*`, `more-1280-*` with Modus light and dark selected, all 11 tiles), plus Today, read view and More for both Modus halves (captured by `theme-picker-shots.spec.ts` and `theme-families.spec.ts`; the 390px shots are full-page harness captures, so the fixed tab bar overlays the last tile).
+- [x] 7.3 Final check: contrast prints both tiers across all 21 blocks, and the full e2e matrix plus `theme-families.spec.ts` are green.
+  Evidence: `check-contrast.py` exits 0 with "3 strict and 18 floor theme(s) checked, 0 failure(s)" (21 blocks; run on the Mac, the PC has no Python); `modus-light` and `modus-dark` ink on surface 21.00 (floor 4.5). Locally `theme-families.spec.ts` (all 18 halves), `bundle-size.spec.ts` and `theme-picker-shots.spec.ts` pass, 73 of 73. The entry chunk is +2,610 B gz over the baseline (Modus adds ~130 B); the `PALETTE_REGISTRY_GZ` allowance goes from 800 to 1,000 B. Full e2e matrix, lint, typecheck and unit tests run in CI on the PR head.

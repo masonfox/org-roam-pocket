@@ -107,7 +107,7 @@ async function shot(page: Page, name: string, id: string): Promise<void> {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${id}.png`), fullPage: true });
 }
 
-test('the launch set offers the Tier 1 and Tier 2 families, sixteen halves', () => {
+test('the launch set offers the Tier 1 and Tier 2 families and Modus, eighteen halves', () => {
   expect(HALVES.map((x) => x.id).sort()).toEqual(
     [
       'solarized-light',
@@ -118,6 +118,8 @@ test('the launch set offers the Tier 1 and Tier 2 families, sixteen halves', () 
       'rose-pine-dark',
       'everforest-light',
       'everforest-dark',
+      'modus-light',
+      'modus-dark',
       'catppuccin-dark',
       'catppuccin-light',
       'github-dark',
