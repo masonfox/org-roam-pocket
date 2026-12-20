@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import {
   compareCodePoints,
   computeBacklinks,
+  extractTasks,
   indexCorpus,
   isIndexableDirName,
   isIndexableFileName,
@@ -19,6 +20,7 @@ import {
   type NoteType,
   type RoamNode,
   type SourceFile,
+  type Task,
 } from '@org-roam-pocket/org';
 import type { NotesRepo } from './git/repo';
 import type { FtsStore, SyncResult } from './search/store';
@@ -104,9 +106,45 @@ export interface IndexSnapshot {
   links: { source: string; dest: string; type: string }[];
 }
 
+/** `GET /api/tasks`: the tasks (open and closed) of the notes at `rev`, the index's commit. */
+export interface TasksSnapshot {
+  rev: string | null;
+  builtAt: string;
+  tasks: Task[];
+}
+
+/**
+ * The tasks of every indexed note: a file is a note when it has a file-level
+ * node (`note-index`), so a file with none lists no task. Built in the same
+ * pass and from the same texts as the index.
+ */
+function extractAllTasks(
+  files: readonly SourceFile[],
+  nodes: readonly RoamNode[],
+  types: ReadonlyMap<string, NoteType>,
+): Task[] {
+  const fileNodes = new Map<string, RoamNode>();
+  for (const n of nodes) if (n.level === 0 && !fileNodes.has(n.file)) fileNodes.set(n.file, n);
+  const out: Task[] = [];
+  for (const f of files) {
+    const node = fileNodes.get(f.path);
+    if (!node) continue;
+    out.push(
+      ...extractTasks(f.text, f.path, {
+        id: node.id,
+        title: node.title,
+        journal: types.get(node.id) === 'journal',
+      }),
+    );
+  }
+  return out;
+}
+
 export class ServedIndex {
   private index: NoteIndex = { files: [], nodes: [], links: [] };
   private types = new Map<string, NoteType>();
+  /** Every task (open and closed) of the notes of the last rebuild, in file order. */
+  private tasks: Task[] = [];
   private backlinks = new Map<string, Backlink[]>();
   private byId = new Map<string, RoamNode>();
   rev: string | null = null;
@@ -145,6 +183,7 @@ export class ServedIndex {
     const index = indexCorpus(files);
     this.index = index;
     this.types = nodeTypes(index);
+    this.tasks = extractAllTasks(files, index.nodes, this.types);
     this.backlinks = computeBacklinks(index);
     this.byId = new Map();
     for (const n of index.nodes) if (!this.byId.has(n.id)) this.byId.set(n.id, n);
@@ -162,6 +201,15 @@ export class ServedIndex {
       builtAt: (this.builtAt ?? new Date(0)).toISOString(),
       nodes: this.index.nodes.map((n) => ({ ...n, type: this.types.get(n.id) ?? 'note' })),
       links: this.index.links.map(({ source, dest, type }) => ({ source, dest, type })),
+    };
+  }
+
+  /** The task list of the same commit as {@link snapshot} (`GET /api/tasks`). */
+  tasksSnapshot(): TasksSnapshot {
+    return {
+      rev: this.rev,
+      builtAt: (this.builtAt ?? new Date(0)).toISOString(),
+      tasks: this.tasks,
     };
   }
 

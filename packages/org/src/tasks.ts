@@ -134,6 +134,11 @@ export interface Task {
   path: string[];
 }
 
+/** A line that starts like a task heading (a superset of what the parser accepts). */
+const MAYBE_TASK_RE = new RegExp(
+  `^\\*+[ \\t]+(?:${[...OPEN_TASK_KEYWORDS, ...CLOSED_TASK_KEYWORDS].join('|')})(?![A-Za-z])`,
+  'mu',
+);
 const PLANNING_LINE_RE = /^[ \t]*(?:SCHEDULED|DEADLINE|CLOSED):/u;
 const ONE_STAMP_SRC = String.raw`(?:<[^>\n]*>|\[[^\]\n]*\])`;
 const PLANNING_ITEM_G = new RegExp(
@@ -162,6 +167,8 @@ function planningDates(line: string): Pick<Task, 'scheduled' | 'deadline' | 'clo
  * them, so a `* TODO` line inside a block is no task.
  */
 export function extractTasks(text: string, file: string, note: TaskNote): Task[] {
+  // Most notes hold no task: skip the parse when no line even starts like one.
+  if (!MAYBE_TASK_RE.test(text)) return [];
   const outline = dayOutline(text);
   const headings = outlineOf(outline.doc);
   const lines = outline.doc.lines;

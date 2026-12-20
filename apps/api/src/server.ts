@@ -5,6 +5,7 @@
  *                              settled, and a refresh after that pull indexed the current HEAD
  *                              (last pull, unpushed count), else 503
  *   GET  /api/index            index snapshot (nodes with type, links) and the commit it was built from
+ *   GET  /api/tasks            { rev, builtAt, tasks } the tasks of the indexed notes, from the same commit
  *   GET  /api/notes/:id        the note's file text at that commit, plus its backlinks; 503
  *                              { error: 'stale' } when the last index refresh failed and the
  *                              note is missing or changed since the index's commit
@@ -798,6 +799,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       ? snap.nodes.find((n) => n.level === 0 && n.file === rootPath)
       : undefined;
     return { ...snap, root: root?.id ?? null };
+  });
+
+  // The task list (add-tasks-tab, design D2): every task of the indexed notes, built in the same
+  // pass and from the same commit as the index, so its `rev` equals `/api/index`'s. Read-only,
+  // like every GET; a failed refresh is retried first, as for the index.
+  app.get('/api/tasks', async (req) => {
+    if (index.stale) await refreshQuietly(repo, index, req.log);
+    return index.tasksSnapshot();
   });
 
   // The device's offline copy (batch 11, offline-queue "Offline read cache"):
