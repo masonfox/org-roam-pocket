@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID: task-note-tags
+:END:
+#+title: Tag inheritance
+#+filetags: :garden:seasonal:
+
+* Beds :errand:
+** TODO Inherits file and parent tags
+** TODO Own tags too :urgent:
+*** TODO Deep one :deep:
+* Vault :crypt:
+** TODO Does not inherit crypt
+* TODO Own crypt tag :crypt:
+* TODO [#B] Priority and tags :urgent:errand:
+* TODO Same tag as the file :garden:

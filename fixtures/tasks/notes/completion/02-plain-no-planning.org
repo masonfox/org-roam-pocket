@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: task-note-c02
+:END:
+#+title: Completion case 02
+
+* TODO Order seed potatoes
+body

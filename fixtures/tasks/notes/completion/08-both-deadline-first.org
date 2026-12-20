@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: task-note-c08
+:END:
+#+title: Completion case 08
+
+* TODO Order seed potatoes
+DEADLINE: <2026-12-24 Thu> SCHEDULED: <2026-12-20 Sun>
+body

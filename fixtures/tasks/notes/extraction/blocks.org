@@ -1,0 +1,26 @@
+:PROPERTIES:
+:ID: task-note-blocks
+:END:
+#+title: Headings inside blocks
+
+A star at column 0 is a heading to Org even between a block's markers (Org
+looks for the closer only up to the next heading), so only an escaped or an
+indented line is safe inside a block.
+
+#+begin_src org
+,* TODO Escaped, not a heading
+  * TODO Indented, not a heading
+#+end_src
+#+begin_example
+,* TODO Escaped in an example, not a heading
+   * TODO Indented in an example, not a heading
+#+end_example
+* TODO Real task after the blocks
+:PROPERTIES:
+:ID: task-heading-blocks
+:END:
+Some text.
+#+begin_src org
+* TODO A star at column 0 ends the block: Org reads a heading here
+#+end_src
+* TODO Task after the broken block

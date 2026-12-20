@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: task-note-c19
+:END:
+#+title: Completion case 19
+
+* WAIT Order seed potatoes
+SCHEDULED: <2026-12-20 Sun>
+body

@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: task-note-c24
+:END:
+#+title: Completion case 24
+
+* LOOP Order seed potatoes
+SCHEDULED: <2026-12-20 Sun>
+body

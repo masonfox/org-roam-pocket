@@ -1,0 +1,14 @@
+:PROPERTIES:
+:ID: task-note-structure
+:END:
+#+title: Nesting and paths
+
+* Garden jobs
+** Front bed
+*** TODO Weed the front bed
+** Back bed
+*** WAIT Wait for compost delivery
+* TODO Top-level task
+** TODO Child task of a task
+* Later
+** IDEA Try a new bed

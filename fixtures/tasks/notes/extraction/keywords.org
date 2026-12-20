@@ -1,0 +1,23 @@
+:PROPERTIES:
+:ID: task-note-keywords
+:END:
+#+title: Keyword sets
+
+* TODO Open todo
+* PROJ Open proj
+* LOOP Open loop
+* STRT Open strt
+* WAIT Open wait
+* HOLD Open hold
+* IDEA Open idea
+* DONE Closed done
+* KILL Closed kill
+* OKAY Not a task okay
+* YES Not a task yes
+* NO Not a task no
+* [ ] Not a task checkbox
+* [X] Not a task checkbox done
+* NOPE Not a keyword
+* todo lowercase is not a keyword
+* Plain heading
+*

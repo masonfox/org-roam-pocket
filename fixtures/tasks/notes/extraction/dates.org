@@ -1,0 +1,44 @@
+:PROPERTIES:
+:ID: task-note-dates
+:END:
+#+title: Planning dates
+
+* TODO Scheduled only
+SCHEDULED: <2026-12-20 Sun>
+* TODO Deadline only
+DEADLINE: <2026-12-24 Thu>
+* TODO Both dates
+SCHEDULED: <2026-12-20 Sun> DEADLINE: <2026-12-24 Thu>
+* TODO Both dates deadline first
+DEADLINE: <2026-12-24 Thu> SCHEDULED: <2026-12-20 Sun>
+* TODO Time of day
+SCHEDULED: <2026-12-20 Sun 09:30>
+* TODO Weekly repeater
+SCHEDULED: <2026-12-20 Sun +1w>
+* TODO Catch-up repeater
+DEADLINE: <2026-12-24 Thu ++1m>
+* TODO Restart repeater
+SCHEDULED: <2026-12-20 Sun .+1d>
+* TODO Warning period
+DEADLINE: <2026-12-24 Thu -2d>
+* TODO Repeater and warning
+DEADLINE: <2026-12-24 Thu .+1d -3d>
+* TODO Date range
+SCHEDULED: <2026-12-20 Sun>--<2026-12-22 Tue>
+* TODO Time range in one stamp
+SCHEDULED: <2026-12-20 Sun 09:00-10:30>
+* TODO Planning after a blank line
+
+SCHEDULED: <2026-12-20 Sun>
+* TODO Planning after a body line
+Some text first.
+SCHEDULED: <2026-12-20 Sun>
+* DONE Finished with a stamp
+CLOSED: [2026-12-19 Sat 08:15] SCHEDULED: <2026-12-18 Fri>
+* TODO Indented planning
+  SCHEDULED: <2026-12-20 Sun>
+* TODO Planning then drawer
+DEADLINE: <2026-12-24 Thu>
+:PROPERTIES:
+:ID: task-heading-dates
+:END:

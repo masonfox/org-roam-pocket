@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: task-note-c30
+:END:
+#+title: Completion case 30
+
+* TODO Plant the narcissus bulbs — café bed
+body

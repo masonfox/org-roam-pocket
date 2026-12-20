@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: task-note-priorities
+:END:
+#+title: Priority cookies
+
+* TODO [#A] Highest
+* TODO [#C] Lowest

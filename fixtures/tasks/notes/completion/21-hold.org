@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: task-note-c21
+:END:
+#+title: Completion case 21
+
+* HOLD Order seed potatoes
+DEADLINE: <2026-12-24 Thu>
+body

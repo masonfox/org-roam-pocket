@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: task-note-c25
+:END:
+#+title: Completion case 25
+
+* TODO [#A] Order seed potatoes :garden:errand:
+SCHEDULED: <2026-12-20 Sun>
+body
