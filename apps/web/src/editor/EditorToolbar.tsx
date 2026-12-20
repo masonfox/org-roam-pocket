@@ -84,6 +84,9 @@ export function EditorToolbar({ toolbar, children, footer }: EditorToolbarProps)
         {...(t.picker ? { now: t.picker.now } : {})}
         {...(t.createNote ? { createNote: t.createNote } : {})}
         onPick={t.pickLink}
+        hasSelection={t.picker?.hasSelection ?? false}
+        edit={t.picker?.edit ?? null}
+        onEdit={t.pickEdit}
         onClose={t.closePicker}
       />
       <TagPrompt

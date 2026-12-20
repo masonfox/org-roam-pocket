@@ -10,6 +10,8 @@ interface SheetPanelProps {
   /** A larger serif title (24px) for a sheet that is a decision on its own (C31). */
   large?: boolean | undefined;
   onClose?: () => void;
+  /** A control beside the close button in the title row (the edit-link sheet's Remove). */
+  action?: ReactNode;
   /** From the `md` breakpoint up, drawn as a dialog: no grab handle, all corners rounded. */
   adaptive?: boolean;
   /**
@@ -32,6 +34,7 @@ export function SheetPanel({
   eyebrow,
   large = false,
   onClose,
+  action,
   adaptive = false,
   ownScroll = false,
   children,
@@ -60,16 +63,19 @@ export function SheetPanel({
             {title}
           </h2>
         </div>
-        {onClose && (
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="-mr-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-sunken"
-          >
-            <Icon name="close" size={20} />
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {action}
+          {onClose && (
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="-mr-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-sunken"
+            >
+              <Icon name="close" size={20} />
+            </button>
+          )}
+        </div>
       </div>
       <div
         data-sheet-content
@@ -98,6 +104,8 @@ interface SheetProps {
   eyebrow?: string;
   /** See `SheetPanel`. */
   large?: boolean;
+  /** See `SheetPanel`. */
+  action?: ReactNode;
   /**
    * From the `md` breakpoint (768px) up, a dialog instead of a bottom sheet:
    * a popover at `anchor` when one is given, else centred near the top. Below
@@ -177,6 +185,7 @@ export function Sheet({
   title,
   eyebrow,
   large = false,
+  action,
   adaptive = false,
   anchor = null,
   keyboardInset = 0,
@@ -264,6 +273,7 @@ export function Sheet({
         eyebrow={eyebrow}
         large={large}
         onClose={onClose}
+        action={action}
         adaptive={adaptive}
         ownScroll={ownScroll}
       >

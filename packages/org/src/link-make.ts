@@ -61,17 +61,30 @@ function guardBrackets(trimmed: string): string {
 }
 
 /**
- * `[[id:<ID>][<description>]]`, or `[[id:<ID>]]` when the description is
- * empty. With `verbatim`, inner line breaks of the description are kept
+ * `[[<path>][<description>]]`, or `[[<path>]]` when the description is empty,
+ * for any link path (an `id:<ID>` or a URL), as `org-link-make-string` writes
+ * it. `path` is the plain (unescaped) path; escaping happens here, in one
+ * place. With `verbatim`, inner line breaks of the description are kept
  * ({@link emacsDescription}); otherwise it is written on one line.
+ */
+export function orgLink(
+  target: { path: string; description: string },
+  opts: { verbatim?: boolean } = {},
+): string {
+  const path = escapeLinkPath(target.path);
+  const desc = opts.verbatim
+    ? emacsDescription(target.description)
+    : cleanDescription(target.description);
+  return desc ? `[[${path}][${desc}]]` : `[[${path}]]`;
+}
+
+/**
+ * `[[id:<ID>][<description>]]`, or `[[id:<ID>]]` when the description is
+ * empty ({@link orgLink} with an `id:` path).
  */
 export function orgIdLink(
   target: { id: string; description: string },
   opts: { verbatim?: boolean } = {},
 ): string {
-  const path = escapeLinkPath(`id:${target.id}`);
-  const desc = opts.verbatim
-    ? emacsDescription(target.description)
-    : cleanDescription(target.description);
-  return desc ? `[[${path}][${desc}]]` : `[[${path}]]`;
+  return orgLink({ path: `id:${target.id}`, description: target.description }, opts);
 }
