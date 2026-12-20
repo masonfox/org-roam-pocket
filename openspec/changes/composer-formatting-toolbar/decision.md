@@ -44,14 +44,14 @@ Disposition: `proceed` after the independent proposal review below.
 
 | AC | Verification |
 | --- | --- |
-| AC1 | e2e `today-composer.spec.ts` › "phone: Quick Add shows the formatting toolbar above the keyboard" (emulated keyboard; bar bottom edge at the keyboard top, field box above the bar); unit `ComposerToolbar.test.tsx` › "shows the bar while focused with the keyboard up" |
-| AC2 | e2e › "phone: the subtopic field shows the toolbar and Add and Cancel scroll above it"; unit › same bar for the under field |
-| AC3 | unit `textarea-view.test.ts` › "TODO cycles the first line and keeps the caret"; unit `ComposerToolbar.test.tsx` › "Toggle TODO in Quick Add"; e2e (Quick Add TODO tap) |
-| AC4 | unit `textarea-view.test.ts` › "tag goes to the end of the first line from a body caret" ; `ComposerToolbar.test.tsx` › tag prompt flow |
-| AC5 | unit `textarea-view.test.ts` › "list item on body and first line; no virtual heading leaks"; e2e › the sent request body for a list item entry |
-| AC6 | unit `ComposerToolbar.test.tsx` › "link picker inserts at the caret" and "edit link when the caret is in a link" |
-| AC7 | unit › "offline: no link button" |
-| AC8 | unit › "no bar when unfocused / read-only / non-touch" |
+| AC1 | e2e `composer-toolbar.spec.ts` › "AC1 phone: Quick Add shows the toolbar on the keyboard, and the field rests above it" (emulated keyboard; bar bottom edge at the keyboard top, dock, field and Add above the bar); unit `ComposerToolbar.test.tsx` › "shows the bar with the four section actions…"; unit `TodayScreen.composer.test.tsx` › "shows the bar on the keyboard when Quick Add is focused, and the dock rests on it" |
+| AC2 | e2e › "AC2 phone: the subtopic field has the same toolbar…" (bar on the keyboard, form scroll margin ≥ bar + 96px, Add reachable); the unit hook tests cover the bar itself |
+| AC3 | unit `textarea-view.test.ts` › "TODO cycles the first line and keeps the caret in the same word", "keeps a backward selection backward"; `ComposerToolbar.test.tsx` › "Toggle TODO cycles the first line, keeps the field focused…"; e2e › "AC3 AC4 AC5 phone: TODO, tag and list item work…" |
+| AC4 | unit `textarea-view.test.ts` › "the tag goes to the end of the first line, even from a caret in the body"; `ComposerToolbar.test.tsx` › "Add tag opens the tag prompt…"; `TodayScreen.composer.test.tsx` › "the toolbar is outside the Quick Add form, so the tag prompt cannot send the topic"; e2e (same test as AC3) |
+| AC5 | unit `textarea-view.test.ts` › "a list item on the first line starts a body line…", "never leaks the virtual heading into the text"; e2e › "AC5 phone: what Add sends is the typed text…" (the day shows the heading and body, the field empties) |
+| AC6 | unit `ComposerToolbar.test.tsx` › "Insert link opens the picker (no anchor) and a picked note is written at the caret", "…caret inside a link opens the edit sheet"; `textarea-view.test.ts` › link insert and edit; e2e › "AC6 phone: Insert link writes a link…" |
+| AC7 | unit `ComposerToolbar.test.tsx` › "offline: no link button, the other three stay" |
+| AC8 | unit `ComposerToolbar.test.tsx` › "is gone when the field loses the focus", "read-only…", "no bar without a keyboard…"; `TodayScreen.composer.test.tsx` › "no bar and no dock lift without a keyboard or a coarse pointer"; e2e › "AC8 desktop: no toolbar in either composer…" |
 | AC9 | existing `AccessoryBar.test.tsx`, `EditorScreen.test.tsx`, `SectionEditor.docked.test.tsx`, `today-composer.spec.ts`, `inline-edit.spec.ts`, `section-toolbar.spec.ts` stay green |
 | AC10 | `e2e/bundle-size.spec.ts` (entry chunk) |
 | AC11 | `package.json` / `package-lock.json` read 0.3.10; diff grep for real-data |
@@ -67,3 +67,15 @@ Verdict: **proceed** (subagent review of this revision; no escalation). Findings
 - NON-BLOCKING: dropping heading moves / new sibling mirrors the section field's precedent; recorded as an assumption (item 2) and called out in the PR body. Adopted.
 - NON-BLOCKING risk: a static dock lift vs the bar's visualViewport-derived position can differ on real iOS; the e2e asserts the dock's top edge sits at or above the bar's top edge in the emulation, AC12 is the final gate. Adopted.
 - NON-BLOCKING: existing TodayScreen unit and e2e tests are named in AC9 and re-run. Adopted.
+
+## Multi Review (round 1, head 5eee4d5)
+
+Three subagent lenses (correctness/adversarial, test quality with mutations, a11y/UX and conventions). 0 correctness blockers; 2 test-quality "blocking" gaps and 4 non-blocking points, all addressed in the next commit:
+
+- Test gap (dock lift and the toolbar-outside-the-form rule had no unit coverage; mutations survived): added `TodayScreen.composer.test.tsx` (bar on keyboard + dock lifted 53px, dock back on blur, toolbar outside the form so the tag prompt cannot send the topic, no bar without keyboard).
+- Vacuous test ("already focused when the toolbar mounted" focused after mount): rewritten to focus first, then mount the toolbar (the lazy-chunk case).
+- Dispatch guards untested directly (read-only, selection-only change): added.
+- Backward selection normalised to forward after an action: `settle()` now keeps the direction; test added.
+- Dock lifted before the lazy chunk mounted (53px gap on a slow first focus): the dock lifts only once the toolbar reports ready (`onReady`); test added.
+- Noted, not changed: opening the link picker or tag prompt blurs the field, so the dock drops back while the modal sheet covers the page (benign; the sheet is modal).
+- a11y/conventions lens: no findings; `openspec validate --strict` warns only about the pre-existing >500 character requirement text (also on the base spec).

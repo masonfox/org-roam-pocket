@@ -108,8 +108,16 @@ export class TextareaView {
     if (!p || this.host.field.value !== p.text) return;
     this.pending = null;
     const { field } = this.host;
-    if (field.selectionStart !== p.anchor || field.selectionEnd !== p.head) {
-      field.setSelectionRange(Math.min(p.anchor, p.head), Math.max(p.anchor, p.head));
+    const start = Math.min(p.anchor, p.head);
+    const end = Math.max(p.anchor, p.head);
+    // A backward selection (head before anchor) stays backward.
+    const direction = p.head < p.anchor ? 'backward' : 'forward';
+    if (
+      field.selectionStart !== start ||
+      field.selectionEnd !== end ||
+      field.selectionDirection !== direction
+    ) {
+      field.setSelectionRange(start, end, direction);
     }
   }
 

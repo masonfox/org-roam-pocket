@@ -41,6 +41,8 @@ export interface ComposerToolbarProps {
   indexError: boolean;
   onRetryIndex: () => void;
   viewed?: readonly Viewed[] | undefined;
+  /** Told true once the toolbar is mounted (its chunk has loaded), false when it goes. */
+  onReady?: ((ready: boolean) => void) | undefined;
 }
 
 export default function ComposerToolbar({
@@ -54,8 +56,17 @@ export default function ComposerToolbar({
   indexError,
   onRetryIndex,
   viewed,
+  onReady,
 }: ComposerToolbarProps) {
   const online = useOnline();
+  const ready = useRef(onReady);
+  useLayoutEffect(() => {
+    ready.current = onReady;
+  });
+  useLayoutEffect(() => {
+    ready.current?.(true);
+    return () => ready.current?.(false);
+  }, []);
   const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
   const tags = useMemo(
     () =>

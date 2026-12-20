@@ -67,10 +67,15 @@ function Host({
   initial = '',
   readOnly = false,
   index = INDEX,
+  withToolbar = true,
+  onReady,
 }: {
   initial?: string;
   readOnly?: boolean;
   index?: IndexSnapshot | null;
+  /** False: the toolbar's chunk has not loaded yet. */
+  withToolbar?: boolean;
+  onReady?: (ready: boolean) => void;
 }) {
   const [text, setText] = useState(initial);
   const ref = useRef<HTMLTextAreaElement | null>(null);
@@ -85,17 +90,20 @@ function Host({
           onChange={(e) => setText(e.target.value)}
         />
       </form>
-      <ComposerToolbar
-        field={ref}
-        text={text}
-        onText={setText}
-        readOnly={readOnly}
-        noteId=""
-        file=""
-        index={index}
-        indexError={false}
-        onRetryIndex={() => undefined}
-      />
+      {withToolbar && (
+        <ComposerToolbar
+          field={ref}
+          onReady={onReady}
+          text={text}
+          onText={setText}
+          readOnly={readOnly}
+          noteId=""
+          file=""
+          index={index}
+          indexError={false}
+          onRetryIndex={() => undefined}
+        />
+      )}
     </div>
   );
 }
@@ -125,14 +133,24 @@ describe('ComposerToolbar', () => {
     expect(bar()!.hasAttribute('data-accessory-bar')).toBe(true);
   });
 
-  it('shows the bar for a field that already had the focus when the toolbar mounted (the lazy chunk)', () => {
-    const { rerender } = render(<Host />);
-    expect(bar()).toBeNull();
-    act(() => field().focus());
+  it('shows the bar for a field that already had the focus when the toolbar mounted (the lazy chunk)', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Host withToolbar={false} />);
+    await user.click(field());
     act(() => vv.set(464));
+    expect(bar()).toBeNull();
+    // The chunk arrives while the field keeps the focus: no second focus is needed.
+    rerender(<Host withToolbar />);
+    expect(document.activeElement).toBe(field());
     expect(bar()).not.toBeNull();
-    rerender(<Host />);
-    expect(bar()).not.toBeNull();
+  });
+
+  it('tells its host when it is mounted and when it goes', () => {
+    const seen: boolean[] = [];
+    const { rerender } = render(<Host onReady={(r) => seen.push(r)} />);
+    expect(seen).toEqual([true]);
+    rerender(<Host withToolbar={false} onReady={(r) => seen.push(r)} />);
+    expect(seen).toEqual([true, false]);
   });
 
   it('is gone when the field loses the focus', async () => {

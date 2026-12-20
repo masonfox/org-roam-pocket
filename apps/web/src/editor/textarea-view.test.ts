@@ -129,6 +129,30 @@ describe('TextareaView', () => {
     expect(host.text).toBe('See Plants now');
   });
 
+  it('keeps a backward selection backward when the caret is put back', () => {
+    const { view } = make('Buy milk', 8, 3);
+    field.setSelectionRange(3, 8, 'backward');
+    runAction(view.asEditorView(), 'todo', { onLink: () => undefined });
+    expect(field.value).toBe('TODO Buy milk');
+    expect(field.selectionDirection).toBe('backward');
+    expect([field.selectionStart, field.selectionEnd]).toEqual([8, 13]);
+  });
+
+  it('a change of the selection alone moves the caret without touching the text', () => {
+    const { view, host } = make('Title\nbody', 0);
+    // Positions are the editor's: two past the field's (the virtual heading).
+    view.dispatch({ selection: { anchor: 8 } });
+    expect(host.changes).toBe(0);
+    expect(caret()).toEqual([6, 6]);
+  });
+
+  it('refuses a change itself while read-only, whoever calls it', () => {
+    const { view, host } = make('Title', 5, 5, true);
+    view.dispatch({ changes: { from: 7, insert: 'x' } });
+    expect(host.text).toBe('Title');
+    expect(host.changes).toBe(0);
+  });
+
   it('has no screen position for the caret (the picker is a sheet on a phone)', () => {
     const { view } = make('x', 1);
     expect(view.coordsAtPos()).toBeNull();

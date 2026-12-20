@@ -416,7 +416,9 @@ export function TodayScreen(props: TodayScreenProps) {
   // Quick Add's dock is lifted above it while the field has the focus.
   const [topicToolbar, setTopicToolbar] = useState(false);
   const barBottom = useBarBottom();
-  const liftDock = touch && topicFocused;
+  const [topicBarReady, setTopicBarReady] = useState(false);
+  // Only once the bar is there: the chunk may still be loading on first focus.
+  const liftDock = touch && topicFocused && topicBarReady;
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   // Another day: the open section closes (its draft stays on this device,
@@ -926,6 +928,7 @@ export function TodayScreen(props: TodayScreenProps) {
           text={topicText}
           onText={changeTopic}
           readOnly={topicSending}
+          onReady={setTopicBarReady}
           {...toolbarProps}
         />
       )}
