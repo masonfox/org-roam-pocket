@@ -52,6 +52,14 @@ const MISSING_LINK =
 
 const EXTERNAL = new Set(['http', 'https', 'mailto', 'ftp']);
 
+/**
+ * `tel:` is not a link type in a Doom session (org-element reads `[[tel:...]]`
+ * as a `fuzzy` link), and `LINK_TYPES` mirrors that session so the index
+ * agrees with Emacs. The picker writes `[[tel:...]]`, so the read view opens
+ * it by its scheme instead, without changing how the link is classified.
+ */
+const TEL = /^tel:\S/iu;
+
 function linkLabel(n: Extract<Inline, { t: 'link' }>): ReactNode {
   if (n.desc) return <OrgInline nodes={n.desc} />;
   if (n.linkType === 'roam') return n.target;
@@ -113,7 +121,14 @@ function OrgLink({ n }: { n: Extract<Inline, { t: 'link' }> }) {
       </a>
     );
   }
-  // file:, fuzzy, custom-id and other links are not followed in the MVP: shown as text.
+  if (n.linkType === 'fuzzy' && TEL.test(n.path)) {
+    return (
+      <a href={n.path} data-inline data-link="external" className={INLINE_LINK}>
+        {label}
+      </a>
+    );
+  }
+  // file:, other fuzzy, custom-id and other links are not followed in the MVP: shown as text.
   return (
     <span data-link="other" title={n.raw} className="text-org-link">
       {label}

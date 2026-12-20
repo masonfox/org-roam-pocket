@@ -521,7 +521,9 @@ function PickerBody({
                 className="flex min-w-0 flex-1 flex-wrap items-baseline text-left"
               >
                 <span data-row-label className="w-18 min-w-fit shrink-0 pr-(--space-2)">
-                  <span className="type-label text-muted uppercase">Link</span>
+                  <span aria-hidden="true" className="type-label text-muted uppercase">
+                    Link
+                  </span>
                 </span>
                 <span className="flex min-w-0 flex-1 basis-[calc(160*var(--type-unit))] flex-col">
                   <span data-row-title className="type-ui fs-17 leading-snug break-words text-ink">
