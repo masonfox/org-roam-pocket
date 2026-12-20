@@ -186,7 +186,7 @@ const routeTree = rootRoute.addChildren([
   area('find'),
   newRoute,
   newKindRoute,
-  area('recent'),
+  area('tasks'),
   area('more'),
   noteRoute,
 ]);

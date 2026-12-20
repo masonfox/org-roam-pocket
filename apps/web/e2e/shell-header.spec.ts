@@ -72,7 +72,6 @@ test('C01: no title bar on a phone; the eyebrow names the screen and carries the
     ['today', 'Today'],
     ['find', 'Find'],
     ['new', 'New note'],
-    ['recent', 'Recent'],
     ['more', 'More'],
   ] as const) {
     const page = await show(browser, slug);

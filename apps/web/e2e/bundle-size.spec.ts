@@ -22,8 +22,11 @@ const PALETTE_REGISTRY_GZ = 1_000;
 // props and one state). The toolbar itself is a separate lazy chunk. Measured +245 B gz locally
 // and ~+260 B in CI; main alone already sat within ~110 B of the 2 KB allowance.
 const COMPOSER_TOOLBAR_GZ = 500;
-// The Recent tab (a route, RecentScreen, a clock icon; Today's section removed) adds ~135 B gz;
-// main sat about 100 B under the 2 KB limit before it, so the allowance is 300 B for headroom.
+// The Tasks tab (replaced the Recent tab, t_0bd7aea1): a route, the Tasks icon, and
+// AppFrame's lazy loader for the Tasks screen chunk (the screen itself is measured on its
+// own lazy chunk, invisible to the entry). Recent's own allowance (a route, RecentScreen, a
+// clock icon) is kept as the budget for this slot: measured well inside it (main 177,917 B gz
+// locally, 3,419 B over the baseline, under the three allowances below).
 const RECENT_TAB_GZ = 300;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>

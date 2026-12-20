@@ -274,15 +274,6 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    slug: 'recent',
-    shows: "Recent (phones): the sidebar's Recent list as a screen",
-    state: 'clean',
-    hash: () => '#/recent',
-    open: async (page) => {
-      await page.locator('#main [data-recent-screen]').waitFor();
-    },
-  },
-  {
     slug: 'more',
     shows: 'More: theme, sync details, app information',
     state: 'clean',

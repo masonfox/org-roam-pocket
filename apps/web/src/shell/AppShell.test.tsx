@@ -1,6 +1,5 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
-import type { NotesApi } from '../api/client';
 import type { SyncStatus } from '../sync/status';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +7,6 @@ import { App } from '../App';
 import { AppShell } from './AppShell';
 import { appReady, installMatchMedia, type FakeDarkQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
-import { RECENT_EMPTY, RecentScreen } from './RecentScreen';
 import { NAV_ITEMS, parseRoute, ROUTES, SCREEN_TITLES } from './nav';
 
 let mq: FakeDarkQuery;
@@ -35,16 +33,26 @@ afterEach(() => {
 });
 
 describe('navigation shell', () => {
-  it('has a tab bar with Today, Find, New, Recent and More', async () => {
+  it('has a tab bar with Today, Find, New, Tasks and More', async () => {
     await renderApp();
     const [tabBar] = screen
       .getAllByRole('navigation', { name: 'Primary' })
       .filter((n) => n.tagName === 'NAV' && n.closest('aside') === null);
     expect(tabBar).toBeDefined();
     const links = within(tabBar!).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Today', 'Find', 'New', 'Recent', 'More']);
+    expect(links.map((l) => l.textContent)).toEqual(['Today', 'Find', 'New', 'Tasks', 'More']);
     expect(tabBar!.className).toContain('lg:hidden');
     expect(tabBar!.className).toContain('pb-safe');
+  });
+
+  it('the Tasks tab shows no badge', async () => {
+    await renderApp();
+    const tabBar = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .find((n) => n.closest('aside') === null)!;
+    const tasks = within(tabBar).getByRole('link', { name: 'Tasks' });
+    expect(tasks.textContent).toBe('Tasks');
+    expect(tasks.querySelector('[data-badge]')).toBeNull();
   });
 
   it('draws the More tab as a hamburger: three horizontal lines, no dots (C04)', async () => {
@@ -63,7 +71,7 @@ describe('navigation shell', () => {
     expect(svg.getAttribute('stroke-width')).toBe('1.75');
   });
 
-  it('has a sidebar for 1024px and above with New note, Recent and the sync status', async () => {
+  it('the sidebar links Today, Find, New note, Tasks and More', async () => {
     await renderApp();
     const aside = document.querySelector('aside')!;
     expect(aside.className).toContain('hidden');
@@ -73,12 +81,12 @@ describe('navigation shell', () => {
       within(nav)
         .getAllByRole('link')
         .map((l) => l.textContent),
-    ).toEqual(['Today', 'Find', 'New note', 'More']);
+    ).toEqual(['Today', 'Find', 'New note', 'Tasks', 'More']);
     expect(within(aside).getByRole('heading', { name: 'Recent' })).toBeTruthy();
     expect(aside.querySelector('[data-sidebar-footer] [data-status="saved"]')).not.toBeNull();
   });
 
-  it('the sidebar has no Recent area link: its Recent list is the Recent tab', async () => {
+  it('the sidebar still lists Recent notes and no Recent link', async () => {
     await renderApp();
     const aside = document.querySelector('aside')!;
     const nav = within(aside).getByRole('navigation', { name: 'Primary' });
@@ -394,7 +402,7 @@ describe('navigation shell', () => {
   });
 });
 
-describe('Recent tab (mobile)', () => {
+describe('tab bar (mobile)', () => {
   const tabBarOf = () =>
     screen
       .getAllByRole('navigation', { name: 'Primary' })
@@ -410,65 +418,11 @@ describe('Recent tab (mobile)', () => {
       expect(tab.closest('li')!.className).toContain('flex-1');
     }
   });
-
-  it('opens the Recent screen with the same rows as the sidebar', async () => {
-    const user = userEvent.setup();
-    const reject = () => Promise.reject(new Error('unused'));
-    const api: NotesApi = {
-      getIndex: () =>
-        Promise.resolve({
-          rev: 'r1',
-          builtAt: '2026-12-14T00:00:00.000Z',
-          nodes: ['Sample Alpha', 'Sample Beta', 'Sample Gamma'].map((title, i) => ({
-            id: `n${i}`,
-            title,
-            aliases: [],
-            file: `permanent/n${i}.org`,
-            level: 0,
-            olp: null,
-            tags: [],
-            type: 'note' as const,
-          })),
-          links: [],
-        }),
-      getNote: reject,
-      search: reject,
-      createNote: reject,
-      saveNote: reject,
-    };
-    render(
-      <ThemeProvider>
-        <App api={api} />
-      </ThemeProvider>,
-    );
-    await appReady();
-    // Today has recent notes to show (the sidebar lists them) and no list of its own.
-    await vi.waitFor(() =>
-      expect(document.querySelectorAll('aside [data-recent-row]').length).toBeGreaterThan(0),
-    );
-    expect(document.getElementById('main')!.textContent).not.toMatch(/recently edited/iu);
-    await user.click(within(tabBarOf()).getByRole('link', { name: 'Recent' }));
-    await vi.waitFor(() => expect(window.location.hash).toBe('#/recent'));
-    const main = document.getElementById('main')!;
-    await within(main).findByRole('heading', { level: 1, name: 'Recent' });
-    expect(within(tabBarOf()).getByRole('link', { current: 'page' }).textContent).toBe('Recent');
-    const rows = (root: ParentNode) =>
-      [...root.querySelectorAll('[data-recent-row]')].map((r) => r.textContent);
-    await vi.waitFor(() => expect(rows(main).length).toBeGreaterThan(0));
-    const screenRows = rows(main);
-    expect(screenRows).toEqual(rows(document.querySelector('aside')!));
-  });
-
-  it('shows an empty state when nothing is recent', () => {
-    render(<RecentScreen recent={[]} />);
-    expect(screen.getByText(RECENT_EMPTY)).toBeTruthy();
-    expect(document.querySelector('[data-recent-row]')).toBeNull();
-  });
 });
 
 describe('nav model', () => {
   it('every area is one entry that both the tab bar and the sidebar render', () => {
-    expect(NAV_ITEMS.map((i) => i.route)).toEqual(['today', 'find', 'new', 'recent', 'more']);
+    expect(NAV_ITEMS.map((i) => i.route)).toEqual(['today', 'find', 'new', 'tasks', 'more']);
     // Each route exactly once, with its screen title alongside.
     expect(new Set(NAV_ITEMS.map((i) => i.route)).size).toBe(NAV_ITEMS.length);
     expect([...NAV_ITEMS.map((i) => i.route)].sort()).toEqual([...ROUTES].sort());
@@ -476,7 +430,7 @@ describe('nav model', () => {
       'Today',
       'Find',
       'New note',
-      'Recent',
+      'Tasks',
       'More',
     ]);
   });
