@@ -237,12 +237,20 @@ test('C16: each queued entry is a dashed 1px --status-queued card with its marke
       await expect(t).toContainText(title);
       expect(await style(t, 'font-family'), level).toMatch(/^"?Literata/u);
       expect(await style(t, 'font-weight'), level).toBe('600');
-      // The size and weight of an ordinary heading of the same level on the day.
-      const real = page
-        .locator(`[data-day-body] ${level === '1' ? 'h2' : 'h3'}.org-heading`)
-        .first();
-      expect(await style(t, 'font-size'), level).toBe(await style(real, 'font-size'));
-      expect(await style(t, 'font-weight'), level).toBe(await style(real, 'font-weight'));
+      // The size of the org heading token of its level, 600 (Today's own rows are one
+      // size at every level since the redesign, so a queued card no longer mirrors them).
+      const want = await page.evaluate(
+        (name) => {
+          const probe = document.createElement('div');
+          probe.style.fontSize = `var(${name})`;
+          document.body.append(probe);
+          const v = getComputedStyle(probe).fontSize;
+          probe.remove();
+          return v;
+        },
+        level === '1' ? '--org-h1-size' : '--org-h2-size',
+      );
+      expect(await style(t, 'font-size'), level).toBe(want);
       // The marker: Inter, the status colour, at the right of the card's top row.
       const mark = card.getByText(label, { exact: true });
       expect(await style(mark, 'font-family')).toMatch(/^"?Inter/u);
@@ -320,191 +328,4 @@ test('C08 at 320px and 200% text: a long single-word tag wraps inside the readin
     ),
   ).toBe(true);
   await page.context().close();
-});
-
-/**
- * T0 (icon button pill, v3 mockup approved 2026-12-19): the pencil and the plus
- * are the two 44px-wide, 44px-tall halves of ONE pill, side by side with no
- * overlap. Left half = pencil, right half = plus, the 1px divider belongs to
- * the plus. This maps every x across both halves at a phone width, at several
- * heights (including the 7px the halves stick out above and below the pill),
- * in three themes, then taps for real.
- */
-const hit = (page: Page, x: number, y: number) =>
-  page.evaluate(
-    ([px, py]) => {
-      const el = document.elementFromPoint(px as number, py as number);
-      return el?.closest('button')?.getAttribute('aria-label') ?? null;
-    },
-    [x, y] as const,
-  );
-
-test('T0: one pill, two halves: left half hits the pencil, right half the plus, the divider the plus, no tap in one half reaches the other', async ({
-  browser,
-}) => {
-  for (const theme of ['light', 'sepia', 'dark'] as const) {
-    const page = await show(browser, 'today', 390, theme);
-    const pencil = page.getByRole('button', { name: /^Edit “/u }).first();
-    const plus = page.getByRole('button', { name: /^Add under / }).first();
-    const group = page.locator('[data-icon-button-group]').first();
-    const pb = await box(pencil);
-    const lb = await box(plus);
-    const gb = await box(group);
-    // Two 44px-wide, 44px-tall halves, side by side: no overlap zone.
-    expect(Math.round(pb.width), theme).toBe(44);
-    expect(Math.round(pb.height), theme).toBe(44);
-    expect(Math.round(lb.width), theme).toBe(44);
-    expect(Math.round(lb.height), theme).toBe(44);
-    expect(Math.abs(lb.x - (pb.x + pb.width)), theme).toBeLessThan(0.5);
-    expect(Math.abs(lb.y - pb.y), theme).toBeLessThan(0.5);
-    // ONE visible pill behind both: 88 wide + 1px border, 30 tall, halves stick out 7px.
-    expect(Math.round(gb.width), theme).toBe(90);
-    expect(Math.round(gb.height), theme).toBe(30);
-    expect(Math.round(pb.y - gb.y), theme).toBe(-7);
-    expect(Math.round(gb.y + gb.height - (pb.y + pb.height)), theme).toBe(-7);
-    expect(await style(group, 'background-color'), theme).toBe(
-      await token(page, '--raised', 'color'),
-    );
-    for (const side of ['top', 'right', 'bottom', 'left']) {
-      expect(await style(group, `border-${side}-width`), theme).toBe('1px');
-      expect(await style(group, `border-${side}-color`), theme).toBe(
-        await token(page, '--border', 'color'),
-      );
-    }
-    expect(await style(group, 'border-top-left-radius'), theme).toBe(
-      await token(page, '--radius-pill', 'radius'),
-    );
-    const shadow = await style(group, 'box-shadow');
-    expect(shadow, theme).not.toBe('none');
-    expect(shadow.match(/rgba?\(/g)?.length, theme).toBeGreaterThanOrEqual(2);
-    // The shadow is the soft one (not the heavier v2 one): blur radii at most 5px.
-    expect(shadow, theme).not.toMatch(/\b(6|8)px rgba/u);
-    // Icons stay muted; the halves have no fill of their own.
-    for (const b of [pencil, plus]) {
-      expect(await style(b, 'color'), theme).toBe(await token(page, '--muted', 'color'));
-      expect(await style(b, 'background-color'), theme).toMatch(/, 0\)$|^transparent$/u);
-    }
-    // The hairline divider: the plus's left edge, 1px, --border; the pencil has none.
-    expect(await style(plus, 'width', '::before'), theme).toBe('1px');
-    expect(await style(plus, 'background-color', '::before'), theme).toBe(
-      await token(page, '--border', 'color'),
-    );
-    expect(await style(pencil, 'content', '::before'), theme).toBe('none');
-
-    const pencilName = await pencil.getAttribute('aria-label');
-    const plusName = await plus.getAttribute('aria-label');
-    // Hit-test every x across both halves at the pill's middle, near its edges,
-    // and in the 7px the halves stick out above and below the pill.
-    const mid = pb.y + pb.height / 2;
-    for (let dx = 0.5; dx < 88; dx += 1) {
-      const x = pb.x + dx;
-      // The browser snaps the boundary to a device pixel: skip the pixel at the boundary itself.
-      if (Math.abs(x - lb.x) < 1) continue;
-      const want = x < lb.x ? pencilName : plusName;
-      for (const dy of [-21, -14, 0, 14, 21]) {
-        expect(await hit(page, x, mid + dy), `${theme} x=${dx} y=${dy}`).toBe(want);
-      }
-    }
-    // The divider (the plus's left 1px) is the plus; the pixel just left of it is the pencil.
-    expect(await hit(page, lb.x + 0.5, mid), theme).toBe(plusName);
-    expect(await hit(page, lb.x - 1.5, mid), theme).toBe(pencilName);
-    // Outside both halves (beyond 44px tall) neither control is hit.
-    for (const dx of [10, 66]) {
-      for (const dy of [-23, 23]) {
-        expect(await hit(page, pb.x + dx, mid + dy), `${theme} outside y=${dy}`).toBeNull();
-      }
-    }
-    // Real taps, light only: the pencil's half opens its field; the plus's half its composer.
-    if (theme === 'light') {
-      await page.mouse.click(pb.x + 6, pb.y + 4); // pencil half, high in its stick-out
-      await page.getByRole('textbox', { name: /^Edit “/u }).waitFor();
-    }
-    await page.context().close();
-    if (theme === 'light') {
-      const p2 = await show(browser, 'today', 390, 'light');
-      const l2 = await box(p2.getByRole('button', { name: /^Add under / }).first());
-      await p2.mouse.click(l2.x + 38, l2.y + l2.height - 4); // plus half, low in its stick-out
-      await p2.getByRole('textbox', { name: /^New subtopic under / }).waitFor();
-      await p2.context().close();
-    }
-  }
-});
-
-test('T0 states: unavailable add-under dims the whole pill (disabled, not removed); offline disables only the pencil; a long wrapping heading and a deep one keep the pill intact and tappable', async ({
-  browser,
-}) => {
-  for (const theme of ['light', 'sepia', 'dark'] as const) {
-    // A deeply nested heading (North bed, level 3) keeps both halves and the hit map.
-    let page = await show(browser, 'today', 390, theme);
-    const deep = page.getByRole('button', { name: 'Add under North bed' });
-    const deepPencil = page.getByRole('button', { name: /^Edit “North bed/u });
-    const db = await box(deep);
-    const dp = await box(deepPencil);
-    expect(Math.abs(db.x - (dp.x + dp.width)), theme).toBeLessThan(0.5);
-    expect(await hit(page, dp.x + 10, dp.y + 22), theme).toBe(
-      await deepPencil.getAttribute('aria-label'),
-    );
-    expect(await hit(page, db.x + 34, db.y + 22), theme).toBe('Add under North bed');
-    // Another edit open: add-under unavailable. The plus is DISABLED (not hidden) and
-    // the whole pill dims with it, shadow included; the pill keeps its place.
-    const kitchenGroup = page
-      .getByRole('button', { name: 'Add under Kitchen' })
-      .locator('xpath=..');
-    const before = await box(kitchenGroup);
-    await page
-      .getByRole('button', { name: /^Edit “Frost/u })
-      .first()
-      .click();
-    await page.getByRole('textbox', { name: /^Edit “Frost/u }).waitFor();
-    const other = page.getByRole('button', { name: 'Add under Kitchen' });
-    await expect(other).toBeDisabled();
-    const group = other.locator('xpath=..');
-    expect(await style(group, 'opacity'), theme).toBe('0.55');
-    await expect(page.getByRole('button', { name: 'Edit “Kitchen”' })).toBeDisabled();
-    const after = await box(group);
-    expect(Math.round(after.width), theme).toBe(90);
-    expect(Math.abs(after.x - before.x), theme).toBeLessThan(0.5);
-    await page.context().close();
-
-    // Offline: the plus still works (it queues); only the pencil is disabled.
-    page = await show(browser, 'today', 390, theme);
-    await page.context().setOffline(true);
-    await expect(page.getByText(/^Offline\./u).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit “Frost”' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Add under Frost' })).toBeEnabled();
-    const og = page.locator('[data-icon-button-group]').first();
-    expect(await style(og, 'opacity'), theme).toBe('1');
-    await page.context().close();
-
-    // A very long heading that wraps (320px, 200% text): the pill stays whole, inside the
-    // viewport, on the heading's last line, and both halves still hit their own control.
-    page = await show(browser, 'today', 320, theme);
-    const long = `Sowing the broad beans and peas under cover before the first hard frost arrives this year in ${theme}`;
-    await page.getByRole('textbox', { name: 'New topic for today' }).fill(long);
-    await page.getByRole('button', { name: 'Add to today' }).click();
-    const heading = page
-      .locator('[data-day-body]')
-      .getByRole('heading', { name: new RegExp(`^${long}`, 'u') });
-    await expect(heading).toBeVisible();
-    await textAt200(page);
-    await settle(page);
-    const lp = page.getByRole('button', { name: `Edit “${long}”` });
-    const ll = page.getByRole('button', { name: `Add under ${long}` });
-    await lp.scrollIntoViewIfNeeded();
-    const a = await box(lp);
-    const c = await box(ll);
-    expect(Math.round(a.width), theme).toBe(44);
-    expect(Math.abs(c.x - (a.x + a.width)), theme).toBeLessThan(0.5);
-    expect(c.x + c.width, theme).toBeLessThanOrEqual(320);
-    expect(await heading.evaluate((el) => el.getClientRects().length), theme).toBeGreaterThan(1);
-    expect(await hit(page, a.x + 10, a.y + 22), theme).toBe(`Edit “${long}”`);
-    expect(await hit(page, c.x + 34, c.y + 22), theme).toBe(`Add under ${long}`);
-    // Its own lines stay inside the viewport. (Not the whole page: the C16 test above leaves a
-    // 51-letter unbroken topic on this day, which overflows at 200% text on its own.)
-    const right = await heading.evaluate((el) =>
-      Math.max(...[...el.getClientRects()].map((r) => r.right)),
-    );
-    expect(right, theme).toBeLessThanOrEqual(320);
-    await page.context().close();
-  }
 });

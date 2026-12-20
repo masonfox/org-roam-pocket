@@ -227,12 +227,15 @@ describe('spec: Today screen', () => {
       const tools = h.nextElementSibling as HTMLElement;
       expect(tools.dataset.headingTools).toBe('true');
       expect(h.nextSibling?.textContent).toBe('\u2060');
-      // v3 (Mason, 2026-12-19): ONE pill (the group) holds the pencil then the plus.
+      // Redesign (Mason, 2026-12-20): ghost actions in ONE right-hand column (no pill)
+      // hold the pencil then add-child (an indent arrow, not a plus).
       const group = tools.firstElementChild as HTMLElement;
       expect([...tools.children]).toEqual([group]);
-      expect(group.dataset.iconButtonGroup).toBe('true');
-      expect(group.className).toContain('rounded-pill');
+      expect(group.dataset.rowActions).toBe('true');
+      expect(group.className).not.toContain('rounded-pill');
+      expect(group.className).toContain('gap-1');
       expect([...group.children]).toEqual([p, plus]);
+      expect(plus.querySelector('path')?.getAttribute('d')).toBe('M5 5v8h9M10 9l4 4-4 4');
       for (const b of [p, plus]) {
         expect(b.className).toContain('text-muted');
         // The icon is never accent (only the keyboard focus outline is).

@@ -51,7 +51,7 @@ import type { Viewed } from '../read/recent';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
-import { IconButton, IconButtonGroup } from '../components/IconButton';
+import { RowAction, RowActions } from '../components/IconButton';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup } from '../read/lookup';
@@ -1102,12 +1102,14 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
 }
 
 /**
- * Quiet controls on the day (Mason, 2026-12-16; pill background 2026-12-19):
- * muted, never accent, always shown, on ONE pill (`IconButtonGroup`, mockup
- * v3) after the heading, centred on its line. Two real 44 by 44 px buttons,
- * the pencil on the left half and the plus on the right, with no overlap: a
- * tap in one half never reaches the other control. When another edit is open
- * both are disabled and the whole pill dims; offline only the pencil is.
+ * Quiet controls on the day (Mason, 2026-12-16; redesign 2026-12-20): ghost
+ * icons (`RowActions`), muted, never accent, always shown, pinned in a fixed
+ * right-hand column of every entry row: the pencil, then add-child (an indent
+ * arrow, not a plus). Two real 44 by 44 px buttons with a gap, so a tap on one
+ * never reaches the other and a title never runs under them. When another
+ * edit is open both are disabled and the column dims; offline only the pencil
+ * is. The row layout, the marker gutter and the nesting rails are CSS under
+ * `[data-today]` (app.css).
  */
 
 /**
@@ -1159,20 +1161,20 @@ function DayBody({
             const name = names[h.ordinal] ?? h.line;
             return (
               <>
-                <IconButtonGroup dimmed={!canEdit && !canAdd}>
-                  <IconButton
+                <RowActions dimmed={!canEdit && !canAdd}>
+                  <RowAction
                     icon="edit"
                     aria-label={`Edit “${name}”`}
                     disabled={!canEdit}
                     onClick={() => onEdit(sections[h.ordinal] as Section, name)}
                   />
-                  <IconButton
-                    icon="new"
+                  <RowAction
+                    icon="addChild"
                     aria-label={`Add under ${name}`}
                     disabled={!canAdd}
                     onClick={() => onAdd(h, rev, name)}
                   />
-                </IconButtonGroup>
+                </RowActions>
               </>
             );
           },
