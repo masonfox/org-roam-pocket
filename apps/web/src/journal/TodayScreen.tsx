@@ -50,9 +50,8 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
 import { IconButton, IconButtonGroup } from '../components/IconButton';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
-import { ListRow, RowList } from '../components/ListRow';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
-import type { NoteLookup, NoteSummary } from '../read/lookup';
+import type { NoteLookup } from '../read/lookup';
 import type { Draft } from '../editor/drafts';
 import { NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit } from './useSectionEdit';
@@ -131,8 +130,7 @@ export interface TodayScreenProps {
   /** Notes opened on this device, newest first (the section field's link picker). */
   viewed?: readonly Viewed[];
   claimStatus?: ClaimStatus | undefined;
-  recent?: readonly NoteSummary[];
-  /** Opens a note (a recent row, the day as a note). */
+  /** Opens a note (the day as a note). */
   onOpen: (id: string) => void;
   /** Shows another day; null is Today. */
   onDay: (date: string | null) => void;
@@ -931,20 +929,6 @@ export function TodayScreen(props: TodayScreenProps) {
               <QueuedItem key={e.id} entry={e} level={1} />
             ))}
           </section>
-        )}
-        {isToday && props.recent && props.recent.length > 0 && (
-          <div className="mt-8">
-            <RowList label="Recently edited">
-              {props.recent.slice(0, 3).map((n) => (
-                <ListRow
-                  key={n.key}
-                  title={n.title}
-                  type={n.type}
-                  {...(n.href ? { onSelect: () => open(n.key) } : {})}
-                />
-              ))}
-            </RowList>
-          </div>
         )}
       </div>
     </OrgProvider>

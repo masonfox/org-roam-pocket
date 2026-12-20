@@ -123,6 +123,7 @@ const LEGACY_URLS: [hash: string, opened: AppLocation][] = [
   ['#/today', { route: 'today', noteId: null }],
   ['#/find', { route: 'find', noteId: null }],
   ['#/new', { route: 'new', noteId: null }],
+  ['#/recent', { route: 'recent', noteId: null }],
   ['#/more', { route: 'more', noteId: null }],
   ['#/more?x=1', { route: 'more', noteId: null }],
   ['#/?q=abc', { route: 'today', noteId: null }],

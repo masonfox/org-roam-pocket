@@ -22,7 +22,7 @@ test.afterAll(async () => {
 interface ShowOptions {
   width?: number;
   clock?: Date;
-  /** Notes opened first, so Find's Recent and Today's Recently edited have rows. */
+  /** Notes opened first, so Find's Recent has rows. */
   visit?: string[];
 }
 
@@ -180,23 +180,13 @@ test('C22: Find rows are two columns (label, Inter 17/500 title), no chevron, ab
   }
 });
 
-test('C22: MOC Notes, Linked from and Today’s Recently edited rows follow the same shape', async ({
-  browser,
-}) => {
+test('C22: MOC Notes and Linked from rows follow the same shape', async ({ browser }) => {
   let page = await show(browser, 'read-moc');
   expectC22(await rowShapes(page.locator('[data-moc-entries] ul > li')), 'MOC Notes');
   expectC22(await rowShapes(page.locator('[data-backlinks] ul > li')), 'MOC Linked from');
   await page.context().close();
   page = await show(browser, 'read-person');
   expectC22(await rowShapes(page.locator('[data-backlinks] ul > li')), 'Linked from');
-  await page.context().close();
-  page = await show(browser, 'today', { visit: RECENT });
-  const recent = page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Recently edited' }) })
-    .last()
-    .locator('ul > li');
-  expectC22(await rowShapes(recent), 'Recently edited');
   await page.context().close();
 });
 

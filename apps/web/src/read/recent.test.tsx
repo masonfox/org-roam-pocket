@@ -205,11 +205,14 @@ describe('Recent rows open notes', () => {
     expect(link.className).toContain('min-h-11');
   });
 
-  it('Today and Find rows open the note; the opened note comes first in Recent', async () => {
+  it('Recent tab and Find rows open the note; the opened note comes first in Recent', async () => {
     const user = userEvent.setup();
     await renderApp();
+    act(() => {
+      window.location.hash = '#/recent';
+    });
     const main = document.getElementById('main')!;
-    await user.click(await within(main).findByRole('button', { name: /Gamma Person/u }));
+    await user.click(await within(main).findByRole('link', { name: /Gamma Person/u }));
     expect(window.location.hash).toBe('#/note/c');
     expect(await screen.findByRole('heading', { level: 1, name: 'Gamma Person' })).toBeTruthy();
     // The note screen is no area: no tab is current, and Back is offered.
