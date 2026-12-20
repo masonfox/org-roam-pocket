@@ -95,8 +95,8 @@ export function selectionDescription(state: EditorState): string | null {
  * by `org-link-display-format`, is the description (review decision 54), for
  * a URL as for a note; as in Emacs (`org-link-make-string`), a description
  * that is blank (a whitespace selection, or a selected link whose
- * description is blank) is left out: `[[id:<ID>]]`, `[[<url>]]`. With no selection it inserts at the cursor. The
- * cursor ends after the link.
+ * description is blank) is left out: `[[id:<ID>]]`, `[[<url>]]`. With no
+ * selection it inserts at the cursor. The cursor ends after the link.
  */
 export function linkInsertion(
   state: EditorState,

@@ -25,7 +25,7 @@ import {
   createNoteStub,
   type CreateNoteHandler,
 } from './create-note';
-import { EDIT_LINK_TITLE, LinkEditBody, RemoveLinkButton } from './LinkEdit';
+import { EDIT_LINK_TITLE, FIELD, LinkEditBody, RemoveLinkButton } from './LinkEdit';
 import type { LinkEdit, LinkEditChange, LinkTarget } from './link-insert';
 import { detectUrl, urlLabel } from './link-url';
 import { chipType, PICKER_PAGE, pickerNodes, pickerResults, type PickerRow } from './picker-model';
@@ -39,6 +39,7 @@ export const NO_RELATED = 'Nothing recent or related yet. Type to search titles 
 /** The search field's placeholder (a note search that also takes a pasted link). */
 export const PICKER_PLACEHOLDER = 'Search notes or paste a link';
 export const WEB_LINK = 'Web link';
+export const NO_NOTES_MATCH = 'No notes match';
 export const WEB_LINK_TEXT_PLACEHOLDER = 'Shown instead of the link';
 
 /** Plural nouns for a chip's A–Z header and empty state. */
@@ -383,7 +384,7 @@ function PickerBody({
   // Pasting a URL over the selected text the field opened with replaces it
   // (select a word, Mod-k, paste): the selection becomes the link's text.
   const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
-    if (!allowUrl || !untouched || initialQuery === '') return;
+    if (!allowUrl || !hasSelection || !untouched || initialQuery === '') return;
     const pasted = e.clipboardData.getData('text');
     if (detectUrl(pasted) === null) return;
     e.preventDefault();
@@ -407,12 +408,15 @@ function PickerBody({
     if (results.current) results.current.scrollTop = 0;
   }, [key]);
   const listId = `${id}-list`;
+  // With a Web link row the query is a URL: not repeated, it can be very long.
   const announceNotes = !nodes
     ? indexError
       ? INDEX_FAILED
       : LOADING_NOTES
     : noMatch
-      ? `No titles or aliases match “${q}”`
+      ? web
+        ? NO_NOTES_MATCH
+        : `No titles or aliases match “${q}”`
       : showRelated
         ? rows.length === 0
           ? NO_RELATED
@@ -525,6 +529,7 @@ function PickerBody({
                   </span>
                   <span
                     data-web-link-url
+                    aria-hidden="true"
                     className="type-ui line-clamp-3 text-muted [overflow-wrap:anywhere]"
                   >
                     {webUrl}
@@ -553,7 +558,7 @@ function PickerBody({
                     pickWeb();
                   }
                 }}
-                className="min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised px-4 py-3 type-ui text-ink placeholder:text-muted"
+                className={FIELD}
               />
             </div>
           )}
@@ -645,7 +650,7 @@ function PickerBody({
             )}
             {noMatch && !createAllowed && (
               <p data-no-match className="type-ui m-0 text-muted">
-                No titles or aliases match “{q}”
+                {web ? NO_NOTES_MATCH : `No titles or aliases match “${q}”`}
               </p>
             )}
             {offerCreate && (

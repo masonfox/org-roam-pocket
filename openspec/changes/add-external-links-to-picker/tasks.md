@@ -20,5 +20,5 @@
 
 ## 4. Verify
 
-- [ ] 4.1 Playwright: phone flow select word, Mod-k, paste URL, Enter; edit an existing link; note insert regression
+- [x] 4.1 Playwright: phone flow select word, Mod-k, paste URL, Enter; edit an existing link; note insert regression
 - [ ] 4.2 Update `openspec/specs/link-picker` via archive; run lint, typecheck and the full test suite

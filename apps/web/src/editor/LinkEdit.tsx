@@ -1,5 +1,5 @@
 import { linkIdOf } from '@org-roam-pocket/org';
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { IndexNode } from '../api/client';
 import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
@@ -9,7 +9,7 @@ import { detectUrl } from './link-url';
 export const EDIT_LINK_TITLE = 'Edit link';
 export const PICK_NOTE_INSTEAD = 'Link to a note instead';
 
-const FIELD =
+export const FIELD =
   'min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised px-4 py-3 type-ui text-ink placeholder:text-muted';
 
 /** The sheet title row's Remove: the link goes, its description stays as plain text. */
@@ -47,27 +47,41 @@ export function LinkEditBody({ edit, nodes, onEdit, onCancel, renderNotes }: Lin
   // An untouched `id:` target is shown as the note's title (its raw path
   // until the index has it); typing in the field replaces it.
   const [typed, setTyped] = useState<string | null>(null);
-  const shown = typed ?? (noteId !== null ? (noteTitle ?? edit.path) : edit.path);
+  const initial = noteId !== null ? (noteTitle ?? edit.path) : edit.path;
+  const shown = typed ?? initial;
+  // Typing the same text back is not a change: the note stays linked by its ID.
+  const untouched = typed === null || typed === initial;
   const [text, setText] = useState(edit.description ?? '');
   const [picking, setPicking] = useState(false);
+  // Switching between the form and the note search unmounts the button that was
+  // pressed: focus goes to the new view's first field instead of falling to the page.
+  const root = useRef<HTMLDivElement>(null);
+  const switched = useRef(false);
+  useEffect(() => {
+    if (!switched.current) {
+      switched.current = true;
+      return;
+    }
+    root.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }, [picking]);
   const canSave = shown.trim() !== '';
 
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (!canSave) return;
     let target: LinkTarget;
-    if (typed === null) {
+    if (untouched) {
       target =
         noteId !== null ? { id: noteId, description: text } : { url: edit.path, description: text };
     } else {
-      target = { url: detectUrl(typed) ?? typed.trim(), description: text };
+      target = { url: detectUrl(shown) ?? shown.trim(), description: text };
     }
     onEdit({ kind: 'save', target });
   };
 
   if (picking) {
     return (
-      <div className="flex min-h-0 flex-col gap-2">
+      <div ref={root} className="flex min-h-0 flex-col gap-2">
         <div className="shrink-0">
           <Button
             variant="quiet"
@@ -88,59 +102,61 @@ export function LinkEditBody({ edit, nodes, onEdit, onCancel, renderNotes }: Lin
   }
 
   return (
-    <form onSubmit={save} className="flex min-h-0 flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-target`} className="type-label text-muted uppercase">
-          Target
-        </label>
-        <input
-          id={`${id}-target`}
-          type="text"
-          inputMode="url"
-          autoComplete="off"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="done"
-          data-autofocus
-          value={shown}
-          onChange={(e) => setTyped(e.target.value)}
-          className={FIELD}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-text`} className="type-label text-muted uppercase">
-          Text
-        </label>
-        <input
-          id={`${id}-text`}
-          type="text"
-          autoComplete="off"
-          enterKeyHint="done"
-          placeholder="Shown instead of the link"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className={FIELD}
-        />
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={!canSave}>
-          Save
-        </Button>
-      </div>
-      <div className="flex flex-col gap-1">
-        <h3 className="type-label m-0 text-muted uppercase">Or link to a note instead</h3>
-        <button
-          type="button"
-          data-pick-note-instead
-          onClick={() => setPicking(true)}
-          className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left type-ui text-accent hover:bg-sunken"
-        >
-          <Icon name="find" size={18} />
-          {PICK_NOTE_INSTEAD}
-        </button>
-      </div>
-    </form>
+    <div ref={root} className="flex min-h-0 flex-col">
+      <form onSubmit={save} className="flex min-h-0 flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${id}-target`} className="type-label text-muted uppercase">
+            Target
+          </label>
+          <input
+            id={`${id}-target`}
+            type="text"
+            inputMode="url"
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="done"
+            data-autofocus
+            value={shown}
+            onChange={(e) => setTyped(e.target.value)}
+            className={FIELD}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${id}-text`} className="type-label text-muted uppercase">
+            Text
+          </label>
+          <input
+            id={`${id}-text`}
+            type="text"
+            autoComplete="off"
+            enterKeyHint="done"
+            placeholder="Shown instead of the link"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className={FIELD}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={!canSave}>
+            Save
+          </Button>
+        </div>
+        <div className="flex flex-col gap-1">
+          <h3 className="type-label m-0 text-muted uppercase">Or link to a note instead</h3>
+          <button
+            type="button"
+            data-pick-note-instead
+            onClick={() => setPicking(true)}
+            className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left type-ui text-accent hover:bg-sunken"
+          >
+            <Icon name="find" size={18} />
+            {PICK_NOTE_INSTEAD}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

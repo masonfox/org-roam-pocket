@@ -999,3 +999,30 @@ describe('external links in the editor (add-external-links-to-picker)', () => {
     expect(await screen.findByRole('dialog', { name: 'Insert link' })).toBeTruthy();
   });
 });
+
+describe('edit sheet while the text changes (add-external-links-to-picker review)', () => {
+  it('a change before the link while the sheet is open still lands the edit on the link', async () => {
+    const view = await openEditor('Compost basics');
+    const url = 'https://example.invalid/features';
+    typeAt(view, view.state.doc.length, `\n[[${url}][Docs]] `);
+    const at = view.state.doc.toString().lastIndexOf(`[[${url}]`);
+    act(() => {
+      view.dispatch({ selection: { anchor: at + 10 } });
+    });
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Edit link' });
+    // Text arrives before the link while the sheet is open (the range must follow it).
+    typeAt(view, view.state.doc.toString().indexOf('Compost is'), 'XX');
+    await userEvent.clear(within(dialog).getByRole('textbox', { name: 'Target' }));
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Target' }),
+      'https://example.invalid/new',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const doc = view.state.doc.toString();
+    expect(doc).toContain('XXCompost is');
+    // The link typed last (earlier tests left theirs) is the one that changed.
+    expect(doc.endsWith('[[https://example.invalid/new][Docs]] ')).toBe(true);
+  });
+});

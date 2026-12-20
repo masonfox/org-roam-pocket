@@ -411,3 +411,60 @@ describe('edit an existing link: the sheet (task 3.2)', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Target' }).className).toContain('w-full');
   });
 });
+
+describe('review fixes (round 1)', () => {
+  it('retyping an id link target with the same note title keeps the link by ID', async () => {
+    const { onEdit } = open({ edit: EDIT_ID });
+    await userEvent.clear(target());
+    await userEvent.type(target(), 'Sample Note');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: 'save',
+      target: { id: 'n-sample', description: 'the sample' },
+    });
+  });
+
+  it('focus follows the view: the note search, then the Target field again', async () => {
+    open({ edit: EDIT_URL });
+    await userEvent.click(screen.getByRole('button', { name: 'Link to a note instead' }));
+    expect(document.activeElement).toBe(screen.getByRole('combobox'));
+    await userEvent.click(screen.getByRole('button', { name: 'Back to edit' }));
+    expect(document.activeElement).toBe(target());
+  });
+
+  it('a typed [[ query is not replaced by a pasted URL (only selected text is)', async () => {
+    const { field } = open({ initialQuery: 'comp', hasSelection: false });
+    paste(field, URL_A);
+    expect(field.value).toBe('comp');
+  });
+
+  it('the Web link row is highlighted while active and gives it up to a note row', async () => {
+    const { field } = open({
+      nodes: PICKER_NODES.map((n) =>
+        n.id === 'n-soil' ? { ...n, title: 'https://soil.invalid guide' } : n,
+      ),
+    });
+    await userEvent.type(field, 'https://soil.invalid');
+    const active = /(^| )bg-sunken( |$)/u;
+    expect(webRow()?.className).toMatch(active);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(webRow()?.className).not.toMatch(active);
+    expect(screen.getAllByRole('option')[1]?.getAttribute('aria-selected')).toBe('true');
+    // ArrowUp wraps back onto the Web link row.
+    await userEvent.keyboard('{ArrowUp}');
+    expect(webRow()?.getAttribute('aria-selected')).toBe('true');
+    await userEvent.keyboard('{ArrowUp}');
+    expect(screen.getAllByRole('option')[1]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('the Web link row hides the long URL from its name, and no-match text does not repeat the URL', async () => {
+    const { field } = open();
+    await userEvent.type(field, URL_A);
+    // The row is named by its host; the full URL (already in the field) is hidden from its name.
+    expect(document.querySelector('[data-web-link-url]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(webRow()?.textContent).toContain('Link to example.invalid');
+    const message = document.querySelector('[data-no-match]');
+    expect(message?.textContent ?? 'No notes match').not.toContain(URL_A);
+    expect(screen.getByRole('status').textContent).not.toContain(URL_A);
+  });
+});
