@@ -172,6 +172,65 @@ export function linkDisplayFormat(s: string): string {
   return out + s.slice(pos);
 }
 
+/** A bracket link found by {@link linkAt}: its range in the text and its parts. */
+export interface LinkAtMatch {
+  /** Offset of the first `[` and just past the last `]`. */
+  from: number;
+  to: number;
+  /** The link path, unescaped (`org-link-unescape`): `id:<ID>`, a URL, ... */
+  path: string;
+  /** The description as written (`null` for `[[path]]`). */
+  description: string | null;
+}
+
+/**
+ * The bracket link (`[[path]]` or `[[path][description]]`, any type) that
+ * contains the cursor or selection, or null. A cursor (`start === end`) must
+ * be strictly inside the link; a selection may also span the whole link. Only
+ * the line holding `start` is looked at (a link is never found across a line
+ * break), and `=verbatim=` / `~code~` spans hide links as they do in
+ * org-element. Found by the same linear scan as {@link linkDisplayFormat}.
+ */
+export function linkAt(text: string, start: number, end: number = start): LinkAtMatch | null {
+  if (start < 0 || end < start || end > text.length) return null;
+  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+  const breakAt = text.slice(start).search(/[\r\n]/u);
+  const lineEnd = breakAt === -1 ? text.length : start + breakAt;
+  if (end > lineEnd) return null;
+  const line = text.slice(lineStart, lineEnd);
+  const masked = maskVerbatim(line);
+  if (!masked.includes('[[')) return null;
+  const closes = new Int32Array(masked.length + 1).fill(-1);
+  for (let i = masked.length - 2; i >= 0; i--) {
+    closes[i] = masked[i] === ']' && masked[i + 1] === ']' ? i : (closes[i + 1] as number);
+  }
+  const nextClose = (i: number) => (i < masked.length ? (closes[i] as number) : -1);
+  const a = start - lineStart;
+  const b = end - lineStart;
+  let pos = 0;
+  for (let at = masked.indexOf('[[', pos); at !== -1; at = masked.indexOf('[[', pos)) {
+    const m = bracketLinkAt(masked, at, nextClose);
+    if (!m) {
+      pos = at + 1;
+      continue;
+    }
+    if (at > b) break;
+    const inside = a === b ? at < a && a < m.end : at <= a && b <= m.end;
+    if (inside) {
+      // Read the parts from the real line: masking only blanked verbatim spans.
+      const desc = m.desc === undefined ? null : line.slice(m.end - 2 - m.desc.length, m.end - 2);
+      return {
+        from: lineStart + at,
+        to: lineStart + m.end,
+        path: unescapeBracketPath(line.slice(at + 2, at + 2 + m.link.length)),
+        description: desc,
+      };
+    }
+    pos = m.end;
+  }
+  return null;
+}
+
 /** org-link-unescape for a bracket link path; newlines and surrounding blanks collapse to one space. */
 export function unescapeBracketPath(raw: string): string {
   const out = raw.replace(/(\\+)(?=[[\]]|$)/gu, (_m, run: string) =>

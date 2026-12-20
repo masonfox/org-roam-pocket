@@ -2,8 +2,8 @@
 
 ## 1. Org package
 
-- [ ] 1.1 Add `orgLink({path, description})` in `link-make.ts`; make `orgIdLink` delegate to it with no output change; tests for escaping of `[`, `]`, backslashes and blank description
-- [ ] 1.2 Add `linkAt(text, pos)` returning the bracket link range, unescaped target and description (null outside a link); tests incl. escaped brackets and multi-line
+- [x] 1.1 Add `orgLink({path, description})` in `link-make.ts`; make `orgIdLink` delegate to it with no output change; tests for escaping of `[`, `]`, backslashes and blank description
+- [x] 1.2 Add `linkAt(text, pos)` returning the bracket link range, unescaped target and description (null outside a link); tests incl. escaped brackets and multi-line
 
 ## 2. Insert flow
 
