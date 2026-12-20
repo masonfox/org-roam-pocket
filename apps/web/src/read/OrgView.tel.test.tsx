@@ -37,6 +37,19 @@ describe('tel: links in the read view', () => {
     expect(a.getAttribute('href')).toBe('tel:+15555550100');
   });
 
+  it('the scheme is read case-insensitively but only at the start of a fuzzy link', () => {
+    renderText(
+      '[[TEL:+15555550100][upper]] [[hotel:15555550100][hotel]] [[file:tel:15555550100][file]]\n',
+    );
+    expect(screen.getByRole('link', { name: 'upper' }).getAttribute('href')).toBe(
+      'TEL:+15555550100',
+    );
+    // `tel:` inside another scheme or path is not a phone link.
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    const others = [...document.querySelectorAll('[data-link="other"]')].map((e) => e.textContent);
+    expect(others).toEqual(['hotel', 'file']);
+  });
+
   it('other links render as before: http opens in a new tab, mailto does not, other fuzzy text stays text', () => {
     renderText(
       'A [[https://example.invalid/x][web]] and [[mailto:pat@example.invalid][mail]] and [[telephone notes]] and [[tel:]] and [[telex:1][telex]].\n',
