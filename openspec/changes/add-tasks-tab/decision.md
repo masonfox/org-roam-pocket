@@ -52,17 +52,17 @@ Test files are named by basename here; their paths are in `tasks.md`. Titles in 
 
 | AC | Verification |
 | --- | --- |
-| AC1 | Unit `AppShell.test.tsx` › "has a tab bar with Today, Find, New, Tasks and More", "the sidebar links Today, Find, New note, Tasks and More", "the sidebar still lists Recent notes and no Recent link"; `router.test.tsx` › "#/recent opens Find", "#/tasks is an area route"; `FindScreen.test.tsx` › "default list is the sidebar's Recent list"; e2e `tasks-tab.spec.ts` › "the 5 tabs fit at 320px / 375px / 390px", "Find's Recent rows match the sidebar at 1280px" |
+| AC1 | Unit `AppShell.test.tsx` › "has a tab bar with Today, Find, New, Tasks and More", "the sidebar links Today, Find, New note, Tasks and More", "the sidebar still lists Recent notes and no Recent link", "the Tasks tab shows no badge"; `router.test.tsx` › "#/recent opens Find", "#/tasks is an area route"; `FindScreen.test.tsx` › "default list is the sidebar's Recent list"; e2e `tasks-tab.spec.ts` › "the 5 tabs fit at 320px / 375px / 390px", "Find's Recent rows match the sidebar at 1280px" |
 | AC2 | `packages/org/test/tasks.test.ts` › "extractTasks" (keyword sets, other keywords, block lines); `TasksScreen.test.tsx` › "Agenda groups", "done chip counts closed tasks"; `tasks-api.test.ts` › "a file with no file node lists no task" |
 | AC3 | `tasks/model.test.ts` › "earlier of two dates", "deadline wins a tie", "warning period and time of day are ignored", "range counts by its start", "repeating by repeater or LOOP", "DST-crossing day offsets"; `tasks.test.ts` › "task dates" |
-| AC4 | `tasks/model.test.ts` › "agenda groups and order", "backlog link wording"; `TasksScreen.test.tsx` › "Agenda groups", "agenda length does not grow with the backlog" |
+| AC4 | `tasks/model.test.ts` › "agenda groups and order", "backlog link wording"; `TasksScreen.test.tsx` › "opens on Agenda with the eyebrow and no sentence", "switching view changes groups and chip counts", "Agenda groups", "agenda length does not grow with the backlog"; `apps/web/test/today.test.tsx` › "Today shows no task list" |
 | AC5 | `tasks/model.test.ts` › "notes by open count then title"; `TasksScreen.test.tsx` › "Backlog collapsed notes and expansion", "state resets on leaving" |
 | AC6 | `TasksScreen.test.tsx` › "row anatomy", "tags are not on rows", "tap row opens ?h=<ordinal>", "only the checkbox completes"; e2e `tasks-tab.spec.ts` › "title wraps keep one left edge" |
 | AC7 | `TasksScreen.test.tsx` › "date classes", "lingering row drops relative wording"; e2e `tasks-tab.spec.ts` › "the date phrase never breaks at a dot", "due today is heavier and not overdue-coloured" |
 | AC8 | `TasksScreen.test.tsx` › "cap at 5, six shows all"; e2e `tasks-tab.spec.ts` › "headers stay pinned on scroll at 390 and 1280" (screenshot compare); manual, Mason on an iPhone: open Tasks with a long Agenda, scroll, expect each header to stay below the status bar and not under the notch, report a screenshot if not |
 | AC9 | `TasksScreen.test.tsx` › "keyword chip counts follow the view", "inherited tags", "two tags AND", "no match" |
 | AC10 | `TasksScreen.test.tsx` › "done list order and cap" |
-| AC11 | `TasksScreen.test.tsx` › "empty states", "first task appears" |
+| AC11 | `TasksScreen.test.tsx` › "empty states", "first task appears", "zero tasks anywhere has no switch" |
 | AC12 | `tasks/completion.test.tsx` › "one save, only the heading changes", "refuses when the heading moved", "no draft is written", "IDEA and HOLD complete to DONE", "lingers 4 seconds then leaves", "counts drop at once"; `apps/api/test/tasks-api.test.ts` › "a completion save commits #pocket: UPDATE <file> - <time>" |
 | AC13 | `packages/org/test/tasks.test.ts` › "completeTask matches the Emacs table"; `conformance/src/tasks.test.ts` and the CI step "Compare tasks with the oracle" (0 mismatches) |
 | AC14 | `completion.test.tsx` › "toast names the task", "undo restores the task", "undo refused when the section changed"; `tasks.test.ts` › "undoCompletion restores the exact bytes" |
