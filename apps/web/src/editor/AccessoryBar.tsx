@@ -3,7 +3,7 @@ import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
 import { actionsFor, shortcutText, type ActionId, type ActionMeta } from './commands';
-import { barBottom, useBarBottom } from './keyboard';
+import { keyboardInset, useBarBottom } from './keyboard';
 
 // The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
 // Today can use them without the editor's chunk.
@@ -34,10 +34,18 @@ export function cursorAboveBar(barHeight = ACCESSORY_BAR_HEIGHT): Extension {
     // CodeMirror measures margins from the layout viewport's bottom, so the
     // keyboard (layout minus visual viewport) is added to the bar's height.
     // No bar (a section field, whose toolbar is in its card): no margin.
-    barHeight > 0 ? EditorView.scrollMargins.of(() => ({ bottom: barHeight + barBottom() })) : [],
+    barHeight > 0
+      ? EditorView.scrollMargins.of(() => ({ bottom: barHeight + keyboardInset() }))
+      : [],
     ViewPlugin.define((view) => {
       const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+      // Only when the visual viewport's height changes (the keyboard opening,
+      // closing or changing height): a pan or a resize that leaves the height
+      // alone must not scroll again, or the bar and the page chase each other.
+      let lastHeight = vv?.height;
       const onResize = () => {
+        if (vv?.height === lastHeight) return;
+        lastHeight = vv?.height;
         if (view.hasFocus) view.dispatch({ scrollIntoView: true });
       };
       vv?.addEventListener('resize', onResize);
