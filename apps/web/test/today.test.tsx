@@ -231,7 +231,6 @@ describe('spec: Today screen', () => {
       // hold the pencil then add-child (an indent arrow, not a plus).
       const group = tools.firstElementChild as HTMLElement;
       expect([...tools.children]).toEqual([group]);
-      expect(group.dataset.iconButtonGroup).toBe('true');
       expect(group.dataset.rowActions).toBe('true');
       expect(group.className).not.toContain('rounded-pill');
       expect(group.className).toContain('gap-1');

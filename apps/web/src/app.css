@@ -279,7 +279,7 @@ h4.org-heading {
   border-top: 1px solid var(--today-hair);
   border-bottom: 1px solid var(--today-hair);
 }
-/* A tint inside a tint stays one tint. */
+/* A tint inside a tint stays one tint: the deeper sections sit on their parent's (tested at level 4). */
 [data-today] [data-day-body] .org-section .org-section .org-section {
   background: none;
 }
@@ -296,11 +296,18 @@ h4.org-heading {
 [data-today] [data-day-body] .org-section[data-level='2'] > .org-heading-row {
   padding-left: 22px;
 }
-[data-today] [data-day-body] .org-section[data-level='3'] > .org-heading-row,
-[data-today] [data-day-body] .org-section[data-level='4'] > .org-heading-row,
-[data-today] [data-day-body] .org-section[data-level='5'] > .org-heading-row,
-[data-today] [data-day-body] .org-section[data-level='6'] > .org-heading-row {
+[data-today] [data-day-body] .org-section[data-level='3'] > .org-heading-row {
   padding-left: 28px;
+}
+/* +6px per level, however deep. */
+[data-today] [data-day-body] .org-section[data-level='4'] > .org-heading-row {
+  padding-left: 34px;
+}
+[data-today] [data-day-body] .org-section[data-level='5'] > .org-heading-row {
+  padding-left: 40px;
+}
+[data-today] [data-day-body] .org-section[data-level='6'] > .org-heading-row {
+  padding-left: 46px;
 }
 /* The heading: the stars fill the gutter, the title starts after it. */
 [data-today] .org-heading-row > .org-heading {
@@ -351,11 +358,45 @@ h4.org-heading {
 [data-today] [data-day-body] .org-section[data-level='2'] > :not(section):not(.org-heading-row) {
   margin-left: calc(var(--today-gutter) + 22px);
 }
-[data-today]
-  [data-day-body]
-  .org-section:is([data-level='3'], [data-level='4'], [data-level='5'], [data-level='6'])
-  > :not(section):not(.org-heading-row) {
+[data-today] [data-day-body] .org-section[data-level='3'] > :not(section):not(.org-heading-row) {
   margin-left: calc(var(--today-gutter) + 28px);
+}
+[data-today] [data-day-body] .org-section[data-level='4'] > :not(section):not(.org-heading-row) {
+  margin-left: calc(var(--today-gutter) + 34px);
+}
+[data-today] [data-day-body] .org-section[data-level='5'] > :not(section):not(.org-heading-row) {
+  margin-left: calc(var(--today-gutter) + 40px);
+}
+[data-today] [data-day-body] .org-section[data-level='6'] > :not(section):not(.org-heading-row) {
+  margin-left: calc(var(--today-gutter) + 46px);
+}
+/* The subtopic composer sits where its heading will land: the row indent of its
+ * own level (data-level), its stars in the same gutter as a row's. */
+[data-today] [data-day-body] .org-section > form[data-journal-form='under'] {
+  padding-left: 0;
+}
+[data-today] [data-day-body] .org-section > form[data-journal-form='under'][data-level='2'] {
+  margin-left: calc(var(--today-gutter) + 22px);
+}
+[data-today] [data-day-body] .org-section > form[data-journal-form='under'][data-level='3'] {
+  margin-left: calc(var(--today-gutter) + 28px);
+}
+[data-today] [data-day-body] .org-section > form[data-journal-form='under'][data-level='4'] {
+  margin-left: calc(var(--today-gutter) + 34px);
+}
+[data-today] [data-day-body] .org-section > form[data-journal-form='under'][data-level='5'] {
+  margin-left: calc(var(--today-gutter) + 40px);
+}
+[data-today] [data-day-body] .org-section > form[data-journal-form='under'][data-level='6'] {
+  margin-left: calc(var(--today-gutter) + 46px);
+}
+[data-today] form[data-journal-form='under'] .org-stars {
+  right: auto;
+  left: calc(-1 * var(--today-gutter));
+  width: var(--today-gutter);
+  margin: 0;
+  font: 600 calc(17 * var(--type-unit)) / 1 var(--font-ui);
+  color: var(--today-rail);
 }
 /* Phones: room in the reading column for level-1 stars. */
 @media (max-width: 479.98px) {

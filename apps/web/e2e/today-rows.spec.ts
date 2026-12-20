@@ -224,7 +224,12 @@ test('nesting T2: one 3px rail per group, one tint for levels 2 and 3, two text 
   const r1 = await rail(first);
   expect([r1.width, r1.opacity]).toEqual(['3px', '0.8']);
   expect(nums(r1.bg)).toEqual([217, 116, 58]); // #d9743a
-  // The rail spans the parent and all descendants: the group's own height.
+  // The rail spans the parent and all descendants: the group's own height, 6px in from both ends.
+  expect([await css(first, 'top', '::before'), await css(first, 'bottom', '::before')]).toEqual([
+    '6px',
+    '6px',
+  ]);
+  expect(await css(first, 'position')).toBe('relative');
   const gb = await box(first);
   const last = await box(first.locator('section').last().locator('.org-heading-row'));
   expect(last.y + last.height).toBeLessThanOrEqual(gb.y + gb.height + 0.5);
@@ -370,3 +375,34 @@ if (SHOTS) {
     });
   }
 }
+
+test('light: the rail and the markers use the darker orange token', async ({ browser }) => {
+  const page = await show(browser, 390, 'light');
+  const first = page.locator('[data-day-body] > section[data-level="1"]').first();
+  expect(nums(await css(first, 'background-color', '::before'))).toEqual([180, 80, 28]); // #b4501c
+  expect(nums(await css(first.locator('.org-stars').first(), 'color'))).toEqual([180, 80, 28]);
+  await page.context().close();
+});
+
+// Last: it adds a topic, which changes the day the harness serves for later tests.
+test('nesting goes deeper than 3 levels: a level-4 row sits on its parent tint, +6px more indent', async ({
+  browser,
+}) => {
+  const page = await show(browser, 390, 'dark');
+  await page.getByRole('button', { name: 'Add under North bed' }).click();
+  await page.getByRole('textbox', { name: /^New (sub)?topic under /u }).fill('Heel of the bed');
+  await page.getByRole('button', { name: /^Add$/u }).click();
+  const four = page.locator('section[data-level="4"]').first();
+  await four.waitFor();
+  const rs = await rows(page);
+  expect(rs.slice(0, 5).map((r) => r.stars)).toEqual(['*', '**', '***', '****', '*']);
+  const [l3, l4] = [rs[2], rs[3]] as [(typeof rs)[0], (typeof rs)[0]];
+  expect(Math.round(l4.startsAt - l3.startsAt)).toBe(6);
+  expect(nums(l4.color)).toEqual([179, 166, 138]);
+  // One tint: the level-4 section adds no second layer, and its parent carries the tint.
+  expect(nums(await css(four, 'background-color')).every((n) => n === 0)).toBe(true);
+  expect(nums(await css(four.locator('xpath=..'), 'background-color'))).toEqual([26, 29, 36]);
+  expect(await css(four, 'border-top-width')).toBe('1px');
+  expect((await box(four.locator('.org-heading-row'))).height).toBeGreaterThanOrEqual(56);
+  await page.context().close();
+});

@@ -48,7 +48,6 @@ export function RowActions({
 }: IconButtonGroupProps) {
   return (
     <span
-      data-icon-button-group
       data-row-actions
       data-dimmed={dimmed ? 'true' : undefined}
       className={`ml-auto inline-flex shrink-0 items-center gap-1 ${dimmed ? 'opacity-60' : ''} ${className}`.trim()}

@@ -468,6 +468,7 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
         left: textLeft(h),
         top: h.getBoundingClientRect().top,
         bottom: (h.closest('[data-heading-row]') ?? h).getBoundingClientRect().bottom,
+        rowTop: (h.closest('[data-heading-row]') ?? h).getBoundingClientRect().top,
         aboveGap: before === null ? null : h.getBoundingClientRect().top - before,
         nextTop: next && next.tagName !== 'SECTION' ? next.getBoundingClientRect().top : null,
         nextLeft: next && next.tagName !== 'SECTION' ? next.getBoundingClientRect().left : null,
@@ -497,17 +498,16 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
   const problems: string[] = [];
   const { frost, beds, north } = m;
   if (!frost || !beds || !north) throw new Error(`hierarchy ${file}: headings not found`);
-  const phone = view.width < 480;
-  const indent = phone ? 12 : 20;
+  // The redesign (2026-12-20): one size at every level, +6px indent per level, the
+  // stars in a fixed 48px gutter before the title, rows at least 56px tall.
   const near = (a: number, b: number, tol = 1.5) => Math.abs(a - b) <= tol;
   if (`${frost.tag}${beds.tag}${north.tag}` !== 'H2H3H4')
     problems.push('levels are not h2, h3, h4');
-  if (!(frost.size > beds.size && beds.size >= north.size)) problems.push('sizes do not step down');
-  if (!near(frost.size, phone ? 20 : 22, 0.1) || !near(beds.size, phone ? 17 : 18, 0.1))
-    problems.push(`sizes ${frost.size}/${beds.size}`);
-  if (north.style !== 'italic' || north.weight !== '400') problems.push('*** is not italic 400');
-  if (!near(beds.left - frost.left, indent)) problems.push(`** indent ${beds.left - frost.left}`);
-  if (!near(north.left - beds.left, indent)) problems.push(`*** indent ${north.left - beds.left}`);
+  if (!near(frost.size, 17, 0.1) || !near(beds.size, 17, 0.1) || !near(north.size, 17, 0.1))
+    problems.push(`sizes ${frost.size}/${beds.size}/${north.size} are not one 17px`);
+  if (north.style !== 'normal' || north.weight !== '400') problems.push('*** is not upright 400');
+  if (!near(beds.left - frost.left, 6)) problems.push(`** indent ${beds.left - frost.left}`);
+  if (!near(north.left - beds.left, 6)) problems.push(`*** indent ${north.left - beds.left}`);
   for (const [name, h] of [
     ['Frost', frost],
     ['Beds', beds],
@@ -515,13 +515,11 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
   ] as const) {
     if (h.nextLeft !== null && !near(h.nextLeft, h.left))
       problems.push(`${name}: body not at its indent`);
-    if (h.starsRight === null || !near(h.left - h.starsRight, 10, 2))
-      problems.push(`${name}: stars not 10px left of the text`);
+    if (h.starsLeft === null || !near(h.left - h.starsLeft, 48, 2))
+      problems.push(`${name}: stars not in the 48px gutter before the text`);
     if ((h.starsLeft ?? -1) < 0) problems.push(`${name}: stars clipped`);
     if (h.starsHidden !== 'true') problems.push(`${name}: stars not aria-hidden`);
-    const below = h.nextTop === null ? null : h.nextTop - h.bottom;
-    if (h.aboveGap !== null && below !== null && !(h.aboveGap > below))
-      problems.push(`${name}: ${h.aboveGap}px above is not more than ${below}px below`);
+    if (h.bottom - h.rowTop < 55.5) problems.push(`${name}: row ${h.bottom - h.rowTop}px < 56px`);
   }
   if (m.addHeight < 44 || m.addWidth < 44) problems.push(`plus ${m.addWidth}x${m.addHeight}px`);
   if (m.addColor !== m.mutedRgb) problems.push(`plus colour ${m.addColor} is not --muted`);
