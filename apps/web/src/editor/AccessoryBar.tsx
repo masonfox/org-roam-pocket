@@ -3,11 +3,12 @@ import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
 import { actionsFor, shortcutText, type ActionId, type ActionMeta } from './commands';
-import { keyboardInset, useBarBottom } from './keyboard';
+import { ACCESSORY_BAR_HEIGHT, keyboardInset, useBarBottom } from './keyboard';
 
 // The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
 // Today can use them without the editor's chunk.
 export {
+  ACCESSORY_BAR_HEIGHT,
   barBottom,
   KEYBOARD_THRESHOLD,
   useBarBottom,
@@ -15,13 +16,6 @@ export {
   useKeyboardUp,
   useVisualViewportBox,
 } from './keyboard';
-
-/**
- * Height of the accessory bar in px: 44px targets, 4px padding above and
- * below, 1px top border. The editor's bottom `scrollMargins` use it so the
- * cursor line stays above the bar.
- */
-export const ACCESSORY_BAR_HEIGHT = 53;
 
 /**
  * Editor extension keeping the cursor line above the bar (spec "Bar follows
