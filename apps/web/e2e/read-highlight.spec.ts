@@ -115,22 +115,29 @@ for (const theme of THEMES) {
     }
   });
 
-  test(`${theme}: a language chunk that cannot load leaves plain ink, no error`, async ({
-    page,
-  }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await open(page, theme, { block: true });
-    const code = page.locator('pre[data-lang="emacs-lisp"] code');
-    await expect(code).toContainText('(defun turn-heap (days)');
-    await page.waitForTimeout(500); // negative check: nothing may arrive; no event to wait on
-    expect(await code.locator('span').count()).toBe(0);
-    expect(errors).toEqual([]);
-    if (process.env.ORP_SHOTS) {
-      await page
-        .locator('pre[data-lang="emacs-lisp"]')
-        .screenshot({ path: `${SHOTS}before-${theme}.png` });
-    }
+  // No service worker here: once it claims the page (it precaches every chunk,
+  // then `clients.claim()`), the lazy chunk request is answered from its cache
+  // and `page.route` never sees it, so the abort below would race the claim
+  // (t_147fb9fa). The page's own failed import is what this test is about.
+  test.describe(`${theme} blocked chunk`, () => {
+    test.use({ serviceWorkers: 'block' });
+    test(`${theme}: a language chunk that cannot load leaves plain ink, no error`, async ({
+      page,
+    }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await open(page, theme, { block: true });
+      const code = page.locator('pre[data-lang="emacs-lisp"] code');
+      await expect(code).toContainText('(defun turn-heap (days)');
+      await page.waitForTimeout(500); // negative check: nothing may arrive; no event to wait on
+      expect(await code.locator('span').count()).toBe(0);
+      expect(errors).toEqual([]);
+      if (process.env.ORP_SHOTS) {
+        await page
+          .locator('pre[data-lang="emacs-lisp"]')
+          .screenshot({ path: `${SHOTS}before-${theme}.png` });
+      }
+    });
   });
 }
 
