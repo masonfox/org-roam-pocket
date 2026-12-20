@@ -424,6 +424,16 @@ describe('review fixes (round 1)', () => {
     });
   });
 
+  it('a stray trailing space after the same note title still keeps the link by ID', async () => {
+    const { onEdit } = open({ edit: EDIT_ID });
+    await userEvent.type(target(), ' ');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: 'save',
+      target: { id: 'n-sample', description: 'the sample' },
+    });
+  });
+
   it('focus follows the view: the note search, then the Target field again', async () => {
     open({ edit: EDIT_URL });
     await userEvent.click(screen.getByRole('button', { name: 'Link to a note instead' }));

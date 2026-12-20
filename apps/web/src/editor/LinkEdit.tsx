@@ -50,7 +50,8 @@ export function LinkEditBody({ edit, nodes, onEdit, onCancel, renderNotes }: Lin
   const initial = noteId !== null ? (noteTitle ?? edit.path) : edit.path;
   const shown = typed ?? initial;
   // Typing the same text back is not a change: the note stays linked by its ID.
-  const untouched = typed === null || typed === initial;
+  // Stray leading or trailing spaces do not count as a change either.
+  const untouched = typed === null || typed.trim() === initial.trim();
   const [text, setText] = useState(edit.description ?? '');
   const [picking, setPicking] = useState(false);
   // Switching between the form and the note search unmounts the button that was

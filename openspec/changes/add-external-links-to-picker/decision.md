@@ -67,3 +67,4 @@ Mason approved the design on 2026-12-20 ("looks great") from the static mockup o
 ## Log
 
 - 2026-12-20: change folder committed unchanged as the first commit; build started from `origin/main` 573050831c70 (0.3.7).
+- 2026-12-20: Multi Review round 2 (head 2157eda): both round-1 blockers confirmed fixed. One narrow follow-on fixed (a trailing space after the unchanged note title no longer turns an id link into plain text; test added). Not fixed, logged as follow-ups: `tel:` links are written correctly but the read view does not classify or open them (pre-existing reader allowlist, out of scope); the combobox `aria-controls` names two listboxes (to look at in the VoiceOver pass); the Target field shows the raw `id:` path until the note index loads.
