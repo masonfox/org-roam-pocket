@@ -5,6 +5,14 @@
  */
 import { useEffect, useState } from 'react';
 
+/**
+ * Height of the accessory bar in px: 44px targets, 4px padding above and
+ * below, 1px top border. The editor's bottom `scrollMargins` use it so the
+ * cursor line stays above the bar, and Today's composers so the bar never
+ * covers them.
+ */
+export const ACCESSORY_BAR_HEIGHT = 53;
+
 /** How much shorter the visual viewport must be to count as an on-screen keyboard. */
 export const KEYBOARD_THRESHOLD = 150;
 

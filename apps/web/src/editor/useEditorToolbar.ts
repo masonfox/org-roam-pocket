@@ -298,6 +298,9 @@ export function useEditorToolbar({
     };
     v.contentDOM.addEventListener('focus', onFocus);
     v.contentDOM.addEventListener('blur', onBlur);
+    // A host that mounts after its field took the focus (a lazy composer
+    // toolbar) must not wait for the next focus to show the bar.
+    if (v.contentDOM.ownerDocument.activeElement === v.contentDOM) onFocus();
     return () => {
       v.contentDOM.removeEventListener('focus', onFocus);
       v.contentDOM.removeEventListener('blur', onBlur);

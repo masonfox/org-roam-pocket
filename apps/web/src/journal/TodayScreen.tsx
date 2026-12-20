@@ -27,6 +27,8 @@ import {
 } from '@org-roam-pocket/org';
 import { useQuery } from '@tanstack/react-query';
 import {
+  lazy,
+  Suspense,
   useEffect,
   useId,
   useMemo,
@@ -38,6 +40,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  type ComponentProps,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
@@ -80,6 +83,21 @@ import {
   type QueueState,
 } from '../offline/queue';
 import { queuedMarker } from '../offline/QueueScreen';
+
+/**
+ * The composers' formatting toolbar (the editor's, on a textarea): its own
+ * chunk, loaded the first time a composer is used on a touch device.
+ */
+const ComposerToolbar = lazy(() => import('./ComposerToolbar'));
+
+/** A composer's toolbar, shown nothing while its chunk loads. */
+function ComposerToolbarSlot(props: ComponentProps<typeof ComposerToolbar>) {
+  return (
+    <Suspense fallback={null}>
+      <ComposerToolbar {...props} />
+    </Suspense>
+  );
+}
 
 export const EMPTY_TODAY = 'Nothing written today yet';
 /**
@@ -391,6 +409,11 @@ export function TodayScreen(props: TodayScreenProps) {
   const [topicFocused, onTopicFocus, onTopicBlur] = useFocusedAfterPress();
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
   const underRef = useRef<HTMLTextAreaElement | null>(null);
+  // The toolbar (touch only) is loaded once Quick Add has had the focus; the
+  // subtopic field loads it as it opens. Its bar sits on the keyboard, so
+  // Quick Add's dock is lifted above it while the field has the focus.
+  const [topicToolbar, setTopicToolbar] = useState(false);
+  const dockRef = useRef<HTMLDivElement | null>(null);
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   // Another day: the open section closes (its draft stays on this device,
@@ -477,6 +500,26 @@ export function TodayScreen(props: TodayScreenProps) {
     } finally {
       setTopic((t) => settleSend(t, sent, written, NO_TOPIC) ?? NO_TOPIC);
     }
+  };
+  /** Typing into (or the toolbar changing) Quick Add's text. */
+  const changeTopic = (text: string) => {
+    // The day is captured when it first holds text, kept until sent or emptied.
+    const at = captureTarget();
+    setTopic((t) => {
+      if (t.sending !== null) return t;
+      // A new draft instance each time the composer starts holding text.
+      const gen = t.text === '' ? newDraftGen() : t.gen;
+      return {
+        text,
+        day: text === '' ? null : (t.day ?? at),
+        gen,
+        sending: null,
+        // The last attempt stays with its draft instance (round 2, QG):
+        // edited and undone, the same day and text send the same id;
+        // attemptFor compares the final key.
+        ...(gen === t.gen && t.attempt ? { attempt: t.attempt } : {}),
+      };
+    });
   };
   /** Focuses the composer in the same tap (iOS opens the keyboard only inside the gesture). */
   const focusTopic = () => {
@@ -586,6 +629,16 @@ export function TodayScreen(props: TodayScreenProps) {
     outline.heads.some((h) => h.ordinal === e.under?.ordinal && h.line === e.under.line);
   const queuedAfter = queuedHere.filter((e) => !headingHere(e));
 
+  /** What both composers' toolbars take besides their own field (touch devices only). */
+  const toolbarProps = {
+    noteId: node?.id ?? '',
+    file: node?.file ?? '',
+    index,
+    indexError,
+    onRetryIndex,
+    viewed: props.viewed,
+  };
+
   /** The subtopic composer, where the new heading will land: indented one level deeper, its stars in the margin. */
   const underComposer = (site: TopicSite) => {
     if (
@@ -600,52 +653,65 @@ export function TodayScreen(props: TodayScreenProps) {
     const stars = { '--org-line': '44px' } as CSSProperties;
     const underRows = Math.min(Math.max(underText.split('\n').length, 2), 6);
     return (
-      <form
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          void submitUnder();
-        }}
-        className="mt-2 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+96px)] flex-col gap-2 pl-(--org-indent)"
-        data-journal-form="under"
-        data-level={site.level + 1}
-        aria-label={label}
-      >
-        <div className="relative">
-          <span aria-hidden="true" className="org-stars" data-org="stars" style={stars}>
-            {'*'.repeat(site.level + 1)}
-          </span>
-          <textarea
-            ref={(el) => {
-              underRef.current = el;
-            }}
-            rows={underRows}
-            aria-label={label}
-            aria-describedby={`${whyId}-under`}
-            placeholder={label}
-            enterKeyHint={touch ? 'enter' : 'send'}
+      <>
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            void submitUnder();
+          }}
+          // 149px: the 96px under the form and the toolbar's bar on the keyboard.
+          className="mt-2 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+149px)] flex-col gap-2 pl-(--org-indent)"
+          data-journal-form="under"
+          data-level={site.level + 1}
+          aria-label={label}
+        >
+          <div className="relative">
+            <span aria-hidden="true" className="org-stars" data-org="stars" style={stars}>
+              {'*'.repeat(site.level + 1)}
+            </span>
+            <textarea
+              ref={(el) => {
+                underRef.current = el;
+              }}
+              rows={underRows}
+              aria-label={label}
+              aria-describedby={`${whyId}-under`}
+              placeholder={label}
+              enterKeyHint={touch ? 'enter' : 'send'}
+              readOnly={underSending}
+              aria-busy={underSending}
+              value={underText}
+              onChange={(e) => setUnderText(e.target.value)}
+              onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
+              className={field(underRows)}
+            />
+          </div>
+          <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
+            {pinned ? `Adds to ${journalTitle(under.day)}.` : hint}
+          </p>
+          {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="primary" disabled={pending || underProblemNow !== null}>
+              {underSending ? 'Adding…' : 'Add'}
+            </Button>
+            <Button variant="quiet" onClick={closeUnder} disabled={pending}>
+              Cancel
+            </Button>
+          </div>
+          {!online && <p className="type-ui m-0 text-muted">{QUEUE_HINT}</p>}
+          {writeError('under')}
+        </form>
+        {/* Outside the form: the tag prompt's own form must not submit this one. */}
+        {touch && (
+          <ComposerToolbarSlot
+            field={underRef}
+            text={underText}
+            onText={setUnderText}
             readOnly={underSending}
-            aria-busy={underSending}
-            value={underText}
-            onChange={(e) => setUnderText(e.target.value)}
-            onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
-            className={field(underRows)}
+            {...toolbarProps}
           />
-        </div>
-        <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
-          {pinned ? `Adds to ${journalTitle(under.day)}.` : hint}
-        </p>
-        {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" disabled={pending || underProblemNow !== null}>
-            {underSending ? 'Adding…' : 'Add'}
-          </Button>
-          <Button variant="quiet" onClick={closeUnder} disabled={pending}>
-            Cancel
-          </Button>
-        </div>
-        {!online && <p className="type-ui m-0 text-muted">{QUEUE_HINT}</p>}
-        {writeError('under')}
-      </form>
+        )}
+      </>
     );
   };
 
@@ -784,6 +850,9 @@ export function TodayScreen(props: TodayScreenProps) {
     // width of the content.
     <div
       data-composer-dock
+      // While the bar is on the keyboard the toolbar lifts this dock onto it
+      // (styles written by ComposerToolbar), so the bar never covers the field.
+      ref={dockRef}
       className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0"
     >
       <form
@@ -813,27 +882,11 @@ export function TodayScreen(props: TodayScreenProps) {
             readOnly={topicSending}
             aria-busy={topicSending}
             value={topicText}
-            onChange={(e) => {
-              // The day is captured when it first holds text, kept until sent or emptied.
-              const text = e.target.value;
-              const at = captureTarget();
-              setTopic((t) => {
-                if (t.sending !== null) return t;
-                // A new draft instance each time the composer starts holding text.
-                const gen = t.text === '' ? newDraftGen() : t.gen;
-                return {
-                  text,
-                  day: text === '' ? null : (t.day ?? at),
-                  gen,
-                  sending: null,
-                  // The last attempt stays with its draft instance (round 2, QG):
-                  // edited and undone, the same day and text send the same id;
-                  // attemptFor compares the final key.
-                  ...(gen === t.gen && t.attempt ? { attempt: t.attempt } : {}),
-                };
-              });
+            onChange={(e) => changeTopic(e.target.value)}
+            onFocus={() => {
+              onTopicFocus();
+              if (touch) setTopicToolbar(true);
             }}
-            onFocus={onTopicFocus}
             onBlur={onTopicBlur}
             onKeyDown={composerKeys(
               () => void submitTopic(),
@@ -864,6 +917,20 @@ export function TodayScreen(props: TodayScreenProps) {
         </div>
       </form>
     </div>
+  );
+  // Outside the form (the tag prompt's own form must not submit it) and outside
+  // the dock (the dock is moved by a transform, which would make the fixed bar
+  // position itself against the dock).
+  const composerToolbar = touch && topicToolbar && (
+    <ComposerToolbarSlot
+      field={topicRef}
+      text={topicText}
+      onText={changeTopic}
+      readOnly={topicSending}
+      dock={dockRef}
+      liftDock={topicFocused}
+      {...toolbarProps}
+    />
   );
 
   return (
@@ -896,6 +963,7 @@ export function TodayScreen(props: TodayScreenProps) {
           onHeld={showHeld}
         />
         {composer}
+        {composerToolbar}
         {!online && (
           <p id={whyId} data-why data-offline className="type-ui -mt-2 mb-6 text-muted">
             {TODAY_OFFLINE}
