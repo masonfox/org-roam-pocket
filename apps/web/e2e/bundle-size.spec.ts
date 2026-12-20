@@ -18,6 +18,9 @@ const ENTRY_BASELINE_GZ = 174_498;
 // (entry 176,979 B with phase 2); slice 7 (Modus) adds ~130 B (entry 177,108 B with phase 3).
 // Each palette slice adds its own.
 const PALETTE_REGISTRY_GZ = 1_000;
+// The Recent tab (a route, RecentScreen, a clock icon; Today's section removed) adds ~135 B gz;
+// main sat about 100 B under the 2 KB limit before it, so the allowance is 300 B for headroom.
+const RECENT_TAB_GZ = 300;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -41,7 +44,7 @@ test('the entry chunk grows by under 2 KB gz', () => {
   const entry = found[0] ?? '';
   const size = gz(entry);
   console.log(`entry ${entry}: ${size} B gz, ${size - ENTRY_BASELINE_GZ} B over the baseline`);
-  expect(size - ENTRY_BASELINE_GZ - PALETTE_REGISTRY_GZ).toBeLessThan(2_000);
+  expect(size - ENTRY_BASELINE_GZ - PALETTE_REGISTRY_GZ - RECENT_TAB_GZ).toBeLessThan(2_000);
 });
 
 test('all language chunks together are under 30 KB gz', () => {

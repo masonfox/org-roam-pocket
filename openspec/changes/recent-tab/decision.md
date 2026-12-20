@@ -18,6 +18,7 @@ Choices made here (not in the card), recorded so they can be reversed:
 - Empty state: "Nothing opened yet" / "Notes you open show up here." (shared `EmptyState`), for a device with no index and no viewed notes.
 - Icon: a clock (24px line icon, same stroke as the others).
 - `#/recent` typed on a wide screen renders the list in the main column; it is not linked there. Not worth a redirect.
+- Bundle budget (`e2e/bundle-size.spec.ts`, a theme-families check that the entry chunk grows under 2 KB gz): CI showed 2,052 B against the 2,000 B limit on this PR (main was about 100 B under it); the Recent tab adds about 135 B gz. Added a 300 B `RECENT_TAB_GZ` allowance in the file, as earlier slices did with `PALETTE_REGISTRY_GZ`, rather than trimming. Reverse it by deleting the constant if the entry chunk shrinks.
 - No version bump here: this repo bumps in a separate PR.
 - Small phones: 5 equal tabs of 64px at 320px (>= 44px target); labels are 11px, the longest ("Recent") is about 38px, so nothing needs to shrink. Asserted at 320, 375 and 390.
 
