@@ -166,6 +166,22 @@ describe('ComposerToolbar', () => {
     expect(dock.style.transform).toBe('');
   });
 
+  it('lets go of a dock that a rotation turns into one in the page, and lifts it again after', async () => {
+    render(<Host dockPosition="fixed" lift />);
+    act(() => vv.set(464));
+    const dock = document.querySelector('[data-dock]') as HTMLElement;
+    await waitFor(() => expect(dock.style.transform).toBe('translate3d(0px, -336px, 0px)'));
+    // Landscape on an iPad: the dock is in the page now.
+    dock.style.position = 'static';
+    act(() => void window.dispatchEvent(new Event('resize')));
+    expect(dock.style.bottom).toBe('');
+    expect(dock.style.transform).toBe('');
+    dock.style.position = 'fixed';
+    act(() => void window.dispatchEvent(new Event('resize')));
+    expect(dock.style.bottom).toBe('53px');
+    await waitFor(() => expect(dock.style.transform).toBe('translate3d(0px, -336px, 0px)'));
+  });
+
   it('leaves a dock that is in the page (not fixed) alone', () => {
     render(<Host dockPosition="static" lift />);
     act(() => vv.set(464));
