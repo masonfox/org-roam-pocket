@@ -176,11 +176,17 @@ async function checkBar(page: Page, label: string): Promise<void> {
     const el = node instanceof Element ? node : (node?.parentElement ?? null);
     const line = el?.closest('.cm-line')?.getBoundingClientRect() ?? null;
     return {
-      bar: bar ? { bottom: bar.style.bottom, top: bar.getBoundingClientRect().top } : null,
+      bar: bar
+        ? {
+            // Where the bar ends, from the layout viewport's bottom (it is lifted by a transform).
+            above: Math.round(window.innerHeight - bar.getBoundingClientRect().bottom),
+            top: bar.getBoundingClientRect().top,
+          }
+        : null,
       caretBottom: line ? line.bottom : null,
     };
   });
-  if (!got.bar || got.bar.bottom !== `${KEYBOARD}px`) {
+  if (!got.bar || got.bar.above !== KEYBOARD) {
     throw new Error(`accessory bar not on the keyboard on ${label}: ${JSON.stringify(got)}`);
   }
   if (got.caretBottom === null || got.caretBottom > got.bar.top) {

@@ -3,7 +3,8 @@ import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
 import { actionsFor, shortcutText, type ActionId, type ActionMeta } from './commands';
-import { keyboardInset, useKeyboardAnchor } from './keyboard';
+import { useKeyboardAnchor } from './bar-anchor';
+import { keyboardInset } from './keyboard';
 
 // The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
 // Today can use them without the editor's chunk.
