@@ -40,11 +40,15 @@ The system SHALL open on Today, showing the day's title, a compact day stepper (
 - **THEN** its field is on the raised surface with a 1px `--border` outline, a pill (`--radius-pill`) while it is one row and the card radius (`--radius-lg`) while it is taller (focused or holding a new line), with the placeholder in the UI face; where it is pinned above the tab bar a 1px `--border` rule separates it from the day; and Add stays a separate 44px round button on the raised surface with a 1px `--border` outline and its plus in the accent, where the design draws a round "*" button instead (the "*" button is not added; Add and the per-heading pencil and plus are Mason's decisions, C09)
 
 ### Requirement: Empty day
-The system SHALL show, for a day with no file, "Nothing written today yet", a note that the first line creates `journal/<date>.org` with the day's ID and title, and the actions "Start a topic" and "Open yesterday".
+The system SHALL show, for a day with no file, an icon, the heading "Nothing written today yet" (or "Nothing written on this day yet" for another day), and the actions "Start a topic" and "Open yesterday". It SHALL NOT show a note describing the file, ID or title the first line creates.
 
 #### Scenario: No entry yet
 - **WHEN** today's file does not exist
 - **THEN** the empty state is shown and no file is created until the user adds text
+
+#### Scenario: No first-line description
+- **WHEN** the empty day is shown
+- **THEN** no text naming `journal/<date>.org`, the day's ID or its title appears in it
 
 ### Requirement: Add a topic
 The system SHALL add a topic as a new top-level `* <heading>` at the end of the file with optional body text beneath, creating the file when it does not exist. On a touch device, the Quick Add field SHALL offer the editor's formatting toolbar (link, list item, TODO, tag) fixed above the on-screen keyboard while the field has focus, acting on the field's text with its first line as the heading.
@@ -77,7 +81,7 @@ The system SHALL let the user add a subtopic under an existing heading: a child 
 - **THEN** the same toolbar sits above the keyboard, the field and its Add and Cancel stay reachable by scrolling, and List item on the first line starts a body line `- ` under it
 
 ### Requirement: Edit a heading in place
-The system SHALL show an edit control on every heading of the day shown on Today, at any depth, that turns that heading's section into an editable field on Today. A section SHALL be the heading line and its own body, up to its first child heading or the next heading of the same or a higher level; children SHALL keep their own edit controls. The field SHALL show the section's raw org text. Saving SHALL be the note save of the whole file, with the edited section spliced into the text loaded at its revision, sent with that revision as its base: every byte outside the section SHALL stay unchanged, and the save SHALL behave as the editor's does (drafts kept on the device, Not synced, a conflict keeping the draft and committing nothing, overlapping edits never joined). Cancel SHALL discard the field's changes. The section field and the note editor SHALL share one draft per note: a draft from either SHALL open in the other and SHALL never be silently overwritten. Only one section SHALL be open at a time, and adding to that day SHALL wait until it closes. (Added by Mason's decision on 2026-12-16.)
+The system SHALL show an edit control on every heading of the day shown on Today, at any depth, that turns that heading's section into an editable field on Today. A section SHALL be the heading line and its own body, up to its first child heading or the next heading of the same or a higher level; children SHALL keep their own edit controls. The field SHALL show the section's raw org text. Saving SHALL be the note save of the whole file, with the edited section spliced into the text loaded at its revision, sent with that revision as its base: every byte outside the section SHALL stay unchanged, and the save SHALL behave as the editor's does (drafts kept on the device, Not synced, a conflict keeping the draft and committing nothing, overlapping edits never joined). Cancel SHALL discard the field's changes. The section field and the note editor SHALL share one draft per note: a draft from either SHALL open in the other and SHALL never be silently overwritten. Only one section SHALL be open at a time, and adding to that day SHALL wait until it closes. Save and Cancel SHALL share one row below the toolbar, right-aligned with Save, the primary action, furthest right and Cancel immediately to its left, and SHALL stay fully visible and tappable with the on-screen keyboard open. (Added by Mason's decision on 2026-12-16; placement by his decision on 2026-12-19.)
 
 #### Scenario: Edit one section
 - **WHEN** the user edits the section of `* Market` on Today and saves
@@ -94,6 +98,14 @@ The system SHALL show an edit control on every heading of the day shown on Today
 #### Scenario: Unsaved section after a reload
 - **WHEN** a section's changes could not be sent and the app is reloaded
 - **THEN** Today opens that section's field again with the unsaved changes, and the note editor shows the same draft
+
+#### Scenario: Save and Cancel reachable with the keyboard open
+- **WHEN** a section field is open on a phone with the keyboard up, with the browser's form bar above it or without (an installed app)
+- **THEN** the text, the toolbar, Cancel and Save are all fully visible above the keyboard and the form bar, Save is the rightmost action, and a long text scrolls inside the field while the toolbar and both buttons stay put
+
+#### Scenario: Landscape
+- **WHEN** the phone is held wide but short (landscape) with the keyboard up
+- **THEN** the toolbar sits on the left and Cancel and Save on the right of one footer row, still above the keyboard
 
 ### Requirement: Date picker and day stepping
 The system SHALL let the user step to the previous or next day and pick any date, showing the empty state for dates without a file.
@@ -147,6 +159,17 @@ The system SHALL keep the shipped Today behaviour in each scenario below where i
 - **AND** the reason is Mason's heading hierarchy design task of 2026-12-16, which replaced the earlier heading style; decision `batch9-decision.md:218-234`
 
 #### Scenario: Recently edited under the day (C11, supersedes design p01 and p02)
-- **WHEN** Today shows the current day and there is at least one recently edited note
-- **THEN** a "Recently edited" list follows the day, where the design has no such list
-- **AND** the reason is that Mason kept it on Today (Q110); decision `batch9-decision.md:428`
+- **WHEN** Today shows any day, with or without recently opened notes
+- **THEN** no "Recently edited" list is shown on Today at any screen width
+- **AND** the reason is Mason's decision of 2026-12-20 (card t_d33df9c8): on desktop it duplicated the sidebar's Recent list, and phones get a Recent tab instead (`app-shell`, "Phone navigation")
+
+### Requirement: Date picker on touch devices
+The system SHALL open the device's date picker when the user taps the "Pick a date" control on a phone or tablet (iOS Safari and Android Chrome), without depending on `showPicker()`, which some browsers provide but do not honour for date inputs.
+
+#### Scenario: Tap on an iPhone
+- **WHEN** the user taps "Pick a date" on Today in iOS Safari
+- **THEN** the tap lands on the native date input and the iOS date picker opens
+
+#### Scenario: Pick a day without a file
+- **WHEN** the user picks 2026-11-20, which has no journal file
+- **THEN** the app shows `#/today/2026-11-20` with the empty state, and `journal/2026-11-20.org` is created only when the first text is added

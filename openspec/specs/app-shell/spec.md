@@ -7,7 +7,7 @@ Defines the navigation shell on phone and desktop, the More tab, shared empty an
 ## Requirements
 
 ### Requirement: Phone navigation
-The system SHALL show a bottom tab bar of Today, Find, New and More on phones, 56px tall plus the safe-area inset, with the "Add to today…" composer and its Add button pinned just above it on Today (see `journal-today`). Phone screens SHALL have no separate title bar: the eyebrow and the display title name the screen, and the status indicator sits on the eyebrow row, the screen's header. (C01, Mason's decision on 2026-12-17; code in conformance batch B3.)
+The system SHALL show a bottom tab bar of Today, Find, New, Recent and More on phones, 56px tall plus the safe-area inset, with the "Add to today…" composer pinned above it on Today. The tabs SHALL share the width equally, each at least 44px by 44px with its label whole, down to 320px. Recent SHALL open the same notes, in the same order, as the sidebar's Recent list. Phone screens SHALL have no title bar. (C01, 2026-12-17; Recent tab, 2026-12-20, t_d33df9c8.)
 
 #### Scenario: Notch and home indicator
 - **WHEN** the app runs full-screen on a notched iPhone
@@ -18,8 +18,16 @@ The system SHALL show a bottom tab bar of Today, Find, New and More on phones, 5
 - **THEN** no titled bar sits above the content; the eyebrow and the display title name the screen, and the status indicator is on the eyebrow row
 - **AND** the indicator stays in the screen's header below 1024px, as `batch10-decision.md:27-28` records
 
+#### Scenario: Five tabs fit a small phone
+- **WHEN** the tab bar is shown at 320px, 375px or 390px
+- **THEN** Today, Find, New, Recent and More are five equal-width tabs, each at least 44px by 44px, with no label clipped and no sideways scroll
+
+#### Scenario: Recent tab lists what the sidebar lists
+- **WHEN** the user taps Recent
+- **THEN** the Recent screen opens with the tab marked current and shows the same note titles, in the same order, as the sidebar's Recent list; a row opens its note; with nothing to list it reads "Nothing opened yet"
+
 ### Requirement: Wide navigation
-The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding Today, Find, New note, a Recent list and the sync status, and SHALL leave room for additional sidebar entries.
+The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding Today, Find, New note, a Recent list and the sync status, and SHALL leave room for additional sidebar entries. The Recent tab is a phone tab only: the sidebar SHALL NOT list a Recent area link, because it shows the Recent list itself.
 
 #### Scenario: Add an area later
 - **WHEN** a new top-level area is added in a later change
@@ -29,6 +37,10 @@ The system SHALL replace the tab bar with a left sidebar at 1024px and above, ho
 - **WHEN** the app is open at 1024px or wider
 - **THEN** the sidebar is titled "Notes", then a pill search field ("Search notes…") that opens Find with its field focused (on Find it focuses that field), then the areas with the current one on a sunken pill (More stays, `decision.md:96`; a note screen marks no area, `decision.md:119`), then Recent as one-line titles in the muted UI face with no type label, and at the bottom the sync status, reading "● All changes saved" when idle and the status vocabulary's labels otherwise (Saving, N queued, Conflict, Not synced), with Conflict, Not synced and N queued still opening their views
 - **AND** a note screen has no top bar (no "‹ Back" bar with a rule): the sidebar and the browser's Back lead away from it; other screens keep their header with the screen title, and a detail screen its Back. Below 1024px nothing changes
+
+#### Scenario: Sidebar unchanged by the Recent tab
+- **WHEN** the app is open at 1024px or wider
+- **THEN** the sidebar's area links are Today, Find, New note and More, and its Recent list is as before
 
 ### Requirement: Read and Edit are one surface
 The system SHALL present Read and Edit as a toggle on one note screen rather than separate screens, keeping scroll position when toggling.
@@ -98,3 +110,18 @@ The system SHALL render usable layouts at 390px (phone), 820px (iPad portrait) a
 #### Scenario: iPad portrait
 - **WHEN** a note is opened at 820px
 - **THEN** the content is a single centered column with a readable line length and the tab bar remains
+
+### Requirement: Build identity in More
+The system SHALL show, in the More tab's app information, the release version of the running build and the short (7-character) commit it was built from, as `<version> (<commit>)`, and `<version> (dev)` when the build had no known commit. The values SHALL come from the build, never from text written in the app's source.
+
+#### Scenario: Published build
+- **WHEN** the user opens More on a build made from commit `abc1234…` at release version 0.1.3
+- **THEN** the About section's Version row reads `0.1.3 (abc1234)`
+
+#### Scenario: Build without a commit
+- **WHEN** the app was built with no commit SHA given and no git checkout available
+- **THEN** the Version row reads the release version followed by `(dev)`, and never `0.0.0`
+
+#### Scenario: New deploy
+- **WHEN** a new build is deployed and the user accepts the app's "new version" reload
+- **THEN** the Version row shows the new build's version and commit
