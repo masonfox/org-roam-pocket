@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type KeyboardEvent,
 } from 'react';
 import type { IndexNode } from '../api/client';
@@ -24,7 +25,9 @@ import {
   createNoteStub,
   type CreateNoteHandler,
 } from './create-note';
-import type { LinkTarget } from './link-insert';
+import { EDIT_LINK_TITLE, LinkEditBody, RemoveLinkButton } from './LinkEdit';
+import type { LinkEdit, LinkEditChange, LinkTarget } from './link-insert';
+import { detectUrl, urlLabel } from './link-url';
 import { chipType, PICKER_PAGE, pickerNodes, pickerResults, type PickerRow } from './picker-model';
 
 export const RECENT_AND_RELATED = 'Recent and related';
@@ -33,6 +36,10 @@ export const LOADING_NOTES = 'Loading notes…';
 export const INDEX_FAILED = 'Could not load the note list.';
 export const INDEX_FAILED_DETAIL = 'Check the connection and try again.';
 export const NO_RELATED = 'Nothing recent or related yet. Type to search titles and aliases.';
+/** The search field's placeholder (a note search that also takes a pasted link). */
+export const PICKER_PLACEHOLDER = 'Search notes or paste a link';
+export const WEB_LINK = 'Web link';
+export const WEB_LINK_TEXT_PLACEHOLDER = 'Shown instead of the link';
 
 /** Plural nouns for a chip's A–Z header and empty state. */
 const NOUNS: Record<NoteType, [string, string]> = {
@@ -66,6 +73,18 @@ export interface LinkPickerProps {
   createNote?: CreateNoteHandler;
   onPick: (target: LinkTarget) => void;
   onClose: () => void;
+  /**
+   * Text was selected when the picker opened: it becomes the description of a
+   * web link, so the Text field is not shown (the same rule as a note link).
+   */
+  hasSelection?: boolean;
+  /**
+   * The link under the cursor: the picker is the "Edit link" sheet instead
+   * (target and text, Remove, "Link to a note instead"). `onEdit` gets what
+   * it decided.
+   */
+  edit?: LinkEdit | null;
+  onEdit?: (change: LinkEditChange) => void;
   /**
    * Batch 12, the MOC picker: the sheet's title (default "Insert link"), the
    * notes offered (default all), the empty-query header in place of "Recent
@@ -104,6 +123,9 @@ export function LinkPicker({
   createNote = createNoteStub,
   onPick,
   onClose,
+  hasSelection = false,
+  edit = null,
+  onEdit,
   title = 'Insert link',
   only,
   relatedLabel = RECENT_AND_RELATED,
@@ -114,34 +136,52 @@ export function LinkPicker({
   const offered = useMemo(() => (nodes && only ? nodes.filter(only) : nodes), [nodes, only]);
   // On a phone the field's keyboard covers the page bottom: the sheet sits on it.
   const keyboard = useBarBottom();
+  const editing = edit !== null && onEdit !== undefined;
+  const body = (pick: (target: LinkTarget) => void, allowUrl: boolean) => (
+    <PickerBody
+      initialQuery={allowUrl ? initialQuery : ''}
+      nodes={offered}
+      indexError={indexError}
+      {...(onRetryIndex ? { onRetryIndex } : {})}
+      related={related}
+      {...(noteId !== undefined ? { noteId } : {})}
+      {...(now ? { now } : {})}
+      createNote={createNote}
+      onPick={pick}
+      relatedLabel={relatedLabel}
+      allowCreate={allowCreate}
+      allowUrl={allowUrl && !onPickNode}
+      hasSelection={hasSelection}
+      chips={chips}
+      {...(onPickNode ? { onPickNode } : {})}
+    />
+  );
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title={title}
+      title={editing ? EDIT_LINK_TITLE : title}
+      {...(editing
+        ? { action: <RemoveLinkButton onRemove={() => onEdit({ kind: 'remove' })} /> }
+        : {})}
       adaptive
       anchor={anchor}
       keyboardInset={keyboard}
       ownScroll
     >
       {/* Remounted on each open so the field starts from the initial query. */}
-      {open && (
-        <PickerBody
-          initialQuery={initialQuery}
-          nodes={offered}
-          indexError={indexError}
-          {...(onRetryIndex ? { onRetryIndex } : {})}
-          related={related}
-          {...(noteId !== undefined ? { noteId } : {})}
-          {...(now ? { now } : {})}
-          createNote={createNote}
-          onPick={onPick}
-          relatedLabel={relatedLabel}
-          allowCreate={allowCreate}
-          chips={chips}
-          {...(onPickNode ? { onPickNode } : {})}
-        />
-      )}
+      {open &&
+        (editing ? (
+          <LinkEditBody
+            edit={edit}
+            nodes={offered}
+            onEdit={onEdit}
+            onCancel={onClose}
+            renderNotes={(pick) => body(pick, false)}
+          />
+        ) : (
+          body(onPick, true)
+        ))}
     </Sheet>
   );
 }
@@ -179,15 +219,26 @@ function PickerBody({
   onPick,
   relatedLabel,
   allowCreate,
+  allowUrl,
+  hasSelection,
   chips,
   onPickNode,
 }: Required<
   Pick<
     LinkPickerProps,
-    'initialQuery' | 'related' | 'createNote' | 'onPick' | 'relatedLabel' | 'allowCreate' | 'chips'
+    | 'initialQuery'
+    | 'related'
+    | 'createNote'
+    | 'onPick'
+    | 'relatedLabel'
+    | 'allowCreate'
+    | 'hasSelection'
+    | 'chips'
   >
-> &
-  Pick<
+> & {
+  /** A URL in the field is offered as a web link (the note picker; not the MOC chooser or the edit sheet's note search). */
+  allowUrl: boolean;
+} & Pick<
     LinkPickerProps,
     'nodes' | 'indexError' | 'onRetryIndex' | 'noteId' | 'now' | 'onPickNode'
   >) {
@@ -196,6 +247,10 @@ function PickerBody({
   const [active, setActive] = useState({ key: '', i: 0 });
   const [shown, setShown] = useState({ key: '', n: PICKER_PAGE });
   const [create, setCreate] = useState<CreateState>({ state: 'idle' });
+  /** The web link's optional text (not used when text was selected). */
+  const [linkText, setLinkText] = useState('');
+  /** The field still holds the selected text it opened with: pasting a URL replaces it. */
+  const [untouched, setUntouched] = useState(true);
   const online = useOnline();
   const id = useId();
   /** The active row moved by keyboard: scroll it into view. */
@@ -232,6 +287,11 @@ function PickerBody({
     [nodes],
   );
 
+  // A URL (or a typed `scheme:`) in the field: a Web link row comes first.
+  const webUrl = allowUrl ? detectUrl(q) : null;
+  const web = webUrl !== null;
+  /** Active-row positions: the web link (when there is one) is 0, the notes follow. */
+  const first = web ? 1 : 0;
   const showRelated = q === '' && filter === 'All';
   const type = chipType(filter);
   let rows: readonly PickerRow[];
@@ -243,11 +303,14 @@ function PickerBody({
     rows = result.rows.slice(0, n);
     more = rows.length < result.rows.length;
   }
-  const activeIx = Math.min(active.i, Math.max(0, rows.length - 1));
+  const activeIx = Math.min(active.i, Math.max(0, rows.length + first - 1));
   const noMatch = nodes !== null && q !== '' && rows.length === 0;
+  // No note is created from a URL.
+  const createAllowed = allowCreate && !web;
   // Also below the results, unless one of them already has this exact title.
   const offerCreate =
-    allowCreate && (noMatch || (nodes !== null && q !== '' && !showRelated && !result.exactTitle));
+    createAllowed &&
+    (noMatch || (nodes !== null && q !== '' && !showRelated && !result.exactTitle));
 
   let label: string;
   if (showRelated) label = relatedLabel;
@@ -264,6 +327,10 @@ function PickerBody({
           id: linkIdOf(row.node),
           description: row.node.type === 'journal' ? row.node.title : (row.alias ?? row.node.title),
         });
+
+  const pickWeb = () => {
+    if (webUrl !== null) onPick({ url: webUrl, description: hasSelection ? '' : linkText });
+  };
 
   const canCreate = online && create.state !== 'pending';
   const startCreate = () => {
@@ -298,17 +365,30 @@ function PickerBody({
     // An IME composition (Japanese, Chinese, …) owns Enter and the arrows.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (rows.length === 0) return;
+      const count = rows.length + first;
+      if (count === 0) return;
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
-      setActive({ key, i: (activeIx + step + rows.length) % rows.length });
+      setActive({ key, i: (activeIx + step + count) % count });
       revealActive.current = true;
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const row = rows[activeIx];
-      if (row) pick(row);
+      const row = rows[activeIx - first];
+      if (web && activeIx === 0) pickWeb();
+      else if (row) pick(row);
       else if (offerCreate) startCreate();
     }
+  };
+
+  // Pasting a URL over the selected text the field opened with replaces it
+  // (select a word, Mod-k, paste): the selection becomes the link's text.
+  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    if (!allowUrl || !untouched || initialQuery === '') return;
+    const pasted = e.clipboardData.getData('text');
+    if (detectUrl(pasted) === null) return;
+    e.preventDefault();
+    setUntouched(false);
+    setQuery(pasted.trim());
   };
 
   const optionId = (i: number) => `${id}-opt-${i}`;
@@ -327,7 +407,7 @@ function PickerBody({
     if (results.current) results.current.scrollTop = 0;
   }, [key]);
   const listId = `${id}-list`;
-  const announce = !nodes
+  const announceNotes = !nodes
     ? indexError
       ? INDEX_FAILED
       : LOADING_NOTES
@@ -338,6 +418,8 @@ function PickerBody({
           ? NO_RELATED
           : `${relatedLabel}, ${counted(rows.length, ['note', 'notes'])}`
         : label;
+  const announce = web ? `${WEB_LINK} to ${urlLabel(webUrl)}. ${announceNotes}` : announceNotes;
+  const webListId = `${id}-web`;
 
   return (
     <div className="flex min-h-0 flex-col gap-2">
@@ -351,10 +433,10 @@ function PickerBody({
           id={`${id}-q`}
           type="search"
           role="combobox"
-          aria-expanded={rows.length > 0}
-          aria-controls={listId}
+          aria-expanded={rows.length + first > 0}
+          aria-controls={web ? `${webListId} ${listId}` : listId}
           aria-autocomplete="list"
-          {...(rows.length > 0 ? { 'aria-activedescendant': optionId(activeIx) } : {})}
+          {...(rows.length + first > 0 ? { 'aria-activedescendant': optionId(activeIx) } : {})}
           enterKeyHint="go"
           autoComplete="off"
           autoCapitalize="off"
@@ -362,11 +444,13 @@ function PickerBody({
           // The sheet gives this field focus on open, not its close button.
           data-autofocus
           value={query}
-          placeholder="Search titles and aliases"
+          placeholder={allowUrl ? PICKER_PLACEHOLDER : 'Search titles and aliases'}
           onChange={(e) => {
             setQuery(e.target.value);
+            setUntouched(false);
             if (create.state === 'message') setCreate({ state: 'idle' });
           }}
+          onPaste={onPaste}
           onKeyDown={onKeyDown}
           className="min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised py-3 pr-12 pl-10 type-ui text-ink placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
         />
@@ -377,6 +461,7 @@ function PickerBody({
             className="absolute right-0 flex size-11 cursor-pointer items-center justify-center rounded-pill border-0 bg-transparent text-muted"
             onClick={() => {
               setQuery('');
+              setUntouched(false);
               input.current?.focus();
             }}
           >
@@ -406,6 +491,74 @@ function PickerBody({
       <p role="status" className="sr-only">
         {announce}
       </p>
+      {web && (
+        <section aria-labelledby={`${id}-web-label`} className="flex shrink-0 flex-col gap-2">
+          <h3 id={`${id}-web-label`} className="type-label m-0 mb-1 shrink-0 text-muted uppercase">
+            {WEB_LINK}
+          </h3>
+          <ul
+            id={webListId}
+            role="listbox"
+            aria-labelledby={`${id}-web-label`}
+            className="m-0 list-none border-0 border-t border-solid border-border p-0"
+          >
+            <li
+              id={optionId(0)}
+              role="option"
+              aria-selected={activeIx === 0}
+              data-web-link-row
+              onClick={pickWeb}
+              className={`flex min-h-14 cursor-pointer items-center gap-3 border-0 border-b border-solid border-border px-2 py-3 hover:bg-sunken ${
+                activeIx === 0 ? 'bg-sunken' : ''
+              }`}
+            >
+              <span
+                data-row-body
+                className="flex min-w-0 flex-1 flex-wrap items-baseline text-left"
+              >
+                <span data-row-label className="w-18 min-w-fit shrink-0 pr-(--space-2)">
+                  <span className="type-label text-muted uppercase">Link</span>
+                </span>
+                <span className="flex min-w-0 flex-1 basis-[calc(160*var(--type-unit))] flex-col">
+                  <span data-row-title className="type-ui fs-17 leading-snug break-words text-ink">
+                    {hasSelection ? 'Link the selection to' : 'Link to'} {urlLabel(webUrl)}
+                  </span>
+                  <span
+                    data-web-link-url
+                    className="type-ui line-clamp-3 text-muted [overflow-wrap:anywhere]"
+                  >
+                    {webUrl}
+                  </span>
+                </span>
+              </span>
+            </li>
+          </ul>
+          {!hasSelection && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor={`${id}-text`} className="type-label text-muted uppercase">
+                Text (optional)
+              </label>
+              <input
+                id={`${id}-text`}
+                type="text"
+                autoComplete="off"
+                enterKeyHint="go"
+                placeholder={WEB_LINK_TEXT_PLACEHOLDER}
+                value={linkText}
+                onChange={(e) => setLinkText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    pickWeb();
+                  }
+                }}
+                className="min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised px-4 py-3 type-ui text-ink placeholder:text-muted"
+              />
+            </div>
+          )}
+        </section>
+      )}
       {!nodes && indexError ? (
         <EmptyState
           message={INDEX_FAILED}
@@ -448,7 +601,8 @@ function PickerBody({
                 aria-labelledby={`${id}-label`}
                 className="m-0 list-none border-0 border-t border-solid border-border p-0"
               >
-                {rows.map((row, i) => {
+                {rows.map((row, k) => {
+                  const i = k + first;
                   const detail = row.alias
                     ? `aka ${row.alias}`
                     : row.node.level > 0
@@ -489,7 +643,7 @@ function PickerBody({
             {!showRelated && q === '' && rows.length === 0 && type && (
               <p className="type-ui m-0 py-2 text-muted">No {NOUNS[type][1]} yet.</p>
             )}
-            {noMatch && !allowCreate && (
+            {noMatch && !createAllowed && (
               <p data-no-match className="type-ui m-0 text-muted">
                 No titles or aliases match “{q}”
               </p>

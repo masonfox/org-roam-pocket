@@ -17,11 +17,22 @@ import type { Viewed } from '../read/recent';
 import { addTag, runAction, runTransform, type ActionId } from './commands';
 import type { CreateNoteHandler } from './create-note';
 import { useBarBottom, useKeyboardOpen } from './keyboard';
-import { insertLink, selectionDescription, type LinkTarget, type LinkTrigger } from './link-insert';
+import {
+  editLink,
+  insertLink,
+  linkEditAt,
+  selectionDescription,
+  type LinkEdit,
+  type LinkEditChange,
+  type LinkTarget,
+  type LinkTrigger,
+} from './link-insert';
 import { recentAndRelated, type PickerRow } from './picker-model';
 
 /** The toast when the ID lock refuses a picked link (review decision 55). */
 export const LINK_IN_ID_LINE = "Links can't go in the ID line";
+/** The toast when an edit of a link could not be applied (the lock refused it, or the link moved). */
+export const LINK_NOT_CHANGED = "Couldn't change that link";
 
 /** The open link picker: its initial query, where it sits, and its "Recent and related" rows. */
 interface PickerOpen {
@@ -35,6 +46,10 @@ interface PickerOpen {
   text: string;
   now: Date;
   viewed: readonly Viewed[];
+  /** Text was selected when it opened (a web link's description; no Text field). */
+  hasSelection: boolean;
+  /** The link under the cursor: the picker is then the "Edit link" sheet. */
+  edit: LinkEdit | null;
 }
 
 const NO_VIEWED: readonly Viewed[] = [];
@@ -111,6 +126,8 @@ export function useEditorToolbar({
   const [picker, setPicker] = useState<PickerOpen | null>(null);
   /** The typed `[[` and query a pick replaces, mapped through later changes. */
   const trigger = useRef<LinkTrigger | null>(null);
+  /** The link an edit replaces, mapped through later changes like the trigger. */
+  const editing = useRef<LinkEdit | null>(null);
   /** Give the editor focus back once the picker has closed. */
   const refocus = useRef(false);
   const pickerInputs = useRef({ viewed, now });
@@ -127,7 +144,8 @@ export function useEditorToolbar({
   /**
    * Opens the link picker (Link button, `Mod-k`, `[[`). The editor keeps its
    * selection; focus moves to the picker's field. On wide screens the picker
-   * sits at the cursor.
+   * sits at the cursor. The Link button and `Mod-k` with the cursor inside an
+   * existing bracket link open the "Edit link" sheet for it instead.
    */
   const openLink = useCallback(
     (query: string, at: LinkTrigger | null) => {
@@ -135,6 +153,8 @@ export function useEditorToolbar({
       if (!v || isReadOnly()) return;
       const inputs = pickerInputs.current;
       trigger.current = at;
+      const link = at === null && query === '' ? linkEditAt(v.state) : null;
+      editing.current = link ? { ...link } : null;
       // Selected text (Link button, Mod-k) is the starting query, as Emacs'
       // org-roam-node-insert starts from the region (review decision 54).
       const start = at === null && query === '' ? (selectionDescription(v.state) ?? '') : query;
@@ -151,6 +171,8 @@ export function useEditorToolbar({
         text: v.state.doc.toString(),
         now: inputs.now(),
         viewed: inputs.viewed,
+        hasSelection: at === null && !v.state.selection.main.empty,
+        edit: link,
       });
     },
     [view, isReadOnly],
@@ -172,6 +194,7 @@ export function useEditorToolbar({
   );
   const closePicker = useCallback(() => {
     trigger.current = null;
+    editing.current = null;
     refocus.current = true;
     setPicker(null);
   }, []);
@@ -183,6 +206,16 @@ export function useEditorToolbar({
         // Refused by the ID lock: say why instead of closing silently.
         setToast(LINK_IN_ID_LINE);
       }
+      closePicker();
+    },
+    [view, isReadOnly, closePicker],
+  );
+  const pickEdit = useCallback(
+    (change: LinkEditChange) => {
+      const v = view.current;
+      const at = editing.current;
+      // The flow may have turned read-only since the sheet opened.
+      if (v && at && !isReadOnly() && !editLink(v, at, change)) setToast(LINK_NOT_CHANGED);
       closePicker();
     },
     [view, isReadOnly, closePicker],
@@ -220,10 +253,16 @@ export function useEditorToolbar({
   /** Moves the typed `[[` through changes folded in while the picker is open. */
   const mapTrigger = useCallback((trs: readonly Transaction[]) => {
     const at = trigger.current;
-    if (!at) return;
+    const link = editing.current;
     for (const t of trs) {
-      at.from = t.changes.mapPos(at.from, 1);
-      at.to = t.changes.mapPos(at.to, -1);
+      if (at) {
+        at.from = t.changes.mapPos(at.from, 1);
+        at.to = t.changes.mapPos(at.to, -1);
+      }
+      if (link) {
+        link.from = t.changes.mapPos(link.from, 1);
+        link.to = t.changes.mapPos(link.to, -1);
+      }
     }
   }, []);
 
@@ -302,6 +341,7 @@ export function useEditorToolbar({
     tagOpen,
     setTagOpen,
     pickLink,
+    pickEdit,
     closePicker,
     pickTag,
     toast,

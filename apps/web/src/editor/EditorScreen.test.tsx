@@ -769,3 +769,233 @@ describe('opening an editor keeps an actionable status (open item 21)', () => {
     expect(document.querySelector('[data-status="saved"]')).toBeNull();
   });
 });
+
+/**
+ * add-external-links-to-picker (tasks 2.x, 3.x): the link action in the real
+ * editor screen. The URLs are invented (`.invalid`).
+ */
+describe('external links in the editor (add-external-links-to-picker)', () => {
+  const URL_A = 'https://example.invalid/features';
+
+  /**
+   * A fresh line at the end of the note (plain text, outside any link and any
+   * heading): the position after its "See ". The fixture remote is shared, so
+   * tests append rather than edit what other tests read.
+   */
+  const bodyPos = (view: EditorView) => {
+    typeAt(view, view.state.doc.length, '\nSee ');
+    return view.state.doc.length;
+  };
+
+  const modK = (view: EditorView) =>
+    fireEvent.keyDown(view.contentDOM, { key: 'k', ctrlKey: true });
+  const move = (view: EditorView, anchor: number, head = anchor) =>
+    act(() => {
+      view.dispatch({ selection: { anchor, head } });
+    });
+  const pasteInto = (el: HTMLElement, text: string) =>
+    fireEvent.paste(el, { clipboardData: { getData: () => text } });
+
+  /** Puts a link on a fresh last line (as typed text) and returns where it starts. */
+  function withLink(view: EditorView, link = `[[${URL_A}][Docs]]`) {
+    typeAt(view, view.state.doc.length, `\n${link} `);
+    return { at: view.state.doc.length - link.length - 1, link };
+  }
+
+  it('spec: Paste a URL: Mod-k, paste, Enter writes [[url]] at the cursor and the cursor after it', async () => {
+    const view = await openEditor('Compost basics');
+    const at = bodyPos(view);
+    const before = view.state.doc.toString();
+    move(view, at);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    const field = within(dialog).getByRole('combobox', { name: 'Search titles and aliases' });
+    expect(field).toHaveProperty('placeholder', 'Search notes or paste a link');
+    await userEvent.click(field);
+    await userEvent.paste(URL_A);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(before.slice(0, at) + `[[${URL_A}]]` + before.slice(at));
+    expect(view.state.selection.main.head).toBe(at + `[[${URL_A}]]`.length);
+  });
+
+  it('spec: Selection becomes the description: select a word, Mod-k, paste a URL, Enter', async () => {
+    const view = await openEditor('Compost basics');
+    const doc = view.state.doc.toString();
+    const word = 'Ratios';
+    const from = doc.indexOf(word);
+    move(view, from, from + word.length);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    const field = within(dialog).getByRole('combobox', { name: 'Search titles and aliases' });
+    expect(field).toHaveProperty('value', word);
+    pasteInto(field, URL_A);
+    expect(field).toHaveProperty('value', URL_A);
+    // No Text field: the selection supplies it.
+    expect(within(dialog).queryByRole('textbox', { name: 'Text (optional)' })).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(
+      doc.slice(0, from) + `[[${URL_A}][${word}]]` + doc.slice(from + word.length),
+    );
+  });
+
+  it('spec: URL with text: the Text field becomes the description', async () => {
+    const view = await openEditor('Compost basics');
+    const at = bodyPos(view);
+    move(view, at);
+    await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: 'Search titles and aliases' }),
+      'https://example.invalid',
+    );
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Text (optional)' }),
+      'Stables{Enter}',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString().slice(at)).toMatch(
+      /^\[\[https:\/\/example\.invalid\]\[Stables\]\]/u,
+    );
+  });
+
+  it('spec: Cursor in the ID line: a web link changes nothing and the toast says why', async () => {
+    const view = await openEditor('Compost basics');
+    const doc = view.state.doc.toString();
+    move(view, doc.indexOf(':ID:') + 8);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: 'Search titles and aliases' }),
+      `${URL_A}{Enter}`,
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(await screen.findByText("Links can't go in the ID line")).toBeTruthy();
+  });
+
+  it('note insert regression: a note picked by title still writes [[id:..][title]]', async () => {
+    const view = await openEditor('Compost basics');
+    const at = bodyPos(view);
+    const before = view.state.doc.toString();
+    move(view, at);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    const field = within(dialog).getByRole('combobox', { name: 'Search titles and aliases' });
+    await userEvent.type(field, 'Seed starting');
+    expect(within(dialog).queryByRole('heading', { name: 'Web link' })).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const link = `[[id:${fx.idOf('Seed starting indoors')}][Seed starting indoors]]`;
+    expect(view.state.doc.toString()).toBe(before.slice(0, at) + link + before.slice(at));
+  });
+
+  it('spec: Edit an external link: the sheet opens on the link, Save changes only that link', async () => {
+    const view = await openEditor('Compost basics');
+    const { at, link } = withLink(view);
+    const before = view.state.doc.toString();
+    move(view, at + 10);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit link' });
+    const target = within(dialog).getByRole('textbox', { name: 'Target' });
+    expect(target).toHaveProperty('value', URL_A);
+    expect(within(dialog).getByRole('textbox', { name: 'Text' })).toHaveProperty('value', 'Docs');
+    await userEvent.clear(target);
+    await userEvent.type(target, 'https://example.invalid/pricing');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(
+      before.slice(0, at) +
+        '[[https://example.invalid/pricing][Docs]]' +
+        before.slice(at + link.length),
+    );
+  });
+
+  it('the Link button opens the same Edit link sheet when the cursor is in a link', async () => {
+    const view = await openEditor('Compost basics');
+    const { at } = withLink(view);
+    move(view, at + 5);
+    await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit link' })).toBeTruthy();
+  });
+
+  it('spec: Retarget to a note: Link to a note instead writes [[id:..][kept text]]', async () => {
+    const view = await openEditor('Compost basics');
+    const { at, link } = withLink(view);
+    const before = view.state.doc.toString();
+    move(view, at + 10);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit link' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Link to a note instead' }));
+    await userEvent.type(
+      within(dialog).getByRole('combobox', { name: 'Search titles and aliases' }),
+      'Seed starting',
+    );
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(
+      before.slice(0, at) +
+        `[[id:${fx.idOf('Seed starting indoors')}][Docs]]` +
+        before.slice(at + link.length),
+    );
+  });
+
+  it('an id link opens as Edit link with the note title as its target', async () => {
+    const view = await openEditor('Compost basics');
+    const id = fx.idOf('Seed starting indoors');
+    const { at } = withLink(view, `[[id:${id}][seeds]]`);
+    move(view, at + 6);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit link' });
+    await waitFor(() =>
+      expect(within(dialog).getByRole('textbox', { name: 'Target' })).toHaveProperty(
+        'value',
+        'Seed starting indoors',
+      ),
+    );
+  });
+
+  it('spec: Remove: the link is replaced by its description', async () => {
+    const view = await openEditor('Compost basics');
+    const { at, link } = withLink(view);
+    const before = view.state.doc.toString();
+    move(view, at + 10);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit link' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(
+      before.slice(0, at) + 'Docs' + before.slice(at + link.length),
+    );
+  });
+
+  it('spec: Cancel: the document is unchanged', async () => {
+    const view = await openEditor('Compost basics');
+    const { at } = withLink(view);
+    const before = view.state.doc.toString();
+    move(view, at + 10);
+    modK(view);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit link' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Text' }), ' more');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(view.state.doc.toString()).toBe(before);
+  });
+
+  it('spec: Cursor outside any link: the insert picker opens as before', async () => {
+    const view = await openEditor('Compost basics');
+    const { at, link } = withLink(view);
+    // Just after the link and its space: outside it.
+    move(view, at + link.length + 1);
+    modK(view);
+    expect(await screen.findByRole('dialog', { name: 'Insert link' })).toBeTruthy();
+  });
+
+  it('typing [[ inside text still opens the insert picker (not the edit sheet)', async () => {
+    const view = await openEditor('Compost basics');
+    const { at } = withLink(view);
+    typeWithTrigger(view, at + 10, '[[');
+    expect(await screen.findByRole('dialog', { name: 'Insert link' })).toBeTruthy();
+  });
+});

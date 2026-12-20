@@ -23,16 +23,36 @@
  * written, so CRLF and every other byte around the link stay as they were. It
  * is all or nothing: when the lock would keep only part of it, nothing changes.
  */
-import { linkDisplayFormat, orgIdLink } from '@org-roam-pocket/org';
+import { linkAt, linkDisplayFormat, orgLink } from '@org-roam-pocket/org';
 
 import { EditorSelection, Text, type EditorState, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
-/** What the picker chose: the note's ID and the description to write. */
-export interface LinkTarget {
+/** A note chosen in the picker: its ID and the description to write. */
+export interface IdLinkTarget {
   id: string;
   /** The note's title, or the alias the query matched (spec "Insert by alias"). */
   description: string;
+}
+
+/**
+ * A web, mail or phone link typed or pasted into the picker (specs/link-picker
+ * "Insert an external link"): the link path as written (`https://...`,
+ * `mailto:...`) and the optional text. A blank description writes `[[url]]`.
+ * Told apart from {@link IdLinkTarget} by its `url`, so every existing note
+ * call site keeps its shape.
+ */
+export interface UrlLinkTarget {
+  url: string;
+  description: string;
+}
+
+/** What the picker chose: a note by ID, or a URL; with the description to write. */
+export type LinkTarget = IdLinkTarget | UrlLinkTarget;
+
+/** The unescaped link path a target writes: `id:<ID>` or the URL. */
+export function targetPath(target: LinkTarget): string {
+  return 'url' in target ? target.url : `id:${target.id}`;
 }
 
 /**
@@ -72,10 +92,10 @@ export function selectionDescription(state: EditorState): string | null {
  * The transaction that inserts the link. With a valid trigger it replaces the
  * typed `[[` and query (spec "Picker opened by double brackets"). Otherwise,
  * with text selected, it replaces the selection and the selected text, read
- * by `org-link-display-format`, is the description (review decision 54); as
- * in Emacs (`org-link-make-string`), a description that is blank (a
- * whitespace selection, or a selected link whose description is blank) is
- * left out: `[[id:<ID>]]`. With no selection it inserts at the cursor. The
+ * by `org-link-display-format`, is the description (review decision 54), for
+ * a URL as for a note; as in Emacs (`org-link-make-string`), a description
+ * that is blank (a whitespace selection, or a selected link whose
+ * description is blank) is left out: `[[id:<ID>]]`, `[[<url>]]`. With no selection it inserts at the cursor. The
  * cursor ends after the link.
  */
 export function linkInsertion(
@@ -92,7 +112,7 @@ export function linkInsertion(
     ({ from, to } = state.selection.main);
     if (from < to) description = linkDisplayFormat(state.doc.sliceString(from, to));
   }
-  const insert = orgIdLink({ id: target.id, description });
+  const insert = orgLink({ path: targetPath(target), description });
   return {
     changes: { from, to, insert },
     selection: EditorSelection.cursor(from + insert.length),
@@ -120,6 +140,91 @@ export function insertLink(
   const { insert, from, to, ...spec } = linkInsertion(view.state, target, trigger);
   const expected = view.state.doc.replace(from, to, Text.of([insert]));
   // The transaction as the change filters (the ID lock) leave it.
+  const tr = view.state.update(spec);
+  if (!tr.newDoc.eq(expected)) return false;
+  view.dispatch(tr);
+  return true;
+}
+
+/**
+ * An existing bracket link under the cursor or selection, as the link action
+ * finds it (specs/link-picker "Edit an existing link"). `text` is the link
+ * as written, kept to check the range still holds it when the edit lands.
+ */
+export interface LinkEdit {
+  from: number;
+  to: number;
+  /** The unescaped link path: `id:<ID>`, a URL, ... */
+  path: string;
+  /** The description as written; null for `[[path]]`. */
+  description: string | null;
+  text: string;
+}
+
+/** What the edit sheet decided: write this target, or take the link out (the description stays as plain text). */
+export type LinkEditChange = { kind: 'save'; target: LinkTarget } | { kind: 'remove' };
+
+/**
+ * The bracket link the main selection sits in (a cursor strictly inside it,
+ * or a selection within it), or null: the link action then inserts. A link
+ * across a line break is not found, so that case falls back to insert too.
+ */
+export function linkEditAt(state: EditorState): LinkEdit | null {
+  const { from, to } = state.selection.main;
+  const hit = linkAt(state.doc.toString(), from, to);
+  if (!hit) return null;
+  return { ...hit, text: state.doc.sliceString(hit.from, hit.to) };
+}
+
+/**
+ * The edit's transaction: one replacement over the link's range and nothing
+ * else (so CRLF and every other byte around it stay as they were). Save
+ * writes the target as `orgLink` does, Remove writes the description (the
+ * target when there is none). The cursor ends after the replacement.
+ */
+export function linkEditSpec(
+  edit: LinkEdit,
+  change: LinkEditChange,
+): TransactionSpec & { insert: string; from: number; to: number } {
+  const insert =
+    change.kind === 'remove'
+      ? (edit.description ?? edit.path)
+      : orgLink({ path: targetPath(change.target), description: change.target.description });
+  const { from, to } = edit;
+  return {
+    changes: { from, to, insert },
+    selection: EditorSelection.cursor(from + insert.length),
+    userEvent: 'input.link',
+    scrollIntoView: true,
+    insert,
+    from,
+    to,
+  };
+}
+
+/**
+ * Applies the edit as one transaction under the ID lock. Returns false
+ * (document unchanged) when the editor is read-only, the range no longer
+ * holds the link, or the lock refused the change; all or nothing, as
+ * {@link insertLink}. A save that changes neither the target nor the text
+ * leaves the document alone and returns true (an unusual link round-trips
+ * byte for byte).
+ */
+export function editLink(view: EditorView, edit: LinkEdit, change: LinkEditChange): boolean {
+  if (view.state.readOnly) return false;
+  if (
+    edit.to > view.state.doc.length ||
+    view.state.doc.sliceString(edit.from, edit.to) !== edit.text
+  )
+    return false;
+  if (
+    change.kind === 'save' &&
+    targetPath(change.target) === edit.path &&
+    change.target.description === (edit.description ?? '')
+  )
+    return true;
+  const { insert, from, to, ...spec } = linkEditSpec(edit, change);
+  const expected = view.state.doc.replace(from, to, Text.of([insert]));
   const tr = view.state.update(spec);
   if (!tr.newDoc.eq(expected)) return false;
   view.dispatch(tr);
