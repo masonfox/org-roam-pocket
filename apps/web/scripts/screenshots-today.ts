@@ -85,7 +85,7 @@ const STATES: State[] = [
   {
     slug: 'today',
     shows:
-      'Today (Monday 14 December 2026): the kicker and title, one compact row ("‹ Sun 13 | Today | Tue 15 ›" with Today highlighted, the calendar button, a quiet "Open as note"); the "Add to today…" composer (pinned above the tab bar below 1024 px, under the header from 1024 px); the heading hierarchy (* Frost h2, ** Beds h3, *** North bed h4, each smaller and indented, stars in the margin) with a quiet pencil and plus after every heading; recently edited',
+      'Today (Monday 14 December 2026): the kicker and title, one compact row ("‹ Sun 13 | Today | Tue 15 ›" with Today highlighted, the calendar button, a quiet "Open as note"); the "Add to today…" composer (pinned above the tab bar below 1024 px, under the header from 1024 px); the heading hierarchy (* Frost h2, ** Beds h3, *** North bed h4, each smaller and indented, stars in the margin) with a quiet pencil and plus after every heading',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');

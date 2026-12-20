@@ -43,6 +43,7 @@ import {
   type NoteSearch,
   type Route,
 } from './nav';
+import { RecentScreen } from './RecentScreen';
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { systemClock, today, type Clock } from '../journal/clock';
@@ -779,6 +780,8 @@ export function AreaScreen({ route }: { route: Route }) {
     case 'new':
       // The router serves New through NewArea; one entry point either way.
       return <NewArea title="" />;
+    case 'recent':
+      return <RecentScreen recent={s.recent} />;
     case 'more':
       return (
         <MoreScreen
@@ -813,7 +816,6 @@ export function TodayArea({ date }: { date: string | null }) {
       lookup={s.lookup}
       viewed={s.viewed}
       claimStatus={s.claimStatus}
-      recent={s.recent}
       onOpen={s.openNote}
       onDay={s.openDay}
       drafts={s.todayDrafts}
