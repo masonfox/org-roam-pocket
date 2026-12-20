@@ -122,6 +122,19 @@ async function rows(page: Page) {
         titleRight: t.right,
         startsAt,
         starsLeft: stars.getBoundingClientRect().left,
+        headingLeft: heading.getBoundingClientRect().left,
+        starsWidth: (() => {
+          const g = document.createRange();
+          g.selectNodeContents(stars);
+          return g.getBoundingClientRect().width;
+        })(),
+        starsScroll: stars.scrollWidth,
+        starsClient: stars.clientWidth,
+        starsLines: (() => {
+          const g = document.createRange();
+          g.selectNodeContents(stars);
+          return new Set([...g.getClientRects()].map((x) => Math.round(x.top / 4))).size;
+        })(),
         buttons,
         color: getComputedStyle(heading).color,
         fontSize: getComputedStyle(heading).fontSize,
@@ -165,6 +178,14 @@ test('rows: ghost 44px actions in a fixed right column, a fixed marker gutter, e
   // star run starts at the same x inside its row's indent.
   const byLevel = (l: number) => rs.filter((r) => r.level === l).map((r) => r.startsAt);
   expect(new Set(byLevel(1).map((x) => Math.round(x))).size).toBe(1);
+  // The gutter is a fixed 34px (t_9e525f1e): the title starts 34px after its heading
+  // box, and every star run fits inside it on one line, unclipped.
+  for (const r of rs) {
+    expect(Math.round(r.startsAt - r.headingLeft), r.stars).toBe(34);
+    expect(r.starsWidth, r.stars).toBeLessThanOrEqual(34);
+    expect(r.starsScroll, r.stars).toBeLessThanOrEqual(r.starsClient);
+    expect(r.starsLines, r.stars).toBe(1);
+  }
   // +6px per level.
   expect(Math.round((rs[1] as (typeof rs)[0]).startsAt - (rs[0] as (typeof rs)[0]).startsAt)).toBe(
     6,
@@ -398,6 +419,11 @@ test('nesting goes deeper than 3 levels: a level-4 row sits on its parent tint, 
   expect(rs.slice(0, 5).map((r) => r.stars)).toEqual(['*', '**', '***', '****', '*']);
   const [l3, l4] = [rs[2], rs[3]] as [(typeof rs)[0], (typeof rs)[0]];
   expect(Math.round(l4.startsAt - l3.startsAt)).toBe(6);
+  // `****` fits the 34px gutter too: one line, not clipped, title still 34px after it.
+  expect(l4.starsLines).toBe(1);
+  expect(l4.starsWidth).toBeLessThanOrEqual(34);
+  expect(l4.starsScroll).toBeLessThanOrEqual(l4.starsClient);
+  expect(Math.round(l4.startsAt - l4.headingLeft)).toBe(34);
   expect(nums(l4.color)).toEqual([179, 166, 138]);
   // One tint: the level-4 section adds no second layer, and an ancestor carries the tint.
   expect(nums(await css(four, 'background-color')).every((n) => n === 0)).toBe(true);
@@ -407,5 +433,6 @@ test('nesting goes deeper than 3 levels: a level-4 row sits on its parent tint, 
   expect(await two.locator('section[data-level="4"]').count()).toBe(1);
   expect(await css(four, 'border-top-width')).toBe('1px');
   expect((await box(four.locator('.org-heading-row'))).height).toBeGreaterThanOrEqual(56);
+  if (SHOTS) await page.screenshot({ path: join(OUT, 'dark-four-levels.png') });
   await page.context().close();
 });
