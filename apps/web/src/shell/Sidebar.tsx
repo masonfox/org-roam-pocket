@@ -4,6 +4,7 @@ import type { NoteSummary } from '../read/lookup';
 import { StatusIndicator } from '../sync/StatusIndicator';
 import type { SyncStatus } from '../sync/status';
 import { isPlainClick } from './links';
+import { RecentList } from './RecentList';
 import { NAV_ITEMS, type Route } from './nav';
 
 /** The sidebar's title (C37): the notes, not the app's name. */
@@ -66,7 +67,7 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
       </div>
       <nav aria-label="Primary" className="px-3">
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => !item.tabOnly).map((item) => {
             const current = item.route === route;
             return (
               <li key={item.route}>
@@ -99,28 +100,7 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
         <h2 id="sidebar-recent" className="type-label m-0 mb-1 px-3 text-muted uppercase">
           Recent
         </h2>
-        <ul className="m-0 list-none p-0">
-          {recent.map((note) => (
-            <li key={note.key}>
-              {note.href ? (
-                <a
-                  href={note.href}
-                  data-recent-row
-                  className="flex min-h-11 items-center rounded-md px-3 no-underline type-ui text-muted hover:bg-sunken hover:text-ink"
-                >
-                  <span className="truncate">{note.title}</span>
-                </a>
-              ) : (
-                <div
-                  data-recent-row
-                  className="flex min-h-11 items-center rounded-md px-3 type-ui text-muted"
-                >
-                  <span className="truncate">{note.title}</span>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+        <RecentList recent={recent} />
       </section>
       <div data-sidebar-footer className="flex items-center px-3 py-2 pb-safe">
         <StatusIndicator

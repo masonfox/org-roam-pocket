@@ -6,6 +6,8 @@ const PATHS = {
     'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
   find: 'm20 20-4.2-4.2M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z',
   new: 'M12 5v14M5 12h14',
+  /** The Recent tab: a clock face. */
+  recent: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',
   /** The More tab: three horizontal lines, as the design draws it (C04). */
   more: 'M4 7h16M4 12h16M4 17h16',
   /** Three dots in a row: the note header's "…" overflow button (C28). */
