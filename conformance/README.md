@@ -5,15 +5,17 @@ org-roam does. The reference is an **oracle**: headless Emacs with pinned org
 and org-roam revisions (`sidecar/`), which builds a real `org-roam.db`. The
 oracle runs in CI and locally only. It is never part of the app image.
 
-| File                 | Purpose                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------- |
-| `sidecar/Dockerfile` | Debian + `emacs-nox` + `fd`, base image pinned by digest                              |
-| `sidecar/pins.txt`   | The one pin file: org, org-roam and supporting package commits                        |
-| `sidecar/fetch.sh`   | Fetches exactly the pinned commits at image build time                                |
-| `sidecar/sidecar.el` | The indexing-relevant subset of the maintainer's Doom config; runs `org-roam-db-sync` |
-| `src/run.ts`         | Runner: index with TypeScript, run the oracle, compare                                |
-| `src/compare.ts`     | Comparison (port of the spike's `compare.py`)                                         |
-| `run-local.sh`       | Counts-only run over a real notes checkout (see below)                                |
+| File                   | Purpose                                                                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sidecar/Dockerfile`   | Debian + `emacs-nox` + `fd`, base image pinned by digest                                                                                                                                   |
+| `sidecar/pins.txt`     | The one pin file: org, org-roam and supporting package commits                                                                                                                             |
+| `sidecar/fetch.sh`     | Fetches exactly the pinned commits at image build time                                                                                                                                     |
+| `sidecar/sidecar.el`   | The indexing-relevant subset of the maintainer's Doom config; runs `org-roam-db-sync`; `sidecar-tasks` and `sidecar-complete` are the task oracle (`sidecar-slug` is the file-slug oracle) |
+| `src/run.ts`           | Runner: index with TypeScript, run the oracle, compare                                                                                                                                     |
+| `src/compare.ts`       | Comparison (port of the spike's `compare.py`)                                                                                                                                              |
+| `src/tasks.ts`         | Task runner: extraction and completion bytes versus `sidecar-tasks` / `sidecar-complete`                                                                                                   |
+| `src/tasks-compare.ts` | Pure task comparison logic (unit-testable without Docker)                                                                                                                                  |
+| `run-local.sh`         | Counts-only run over a real notes checkout (see below)                                                                                                                                     |
 
 ## Run
 
@@ -46,3 +48,26 @@ it over `fixtures/edge-notes`, and `src/run-local.test.ts` covers it in `unit`.
 
 Change `sidecar/pins.txt` in a dedicated pull request. A new mismatch after a
 bump is a finding to fix in the indexer or the fixtures.
+
+## Tasks (add-tasks-tab)
+
+```sh
+npx tsx --tsconfig conformance/tsconfig.json conformance/src/tasks.ts --details
+```
+
+Compares, over `fixtures/tasks/notes`: every heading of every extraction note
+(`extraction/`, task or not: keyword, priority, title, own and inherited
+tags, SCHEDULED/DEADLINE/CLOSED with repeater and warning period) against
+`sidecar-tasks`'s dump, and `completeTask`'s bytes for every completion case
+(`completion/`, one open task per file) against `sidecar-complete`'s
+`org-todo 'done`. The one normalisation: the whitespace between a completed
+heading's title and its tags (Emacs re-pads that column; the app does not).
+
+`org-log-done` is set to `'time` for the oracle run (Doom's default,
+_accepted_; the maintainer's own live Emacs value is not checked — see
+`fixtures/tasks/README.md`).
+
+`--oracle-dir <dir>` runs the comparison against already-produced oracle
+output (a `tasks.json` and a `completion/` tree, as `sidecar-tasks` and
+`sidecar-complete` write them) instead of Docker, for a machine with no
+Docker daemon.
