@@ -185,7 +185,7 @@ describe('edit an existing link (tasks 3.1, 3.3)', () => {
     expect(v.state.doc.toString().match(/\r\n/g)?.length).toBe(DOC.match(/\r\n/g)?.length);
   });
 
-  it('is one transaction (one undo step restores the link)', () => {
+  it('is one transaction: a single dispatch changes the link', () => {
     const { v, e } = edit();
     let docChanges = 0;
     const before = v.state.doc.toString();
