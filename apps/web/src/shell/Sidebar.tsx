@@ -67,7 +67,7 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
       </div>
       <nav aria-label="Primary" className="px-3">
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-          {NAV_ITEMS.filter((item) => !item.tabOnly).map((item) => {
+          {NAV_ITEMS.map((item) => {
             const current = item.route === route;
             return (
               <li key={item.route}>

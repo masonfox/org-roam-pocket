@@ -7,7 +7,7 @@ import type { IconName } from '../components/icons';
  * (tasks, agenda) is one more route plus its metadata and needs no change to
  * existing screens (app-shell spec, "Add an area later").
  */
-export const ROUTES = ['today', 'find', 'new', 'recent', 'more'] as const;
+export const ROUTES = ['today', 'find', 'new', 'tasks', 'more'] as const;
 export type Route = (typeof ROUTES)[number];
 
 interface RouteMeta {
@@ -18,8 +18,6 @@ interface RouteMeta {
   /** Screen title in the header, when it differs from `sidebarLabel ?? label`. */
   title?: string;
   icon: IconName;
-  /** Tab bar only: the sidebar already shows this area (its Recent list). */
-  tabOnly?: boolean;
 }
 
 /** Every route's metadata, keyed by route: a missing route fails to typecheck. */
@@ -27,7 +25,7 @@ const ROUTE_META: Record<Route, RouteMeta> = {
   today: { label: 'Today', icon: 'today' },
   find: { label: 'Find', icon: 'find' },
   new: { label: 'New', sidebarLabel: 'New note', icon: 'new' },
-  recent: { label: 'Recent', icon: 'recent', tabOnly: true },
+  tasks: { label: 'Tasks', icon: 'tasks' },
   more: { label: 'More', icon: 'more' },
 };
 
@@ -50,6 +48,9 @@ export const SCREEN_TITLES = Object.fromEntries(
 
 export function parseRoute(hash: string): Route {
   const name = hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+  // `#/recent` (the Recent tab, removed: app-shell "Old Recent link"):
+  // Find's default list carries it now.
+  if (name === 'recent') return 'find';
   return (ROUTES as readonly string[]).includes(name ?? '') ? (name as Route) : 'today';
 }
 

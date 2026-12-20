@@ -170,6 +170,26 @@ describe('opening Find (AC7, AC17)', () => {
     // Index-order rows have no date, only the count; a map counts its notes.
     expect(rows.map((r) => r.textContent)).toContain('MOCSample Garden (MOC)5 notes');
   });
+
+  it("default list is the sidebar's Recent list", async () => {
+    const pat = index.nodes.find((n) => n.title === 'Pat Sample')!;
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12);
+    window.localStorage.setItem(
+      'orp-recent',
+      JSON.stringify([{ id: pat.id, at: yesterday.getTime() }]),
+    );
+    await renderApp();
+    const main = document.getElementById('main')!;
+    await within(main).findByRole('heading', { name: 'Recent' });
+    const findTitles = () =>
+      [...main.querySelectorAll('[data-row-title]')].map((e) => e.textContent);
+    const sidebarTitles = () =>
+      [...document.querySelectorAll('aside [data-recent-row]')].map((e) => e.textContent);
+    await vi.waitFor(() => expect(findTitles().length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(sidebarTitles().length).toBeGreaterThan(0));
+    expect(findTitles()).toEqual(sidebarTitles());
+  });
 });
 
 describe('titles (AC4 to AC6)', () => {

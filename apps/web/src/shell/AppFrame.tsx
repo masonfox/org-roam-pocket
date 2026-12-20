@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouteContext, useRouterState } from '@tanstack/react-router';
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -43,7 +45,6 @@ import {
   type NoteSearch,
   type Route,
 } from './nav';
-import { RecentScreen } from './RecentScreen';
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { systemClock, today, type Clock } from '../journal/clock';
@@ -59,6 +60,9 @@ import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
 import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
 import { anyWriteOut } from '../editor/pending-saves';
+
+/** The Tasks screen (task 4.2): its own chunk, lazily loaded like MergeEditor/MocPicker. */
+const TasksScreen = lazy(() => import('../tasks/TasksScreen'));
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -780,8 +784,22 @@ export function AreaScreen({ route }: { route: Route }) {
     case 'new':
       // The router serves New through NewArea; one entry point either way.
       return <NewArea title="" />;
-    case 'recent':
-      return <RecentScreen recent={s.recent} />;
+    case 'tasks':
+      return (
+        <Suspense
+          fallback={
+            <p role="status" className="type-ui text-muted">
+              Loading tasks…
+            </p>
+          }
+        >
+          <TasksScreen
+            api={s.api}
+            clock={s.clock}
+            onOpenTask={(noteId, ordinal) => s.openNote(noteId, ordinal)}
+          />
+        </Suspense>
+      );
     case 'more':
       return (
         <MoreScreen
