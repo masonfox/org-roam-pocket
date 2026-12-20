@@ -148,6 +148,38 @@ describe('cursorAboveBar', () => {
     view.destroy();
   });
 
+  it('a pan or a same-height resize does not scroll again; a height change does', () => {
+    let scrolls = 0;
+    const doc = Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n');
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(doc.length),
+        extensions: [
+          cursorAboveBar(),
+          EditorView.updateListener.of((u) => {
+            scrolls += u.transactions.filter((tr) => tr.scrollIntoView).length;
+          }),
+        ],
+      }),
+    });
+    view.focus();
+    act(() => vv.set(464));
+    expect(scrolls).toBe(1);
+    const margin = () => view.state.facet(EditorView.scrollMargins).map((f) => f(view));
+    expect(margin()).toEqual([{ bottom: ACCESSORY_BAR_HEIGHT + 336 }]);
+    for (let top = 10; top <= 120; top += 10) act(() => vv.scrollTo(top));
+    act(() => vv.set(464, 120));
+    expect(scrolls).toBe(1);
+    // The margin does not chase the pan either.
+    expect(margin()).toEqual([{ bottom: ACCESSORY_BAR_HEIGHT + 336 }]);
+    // The keyboard changing height still brings the cursor back.
+    act(() => vv.set(420, 120));
+    expect(scrolls).toBe(2);
+    view.destroy();
+  });
+
   it('no bar over the text (barHeight 0): no scroll margin, the cursor still follows the keyboard', () => {
     let scrolls = 0;
     const doc = 'line';
