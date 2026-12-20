@@ -5,9 +5,12 @@ every note (plain notes and maps).
 
 ## What you see
 
-- Every heading has one pill with two halves: the **pencil** (Edit “heading”)
-  and the **plus** (Add under “heading”). Today and the note view share the
-  same pill component (`IconButtonGroup`).
+- Every heading has two controls: the **pencil** (Edit “heading”) and
+  **add under** (Add under “heading”). On a note they are the two halves of one
+  pill (`IconButtonGroup`). On Today (redesign, 2026-12-20) they are ghost
+  icons pinned in a fixed right-hand column of the row (`RowActions`: about 55%
+  opacity, no pill, each 44 by 44 px with a 4 px gap), and add under is an
+  indent arrow, not a plus. See `docs/today-redesign.md`.
 - The pencil opens a field holding that section's raw text, heading line
   included, with the cursor at the end of the heading line. Save writes the section back; every other byte of the note stays.
 - The plus opens a field for a new subtopic. The first line is its heading and
