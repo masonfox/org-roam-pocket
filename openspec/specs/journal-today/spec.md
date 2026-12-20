@@ -47,14 +47,18 @@ The system SHALL show, for a day with no file, "Nothing written today yet", a no
 - **THEN** the empty state is shown and no file is created until the user adds text
 
 ### Requirement: Add a topic
-The system SHALL add a topic as a new top-level `* <heading>` at the end of the file with optional body text beneath, creating the file when it does not exist.
+The system SHALL add a topic as a new top-level `* <heading>` at the end of the file with optional body text beneath, creating the file when it does not exist. On a touch device, the Quick Add field SHALL offer the editor's formatting toolbar (link, list item, TODO, tag) fixed above the on-screen keyboard while the field has focus, acting on the field's text with its first line as the heading.
 
 #### Scenario: Append at the end
 - **WHEN** the user adds the topic `Another topic` to an entry that has two topics
 - **THEN** `* Another topic` is the last heading in the file and earlier text is unchanged
 
+#### Scenario: Toolbar in Quick Add
+- **WHEN** the Quick Add field has focus on a phone with the keyboard up
+- **THEN** a toolbar named "Formatting" with Insert link, List item, Toggle TODO and Add tag sits directly above the keyboard without covering the field, and Toggle TODO on `Buy milk` makes the field `TODO Buy milk`
+
 ### Requirement: Add under an existing topic
-The system SHALL let the user add a subtopic under an existing heading: a child heading one level below it (`** ` under a `* ` topic, `*** ` under a `** ` one), whose text is the first typed line, with any further lines as its body. It SHALL be inserted at the end of the heading's subtree, after its last descendant and before the next heading of the same or a higher level, so existing children keep their order and the new one comes last; every other byte of the file SHALL stay unchanged. (Changed by Mason's decision on 2026-12-16; it replaces "appended at the end of that topic's body".)
+The system SHALL let the user add a subtopic under an existing heading: a child heading one level below it (`** ` under a `* ` topic, `*** ` under a `** ` one), whose text is the first typed line, with any further lines as its body. It SHALL be inserted at the end of the heading's subtree, after its last descendant and before the next heading of the same or a higher level, so existing children keep their order and the new one comes last; every other byte of the file SHALL stay unchanged. (Changed by Mason's decision on 2026-12-16; it replaces "appended at the end of that topic's body".) On a touch device, the subtopic field SHALL offer the same formatting toolbar as Quick Add, fixed above the keyboard while the field has focus.
 
 #### Scenario: Append to a topic
 - **WHEN** the user adds `Test` under the first of two `* ` topics
@@ -67,6 +71,10 @@ The system SHALL let the user add a subtopic under an existing heading: a child 
 #### Scenario: Subtopic with text
 - **WHEN** the user types `Frost cloth` and, on the next line, `Over everything at dusk.` under a topic that already has subheadings
 - **THEN** `** Frost cloth` follows the topic's last subheading's content, with `Over everything at dusk.` on the line below it
+
+#### Scenario: Toolbar in the subtopic field
+- **WHEN** the subtopic field has focus on a phone with the keyboard up
+- **THEN** the same toolbar sits above the keyboard, the field and its Add and Cancel stay reachable by scrolling, and List item on the first line starts a body line `- ` under it
 
 ### Requirement: Edit a heading in place
 The system SHALL show an edit control on every heading of the day shown on Today, at any depth, that turns that heading's section into an editable field on Today. A section SHALL be the heading line and its own body, up to its first child heading or the next heading of the same or a higher level; children SHALL keep their own edit controls. The field SHALL show the section's raw org text. Saving SHALL be the note save of the whole file, with the edited section spliced into the text loaded at its revision, sent with that revision as its base: every byte outside the section SHALL stay unchanged, and the save SHALL behave as the editor's does (drafts kept on the device, Not synced, a conflict keeping the draft and committing nothing, overlapping edits never joined). Cancel SHALL discard the field's changes. The section field and the note editor SHALL share one draft per note: a draft from either SHALL open in the other and SHALL never be silently overwritten. Only one section SHALL be open at a time, and adding to that day SHALL wait until it closes. (Added by Mason's decision on 2026-12-16.)
