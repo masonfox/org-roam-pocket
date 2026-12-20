@@ -20,4 +20,3 @@
 * NOPE Not a keyword
 * todo lowercase is not a keyword
 * Plain heading
-*

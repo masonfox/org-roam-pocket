@@ -22,7 +22,7 @@ The system SHALL provide a Tasks area at `#/tasks`: a phone tab (the fourth, bet
 - **THEN** the segmented control and the chips are not shown, only the empty state of "Empty states"
 
 ### Requirement: What counts as a task
-The system SHALL treat as a task every heading, in any indexed note including journal notes, whose TODO keyword is one of TODO, PROJ, LOOP, STRT, WAIT, HOLD or IDEA (open) or DONE or KILL (closed). Open tasks SHALL be listed in Agenda and Backlog. Closed tasks SHALL be hidden from both and reachable only through the Done chip. A heading with any other keyword (OKAY, YES, NO, or a checkbox keyword such as `[ ]`) SHALL NOT be a task. A note is an indexed note when it has a file-level node (`note-index`); tasks in a file without one are not listed. A `* ` line inside a source, example or other block is not a heading and not a task.
+The system SHALL treat as a task every heading, in any indexed note including journal notes, whose TODO keyword is one of TODO, PROJ, LOOP, STRT, WAIT, HOLD or IDEA (open) or DONE or KILL (closed). Open tasks SHALL be listed in Agenda and Backlog. Closed tasks SHALL be hidden from both and reachable only through the Done chip. A heading with any other keyword (OKAY, YES, NO, or a checkbox keyword such as `[ ]`) SHALL NOT be a task. A note is an indexed note when it has a file-level node (`note-index`); tasks in a file without one are not listed. A `* ` line inside a source, example or other block is not a heading and not a task when it is indented or comma-escaped (`,* TODO`), as Org itself reads it; a star at column 0 is a heading to Org even between a block's markers (Org looks for the block's closer only up to the next heading), so it is a heading and a task here too (the oracle agrees: `fixtures/tasks/notes/extraction/blocks.org`).
 
 #### Scenario: Every open keyword is listed
 - **WHEN** a note has headings starting `TODO`, `PROJ`, `LOOP`, `STRT`, `WAIT`, `HOLD` and `IDEA`
@@ -41,8 +41,12 @@ The system SHALL treat as a task every heading, in any indexed note including jo
 - **THEN** it is not listed anywhere
 
 #### Scenario: A heading inside a block
-- **WHEN** a source block contains the line `* TODO Not a heading`
-- **THEN** no task is listed for it
+- **WHEN** a source block contains the lines `,* TODO Escaped` and `  * TODO Indented`
+- **THEN** no task is listed for either
+
+#### Scenario: A star at column 0 inside a block
+- **WHEN** a source block contains the line `* TODO Org reads a heading here` at column 0
+- **THEN** it is a heading and a task, exactly as Org reads it
 
 ### Requirement: Task dates and the date a task is grouped by
 The system SHALL read a task's SCHEDULED and DEADLINE dates from the planning line directly under its heading. A task with both SHALL be grouped, ordered and shown by the earlier of the two; when they are the same day the DEADLINE SHALL be the one shown. The time of day, the day name, a warning period (`-2d`) and the end of a date range SHALL NOT affect the date (a range counts by its start). "Today" and the day offsets SHALL come from the device's local date. A task is **repeating** when either date carries a repeater (`+1w`, `.+1d`, `++1m`) or its keyword is LOOP.
