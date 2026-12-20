@@ -1,4 +1,6 @@
-import type { NoteType, TemplateKind } from '@org-roam-pocket/org';
+import type { NoteType, Task, TemplateKind } from '@org-roam-pocket/org';
+
+export type { Task, TaskDate } from '@org-roam-pocket/org';
 
 /**
  * The API client: the reads the read view and Find use (task 2.5 and 5.2
@@ -28,6 +30,22 @@ export interface IndexSnapshot {
   /** The root note (ROOT_NOTE_PATH), a parent besides the MOCs (batch 12); absent or null when unset. */
   root?: string | null;
   /** Read from this device's cache, not the server (batch 11): when it was cached (ISO time). */
+  fromCache?: string;
+}
+
+/**
+ * `GET /api/tasks` (add-tasks-tab): every task, open and closed, of the notes
+ * at the index's commit. Closed ones (DONE, KILL) are for the Done list and
+ * counts; the open keywords are TODO PROJ LOOP STRT WAIT HOLD IDEA. A task is
+ * addressed by `{noteId, ordinal, line}` (no heading ID): `ordinal` and `line`
+ * are what `findSection` takes.
+ */
+export interface TasksSnapshot {
+  /** Commit the list was built from; equals the index's `rev` of the same moment. */
+  rev: string | null;
+  builtAt: string;
+  tasks: Task[];
+  /** Read from this device's cache, not the server: when it was cached (ISO time). */
   fromCache?: string;
 }
 
@@ -397,6 +415,13 @@ export type LinkResult = (
 
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
+  /**
+   * The task list (`GET /api/tasks`): the server's, or (through
+   * `withOfflineCache`) the device's copy marked `fromCache` when the network
+   * gives no answer. Optional so test doubles of other screens need not
+   * provide it; `httpApi` always does.
+   */
+  getTasks?(signal?: AbortSignal): Promise<TasksSnapshot>;
   /** One note from the server (never from the device: an editing base, a check, a comparison). */
   getNote(id: string, signal?: AbortSignal): Promise<NoteResponse>;
   /**
@@ -732,6 +757,7 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         signal,
       ),
     getIndex: (signal) => get<IndexSnapshot>('/api/index', signal),
+    getTasks: (signal) => get<TasksSnapshot>('/api/tasks', signal),
     offlineCopy: (signal) => get<OfflineCopy>('/api/offline', signal),
     getNote: (id, signal) => get<NoteResponse>(`/api/notes/${encodeURIComponent(id)}`, signal),
     search: (q, offset, signal) =>

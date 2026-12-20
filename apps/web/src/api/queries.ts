@@ -27,6 +27,7 @@ export function createQueryClient(): QueryClient {
 /** Query keys: one place, so a write can update or invalidate what it changed. */
 export const queryKeys = {
   index: ['index'] as const,
+  tasks: ['tasks'] as const,
   note: (id: string) => ['note', id] as const,
 };
 
@@ -35,6 +36,24 @@ export const indexQuery = (api: NotesApi) =>
   queryOptions({
     queryKey: queryKeys.index,
     queryFn: ({ signal }) => api.getIndex(signal),
+  });
+
+/**
+ * The task list (`GET /api/tasks`), for the Tasks screen. Unlike the index it
+ * is read again on every mount (the screen shows the last list at once and
+ * replaces it when the server answers): any write anywhere can add, change or
+ * complete a task, and the list is cheap to serve. With no answer at all the
+ * device's copy comes back marked `fromCache` (`withOfflineCache`).
+ */
+export const tasksQuery = (api: NotesApi) =>
+  queryOptions({
+    queryKey: queryKeys.tasks,
+    queryFn: ({ signal }) => {
+      if (!api.getTasks) throw new Error('This API cannot list tasks.');
+      return api.getTasks(signal);
+    },
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
 /**

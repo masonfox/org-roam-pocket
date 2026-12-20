@@ -3,10 +3,17 @@
  * Batch 11 round 1, PD: a copied text belongs to the IDs its file had in that
  * copy. Against a fake IndexedDB; the notes are invented placeholders.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { IndexNode, IndexSnapshot, OfflineCopy } from '../api/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ApiError,
+  type IndexNode,
+  type IndexSnapshot,
+  type NotesApi,
+  type OfflineCopy,
+  type TasksSnapshot,
+} from '../api/client';
 import { installFakeIdb } from '../test-utils';
-import { OfflineCache } from './cache';
+import { OfflineCache, withOfflineCache } from './cache';
 
 let idb: Awaited<ReturnType<typeof installFakeIdb>>;
 beforeEach(async () => {
@@ -132,5 +139,98 @@ describe('phone performance (review round 1, PM)', () => {
     await expect(cache.search('mulch', 0, gone.signal)).rejects.toMatchObject({
       name: 'AbortError',
     });
+  });
+});
+
+describe('the task list on the device (add-tasks-tab)', () => {
+  const tasksOf = (rev: string, title: string): TasksSnapshot => ({
+    rev,
+    builtAt: at.toISOString(),
+    tasks: [
+      {
+        noteId: 'id-beds',
+        noteTitle: 'Raised beds',
+        journal: false,
+        file: 'permanent/raised_beds.org',
+        ordinal: 1,
+        line: `* TODO ${title}`,
+        keyword: 'TODO',
+        priority: 'A',
+        title,
+        tags: ['garden'],
+        scheduled: { date: '2026-12-20' },
+        deadline: null,
+        closed: null,
+        path: [],
+      },
+    ],
+  });
+  const apiOf = (getTasks: NotesApi['getTasks']): NotesApi => ({
+    getIndex: () => Promise.reject(new Error('unused')),
+    getNote: () => Promise.reject(new Error('unused')),
+    search: () => Promise.reject(new Error('unused')),
+    saveNote: () => Promise.reject(new Error('unused')),
+    createNote: () => Promise.reject(new Error('unused')),
+    ...(getTasks ? { getTasks } : {}),
+  });
+
+  it('tasks come from the device when offline, with their age', async () => {
+    const cache = new OfflineCache(() => at);
+    const online = tasksOf('rev-one', 'Order seed potatoes');
+    const fetchTasks = vi
+      .fn<NonNullable<NotesApi['getTasks']>>()
+      .mockResolvedValueOnce(online)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const api = withOfflineCache(apiOf(fetchTasks), cache);
+    // Online: the server's list, kept on the device (not marked fromCache).
+    const first = await api.getTasks!();
+    expect(first).toEqual(online);
+    expect(first.fromCache).toBeUndefined();
+    await vi.waitFor(async () => expect(await cache.tasks()).not.toBeNull());
+    // No answer at all: the device's list, marked with when it was cached.
+    const later = await api.getTasks!();
+    expect(later).toEqual({ ...online, fromCache: at.toISOString() });
+  });
+
+  it('the stored list does not carry a fromCache mark of its own', async () => {
+    const cache = new OfflineCache(() => at);
+    await cache.putTasks({ ...tasksOf('rev-one', 'A'), fromCache: '2020-01-01T00:00:00.000Z' });
+    expect((await cache.tasks())?.fromCache).toBe(at.toISOString());
+  });
+
+  it('with nothing cached the network failure stands', async () => {
+    const cache = new OfflineCache(() => at);
+    const down = new TypeError('Failed to fetch');
+    const api = withOfflineCache(
+      apiOf(() => Promise.reject(down)),
+      cache,
+    );
+    await expect(api.getTasks!()).rejects.toBe(down);
+    expect(await cache.tasks()).toBeNull();
+  });
+
+  it('an HTTP error is shown, never answered from the device', async () => {
+    const cache = new OfflineCache(() => at);
+    await cache.putTasks(tasksOf('rev-one', 'Old list'));
+    const err = new ApiError(503, 'GET /api/tasks failed with 503', 'stale');
+    const api = withOfflineCache(
+      apiOf(() => Promise.reject(err)),
+      cache,
+    );
+    await expect(api.getTasks!()).rejects.toBe(err);
+  });
+
+  it('the newest online list replaces the older one, and the index entry is untouched', async () => {
+    const cache = new OfflineCache(() => at);
+    await cache.putIndex(indexOf('rev-one', [node('id-a', 'Sample')]));
+    await cache.putTasks(tasksOf('rev-one', 'Old'));
+    await cache.putTasks(tasksOf('rev-two', 'New'));
+    expect((await cache.tasks())?.tasks[0]?.title).toBe('New');
+    expect((await cache.index())?.nodes[0]?.title).toBe('Sample');
+  });
+
+  it('an API without tasks stays without them', () => {
+    const api = withOfflineCache(apiOf(undefined), new OfflineCache(() => at));
+    expect(api.getTasks).toBeUndefined();
   });
 });

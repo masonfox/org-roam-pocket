@@ -3,7 +3,8 @@
  * cache"; design D7). Three IndexedDB caches sit behind the API's reads, so
  * Read, Find and Today work with no connection:
  *
- * - the index snapshot (`kv/index`), written on every index load;
+ * - the index snapshot (`kv/index`), written on every index load, and the task
+ *   list (`kv/tasks`, add-tasks-tab) the same way;
  * - the rendered-note cache (`notes`), every note response loaded online
  *   (the read view renders it as it would the server's answer);
  * - the full-text cache (`texts`), the text of every note file and each
@@ -30,6 +31,7 @@ import {
   type NotesApi,
   type OfflineCopy,
   type SearchResponse,
+  type TasksSnapshot,
 } from '../api/client';
 import { idbGet, idbPut, idbReplace, idbSnapshot, openDb, request } from './idb';
 import { searchCopy, type CopiedNote } from './local-search';
@@ -58,6 +60,10 @@ export function isNetworkError(err: unknown): boolean {
 
 interface IndexEntry {
   snapshot: IndexSnapshot;
+  at: string;
+}
+interface TasksEntry {
+  snapshot: TasksSnapshot;
   at: string;
 }
 interface NoteEntry {
@@ -101,6 +107,21 @@ export class OfflineCache {
 
   async index(): Promise<IndexSnapshot | null> {
     const e = await idbGet<IndexEntry>('kv', 'index');
+    return e ? { ...e.snapshot, fromCache: e.at } : null;
+  }
+
+  /** The task list (`kv/tasks`, beside the index), written on every load that reached the server. */
+  async putTasks(snapshot: TasksSnapshot): Promise<void> {
+    const plain: TasksSnapshot = { ...snapshot };
+    delete plain.fromCache;
+    await idbPut('kv', { snapshot: plain, at: this.now().toISOString() }, 'tasks').catch(
+      () => undefined,
+    );
+  }
+
+  /** The device's last task list, marked `fromCache` with the time it was cached; null when none. */
+  async tasks(): Promise<TasksSnapshot | null> {
+    const e = await idbGet<TasksEntry>('kv', 'tasks');
     return e ? { ...e.snapshot, fromCache: e.at } : null;
   }
 
@@ -308,6 +329,22 @@ export function withOfflineCache(api: NotesApi, cache: OfflineCache): NotesApi {
         throw err;
       }
     },
+    ...(api.getTasks
+      ? {
+          async getTasks(signal?: AbortSignal) {
+            try {
+              const snapshot = await (api.getTasks as NonNullable<NotesApi['getTasks']>)(signal);
+              void cache.putTasks(snapshot);
+              return snapshot;
+            } catch (err) {
+              if (!isNetworkError(err)) throw err;
+              const cached = await cache.tasks();
+              if (cached) return cached;
+              throw err;
+            }
+          },
+        }
+      : {}),
     async getNote(id, signal) {
       const note = await api.getNote(id, signal);
       void cache.putNote(note);
