@@ -24,6 +24,7 @@ class FakeVisualViewport extends EventTarget {
 let vv: FakeVisualViewport;
 let coarse: boolean;
 let restoreDialog: () => void;
+let style: HTMLStyleElement;
 
 beforeEach(() => {
   window.location.hash = '';
@@ -39,10 +40,15 @@ beforeEach(() => {
     removeEventListener: () => undefined,
   })) as unknown as typeof window.matchMedia;
   restoreDialog = installDialogPolyfill();
+  // The dock is pinned by a Tailwind class jsdom has no sheet for.
+  style = document.createElement('style');
+  style.textContent = '[data-composer-dock] { position: fixed; }';
+  document.head.append(style);
 });
 afterEach(() => {
   cleanup();
   restoreDialog();
+  style.remove();
 });
 
 async function renderToday() {
@@ -64,11 +70,13 @@ describe('Today: Quick Add toolbar', () => {
     act(() => vv.set(464));
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
     expect(dock().style.bottom).toBe('');
+    expect(dock().style.transform).toBe('');
     await user.click(field);
     const bar = await screen.findByRole('toolbar', { name: 'Formatting' });
-    expect(bar.style.bottom).toBe('336px');
-    // Lifted by the bar's 53px, on the same reading of the viewport.
-    expect(dock().style.bottom).toBe('389px');
+    expect(bar.style.transform).toBe('translate3d(0px, -336px, 0px)');
+    // Rests on the bar: its 53px up, and on the keyboard by the bar's own transform.
+    expect(dock().style.bottom).toBe('53px');
+    expect(dock().style.transform).toBe('translate3d(0px, -336px, 0px)');
     act(() => field.blur());
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
     expect(dock().style.bottom).toBe('');

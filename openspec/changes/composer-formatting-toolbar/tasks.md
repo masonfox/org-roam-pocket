@@ -18,4 +18,4 @@
 
 ## 4. Release
 
-- [x] 4.1 Root version 0.3.9 → 0.3.10 (`package.json`, root entries of `package-lock.json`).
+- [x] 4.1 Root version 0.3.10 → 0.3.11 (`package.json`, root entries of `package-lock.json`).

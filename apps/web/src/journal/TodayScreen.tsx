@@ -61,7 +61,7 @@ import { NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit } from './useSectionEdit';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
-import { ACCESSORY_BAR_HEIGHT, useBarBottom, useKeyboardOpen } from '../editor/keyboard';
+import { useKeyboardOpen } from '../editor/keyboard';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
 import {
@@ -415,10 +415,7 @@ export function TodayScreen(props: TodayScreenProps) {
   // subtopic field loads it as it opens. Its bar sits on the keyboard, so
   // Quick Add's dock is lifted above it while the field has the focus.
   const [topicToolbar, setTopicToolbar] = useState(false);
-  const barBottom = useBarBottom();
-  const [topicBarReady, setTopicBarReady] = useState(false);
-  // Only once the bar is there: the chunk may still be loading on first focus.
-  const liftDock = touch && topicFocused && topicBarReady;
+  const dockRef = useRef<HTMLDivElement | null>(null);
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   // Another day: the open section closes (its draft stays on this device,
@@ -855,9 +852,9 @@ export function TodayScreen(props: TodayScreenProps) {
     // width of the content.
     <div
       data-composer-dock
-      // While the bar is on the keyboard the dock rests on it (the same
-      // viewport reading as the bar), so the bar never covers the field.
-      style={liftDock ? { bottom: `${barBottom + ACCESSORY_BAR_HEIGHT}px` } : undefined}
+      // While the bar is on the keyboard the toolbar lifts this dock onto it
+      // (styles written by ComposerToolbar), so the bar never covers the field.
+      ref={dockRef}
       className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0"
     >
       <form
@@ -928,7 +925,7 @@ export function TodayScreen(props: TodayScreenProps) {
           text={topicText}
           onText={changeTopic}
           readOnly={topicSending}
-          onReady={setTopicBarReady}
+          dock={dockRef}
           {...toolbarProps}
         />
       )}

@@ -11,7 +11,7 @@ Mason (iPhone, Today view, 2026-12-20): the full-note editor shows the formattin
 - The actions act on the field's text as org text whose first line is the heading: TODO cycles the first line's keyword, the tag goes at the end of the first line, the list item and the link work at the caret. The link button opens the same link picker (and the "Edit link" sheet when the caret is in a link), the tag button the same tag prompt.
 - Quick Add's dock sits above the bar while the bar is shown, so the bar never covers the field; the subtopic form's scroll margin leaves room for the bar.
 - Implementation: the fields stay plain `<textarea>`s (Today does not load the editor chunk). A small adapter presents a textarea as the editor surface the existing toolbar hook already drives, and the toolbar is a lazy chunk loaded the first time a composer is used on a touch device. No new toolbar component, no change to the editor's actions.
-- Root version 0.3.9 → 0.3.10.
+- Root version 0.3.10 → 0.3.11.
 
 ## Out of scope
 

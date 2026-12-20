@@ -16,7 +16,7 @@ Design-gate waiver: the ask is "reuse the existing toolbar", so there is no new 
 4. Keyboard-attached = the fixed accessory bar (as in the note editor), not the docked bar of the section card: the section card needed docking because the bar covered its Save and Cancel; the composers' Add is the plus beside Quick Add (the dock is lifted by the bar's height while the bar shows) and the subtopic form's Add and Cancel have scroll margin that now includes the bar's height.
 5. Touch only (`useKeyboardOpen()`): on wide non-touch layouts the composers are unchanged (no inline toolbar). Assumption: Mason reported the phone; desktop has no gap that was asked about.
 6. Textareas stay textareas; the toolbar chunk is lazy (Today does not load CodeMirror until needed; `bundle-size.spec.ts` guards the entry chunk).
-7. Version 0.3.9 → 0.3.10.
+7. Version 0.3.10 → 0.3.11.
 
 Disposition: `proceed` after the independent proposal review below.
 
@@ -37,7 +37,7 @@ Disposition: `proceed` after the independent proposal review below.
 - AC8: No toolbar on a non-touch wide layout, and none while the field is unfocused or read-only (sending).
 - AC9: No regression: the note editor's accessory bar, the section field's docked toolbar, and Enter/Escape/Add behaviour of both composers are unchanged (existing unit and e2e tests green).
 - AC10: Main entry chunk does not grow beyond the existing bundle-size budget (the toolbar is a lazy chunk).
-- AC11: Root version 0.3.10 in `package.json` and the root entries of `package-lock.json`; no real note data in the diff.
+- AC11: Root version 0.3.11 in `package.json` and the root entries of `package-lock.json`; no real note data in the diff.
 - AC12: On a real iPhone (Mason): bar above the keyboard in both fields, tapping buttons keeps the keyboard up, Quick Add field visible above the bar.
 
 ## Test plan
@@ -54,7 +54,7 @@ Disposition: `proceed` after the independent proposal review below.
 | AC8 | unit `ComposerToolbar.test.tsx` › "is gone when the field loses the focus", "read-only…", "no bar without a keyboard…"; `TodayScreen.composer.test.tsx` › "no bar and no dock lift without a keyboard or a coarse pointer"; e2e › "AC8 desktop: no toolbar in either composer…" |
 | AC9 | existing `AccessoryBar.test.tsx`, `EditorScreen.test.tsx`, `SectionEditor.docked.test.tsx`, `today-composer.spec.ts`, `inline-edit.spec.ts`, `section-toolbar.spec.ts` stay green |
 | AC10 | `e2e/bundle-size.spec.ts` (entry chunk) |
-| AC11 | `package.json` / `package-lock.json` read 0.3.10; diff grep for real-data |
+| AC11 | `package.json` / `package-lock.json` read 0.3.11; diff grep for real-data |
 | AC12 | Manual, Mason, on iPhone: focus Quick Add, focus a subtopic field, tap each button; expected the bar sits on the keyboard, the keyboard stays up, field not covered; report what moved if not |
 
 ## Independent review
@@ -79,3 +79,11 @@ Three subagent lenses (correctness/adversarial, test quality with mutations, a11
 - Dock lifted before the lazy chunk mounted (53px gap on a slow first focus): the dock lifts only once the toolbar reports ready (`onReady`); test added.
 - Noted, not changed: opening the link picker or tag prompt blurs the field, so the dock drops back while the modal sheet covers the page (benign; the sheet is modal).
 - a11y/conventions lens: no findings; `openspec validate --strict` warns only about the pre-existing >500 character requirement text (also on the base spec).
+
+## Rebase onto #75 (2026-12-20)
+
+Main moved (PR #75, the accessory bar anchored by transform, version 0.3.10). Merged into this branch; one conflict (the AccessoryBar imports), resolved by keeping both changes. Consequences, recorded so they can be reversed:
+
+- The dock lift now uses the same anchor as the bar (`anchorToKeyboard`, written without React state) through `journal/dock-lift.ts`, driven by `ComposerToolbar` while the bar shows (`dock` prop). It replaces the state-based `useBarBottom` lift and the `onReady` signal of review round 2 (a state hook would have re-rendered Today on every visual-viewport pan, the cost #75 removed from the bar), and it lifts only a dock pinned to the viewport (below 1024px).
+- Version is 0.3.11 (main took 0.3.10).
+- Re-run: lint, typecheck, unit, e2e, and a delta re-review of the merge and the dock change.

@@ -19,6 +19,7 @@ import { EditorToolbar } from '../editor/EditorToolbar';
 import { TextareaView } from '../editor/textarea-view';
 import { useEditorToolbar } from '../editor/useEditorToolbar';
 import type { Viewed } from '../read/recent';
+import { liftOntoBar } from './dock-lift';
 import { SECTION_CREATE_UNAVAILABLE } from './SectionEditor';
 
 const noCreate: CreateNoteHandler = () =>
@@ -41,8 +42,12 @@ export interface ComposerToolbarProps {
   indexError: boolean;
   onRetryIndex: () => void;
   viewed?: readonly Viewed[] | undefined;
-  /** Told true once the toolbar is mounted (its chunk has loaded), false when it goes. */
-  onReady?: ((ready: boolean) => void) | undefined;
+  /**
+   * A fixed element resting at the bottom of the page (Quick Add's dock):
+   * while the bar is shown it is lifted onto the bar, which sits on the
+   * keyboard, so the bar never covers it. Anchored like the bar itself.
+   */
+  dock?: RefObject<HTMLElement | null> | undefined;
 }
 
 export default function ComposerToolbar({
@@ -56,17 +61,9 @@ export default function ComposerToolbar({
   indexError,
   onRetryIndex,
   viewed,
-  onReady,
+  dock,
 }: ComposerToolbarProps) {
   const online = useOnline();
-  const ready = useRef(onReady);
-  useLayoutEffect(() => {
-    ready.current = onReady;
-  });
-  useLayoutEffect(() => {
-    ready.current?.(true);
-    return () => ready.current?.(false);
-  }, []);
   const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
   const tags = useMemo(
     () =>
@@ -124,6 +121,13 @@ export default function ComposerToolbar({
       view.current = null;
     };
   }, [field, trackFocus]);
+  // The dock rests on the bar while the bar shows: its bottom is the bar's
+  // height, and it follows the keyboard by the same transform as the bar.
+  const showBar = toolbar.showBar;
+  useLayoutEffect(() => {
+    const el = dock?.current;
+    return el && showBar ? liftOntoBar(el) : undefined;
+  }, [dock, showBar]);
   // After every render the field shows the text of the last change: put the caret back.
   useLayoutEffect(() => {
     adapter.current?.settle();

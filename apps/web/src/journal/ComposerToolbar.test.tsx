@@ -4,7 +4,7 @@
  * over a plain textarea (Quick Add and the subtopic field share it). Real
  * layout is in e2e/composer-toolbar.spec.ts; jsdom has none.
  */
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,19 +68,22 @@ function Host({
   readOnly = false,
   index = INDEX,
   withToolbar = true,
-  onReady,
+  dockPosition,
 }: {
   initial?: string;
   readOnly?: boolean;
   index?: IndexSnapshot | null;
   /** False: the toolbar's chunk has not loaded yet. */
   withToolbar?: boolean;
-  onReady?: (ready: boolean) => void;
+  /** Renders a dock element with this position, handed to the toolbar. */
+  dockPosition?: 'fixed' | 'static';
 }) {
+  const dock = useRef<HTMLDivElement | null>(null);
   const [text, setText] = useState(initial);
   const ref = useRef<HTMLTextAreaElement | null>(null);
   return (
     <div>
+      {dockPosition && <div ref={dock} data-dock style={{ position: dockPosition }} />}
       <form>
         <textarea
           ref={ref}
@@ -93,7 +96,7 @@ function Host({
       {withToolbar && (
         <ComposerToolbar
           field={ref}
-          onReady={onReady}
+          dock={dockPosition ? dock : undefined}
           text={text}
           onText={setText}
           readOnly={readOnly}
@@ -129,7 +132,8 @@ describe('ComposerToolbar', () => {
     await focusField(user);
     expect(names()).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
     // It sits on the keyboard, like the editor's.
-    expect(bar()!.style.bottom).toBe('336px');
+    // The anchor writes the transform in the next frame.
+    await waitFor(() => expect(bar()!.style.transform).toBe('translate3d(0px, -336px, 0px)'));
     expect(bar()!.hasAttribute('data-accessory-bar')).toBe(true);
   });
 
@@ -145,12 +149,27 @@ describe('ComposerToolbar', () => {
     expect(bar()).not.toBeNull();
   });
 
-  it('tells its host when it is mounted and when it goes', () => {
-    const seen: boolean[] = [];
-    const { rerender } = render(<Host onReady={(r) => seen.push(r)} />);
-    expect(seen).toEqual([true]);
-    rerender(<Host withToolbar={false} onReady={(r) => seen.push(r)} />);
-    expect(seen).toEqual([true, false]);
+  it('lifts a fixed dock onto the bar while the bar shows, and puts it back after', async () => {
+    const user = userEvent.setup();
+    render(<Host dockPosition="fixed" />);
+    const dock = document.querySelector('[data-dock]') as HTMLElement;
+    expect(dock.style.bottom).toBe('');
+    await focusField(user);
+    expect(dock.style.bottom).toBe('53px');
+    await waitFor(() => expect(dock.style.transform).toBe('translate3d(0px, -336px, 0px)'));
+    act(() => field().blur());
+    expect(dock.style.bottom).toBe('');
+    expect(dock.style.transform).toBe('');
+  });
+
+  it('leaves a dock that is in the page (not fixed) alone', async () => {
+    const user = userEvent.setup();
+    render(<Host dockPosition="static" />);
+    await focusField(user);
+    const dock = document.querySelector('[data-dock]') as HTMLElement;
+    expect(bar()).not.toBeNull();
+    expect(dock.style.bottom).toBe('');
+    expect(dock.style.transform).toBe('');
   });
 
   it('is gone when the field loses the focus', async () => {

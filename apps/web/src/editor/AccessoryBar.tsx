@@ -1,9 +1,10 @@
-import type { PointerEvent, MouseEvent } from 'react';
+import { useRef, type PointerEvent, type MouseEvent } from 'react';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
 import { actionsFor, shortcutText, type ActionId, type ActionMeta } from './commands';
-import { ACCESSORY_BAR_HEIGHT, keyboardInset, useBarBottom } from './keyboard';
+import { useKeyboardAnchor } from './bar-anchor';
+import { ACCESSORY_BAR_HEIGHT, keyboardInset } from './keyboard';
 
 // The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
 // Today can use them without the editor's chunk.
@@ -104,23 +105,23 @@ interface AccessoryBarProps {
 
 /**
  * The keyboard accessory bar (decision record 6.3): the seven actions in a row
- * fixed directly above the on-screen keyboard, following `visualViewport`.
+ * fixed directly above the on-screen keyboard, following `visualViewport` by a
+ * compositor-side transform (`anchorToKeyboard`), not by re-rendering.
  * The editor screen renders it while the editor has focus and
  * `useKeyboardOpen()` is true.
  */
 export function AccessoryBar({ onAction, actions }: AccessoryBarProps) {
-  const bottom = useBarBottom();
+  const ref = useRef<HTMLDivElement>(null);
+  // Position and safe-area padding are written to the element, not rendered
+  // from state (see `anchorToKeyboard`), so a pan never re-renders the bar.
+  useKeyboardAnchor(ref);
   return (
     <div
+      ref={ref}
       role="toolbar"
       aria-label="Formatting"
       data-accessory-bar
-      style={{
-        bottom: `${bottom}px`,
-        // With no keyboard the bar sits on the home indicator area.
-        paddingBottom: bottom === 0 ? 'env(safe-area-inset-bottom, 0px)' : undefined,
-      }}
-      className="fixed inset-x-0 z-30 border-0 border-t border-solid border-border bg-raised pr-safe pl-safe"
+      className="fixed inset-x-0 bottom-0 z-30 border-0 border-t border-solid border-border bg-raised pr-safe pl-safe will-change-transform"
     >
       <div className="mx-auto flex max-w-xl items-center justify-between gap-1 overflow-x-auto px-2 py-1">
         {actionsFor(actions).map((a) => (
