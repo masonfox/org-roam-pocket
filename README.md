@@ -46,7 +46,7 @@ Run the published image `ghcr.io/masonfox/org-roam-pocket` with your notes repos
 
 Everything below is for running locally in detail, developing, deploying and contributing.
 
-Status: in development. The org-roam indexer (`packages/org`), the API (`apps/api`) and the PWA shell (`apps/web`: navigation, theming, core components) are in place; note screens arrive in later batches. Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run conformance` (see [conformance/README.md](conformance/README.md)), `npm run hygiene` and `npm run contrast`.
+Status: in active development, pre-1.0 (see Versions under [Deployment](#deployment)). The org-roam indexer (`packages/org`), the API (`apps/api`) and the PWA (`apps/web`: reading, search, editing, journal, note creation, offline queue, sync and conflict handling, themes) are built and published as a Docker image. Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run conformance` (see [conformance/README.md](conformance/README.md)), `npm run hygiene` and `npm run contrast`.
 
 ## Run it locally (details)
 
@@ -103,7 +103,7 @@ docker run -d --name org-roam-pocket --restart unless-stopped \
 
 On start the app clones the remote into the volume (first start) or pulls, indexes the notes and logs `ready on port 8080`.
 
-**Read-only mode.** When the key file is missing, empty, not mode 600 or unreadable, the app still starts and serves the notes already in the volume, with saving and creating disabled. `/healthz` and the ready line say why, for example `Writes disabled: no deploy key` or `Writes disabled: key file permissions` (the More tab shows the reason from batch 10, task 10.4; until then use `/healthz` and the ready line). To run read-only on purpose, remove the `secrets:` entries from the compose file (`/healthz` then says `Writes disabled: no deploy key`).
+**Read-only mode.** When the key file is missing, empty, not mode 600 or unreadable, the app still starts and serves the notes already in the volume, with saving and creating disabled. `/healthz` and the ready line say why, for example `Writes disabled: no deploy key` or `Writes disabled: key file permissions` (the More tab shows the same reason in its sync details). To run read-only on purpose, remove the `secrets:` entries from the compose file (`/healthz` then says `Writes disabled: no deploy key`).
 
 Read-only needs an already populated `/data/notes`. The key is also what lets the app reach the private SSH remote: on a fresh volume without it the first clone fails, there are no notes to serve, and `/healthz` stays at 503. With a clone already in the volume, the start-up pull fails without the key too, so `/healthz` stays at 503 (it has not pulled since it started) even though the cached notes are served; they are not updated until the key is back. Do not just leave the key file out: Docker then creates an empty directory named `notes_deploy_key` in its place (the app says `key file unusable`), which must be removed before the real key is added.
 
@@ -131,7 +131,7 @@ The app has no login. It must be reachable only through the Cloudflare tunnel, b
 
 ### Interrupted sync
 
-Since batch 10 the server never leaves a git operation in progress: it rebuilds unpushed saves beside the branch and moves the branch only when that is done, so a reboot, power loss or container stop at any moment ends clean on the next start, and the restarted server sends the saves again. There is no manual abort.
+The server never leaves a git operation in progress: it rebuilds unpushed saves beside the branch and moves the branch only when that is done, so a reboot, power loss or container stop at any moment ends clean on the next start, and the restarted server sends the saves again. There is no manual abort.
 
 If someone runs git by hand in the server's clone and leaves an operation unfinished (a rebase, merge, cherry-pick or revert the server did not start), the server never aborts it: it refuses saves, creates and syncs ("A git operation in the notes checkout on the server was interrupted. ..."), still serves the notes read-only, and `/healthz` answers 503. Finish or abort that operation yourself (`docker exec org-roam-pocket git -C /data/notes status` names it), then `docker restart org-roam-pocket`.
 
@@ -162,4 +162,4 @@ This repository is public. **Never commit real note content**, including from th
 
 ## Architecture
 
-The MVP plan lives in the OpenSpec change [`openspec/changes/org-roam-pocket-mvp/`](openspec/changes/org-roam-pocket-mvp/): [`proposal.md`](openspec/changes/org-roam-pocket-mvp/proposal.md) (why and scope), [`design.md`](openspec/changes/org-roam-pocket-mvp/design.md) (architecture decisions), [`tasks.md`](openspec/changes/org-roam-pocket-mvp/tasks.md) (build batches) and [`specs/`](openspec/changes/org-roam-pocket-mvp/specs/) (one spec per capability).
+The living specification, one spec per capability, is in [`openspec/specs/`](openspec/specs/); it describes what the app does today. Proposed and in-progress work is in [`openspec/changes/`](openspec/changes/), and finished changes are kept for history in [`openspec/changes/archive/`](openspec/changes/archive/). The original MVP plan is archived at [`openspec/changes/archive/2026-12-19-org-roam-pocket-mvp/`](openspec/changes/archive/2026-12-19-org-roam-pocket-mvp/): [`proposal.md`](openspec/changes/archive/2026-12-19-org-roam-pocket-mvp/proposal.md) (why and scope), [`design.md`](openspec/changes/archive/2026-12-19-org-roam-pocket-mvp/design.md) (architecture decisions) and [`tasks.md`](openspec/changes/archive/2026-12-19-org-roam-pocket-mvp/tasks.md) (the build batches, all done).
