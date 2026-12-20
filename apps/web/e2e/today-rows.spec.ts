@@ -399,9 +399,12 @@ test('nesting goes deeper than 3 levels: a level-4 row sits on its parent tint, 
   const [l3, l4] = [rs[2], rs[3]] as [(typeof rs)[0], (typeof rs)[0]];
   expect(Math.round(l4.startsAt - l3.startsAt)).toBe(6);
   expect(nums(l4.color)).toEqual([179, 166, 138]);
-  // One tint: the level-4 section adds no second layer, and its parent carries the tint.
+  // One tint: the level-4 section adds no second layer, and an ancestor carries the tint.
   expect(nums(await css(four, 'background-color')).every((n) => n === 0)).toBe(true);
-  expect(nums(await css(four.locator('xpath=..'), 'background-color'))).toEqual([26, 29, 36]);
+  // ... the level-2 section above carries the one tint under levels 3, 4 and deeper.
+  const two = page.locator('section[data-level="2"]').first();
+  expect(nums(await css(two, 'background-color'))).toEqual([26, 29, 36]);
+  expect(await two.locator('section[data-level="4"]').count()).toBe(1);
   expect(await css(four, 'border-top-width')).toBe('1px');
   expect((await box(four.locator('.org-heading-row'))).height).toBeGreaterThanOrEqual(56);
   await page.context().close();
