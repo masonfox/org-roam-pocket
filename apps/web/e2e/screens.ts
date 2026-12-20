@@ -85,10 +85,10 @@ async function edit(page: Page, name: string): Promise<void> {
 async function picker(page: Page): Promise<void> {
   const editor = page.getByRole('textbox', { name: 'Note text' });
   await editor.locator('.cm-line').last().click();
-  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ControlOrMeta+End');
   const bar = page.locator('[data-accessory-bar]').getByRole('button', { name: 'Insert link' });
   if (await bar.isVisible()) await bar.click();
-  else await page.keyboard.press('Control+k');
+  else await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('dialog', { name: 'Insert link' }).getByRole('combobox').waitFor();
 }
 

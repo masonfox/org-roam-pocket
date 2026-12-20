@@ -822,7 +822,7 @@ describe('external links in the editor (add-external-links-to-picker)', () => {
   it('spec: Selection becomes the description: select a word, Mod-k, paste a URL, Enter', async () => {
     const view = await openEditor('Compost basics');
     const doc = view.state.doc.toString();
-    const word = 'Ratios';
+    const word = 'sponge';
     const from = doc.indexOf(word);
     move(view, from, from + word.length);
     modK(view);
