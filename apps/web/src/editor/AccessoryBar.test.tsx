@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { Profiler } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,18 +58,96 @@ afterEach(() => {
 const bar = () => screen.getByRole('toolbar', { name: 'Formatting' });
 
 describe('AccessoryBar', () => {
-  it('follows visualViewport', () => {
-    render(<AccessoryBar onAction={() => undefined} />);
-    expect(bar().className).toContain('fixed');
-    expect(bar().style.bottom).toBe('0px');
-    // Keyboard opens: the visual viewport is 336px shorter.
-    act(() => vv.set(464));
-    expect(bar().style.bottom).toBe('336px');
-    // The page scrolls inside the visual viewport (iOS).
-    act(() => vv.scrollTo(100));
-    expect(bar().style.bottom).toBe('236px');
-    act(() => vv.set(800, 0));
-    expect(bar().style.bottom).toBe('0px');
+  describe('anchored to the keyboard (transform, no state)', () => {
+    const lift = () => bar().style.transform;
+    const frame = () => act(() => void vi.advanceTimersByTime(16));
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('sits at the layout bottom and is lifted by a transform, never `bottom`', () => {
+      render(<AccessoryBar onAction={() => undefined} />);
+      expect(bar().className).toContain('fixed');
+      expect(bar().className).toContain('bottom-0');
+      expect(bar().style.bottom).toBe('');
+      expect(lift()).toBe('');
+      // Keyboard opens: the visual viewport is 336px shorter.
+      act(() => vv.set(464));
+      frame();
+      expect(lift()).toBe('translate3d(0px, -336px, 0px)');
+      // The page scrolls inside the visual viewport (iOS).
+      act(() => vv.scrollTo(100));
+      frame();
+      expect(lift()).toBe('translate3d(0px, -236px, 0px)');
+      expect(bar().style.bottom).toBe('');
+      act(() => vv.set(800, 0));
+      frame();
+      expect(lift()).toBe('');
+    });
+
+    it('safe-area padding follows the keyboard, not the pan', () => {
+      render(<AccessoryBar onAction={() => undefined} />);
+      expect(bar().style.paddingBottom).toBe('env(safe-area-inset-bottom, 0px)');
+      act(() => vv.set(464));
+      frame();
+      expect(bar().style.paddingBottom).toBe('');
+      // A pan that brings the visual viewport's bottom to the layout's: still no padding.
+      act(() => vv.scrollTo(336));
+      frame();
+      expect(lift()).toBe('');
+      expect(bar().style.paddingBottom).toBe('');
+    });
+
+    it('a pan re-renders nothing and writes once per frame, however many events', () => {
+      let renders = 0;
+      render(
+        <Profiler id="bar" onRender={() => (renders += 1)}>
+          <AccessoryBar onAction={() => undefined} />
+        </Profiler>,
+      );
+      act(() => vv.set(464));
+      frame();
+      const base = renders;
+      const writes = vi.spyOn(bar().style, 'transform', 'set');
+      act(() => {
+        for (let y = 1; y <= 60; y += 1) vv.scrollTo(y);
+      });
+      expect(writes).not.toHaveBeenCalled(); // nothing lands before the frame
+      frame();
+      expect(writes).toHaveBeenCalledTimes(1);
+      expect(lift()).toBe('translate3d(0px, -276px, 0px)');
+      expect(renders).toBe(base);
+    });
+
+    it('keeps reading each frame until it settles, with no further event', () => {
+      render(<AccessoryBar onAction={() => undefined} />);
+      act(() => vv.set(464));
+      frame();
+      act(() => vv.scrollTo(50));
+      frame();
+      // The viewport drifts once more (momentum) without firing an event.
+      vv.offsetTop = 80;
+      frame();
+      expect(lift()).toBe('translate3d(0px, -256px, 0px)');
+      // Once still for a few frames the watch stops: nothing is left to run.
+      frame();
+      frame();
+      frame();
+      frame();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('stops listening and cancels its frame on unmount', () => {
+      const { unmount } = render(<AccessoryBar onAction={() => undefined} />);
+      act(() => vv.scrollTo(10));
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(() => act(() => vv.scrollTo(20))).not.toThrow();
+    });
   });
 
   it('44px targets', () => {

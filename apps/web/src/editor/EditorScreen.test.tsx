@@ -406,7 +406,9 @@ describe('editor screen', () => {
       if (!el) throw new Error('no bar');
       return el as HTMLElement;
     });
-    expect(bar.style.bottom).toBe('336px');
+    // Lifted onto the keyboard by a transform (written on the next frame), not by `bottom`.
+    await waitFor(() => expect(bar.style.transform).toBe('translate3d(0px, -336px, 0px)'));
+    expect(bar.style.bottom).toBe('');
     expect(document.querySelector('[data-inline-toolbar]')).toBeNull();
   });
 
