@@ -141,6 +141,35 @@ describe('AccessoryBar', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('a drift two frames after a change is still picked up (a change restarts the watch)', () => {
+      render(<AccessoryBar onAction={() => undefined} />);
+      act(() => vv.set(464));
+      frame();
+      act(() => vv.scrollTo(50));
+      frame();
+      frame();
+      frame();
+      vv.offsetTop = 80;
+      frame();
+      expect(lift()).toBe('translate3d(0px, -256px, 0px)');
+    });
+
+    it('a viewport scroll or a window resize wakes a bar that had settled', () => {
+      render(<AccessoryBar onAction={() => undefined} />);
+      act(() => vv.set(464));
+      for (let i = 0; i < 6; i += 1) frame();
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vv.scrollTo(60));
+      frame();
+      expect(lift()).toBe('translate3d(0px, -276px, 0px)');
+      for (let i = 0; i < 6; i += 1) frame();
+      expect(vi.getTimerCount()).toBe(0);
+      vv.offsetTop = 10;
+      act(() => void window.dispatchEvent(new Event('resize')));
+      frame();
+      expect(lift()).toBe('translate3d(0px, -326px, 0px)');
+    });
+
     it('stops listening and cancels its frame on unmount', () => {
       const { unmount } = render(<AccessoryBar onAction={() => undefined} />);
       act(() => vv.scrollTo(10));
