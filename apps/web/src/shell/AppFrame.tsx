@@ -60,9 +60,17 @@ import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
 import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
 import { anyWriteOut } from '../editor/pending-saves';
+import { useOnline } from '../api/useOnline';
+import type { ToastRequest } from '../tasks/completion';
 
-/** The Tasks screen (task 4.2): its own chunk, lazily loaded like MergeEditor/MocPicker. */
-const TasksScreen = lazy(() => import('../tasks/TasksScreen'));
+/**
+ * The Tasks screen (tasks.md 4.2, 5, 6): its own chunk, lazily loaded like
+ * MergeEditor/MocPicker. `TasksWithCompletion` wires the real completion
+ * hook (`tasks/completion.tsx`) onto it.
+ */
+const TasksWithCompletion = lazy(() =>
+  import('../tasks/completion').then((m) => ({ default: m.TasksWithCompletion })),
+);
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -132,6 +140,10 @@ interface Screens {
   retryAll: () => Promise<void>;
   /** The device's read caches (batch 11), for More. */
   cache: OfflineCache | null;
+  /** `navigator.onLine`, kept current (Tasks' completion disables offline). */
+  online: boolean;
+  /** The shell's one toast host (batch 10), reused by Tasks' completion (tasks.md 5.2). */
+  showToast: (t: ToastRequest) => void;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -237,6 +249,7 @@ export function AppFrame() {
   const [queue] = useState(() => givenQueue ?? new JournalQueue(clock));
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const online = useOnline();
   const at = useAppLocation();
   // A journal day other than today (`/today/<date>`), for Back's name.
   const day = useRouterState({
@@ -651,6 +664,8 @@ export function AppFrame() {
     flushQueue,
     retryAll,
     cache,
+    online,
+    showToast,
   };
   const toastNode = toast ? (
     <Toast
@@ -793,10 +808,16 @@ export function AreaScreen({ route }: { route: Route }) {
             </p>
           }
         >
-          <TasksScreen
+          <TasksWithCompletion
             api={s.api}
             clock={s.clock}
-            onOpenTask={(noteId, ordinal) => s.openNote(noteId, ordinal)}
+            onOpenTask={(noteId: string, ordinal: number) => s.openNote(noteId, ordinal)}
+            online={s.online}
+            readOnly={Boolean(s.sync.details?.blocked)}
+            readOnlyMessage={s.sync.details?.blocked?.message ?? null}
+            showToast={s.showToast}
+            openConflict={s.openConflict}
+            onStatus={s.onStatus}
           />
         </Suspense>
       );

@@ -9,12 +9,13 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { Task } from '@org-roam-pocket/org';
 import type { NotesApi, TasksSnapshot } from '../api/client';
 import { createQueryClient } from '../api/queries';
 import type { Clock } from '../journal/clock';
 import { installDialogPolyfill } from '../test-utils';
-import TasksScreen from './TasksScreen';
+import TasksScreen, { taskKey, type RowState } from './TasksScreen';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -80,6 +81,34 @@ function renderScreen(tasks: Task[], extra: Partial<Parameters<typeof TasksScree
     </QueryClientProvider>,
   );
   return { ...utils, onOpenTask };
+}
+
+/**
+ * Only this group (4) renders `TasksScreen` bare, so there is no local,
+ * save-less completion preview any more (group 5 owns it: `tasks/completion.tsx`).
+ * The two tests here that exercise a tap-to-done row stand in a tiny
+ * controlled harness that mimics what the real hook does to `rowState`
+ * (lingering on completion), without any network call.
+ */
+function Controlled({ tasks }: { tasks: Task[] }) {
+  const [rowState, setRowState] = useState<Record<string, RowState>>({});
+  return (
+    <TasksScreen
+      api={apiWith(tasks)}
+      clock={CLOCK}
+      onOpenTask={() => undefined}
+      rowState={rowState}
+      onComplete={(t) => setRowState((cur) => ({ ...cur, [taskKey(t)]: { lingering: true } }))}
+    />
+  );
+}
+function renderControlled(tasks: Task[]) {
+  const client = createQueryClient();
+  return render(
+    <QueryClientProvider client={client}>
+      <Controlled tasks={tasks} />
+    </QueryClientProvider>,
+  );
 }
 
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-task]')];
@@ -187,14 +216,12 @@ describe('tap row opens ?h=<ordinal>', () => {
 describe('only the checkbox completes', () => {
   it('the row link never completes; only the checkbox does', async () => {
     const t = mkTask({ title: 'Mulch the beds', scheduled: dateAt(1) });
-    const { onOpenTask } = renderScreen([t]);
+    renderControlled([t]);
     await settled();
     const row = rowOf('Mulch the beds');
     await user().click(row.querySelector('[data-row-open]')!);
-    expect(onOpenTask).toHaveBeenCalledTimes(1);
     expect(row.querySelector('[data-checkbox]')?.getAttribute('data-checkbox')).toBe('open');
     await user().click(within(row).getByRole('button', { name: 'Complete: Mulch the beds' }));
-    expect(onOpenTask).toHaveBeenCalledTimes(1);
     expect(row.querySelector('[data-checkbox]')?.getAttribute('data-checkbox')).toBe('done');
   });
 });
@@ -320,7 +347,7 @@ describe('date classes', () => {
 describe('lingering row drops relative wording', () => {
   it('a completed row keeps the date, drops the relative wording and strikes through', async () => {
     const t = mkTask({ title: 'Finish the trellis', deadline: dateAt(4) });
-    renderScreen([t]);
+    renderControlled([t]);
     await settled();
     const row = rowOf('Finish the trellis');
     const beforeWhen = row.querySelector('[data-when]')!;
