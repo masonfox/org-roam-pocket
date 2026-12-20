@@ -6,7 +6,7 @@ Classification: `user-facing`
 
 Card "org-roam-pocket: OpenSpec proposal for the Tasks tab (Agenda | Backlog), spec only (t_0ffc657b)", following the approved design gate "org-roam-pocket: design concept for a Tasks / Agenda tab (mockup only, design gate) (t_74177798)". Mason approved variant A, mockup v3, with Q1 to Q19 resolved as recommended and two build-time fixes (the date phrase never breaks at a "·"; "Due today" is heavier, not overdue-coloured). This change is **spec only**: no application code is written here, and apply waits for Mason's review.
 
-Base: `origin/main` at `689881b2d70e64461c2bd096d34d3b51f0f6ddaa` (version 0.3.13) when the branch was cut. The PR carries one patch bump above main's version read at handoff (see "This PR" below).
+Base: `origin/main` at `689881b2d70e64461c2bd096d34d3b51f0f6ddaa` (version 0.3.13) when the branch was cut. Main later advanced to `946359d` (the Today redesign, PR #81: no version bump, no OpenSpec file); this branch merges with it cleanly (`git merge-tree`, GitHub `CLEAN`). The PR carries one patch bump above main's version read at handoff (see "This PR" below).
 
 ## Decision
 

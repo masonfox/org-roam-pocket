@@ -132,11 +132,11 @@ The sidecar (`conformance/sidecar/sidecar.el`) gains a task dump: for every head
 
 ### D12. Overlap with `t_d4ab4d12` (Today redesign, PR #81)
 
-PR #81 ("Today view redesign: right-pinned ghost actions, marker gutter, nesting style T2") touches `TodayScreen.tsx`, `DayNav.tsx`, `IconButton.tsx`, `icons.tsx`, `tokens.css`, `app.css` and Today's tests and docs. This change does not touch Today, `DayNav`, `IconButton`, `tokens.css` or `app.css`. The overlaps:
-- `components/icons.tsx`: both add or change entries. Adjacent edits in one file; whichever lands second rebases mechanically. Flagged as a collision hotspot for the apply card.
-- The shell (`nav.ts`, `AppFrame.tsx`, `Sidebar.tsx`, `TabBar.tsx`): #81 does not touch them at the time of writing, but any Today change that adds a nav item would. Apply should rebase on main first.
-- `package.json` / `package-lock.json` version: both bump; the later PR re-reads main's version before handoff.
-- Look: Tasks reuses `SegmentedControl` (Find's) and the row hairline; #81 restyles Today's row markers and the ghost actions only. If #81 changes the shared `IconButton` or the list-row tokens, the Tasks checkbox and rows should be re-captured against the new look before merge.
+PR #81 ("Today view redesign: right-pinned ghost actions, marker gutter, nesting style T2") was open when this was written and merged to `main` as `946359d` before handoff, with no version bump and no OpenSpec change. It touched `TodayScreen.tsx`, `DayNav.tsx`, `IconButton.tsx`, `icons.tsx`, `tokens.css`, `app.css` and Today's tests and docs. This change does not touch Today, `DayNav`, `IconButton`, `tokens.css` or `app.css`. The overlaps:
+- `components/icons.tsx`: #81 added two lines there and is now on `main`; the apply branch starts from a `main` that has them. Still a collision hotspot if another card adds icons meanwhile.
+- The shell (`nav.ts`, `AppFrame.tsx`, `Sidebar.tsx`, `TabBar.tsx`): #81 did not touch them. Apply should still start from a fresh `main`.
+- `package.json` / `package-lock.json` version: #81 did not bump, so main was still 0.3.13 at handoff and this PR's 0.3.14 stands; any other PR that bumps first makes this one re-read main's version.
+- Look: Tasks reuses `SegmentedControl` (Find's) and the row hairline; #81 restyled Today's row markers and the ghost actions and added to the shared `IconButton`. The apply card re-captures the Tasks screens against `main` as it is then (`tasks.md` 8.2), so a changed `IconButton` or token shows up in the screenshots.
 
 ## Risks / Trade-offs
 
