@@ -7,12 +7,13 @@
  * prototype's `TasksScreen.tsx` (decisions-v3), onto build 1's real
  * `Task`/`TaskDate` types and this screen's own model (`./model.ts`).
  *
- * Completion is NOT this group's job (tasks.md group 5): the checkbox calls
- * `onComplete` when given, else a local, save-less preview (`previewDone`)
- * that only lingers the row so this screen's own tests and a reviewer can
- * see the two-line row's lingering state (AC7). `rowState` is an escape
- * hatch so the real completion hook (group 5) can mark a task lingering,
- * disabled or conflicted without this file restructuring its rows.
+ * Completion (tasks.md group 5/6) is real: the checkbox calls `onComplete`,
+ * wired by `tasks/completion.tsx`'s `useCompleteTask` (through `AppFrame`,
+ * the same way Today's `SectionEditor` save path is wired). `rowState` is
+ * the hook's escape hatch so it can mark a task lingering, disabled or
+ * conflicted without this file restructuring its rows. There is no local,
+ * save-less preview any more: a screen with no `onComplete` simply does not
+ * write (used only by tests that do not exercise completion).
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -66,6 +67,9 @@ export interface RowState {
   disabledReason?: string | null;
   /** "Not completed: this note changed on another device." (AC16). */
   conflict?: boolean;
+  /** Conflict row actions: Review opens the conflict view, Try again repeats the completion. */
+  onReview?: () => void;
+  onRetry?: () => void;
 }
 
 export interface TasksScreenProps {
@@ -129,6 +133,8 @@ interface RowProps {
   onOpen: () => void;
   onComplete: () => void;
   onExplain: () => void;
+  onReview: () => void;
+  onRetry: () => void;
 }
 
 /**
@@ -149,6 +155,8 @@ function TaskRow({
   onOpen,
   onComplete,
   onExplain,
+  onReview,
+  onRetry,
 }: RowProps) {
   const repeating = isRepeating(task);
   const disabled = repeating || disabledReason !== null;
@@ -255,8 +263,10 @@ function TaskRow({
                 Not completed: this note changed on another device.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button>Review</Button>
-                <Button variant="quiet">Try again</Button>
+                <Button onClick={onReview}>Review</Button>
+                <Button variant="quiet" onClick={onRetry}>
+                  Try again
+                </Button>
               </div>
             </div>
           )}
@@ -312,14 +322,12 @@ export default function TasksScreen({
   const [notesOpen, setNotesOpen] = useState<Set<string>>(() => new Set());
   const [showAll, setShowAll] = useState<Set<string>>(() => new Set());
   const [explain, setExplain] = useState<string | null>(null);
-  // A save-less local preview of completion (group 5 wires the real hook via `onComplete`/`rowState`).
-  const [previewDone, setPreviewDone] = useState<Set<string>>(() => new Set());
 
   const open = allTasks.filter(isOpen);
   const closed = allTasks.filter((t) => !isOpen(t));
 
   const inView = open.filter((t) => viewOf(t, today) === view);
-  const lingeringOf = (t: Task) => rowState?.[taskKey(t)]?.lingering ?? previewDone.has(taskKey(t));
+  const lingeringOf = (t: Task) => rowState?.[taskKey(t)]?.lingering ?? false;
   const liveInView = inView.filter((t) => !lingeringOf(t));
   const counts = new Map<string, number>();
   for (const t of liveInView) counts.set(t.keyword, (counts.get(t.keyword) ?? 0) + 1);
@@ -345,11 +353,7 @@ export default function TasksScreen({
   const live = (g: GroupId) => (byGroup.get(g) ?? []).filter((t) => !lingeringOf(t)).length;
 
   const complete = (t: Task) => {
-    if (onComplete) {
-      onComplete(t);
-    } else {
-      setPreviewDone((cur) => new Set(cur).add(taskKey(t)));
-    }
+    onComplete?.(t);
   };
 
   const kwChips: string[] = [
@@ -375,8 +379,10 @@ export default function TasksScreen({
         onOpen={() => onOpenTask(t.noteId, t.ordinal)}
         onComplete={() => complete(t)}
         onExplain={() => {
-          if (isRepeating(t)) setExplain(key);
+          if (isRepeating(t) || (state?.disabledReason ?? null) !== null) setExplain(key);
         }}
+        onReview={() => state?.onReview?.()}
+        onRetry={() => state?.onRetry?.()}
       />
     );
   };
