@@ -1,0 +1,14 @@
+:PROPERTIES:
+:ID:       empty-garden-note
+:END:
+#+title: Garden journal, no tasks
+#+created: [2026-12-01 Tue 08:00]
+#+filetags: :garden:
+
+Invented note for the Tasks screenshots only (task 8.2, S04 "brand-new
+user"): prose only, no heading carries a TODO-style keyword, so the Tasks
+tab has nothing to list. Seeded only by
+apps/web/scripts/screenshots-tasks.ts.
+
+* Notes
+Nothing to do here yet, just observations about the plot.
