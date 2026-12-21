@@ -1,0 +1,21 @@
+:PROPERTIES:
+:ID:       orchard-plan
+:END:
+#+title: Orchard plan
+#+created: [2026-12-05 Sat 09:00]
+#+filetags: :garden:orchard:
+
+Invented note for the Tasks screenshots only (task 8.2): two tasks dated
+more than 7 days past the Sun 20 Dec 2026 capture clock, so Backlog's Later
+group has real rows once the clock moves to the design's own date (the
+shared fixtures/read-view set alone has none at that clock). Seeded only by
+apps/web/scripts/screenshots-tasks.ts, alongside fixtures/read-view and
+fixtures/journal-days; no other script or test seeds this directory.
+
+* TODO Prune the espalier apples :pruning:
+SCHEDULED: <2027-01-10 Sun>
+Three weeks past the capture clock: a Backlog "Later" row.
+
+* PROJ Plan the new cordon row
+DEADLINE: <2027-02-20 Sat>
+Two months out: a second Later row, a different keyword.

@@ -58,7 +58,7 @@ Test names are fixed in `decision.md` (AC to test table). Each group lands its o
 ## 8. End-to-end, screenshots, docs
 
 - [x] 8.1 `e2e/tasks-tab.spec.ts` against the dev fixture server (invented garden notes with tasks): Agenda and Backlog flows, complete then Undo, the disabled states, the conflict row, pinned headers on scroll (390 and 1280), both themes. Verify: the spec passes in `e2e`, including › "headers stay pinned on scroll at 390 and 1280".
-- [ ] 8.2 Screenshots: every state of the approved mockup (S01 to S14) at 390 and 1280, light and dark, plus Sepia and one generated theme at 390 for S01, and iPad 820 for S01, in `docs/screenshots/tasks-tab/`; the web-shell job passes. Verify: `npm run screenshots` in CI (web-shell); the manual check in `decision.md` AC8.
+- [x] 8.2 Screenshots: every state of the approved mockup (S01 to S14) at 390 and 1280, light and dark, plus Sepia and one generated theme at 390 for S01, and iPad 820 for S01, in `docs/screenshots/tasks-tab/`; the web-shell job passes. Verify: `npm run screenshots` in CI (web-shell); the manual check in `decision.md` AC8.
 - [x] 8.3 `docs/tasks.md`: what the tab does, the completion bytes, the limits of v1, link from the README. Verify: README link check in `lint`; reviewed in the PR.
 - [x] 8.4 Contrast for the new small-text pairs from `decisions-v3.md` (muted, overdue, keyword, `[#A]`, "Show N more", Undo; hover on sunken). Verify: `npm run contrast` passes and the pair table is in `docs/tasks.md`.
 

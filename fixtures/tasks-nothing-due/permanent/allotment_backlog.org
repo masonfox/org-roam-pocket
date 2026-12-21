@@ -1,0 +1,24 @@
+:PROPERTIES:
+:ID:       allotment-backlog
+:END:
+#+title: Allotment backlog
+#+created: [2026-12-01 Tue 08:00]
+#+filetags: :garden:allotment:
+
+Invented note for the Tasks screenshots only (task 8.2, S05 "Agenda empty,
+Backlog not"): every task here is dated more than 7 days past the
+Sun 20 Dec 2026 capture clock, or undated, so the Agenda is empty while
+Backlog holds all eight. Seeded only by
+apps/web/scripts/screenshots-tasks.ts.
+
+* TODO Order grafting wax :orchard:
+SCHEDULED: <2027-01-15 Fri>
+* TODO Service the polytunnel heater
+DEADLINE: <2027-02-01 Mon>
+* PROJ Plan next year's crop rotation
+SCHEDULED: <2027-03-01 Mon>
+* IDEA Try a three-sisters bed next spring
+* HOLD Wait for the new seed catalogue before ordering
+* WAIT Pat to confirm the shared seed order
+* TODO Clean out the cold frame
+* PROJ Rebuild the raised bed irrigation manifold
