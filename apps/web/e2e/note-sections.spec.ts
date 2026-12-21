@@ -45,18 +45,20 @@ async function open(browser: Browser, file: string, width: number, theme: Theme 
   return page;
 }
 
-const pill = (page: Page) => page.locator('[data-icon-button-group]');
+const actions = (page: Page) => page.locator('[data-row-actions]');
 
 for (const width of WIDTHS) {
-  test(`T2 layout at ${width}px: a pill per heading, in view, no overflow`, async ({ browser }) => {
+  test(`T2 layout at ${width}px: a ghost action pair per heading, in view, no overflow`, async ({
+    browser,
+  }) => {
     for (const [file, headings] of [
       [PLAIN, 4],
       [MAP, 1],
     ] as const) {
       const page = await open(browser, file, width);
-      await expect(pill(page)).toHaveCount(headings);
+      await expect(actions(page)).toHaveCount(headings);
       expect(await layoutProblems(page)).toEqual([]);
-      for (const box of await pill(page).evaluateAll((els) =>
+      for (const box of await actions(page).evaluateAll((els) =>
         els.map((e) => e.getBoundingClientRect().toJSON() as { left: number; right: number }),
       )) {
         expect(box.left).toBeGreaterThanOrEqual(0);
@@ -102,7 +104,7 @@ test('T2 screenshots', async ({ browser }) => {
       await page.screenshot({ path: join(OUT, `${theme}-${dev}-moc-add-under.png`) });
       await page.context().close();
     }
-    // Offline (phone): both halves of every pill wait, the pill dims.
+    // Offline (phone): both actions of every heading wait, the column dims.
     const page = await open(browser, PLAIN, 390, theme);
     await page.context().setOffline(true);
     await expect(page.getByRole('button', { name: /^Add under Ratios/u })).toBeDisabled();

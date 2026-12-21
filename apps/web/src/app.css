@@ -191,12 +191,16 @@ h4.org-heading {
   white-space: nowrap;
   user-select: none;
 }
-/* A heading with controls after it (Today's pencil and plus, Mason 2026-12-16):
- * the heading flows inline so the controls follow its last word (and its tag
- * chips) on the same line, 5px after the text, centred on that line. The row
- * keeps the heading's space below and holds the stars in the margin. */
+/* A heading with controls after it (Today's and a note's pencil and add-under;
+ * Mason 2026-12-16, ghost icons 2026-12-20): a flex row. The heading takes the
+ * remaining width and wraps inside it, so a long title never runs under the
+ * actions; the actions are a fixed 44px-tall column pinned to the right edge
+ * and centred on the row. The row holds the stars in the margin. */
 .org-heading-row {
   position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   margin-bottom: 4px;
   font-family: var(--font-reading);
   font-size: var(--org-h3-size);
@@ -212,17 +216,20 @@ h4.org-heading {
   --org-line: calc(var(--org-h2-size) * 1.35);
 }
 .org-heading-row > .org-heading {
-  display: inline;
-  position: static;
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
   margin: 0;
+  /* Air between the last word and the actions. */
+  padding-right: 8px;
+  overflow-wrap: anywhere;
 }
 .org-heading-tools {
-  display: inline-flex;
-  align-items: center;
-  /* Centred on the heading's x-height: the row has the heading's font. */
-  height: 1em;
-  vertical-align: middle;
-  white-space: nowrap;
+  display: flex;
+  flex: none;
+  align-self: center;
+  margin-left: 4px;
 }
 .org-heading-row:has(> h4) {
   margin-bottom: 2px;
@@ -319,14 +326,6 @@ h4.org-heading {
 }
 [data-today] [data-day-body] .org-heading:not(.text-muted) {
   color: var(--today-text);
-}
-/* The fixed right-hand column. */
-[data-today] .org-heading-tools {
-  display: flex;
-  flex: none;
-  height: auto;
-  margin-left: 4px;
-  align-self: center;
 }
 /* What is under a heading lines up with its title, clear of the controls. */
 [data-today] [data-day-body] .org-section > :not(section):not(.org-heading-row) {
