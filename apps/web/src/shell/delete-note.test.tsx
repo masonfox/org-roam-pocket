@@ -196,6 +196,8 @@ describe('delete-note: after the delete', () => {
     const user = userEvent.setup();
     await deleteIt(user);
     await screen.findByText('Deleted Sample Pond');
+    // The delete itself read the index again; only the Undo's own read counts here.
+    invalidate.mockClear();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('The note could not be restored.')).toBeTruthy();
     expect(screen.queryByText('Restored Sample Pond')).toBeNull();
