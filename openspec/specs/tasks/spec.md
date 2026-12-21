@@ -188,6 +188,10 @@ The system SHALL, when the Done chip is selected, replace the groups with one fl
 - **WHEN** 80 closed tasks exist
 - **THEN** the Done chip counts 80 and the list shows the 50 most recent
 
+#### Scenario: Closed rows are checked
+- **WHEN** the Done list shows a DONE or KILL task
+- **THEN** its checkbox renders checked (`aria-pressed="true"`), its title is struck through, and pressing the checkbox changes nothing (reopening a task is not in this version)
+
 ### Requirement: Empty states
 The system SHALL use the shared empty-state component, with a plain sentence and the next useful action, for: **no tasks at all** ("No tasks yet", then "Start a heading with TODO in any note and it shows up here after the next sync, like `* TODO Order seed potatoes`."); **Agenda empty but Backlog not** ("Nothing due", "Nothing overdue, today or in the next 7 days. N in Backlog.", and an "Open Backlog" action; no chips); **Backlog empty** ("Backlog is empty", "Tasks without a date, or dated more than 7 days ahead, show up here."). The list SHALL start from nothing: with one task the screen is whole and not padded.
 

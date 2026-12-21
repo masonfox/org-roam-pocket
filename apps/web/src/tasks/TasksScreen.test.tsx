@@ -459,6 +459,56 @@ describe('done list order and cap', () => {
   });
 });
 
+describe('done list rows render checked (t_a29ffa2a)', () => {
+  it('a DONE and a KILL row in the Done list show a checked box, aria-pressed, struck title', async () => {
+    const done = mkTask({
+      keyword: 'DONE',
+      title: 'Finished thing',
+      closed: { date: '2026-12-15' },
+    });
+    const killed = mkTask({
+      keyword: 'KILL',
+      title: 'Dropped thing',
+      closed: { date: '2026-12-14' },
+    });
+    const open = mkTask({ keyword: 'TODO', title: 'Still open', scheduled: dateAt(1) });
+    renderScreen([done, killed, open]);
+    await settled();
+    await user().click(screen.getByRole('button', { name: 'Done2' }));
+    const doneRows = document.querySelectorAll<HTMLElement>('[data-group="done"] [data-task]');
+    expect(doneRows).toHaveLength(2);
+    for (const row of doneRows) {
+      expect(row.querySelector('[data-checkbox]')?.getAttribute('data-checkbox')).toBe('done');
+      expect(row.querySelector('[data-checkbox-button]')?.getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+      expect(row.querySelector('[data-row-title]')?.className).toContain('line-through');
+    }
+    // Keywords stay what the note says.
+    expect(doneRows[1]?.textContent).toContain('KILL');
+  });
+
+  it('pressing a checked Done row does not call onComplete', async () => {
+    const done = mkTask({
+      keyword: 'DONE',
+      title: 'Finished thing',
+      closed: { date: '2026-12-15' },
+    });
+    const onComplete = vi.fn();
+    renderScreen([done], { onComplete });
+    await settled();
+    await user().click(screen.getByRole('button', { name: 'Done1' }));
+    await user().click(document.querySelector('[data-group="done"] [data-checkbox-button]')!);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('open rows in Agenda stay unchecked', async () => {
+    renderScreen([mkTask({ title: 'Open one', scheduled: dateAt(0) })]);
+    await settled();
+    expect(document.querySelector('[data-checkbox]')?.getAttribute('data-checkbox')).toBe('open');
+  });
+});
+
 describe('empty states', () => {
   it('brand-new, nothing due, and an empty Backlog', async () => {
     renderScreen([]);

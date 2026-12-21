@@ -66,6 +66,7 @@ export function taskKey(t: Task): string {
 
 const OPEN_KEYWORD_SET = new Set(OPEN_KEYWORD_ORDER);
 const isOpen = (t: Task) => OPEN_KEYWORD_SET.has(t.keyword);
+const noop = () => undefined;
 
 /** Per-task UI state a completion hook (group 5/6) can set without this file's rows changing shape. */
 export interface RowState {
@@ -226,6 +227,10 @@ function TaskRow({
     [],
   );
   const repeating = isRepeating(task);
+  // A closed task (DONE/KILL, listed under the Done chip) is already complete:
+  // its box renders checked and pressing it does nothing (no reopen in this version).
+  const closedTask = !isOpen(task);
+  const checked = lingering || closedTask;
   const disabled = repeating || disabledReason !== null;
   const when = plan(task, today, lingering);
   const offset = dueOffset(task, today);
@@ -266,12 +271,12 @@ function TaskRow({
     <li ref={liRef} className="list-none" data-task={taskKey(task)}>
       <div className="flex min-h-11 w-full items-start gap-1 border-0 border-b border-solid border-border bg-transparent pr-1">
         <TaskCheckbox
-          done={lingering}
+          done={checked}
           repeating={repeating}
           disabled={disabled}
           title={task.title}
           reasonId={reasonId}
-          onPress={disabled ? onExplain : onComplete}
+          onPress={closedTask ? noop : disabled ? onExplain : onComplete}
         />
         {disabled && reasonText && !explain && (
           <span id={reasonId} className="sr-only">
@@ -293,7 +298,7 @@ function TaskRow({
             <span
               data-row-title
               className={`type-ui fs-17 leading-snug wrap-anywhere ${
-                lingering ? 'text-org-done line-through' : 'text-ink'
+                checked ? 'text-org-done line-through' : 'text-ink'
               }`}
             >
               {task.title}
