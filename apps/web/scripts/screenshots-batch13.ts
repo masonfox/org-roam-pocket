@@ -116,7 +116,10 @@ function readme(): string {
 }
 
 async function main(): Promise<void> {
-  const h = await startAppHarness();
+  // The Tasks screens in e2e/screens.ts read the Tasks dev fixtures (tasks.md 8.1).
+  const h = await startAppHarness({
+    seeds: [join(WEB_ROOT, '..', '..', 'fixtures', 'tasks-garden')],
+  });
   const browser = await chromium.launch();
   const staging = join(dirname(OUT_DIR), `.batch13-staging-${process.pid}`);
   const backup = join(dirname(OUT_DIR), `.batch13-backup-${process.pid}`);
