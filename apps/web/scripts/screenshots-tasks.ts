@@ -11,11 +11,13 @@
  *
  * Five seeds, five short-lived API instances, run one after another (not
  * concurrently, so each gets the preview port to itself):
- *   - MAIN (writes enabled): fixtures/read-view + fixtures/journal-days
- *     (already carries the invented garden_tasks.org and polytunnel_notes.org,
- *     tasks.md 4.1's own fixtures) plus fixtures/tasks-screens-extra (a new,
- *     tasks-only note this script added so Backlog's "Later" group has real
- *     rows at the design's own clock; see that file's own header comment).
+ *   - MAIN (writes enabled): fixtures/read-view + fixtures/journal-days plus
+ *     fixtures/tasks-garden (tasks.md 4.1's own fixtures: garden_tasks.org
+ *     and polytunnel_notes.org, kept out of the shared read-view and
+ *     journal-days dirs so other fixture consumers keep their original
+ *     counts) plus fixtures/tasks-screens-extra (a new, tasks-only note this
+ *     script added so Backlog's "Later" group has real rows at the design's
+ *     own clock; see that file's own header comment).
  *     Used for every state except the four below: nothing on it is pushed
  *     for real except S09's own completion, which is undone again before the
  *     browser context closes.
@@ -59,6 +61,7 @@ const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures');
 const SEED_MAIN = [
   join(FIXTURES, 'read-view'),
   join(FIXTURES, 'journal-days'),
+  join(FIXTURES, 'tasks-garden'),
   join(FIXTURES, 'tasks-screens-extra'),
 ];
 const SEED_EMPTY = [join(FIXTURES, 'tasks-empty')];
@@ -158,6 +161,20 @@ const SHOTS: Shot[] = [
     async () => undefined,
     { full: true },
   ),
+  // S01 at 390, plain viewport (not full-length), light and dark: the design's
+  // own S01-390-light.png is the plain 390x844 viewport, not resized to the
+  // page's full content height, so the first screenful (and its whole-row
+  // count, 6 in the design) is captured as the device actually shows it.
+  ...[LIGHT, DARK].map((theme): Shot => ({
+    file: `S01-happy-390-${theme.key}-viewport.png`,
+    view: V390,
+    theme,
+    api: 'main',
+    ready: 'tasks',
+    shows:
+      "Agenda happy path, the plain 390x844 viewport (not full-length): the design's own framing, to count whole rows on the first screen",
+    run: async () => undefined,
+  })),
   ...shotsFor(
     'S01-happy',
     'Agenda happy path in Sepia and the Modus generated theme (390 only)',
@@ -242,21 +259,31 @@ const SHOTS: Shot[] = [
     },
     {
       preNav: async (page) => {
+        // Both GET (the status query) and POST (the shell's periodic pull,
+        // useSync.ts) must answer blocked: patching only GET lets the pull's
+        // real, unblocked `details` race it and the read-only state flickers
+        // back off within a second or two (confirmed by probing it directly).
         await page.route('**/api/sync', async (route) => {
-          if (route.request().method() !== 'GET') return route.continue();
-          const res = await route.fetch();
-          const body = (await res.json()) as Record<string, unknown>;
-          await route.fulfill({
-            response: res,
-            json: {
-              ...body,
-              blocked: {
-                error: 'blocked',
-                message:
-                  'Saving is paused: the notes checkout has changes in no commit. Reading still works.',
-              },
-            },
-          });
+          try {
+            const res = await route.fetch();
+            const body = (await res.json()) as Record<string, unknown>;
+            const blocked = {
+              error: 'blocked',
+              message:
+                'Saving is paused: the notes checkout has changes in no commit. Reading still works.',
+            };
+            if (route.request().method() === 'GET') {
+              await route.fulfill({ response: res, json: { ...body, blocked } });
+              return;
+            }
+            const details = body.details as Record<string, unknown> | undefined;
+            await route.fulfill({
+              response: res,
+              json: details ? { ...body, details: { ...details, blocked } } : body,
+            });
+          } catch {
+            // The page or context closed while this pull was in flight.
+          }
         });
       },
     },
@@ -276,9 +303,15 @@ const SHOTS: Shot[] = [
     },
   ),
   // S10 sync conflict: the real save path, a 409 faked once for this page only (no write lands).
+  // The conflicted task is the FIRST row in Overdue (as in the approved
+  // capture, S10-390-light.png), so "Not completed: …" with Review and Try
+  // again sit above the tab bar with nothing covering them: at this script's
+  // clock (Sun 20 Dec, 09:30) garden_tasks.org's earliest-overdue task is
+  // "Replace the drip irrigation tubing…" (SCHEDULED Dec 10), ahead of
+  // "Top up the mulch…" (Dec 15) that the e2e spec uses at its own, earlier clock.
   ...shotsFor(
     'S10-sync-conflict',
-    'A completion the server refused with a conflict: "Not completed: this note changed on another device." with Review and Try again',
+    'A completion the server refused with a conflict, as the FIRST row in Overdue: "Not completed: this note changed on another device." with Review and Try again',
     'main',
     [V390],
     LD,
@@ -296,7 +329,10 @@ const SHOTS: Shot[] = [
         }
         await route.abort();
       });
-      const row = rowByTitle(page, 'Top up the mulch on the strawberry bed');
+      const row = rowByTitle(
+        page,
+        'Replace the drip irrigation tubing behind the greenhouse before the next hard frost',
+      );
       await row.scrollIntoViewIfNeeded();
       await row.getByRole('button', { name: /^Mark done:/u }).click();
       await row.getByText('Not completed: this note changed on another device.').waitFor();
@@ -452,8 +488,9 @@ function readme(shots: readonly Shot[]): string {
     'These are **harness captures, not device captures**: Playwright Chromium (headless) against the',
     'built app served by `vite preview`, with `/api` proxied to the real API (`buildApp`, `NotesRepo`,',
     '`ServedIndex`, an in-memory SQLite FTS5 store) over local bare remotes seeded from',
-    '`fixtures/read-view/`, `fixtures/journal-days/` and `fixtures/tasks-screens-extra/` (the main',
-    'set), or `fixtures/tasks-empty/` (S04) or `fixtures/tasks-nothing-due/` (S05). Regenerate with',
+    '`fixtures/read-view/`, `fixtures/journal-days/`, `fixtures/tasks-garden/` and',
+    '`fixtures/tasks-screens-extra/` (the main set), or `fixtures/tasks-empty/` (S04) or',
+    '`fixtures/tasks-nothing-due/` (S05). Regenerate with',
     '`npm run screenshots` (script: `apps/web/scripts/screenshots-tasks.ts`).',
     '',
     '- **320×568**, **390×844**, **820×1180** (all device scale 2, touch except 820), **1280×800**',

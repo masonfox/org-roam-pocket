@@ -15,6 +15,7 @@ import type { ReactNode } from 'react';
 import type { Task } from '@org-roam-pocket/org';
 import type { NoteResponse, NotesApi, SaveResult, TasksSnapshot } from '../api/client';
 import { createQueryClient } from '../api/queries';
+import { anyWriteOut } from '../editor/pending-saves';
 import type { Clock } from '../journal/clock';
 import { installDialogPolyfill } from '../test-utils';
 import { taskKey } from './TasksScreen';
@@ -137,15 +138,43 @@ describe('one save, only the heading changes', () => {
 });
 
 describe('refuses when the heading moved', () => {
-  it('writes nothing and tells the user to refresh', async () => {
+  it('writes nothing, shows the reason in the row, and the row clears on refetch', async () => {
     const task = mkTask();
     const getNote = vi.fn().mockResolvedValue(noteOf(task, '* TODO Something else\n'));
     const saveNote = vi.fn();
-    const h = setup(mkApi(getNote, saveNote));
+    const client = createQueryClient();
+    let resolveInvalidate: () => void = () => undefined;
+    vi.spyOn(client, 'invalidateQueries').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInvalidate = resolve;
+        }),
+    );
+    const showToast = vi.fn();
+    const openConflict = vi.fn();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const h = renderHook(
+      () =>
+        useCompleteTask({
+          api: mkApi(getNote, saveNote),
+          clock: CLOCK,
+          online: true,
+          readOnly: false,
+          showToast,
+          openConflict,
+        }),
+      { wrapper },
+    );
     act(() => h.result.current.complete(task));
     await flush();
     expect(saveNote).not.toHaveBeenCalled();
-    expect(h.showToast).toHaveBeenCalledWith(expect.objectContaining({ message: REFRESH_REASON }));
+    expect(showToast).not.toHaveBeenCalled();
+    expect(h.result.current.rowState[taskKey(task)]?.movedReason).toBe(REFRESH_REASON);
+    act(() => resolveInvalidate());
+    await flush();
+    expect(h.result.current.rowState[taskKey(task)]).toBeUndefined();
   });
 });
 
@@ -532,6 +561,112 @@ describe('read-only mode', () => {
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
     await userEvent.setup().click(checkbox);
     expect(screen.getByText(READ_ONLY_REASON)).toBeTruthy();
+    expect(saveNote).not.toHaveBeenCalled();
+  });
+
+  it('still shows the fixed sentence even when the server has its own message', async () => {
+    const task = mkTask({ title: 'Order seed potatoes' });
+    const saveNote = vi.fn();
+    const api = mkApi(unused, saveNote);
+    api.getTasks = () => Promise.resolve({ rev: 'r1', builtAt: 't', tasks: [task] });
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TasksWithCompletion
+          api={api}
+          clock={CLOCK}
+          onOpenTask={vi.fn()}
+          online
+          readOnly
+          readOnlyMessage="The checkout is pinned by the admin for maintenance."
+          showToast={vi.fn()}
+          openConflict={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('Order seed potatoes');
+    const checkbox = screen.getByRole('button', { name: 'Not available: Order seed potatoes' });
+    await userEvent.setup().click(checkbox);
+    expect(screen.getByText(READ_ONLY_REASON)).toBeTruthy();
+    expect(screen.queryByText('The checkout is pinned by the admin for maintenance.')).toBeNull();
+    expect(saveNote).not.toHaveBeenCalled();
+  });
+});
+
+describe('double tap saves once', () => {
+  it('a second tap while the first is still saving writes nothing more', async () => {
+    const task = mkTask();
+    let resolveSave: (res: SaveResult) => void = () => undefined;
+    const getNote = vi.fn().mockResolvedValue(noteOf(task, NOTE_TEXT));
+    const saveNote = vi.fn(
+      () =>
+        new Promise<SaveResult>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const h = setup(mkApi(getNote, saveNote));
+    act(() => h.result.current.complete(task));
+    await flush();
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(saveNote).toHaveBeenCalledTimes(1);
+    act(() => resolveSave({ kind: 'saved', rev: 'r2', changed: true }));
+    await flush();
+    // Once lingering, a further tap is also ignored (one save per task).
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(saveNote).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('anyWriteOut is true while the save is pending', () => {
+  it('registers the save like every other writer, so anyWriteOut() sees it', async () => {
+    const task = mkTask();
+    let resolveSave: (res: SaveResult) => void = () => undefined;
+    const getNote = vi.fn().mockResolvedValue(noteOf(task, NOTE_TEXT));
+    const saveNote = vi.fn(
+      () =>
+        new Promise<SaveResult>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const h = setup(mkApi(getNote, saveNote));
+    expect(anyWriteOut()).toBe(false);
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(saveNote).toHaveBeenCalledTimes(1);
+    expect(anyWriteOut()).toBe(true);
+    act(() => resolveSave({ kind: 'saved', rev: 'r2', changed: true }));
+    await flush();
+    expect(anyWriteOut()).toBe(false);
+  });
+});
+
+describe('defence in depth, called directly through the hook', () => {
+  it('writes nothing when readOnly is true', async () => {
+    const task = mkTask();
+    const getNote = vi.fn();
+    const saveNote = vi.fn();
+    const h = setup(mkApi(getNote, saveNote), { readOnly: true });
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(getNote).not.toHaveBeenCalled();
+    expect(saveNote).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for a repeating task (completionEdit null)', async () => {
+    const task = mkTask({
+      title: 'Water the beds',
+      line: '* TODO Water the beds',
+      scheduled: { date: '2026-12-20', repeater: '+1w' },
+    });
+    const text = '* TODO Water the beds\nSCHEDULED: <2026-12-20 Sun +1w>\n';
+    const getNote = vi.fn().mockResolvedValue(noteOf(task, text));
+    const saveNote = vi.fn();
+    const h = setup(mkApi(getNote, saveNote));
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(getNote).toHaveBeenCalledWith(task.noteId);
     expect(saveNote).not.toHaveBeenCalled();
   });
 });

@@ -19,7 +19,7 @@
  * online state, the read-only (blocked-checkout) message, the status
  * reporter, the toast host and a way to open the conflict view.
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   completionEdit,
@@ -29,9 +29,10 @@ import {
   undoCompletion,
   type Task,
 } from '@org-roam-pocket/org';
-import type { NotesApi } from '../api/client';
+import type { NotesApi, SaveResult } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
+import { beginSave } from '../editor/pending-saves';
 import type { Clock } from '../journal/clock';
 import type { StatusUpdate } from '../sync/status';
 import TasksScreen, { taskKey, type RowState, type TasksScreenProps } from './TasksScreen';
@@ -40,7 +41,11 @@ import TasksScreen, { taskKey, type RowState, type TasksScreenProps } from './Ta
 export const REFRESH_REASON = 'This task changed. Refresh and try again.';
 /** The row's reason offline (`offline-queue` "Completing a task needs a connection"). */
 export const OFFLINE_REASON = 'Completing needs a connection.';
-/** The row's reason in read-only mode, when the server gave none of its own. */
+/**
+ * The row's reason in read-only mode. Always this fixed sentence: the
+ * server's own blocked-checkout message (`readOnlyMessage`) belongs only to
+ * the shell's banner (`AppFrame.tsx`), never to the checkbox's reason.
+ */
 export const READ_ONLY_REASON = "Saving is paused, so tasks can't be completed.";
 /** Undo's toast when the section no longer holds the bytes the completion wrote. */
 export const UNDO_REFUSED = "Couldn't undo: this task changed.";
@@ -63,6 +68,8 @@ interface Conflict {
 interface PerTask {
   lingering?: true;
   conflict?: Conflict;
+  /** The heading moved under this task (B1): shown in the row until the next refetch. */
+  headingMoved?: true;
 }
 
 export interface UseCompleteTaskOptions {
@@ -72,7 +79,12 @@ export interface UseCompleteTaskOptions {
   online: boolean;
   /** The server's checkout is blocked (writes disabled): the shell's `sync.details?.blocked`. */
   readOnly: boolean;
-  /** The server's own sentence for the blocked checkout, when it has one. */
+  /**
+   * The server's own sentence for the blocked checkout, when it has one.
+   * Not used for the row's reason (B2): that is always {@link READ_ONLY_REASON}.
+   * Kept here only so callers may pass it through to their own banner; this
+   * hook itself never reads it for the checkbox's text.
+   */
   readOnlyMessage?: string | null;
   /** The shell's one toast host (batch 10's `showToast`), reused rather than a second mechanism. */
   showToast: (t: ToastRequest) => void;
@@ -99,12 +111,29 @@ function landed(noteText: string, section: ReturnType<typeof findSection>, edit:
 }
 
 export function useCompleteTask(opts: UseCompleteTaskOptions) {
-  const { api, clock, online, readOnly, readOnlyMessage, showToast, openConflict, onStatus } = opts;
+  const { api, clock, online, readOnly, showToast, openConflict, onStatus } = opts;
   const lingerMs = opts.lingerMs ?? LINGER_MS;
   const queryClient = useQueryClient();
   const [perTask, setPerTask] = useState<Record<string, PerTask>>({});
   /** The latest `complete`, so a retry closure never calls a stale one (no self-reference). */
   const completeRef = useRef<(task: Task) => void>(() => undefined);
+  /** Tasks with a save in flight right now (NB "double tap saves once"): checked synchronously. */
+  const pendingRef = useRef<Set<string>>(new Set());
+  /** `perTask`, readable from `complete`'s closure without being in its deps. */
+  const perTaskRef = useRef(perTask);
+  useEffect(() => {
+    perTaskRef.current = perTask;
+  }, [perTask]);
+  /** One linger timer per task (NB1): cleared on unmount and when the task toggles again. */
+  const timersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(
+    () => () => {
+      for (const id of timersRef.current.values()) window.clearTimeout(id);
+      timersRef.current.clear();
+    },
+    [],
+  );
 
   const setTask = useCallback((key: string, patch: PerTask | null) => {
     setPerTask((cur) => {
@@ -116,16 +145,39 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
     });
   }, []);
 
+  /** Clears `key`'s pending linger timer (if any) and its per-task row state (NB1). */
+  const clearTask = useCallback(
+    (key: string) => {
+      const id = timersRef.current.get(key);
+      if (id !== undefined) {
+        window.clearTimeout(id);
+        timersRef.current.delete(key);
+      }
+      setTask(key, null);
+    },
+    [setTask],
+  );
+
+  /** Arms (or re-arms) `key`'s linger timer, replacing any still running for it (NB1). */
+  const armLinger = useCallback(
+    (key: string, onElapsed: () => void) => {
+      const existing = timersRef.current.get(key);
+      if (existing !== undefined) window.clearTimeout(existing);
+      const id = window.setTimeout(() => {
+        timersRef.current.delete(key);
+        onElapsed();
+      }, lingerMs);
+      timersRef.current.set(key, id);
+    },
+    [lingerMs],
+  );
+
   const refetchTasks = useCallback(
-    () => void queryClient.invalidateQueries({ queryKey: queryKeys.tasks, exact: true }),
+    () => queryClient.invalidateQueries({ queryKey: queryKeys.tasks, exact: true }),
     [queryClient],
   );
 
-  const globalReason = !online
-    ? OFFLINE_REASON
-    : readOnly
-      ? readOnlyMessage || READ_ONLY_REASON
-      : null;
+  const globalReason = !online ? OFFLINE_REASON : readOnly ? READ_ONLY_REASON : null;
 
   const rowState = useMemo<Readonly<Record<string, RowState>>>(
     () =>
@@ -139,6 +191,7 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
               return { conflict: true, onReview: st.conflict.review, onRetry: st.conflict.retry };
             }
             if (st?.lingering) return { lingering: true };
+            if (st?.headingMoved) return { movedReason: REFRESH_REASON };
             return globalReason ? { disabledReason: globalReason } : undefined;
           },
         },
@@ -156,17 +209,25 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
         showToast({ message: UNDO_REFUSED });
         return;
       }
-      const res = await api.saveNote(task.noteId, {
-        text,
-        baseRev: note.rev,
-        device: currentDevice(),
-      });
+      // Registered like every other writer (B3), so periodic pull and the
+      // editor see this note is saving.
+      const end = beginSave(task.noteId);
+      let res: SaveResult;
+      try {
+        res = await api.saveNote(task.noteId, {
+          text,
+          baseRev: note.rev,
+          device: currentDevice(),
+        });
+      } finally {
+        end();
+      }
       if (res.kind === 'saved') {
-        setTask(key, null);
-        refetchTasks();
+        clearTask(key);
+        void refetchTasks();
       }
     },
-    [api, showToast, setTask, refetchTasks],
+    [api, showToast, clearTask, refetchTasks],
   );
 
   const complete = useCallback(
@@ -176,80 +237,97 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
       // write nothing (AC "offline tap writes and queues nothing").
       if (!online || readOnly) return;
       const key = taskKey(task);
+      // Double-tap guard (B3): a tap on a task already completing or
+      // lingering is ignored, one save per task.
+      if (pendingRef.current.has(key) || perTaskRef.current[key]?.lingering) return;
+      pendingRef.current.add(key);
       void (async () => {
-        const note = await api.getNote(task.noteId);
-        const section = findSection(note.text, { ordinal: task.ordinal, line: task.line });
-        if (!section) {
-          // The heading moved: nothing is written; a toast says so and the
-          // list reloads (spec "Complete a task", "The heading moved").
-          showToast({ message: REFRESH_REASON });
-          refetchTasks();
-          return;
-        }
-        const edit = completionEdit(note.text, section, clock());
-        // Repeating tasks refuse the edit (Emacs shifts the date instead); the
-        // row already disables the checkbox for these, so this is unreached in
-        // the app, but never writes if it somehow is.
-        if (!edit) return;
-        onStatus?.({ kind: 'saving' }, null);
-        const res = await api.saveNote(task.noteId, {
-          text: edit.text,
-          baseRev: note.rev,
-          device: currentDevice(),
-        });
-        if (res.kind === 'saved') {
-          onStatus?.({ kind: 'saved' }, null);
-          setTask(key, { lingering: true });
-          let settled = false;
-          showToast({
-            message: `Marked DONE: ${task.title}`,
-            action: {
-              label: 'Undo',
-              onAction: () => {
-                if (settled) return;
-                settled = true;
-                void runUndo(task, edit);
-              },
-            },
-          });
-          window.setTimeout(() => {
-            settled = true;
+        try {
+          const note = await api.getNote(task.noteId);
+          const section = findSection(note.text, { ordinal: task.ordinal, line: task.line });
+          if (!section) {
+            // The heading moved: nothing is written; the row says so and the
+            // list reloads (spec "Complete a task", "The heading moved").
+            setTask(key, { headingMoved: true });
+            await refetchTasks();
             setTask(key, null);
-            refetchTasks();
-          }, lingerMs);
-          return;
-        }
-        if (res.kind === 'conflict') {
-          const conflictId = res.conflictId;
-          setTask(key, {
-            conflict: {
-              review: () => openConflict(conflictId),
-              retry: () => {
-                setTask(key, null);
-                completeRef.current(task);
-              },
-            },
-          });
-          onStatus?.({ kind: 'conflict' }, null);
-          return;
-        }
-        if (res.kind === 'offline') {
-          // No response at all (D4): re-read and decide from the heading's
-          // own bytes, never from a queue id.
-          const note2 = await api.getNote(task.noteId).catch(() => null);
-          const section2 = note2 ? sectionAfterCompletion(note2.text, task.ordinal) : null;
-          if (note2 && landed(note2.text, section2, edit)) {
-            setTask(key, { lingering: true });
-            window.setTimeout(() => {
-              setTask(key, null);
-              refetchTasks();
-            }, lingerMs);
+            return;
           }
-          // Else: it had not landed. Nothing changes, so the checkbox is
-          // offered again exactly as before the tap.
+          const edit = completionEdit(note.text, section, clock());
+          // Repeating tasks refuse the edit (Emacs shifts the date instead); the
+          // row already disables the checkbox for these, so this is unreached in
+          // the app, but never writes if it somehow is.
+          if (!edit) return;
+          onStatus?.({ kind: 'saving' }, null);
+          // Registered like every other writer (B3), so periodic pull and the
+          // editor see this note is saving.
+          const end = beginSave(task.noteId);
+          let res: SaveResult;
+          try {
+            res = await api.saveNote(task.noteId, {
+              text: edit.text,
+              baseRev: note.rev,
+              device: currentDevice(),
+            });
+          } finally {
+            end();
+          }
+          if (res.kind === 'saved') {
+            onStatus?.({ kind: 'saved' }, null);
+            setTask(key, { lingering: true });
+            let settled = false;
+            showToast({
+              message: `Marked DONE: ${task.title}`,
+              action: {
+                label: 'Undo',
+                onAction: () => {
+                  if (settled) return;
+                  settled = true;
+                  void runUndo(task, edit);
+                },
+              },
+            });
+            armLinger(key, () => {
+              settled = true;
+              setTask(key, null);
+              void refetchTasks();
+            });
+            return;
+          }
+          if (res.kind === 'conflict') {
+            const conflictId = res.conflictId;
+            setTask(key, {
+              conflict: {
+                review: () => openConflict(conflictId),
+                retry: () => {
+                  setTask(key, null);
+                  completeRef.current(task);
+                },
+              },
+            });
+            onStatus?.({ kind: 'conflict' }, null);
+            return;
+          }
+          if (res.kind === 'offline') {
+            // No response at all (D4): re-read and decide from the heading's
+            // own bytes, never from a queue id.
+            const note2 = await api.getNote(task.noteId).catch(() => null);
+            const section2 = note2 ? sectionAfterCompletion(note2.text, task.ordinal) : null;
+            if (note2 && landed(note2.text, section2, edit)) {
+              setTask(key, { lingering: true });
+              armLinger(key, () => {
+                setTask(key, null);
+                void refetchTasks();
+              });
+            }
+            // Else: it had not landed. Nothing changes, so the checkbox is
+            // offered again exactly as before the tap.
+          }
+          // `refused` / `not-synced`: nothing in the spec names a row state for
+          // these; the task stays open and the checkbox is offered again.
+        } finally {
+          pendingRef.current.delete(key);
         }
-        // `refused` / `not-synced`: nothing in the spec names a row state for
-        // these; the task stays open and the checkbox is offered again.
       })();
     },
     [
@@ -262,7 +340,7 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
       openConflict,
       setTask,
       refetchTasks,
-      lingerMs,
+      armLinger,
       runUndo,
     ],
   );

@@ -15,7 +15,7 @@
  * save-less preview any more: a screen with no `onComplete` simply does not
  * write (used only by tests that do not exercise completion).
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useLayoutEffect, useCallback, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Task } from '@org-roam-pocket/org';
 import type { NotesApi } from '../api/client';
@@ -70,6 +70,11 @@ export interface RowState {
   /** Conflict row actions: Review opens the conflict view, Try again repeats the completion. */
   onReview?: () => void;
   onRetry?: () => void;
+  /**
+   * The heading moved under the task (spec "The heading moved"): shown in
+   * the row like the conflict reason, until the next refetch clears it.
+   */
+  movedReason?: string | null;
 }
 
 export interface TasksScreenProps {
@@ -122,7 +127,11 @@ function TaskCheckbox({
           done
             ? 'border-org-done bg-sunken text-org-done'
             : `border-muted text-muted ${repeating ? 'border-2 border-dashed' : ''}`
-        } ${disabled && !done ? 'opacity-50' : ''}`}
+        } ${disabled && !done ? 'opacity-50' : ''} ${
+          disabled && !done && !repeating
+            ? 'forced-colors:opacity-100 forced-colors:outline forced-colors:outline-1 forced-colors:outline-dotted forced-colors:outline-offset-1'
+            : ''
+        }`}
       >
         {done ? '✓' : ''}
       </span>
@@ -138,12 +147,20 @@ interface RowProps {
   inNote: boolean;
   disabledReason: string | null;
   conflict: boolean;
+  /** The heading moved under the task (spec "The heading moved"); shown until the next refetch. */
+  movedReason: string | null;
   explain: boolean;
   onOpen: () => void;
   onComplete: () => void;
   onExplain: () => void;
   onReview: () => void;
   onRetry: () => void;
+  /**
+   * Called when this row unmounts while focus was inside it (B6): the next
+   * row's checkbox, else the previous one, else the view switch or the
+   * screen heading. Never called when focus was elsewhere (the user moved on).
+   */
+  onFocusFallback: () => void;
 }
 
 /**
@@ -160,13 +177,46 @@ function TaskRow({
   inNote,
   disabledReason,
   conflict,
+  movedReason,
   explain,
   onOpen,
   onComplete,
   onExplain,
   onReview,
   onRetry,
+  onFocusFallback,
 }: RowProps) {
+  const liRef = useRef<HTMLLIElement>(null);
+  const onFocusFallbackRef = useRef(onFocusFallback);
+  useLayoutEffect(() => {
+    onFocusFallbackRef.current = onFocusFallback;
+  });
+  // B6: when this row leaves (completed and lingered out, or filtered away)
+  // while focus was inside it, move focus to a neighbouring row's checkbox,
+  // else the fallback (the view switch or the screen heading). Never steal
+  // focus when it was not in this row at the time (the user moved on).
+  useLayoutEffect(
+    () => () => {
+      const li = liRef.current;
+      if (!li || typeof document === 'undefined' || !li.contains(document.activeElement)) return;
+      const list = li.parentElement;
+      const siblings = list
+        ? [...list.children].filter(
+            (el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-task'),
+          )
+        : [];
+      const idx = siblings.indexOf(li);
+      const next = siblings[idx + 1];
+      const prev = idx > 0 ? siblings[idx - 1] : undefined;
+      const target = (next ?? prev)?.querySelector<HTMLElement>('[data-checkbox-button]');
+      if (target) {
+        target.focus();
+        return;
+      }
+      onFocusFallbackRef.current();
+    },
+    [],
+  );
   const repeating = isRepeating(task);
   const disabled = repeating || disabledReason !== null;
   const when = plan(task, today, lingering);
@@ -205,7 +255,7 @@ function TaskRow({
   const reasonText = repeating ? REPEAT_TEXT : disabledReason;
   const reasonId = disabled ? `${taskKey(task)}-reason` : undefined;
   return (
-    <li className="list-none" data-task={taskKey(task)}>
+    <li ref={liRef} className="list-none" data-task={taskKey(task)}>
       <div className="flex min-h-11 w-full items-start gap-1 border-0 border-b border-solid border-border bg-transparent pr-1">
         <TaskCheckbox
           done={lingering}
@@ -287,6 +337,11 @@ function TaskRow({
               </div>
             </div>
           )}
+          {!conflict && movedReason && (
+            <p role="alert" className="m-0 type-ui text-status-conflict">
+              {movedReason}
+            </p>
+          )}
         </div>
       </div>
     </li>
@@ -321,6 +376,13 @@ export default function TasksScreen({
   rowState,
   onComplete,
 }: TasksScreenProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  /** B6: next-row / previous-row focus already tried; this is the last resort. */
+  const focusFallback = useCallback(() => {
+    const radio = containerRef.current?.querySelector<HTMLElement>('input[type="radio"]:checked');
+    (radio ?? headingRef.current)?.focus();
+  }, []);
   const today = useMemo(() => {
     const n = clock();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
@@ -392,6 +454,7 @@ export default function TasksScreen({
         inNote={inNote}
         disabledReason={state?.disabledReason ?? null}
         conflict={state?.conflict ?? false}
+        movedReason={state?.movedReason ?? null}
         explain={explain === key}
         onOpen={() => onOpenTask(t.noteId, t.ordinal)}
         onComplete={() => complete(t)}
@@ -400,6 +463,7 @@ export default function TasksScreen({
         }}
         onReview={() => state?.onReview?.()}
         onRetry={() => state?.onRetry?.()}
+        onFocusFallback={focusFallback}
       />
     );
   };
@@ -455,9 +519,11 @@ export default function TasksScreen({
   const fromCache = snapshot?.fromCache;
 
   return (
-    <div data-tasks>
+    <div data-tasks ref={containerRef}>
       <ScreenRow>
-        <h1 className="type-label m-0 text-muted uppercase">Tasks</h1>
+        <h1 ref={headingRef} tabIndex={-1} className="type-label m-0 text-muted uppercase">
+          Tasks
+        </h1>
         <ShellStatus />
       </ScreenRow>
       {fromCache && (
@@ -527,7 +593,13 @@ export default function TasksScreen({
               ))}
             </div>
           )}
-          {!empty && viewEmpty && keyword !== 'Done' && (
+          {/*
+           * No open task anywhere (not just in this view): there is no
+           * other view to switch to for Done, so a lone Done chip stays the
+           * way in (distinct from "Agenda empty but Backlog not", where the
+           * spec calls for no chips at all: switching view is the way in).
+           */}
+          {!empty && open.length === 0 && keyword !== 'Done' && (
             <div
               role="group"
               aria-label="Task filters"
@@ -543,7 +615,6 @@ export default function TasksScreen({
               </Chip>
             </div>
           )}
-
           {empty && (
             <div className="mt-6">
               <EmptyState

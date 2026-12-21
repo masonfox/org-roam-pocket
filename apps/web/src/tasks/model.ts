@@ -166,7 +166,7 @@ export function notesByOpenCountThenTitle(tasks: Task[]): NoteGroup[] {
 }
 
 /** Tasks of `group`, sorted by date ascending within the group (AC4: "ordered by date"). */
-export function sortedByDate(tasks: Task[], today: Date): Task[] {
+function sortedByDate(tasks: Task[], today: Date): Task[] {
   return [...tasks].sort((a, b) => (dueOffset(a, today) ?? 0) - (dueOffset(b, today) ?? 0));
 }
 

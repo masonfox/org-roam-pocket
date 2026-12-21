@@ -34,11 +34,24 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+export interface HarnessOptions {
+  /**
+   * Extra fixture directories layered on top of the default seed
+   * (read-view, journal-days), e.g. fixtures/tasks-garden for the Tasks
+   * e2e. Non-Tasks specs omit this, so their note/row counts stay as before.
+   */
+  seeds?: readonly string[];
+}
+
+export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {
   if (!existsSync(join(WEB_ROOT, 'dist', 'sw.js'))) {
     throw new Error('dist/ has no sw.js: build the app first (vite build)');
   }
-  const remote = await makeRemote([join(FIXTURES, 'read-view'), join(FIXTURES, 'journal-days')]);
+  const remote = await makeRemote([
+    join(FIXTURES, 'read-view'),
+    join(FIXTURES, 'journal-days'),
+    ...(opts.seeds ?? []),
+  ]);
   let fts: ReturnType<typeof FtsStore.open> | undefined;
   let app: ReturnType<typeof buildApp> | undefined;
   let web: Awaited<ReturnType<typeof preview>> | undefined;

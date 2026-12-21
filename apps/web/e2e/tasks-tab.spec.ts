@@ -8,15 +8,21 @@
  * date-styling checks, 6.4's touch targets, 8.1's full Tasks flows).
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { startAppHarness, type AppHarness } from './app-harness.ts';
+import { join } from 'node:path';
+import { startAppHarness, WEB_ROOT, type AppHarness } from './app-harness.ts';
 import { HEIGHTS, layoutProblems, smallTargets, themeInit, type Theme } from './audit.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
+
+/** The invented garden-theme tasks (tasks.md 4.1), kept out of the shared
+ * read-view/journal-days dirs so other e2e specs keep their original seed
+ * and counts. */
+const TASKS_GARDEN = join(WEB_ROOT, '..', '..', 'fixtures', 'tasks-garden');
 
 let h: AppHarness;
 let ctx: Ctx;
 
 test.beforeAll(async () => {
-  h = await startAppHarness();
+  h = await startAppHarness({ seeds: [TASKS_GARDEN] });
   ctx = { h, conflictId: '' };
 });
 test.afterAll(async () => {
@@ -135,8 +141,8 @@ test('desktop: the sidebar gains Tasks and keeps its Recent list; no tab bar', a
 
 // ---------------------------------------------------------------------------
 // tasks.md 4.3, 6.4, 8.1: the Tasks screen itself, against the dev fixture
-// server's invented garden-theme tasks (fixtures/read-view/permanent/garden_tasks.org
-// and polytunnel_notes.org, fixtures/journal-days/journal/2026-12-16.org). The
+// server's invented garden-theme tasks (fixtures/tasks-garden/permanent/garden_tasks.org
+// and polytunnel_notes.org, fixtures/tasks-garden/journal/2026-12-16.org). The
 // device clock (CLOCK, Mon 14 Dec 2026 09:30) is the "today" these notes were
 // written against.
 

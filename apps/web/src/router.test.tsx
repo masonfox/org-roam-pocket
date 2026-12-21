@@ -319,7 +319,8 @@ describe('the shell reads its area from the typed routes', () => {
     expect(router.matchRoutes('/tasks', {}).at(-1)!.staticData).toEqual({ area: 'tasks' });
     await openAt('#/tasks');
     expect(currentTab()).toBe('Tasks');
-    expect(screen.getByRole('heading', { level: 1, name: 'Tasks' })).toBeTruthy();
+    // Tasks is a lazy chunk: wait for it rather than weaken the assertion.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tasks' })).toBeTruthy();
   });
 
   it('#/recent opens Find', async () => {

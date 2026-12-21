@@ -4,13 +4,18 @@
  * Every wait is on something the page shows or stores, never on time.
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { startHarness, type Harness } from './harness.ts';
+import { join } from 'node:path';
+import { startHarness, WEB_ROOT, type Harness } from './harness.ts';
+
+/** tasks.md 6.2, 8.1's Tasks offline test needs the invented garden-theme
+ * tasks, kept out of the shared read-view/journal-days dirs. */
+const TASKS_GARDEN = join(WEB_ROOT, '..', '..', 'fixtures', 'tasks-garden');
 
 let h: Harness;
 const CLOCK = new Date(2026, 11, 14, 9, 30);
 
 test.beforeAll(async () => {
-  h = await startHarness();
+  h = await startHarness({ seeds: [TASKS_GARDEN] });
 });
 test.afterAll(async () => {
   await h?.close();
@@ -186,8 +191,8 @@ test('spec: Push fails on flush: the entry stays queued, the status shows Not sy
 });
 
 // tasks.md 6.2, 8.1: Tasks offline, against the dev fixture server's garden
-// tasks (fixtures/read-view/permanent/garden_tasks.org and
-// fixtures/journal-days/journal/2026-12-16.org). The spec's offline line
+// tasks (fixtures/tasks-garden/permanent/garden_tasks.org and
+// fixtures/tasks-garden/journal/2026-12-16.org). The spec's offline line
 // ("Reading offline"), rows opening cached notes, and the existing
 // not-yet-cached pattern for a note the device never had.
 test('Tasks reads from the cache offline', async ({ context }) => {
