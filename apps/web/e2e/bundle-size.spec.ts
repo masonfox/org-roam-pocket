@@ -43,6 +43,12 @@ const DELETE_NOTE_GZ = 1_400;
 // baseline, ~830 B past the old allowance), so 1,500 B leaves ~670 B of headroom locally and
 // ~380 B on the CI number (CI measures ~290 B above local).
 const SETTINGS_TAB_GZ = 1_500;
+// Move to… (t_41271d9f): the "…" menu item and its reasons in NoteScreen, `useMoveNote`, the
+// move/list calls and `readMoveResponse` in the API client, the folder helpers and a folder
+// icon. The sheet, the write and the toast are one lazy chunk (`MoveController`, with
+// `MoveSheet`). Measured locally: the entry chunk grows 958 B gz (178,780 to 179,738 B); a
+// first version with everything in the entry grew 1,683 B. CI measures ~290 B above local.
+const MOVE_NOTE_GZ = 800;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -73,7 +79,8 @@ test('the entry chunk grows by under 2 KB gz', () => {
       TASKS_TAB_GZ -
       COMPOSER_TOOLBAR_GZ -
       DELETE_NOTE_GZ -
-      SETTINGS_TAB_GZ,
+      SETTINGS_TAB_GZ -
+      MOVE_NOTE_GZ,
   ).toBeLessThan(2_000);
 });
 

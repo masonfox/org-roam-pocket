@@ -20,7 +20,7 @@ export function formatCommitTime(d: Date): string {
 }
 
 /** `CREATE` for a commit that adds a file (Q113), `UPDATE` for one that only edits, `DELETE` for one that removes a note. */
-export type CommitVerb = 'CREATE' | 'UPDATE' | 'DELETE';
+export type CommitVerb = 'CREATE' | 'UPDATE' | 'DELETE' | 'MOVE';
 
 export interface CommitTrailers {
   /** Device label, e.g. iPhone, iPad or Browser. */

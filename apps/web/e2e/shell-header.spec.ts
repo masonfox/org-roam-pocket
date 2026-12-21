@@ -256,7 +256,9 @@ test('C26: the eyebrow parent is UI caps at the label size, accent, not underlin
   await page.context().close();
 });
 
-test('C28: the "…" menu works by keyboard only and holds the MOC actions', async ({ browser }) => {
+test('C28: the "…" menu works by keyboard only and holds the MOC actions and Move to…', async ({
+  browser,
+}) => {
   const page = await show(browser, 'read-person');
   // No MOC action buttons between the header and the body.
   await expect(page.getByRole('button', { name: 'Link to MOC' })).toHaveCount(0);
@@ -279,7 +281,12 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions', asy
   await expect(menu).toBeVisible();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveText(['Link to MOC', 'Choose a different MOC', 'Delete note']);
+  await expect(items).toHaveText([
+    'Link to MOC',
+    'Choose a different MOC',
+    'Move to…',
+    'Delete note',
+  ]);
   await expect(items.first()).toBeFocused();
   // The focused item is visibly marked.
   expect(await style(items.first(), 'background-color')).toBe(
@@ -294,9 +301,12 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions', asy
   );
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
-  // Delete note is last (delete-note); one more wraps to the first.
+  // Move to… (move-note) is third, Delete note (delete-note) last; one more wraps to the first.
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(2)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(3)).toBeFocused();
+  // Past the last item the focus wraps to the first.
   await page.keyboard.press('ArrowDown');
   await expect(items.first()).toBeFocused();
   // Escape closes it and returns focus.

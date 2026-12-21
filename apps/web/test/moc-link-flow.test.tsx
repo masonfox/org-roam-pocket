@@ -276,8 +276,8 @@ describe('Link to MOC on a note (moc-linking)', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     await flushQueued();
-    // The undone note stays: no parent, so no "Choose a different MOC"; Delete note is last.
-    expect(await menuNames()).toEqual(['Link to MOC', 'Delete note']);
+    // The undone note stays: no parent, so no "Choose a different MOC"; Move to… then Delete note.
+    expect(await menuNames()).toEqual(['Link to MOC', 'Move to…', 'Delete note']);
   });
 
   it('the toast and its Undo go after 4 seconds', async () => {
@@ -321,7 +321,7 @@ describe('Link to MOC on a note (moc-linking)', () => {
       const button = await menuItem('Link to MOC');
       expect(button.getAttribute('aria-disabled')).toBe('true');
       expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(
-        LINK_NEEDS_CONNECTION,
+        `${LINK_NEEDS_CONNECTION}. Moving needs a connection.`,
       );
     } finally {
       act(() => {

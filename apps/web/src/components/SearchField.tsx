@@ -8,6 +8,8 @@ interface SearchFieldProps {
   label?: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Inside a `Sheet`: the field takes the focus the sheet opens with (`data-autofocus`). */
+  sheetFocus?: boolean;
 }
 
 /** Search input with a leading icon and a 44px clear button: a raised pill with a 1px border, about 46px tall. */
@@ -17,6 +19,7 @@ export function SearchField({
   label = 'Search notes',
   placeholder,
   autoFocus,
+  sheetFocus = false,
 }: SearchFieldProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -35,6 +38,7 @@ export function SearchField({
         autoCapitalize="off"
         spellCheck={false}
         autoFocus={autoFocus}
+        data-autofocus={sheetFocus ? true : undefined}
         value={value}
         placeholder={placeholder ?? label}
         onChange={(e) => onChange(e.target.value)}

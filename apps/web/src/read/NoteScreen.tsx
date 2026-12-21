@@ -53,6 +53,7 @@ import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
 import { deletedMessage, useDeleteNote, type DeletedNote } from './useDeleteNote';
+import { moveWaitReason, useMoveNote } from '../move/useMoveNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
@@ -506,6 +507,38 @@ export function NoteScreen({
     onOpen,
     reload,
   });
+  // Move to… (move-note): the file note's menu item and sheet. It waits while this
+  // device holds unsynced text of the note (a draft, a kept section text, a save
+  // out), and while the note is in conflict; the server refuses the rest.
+  const moveWait = moveWaitReason({
+    draft: editorDraft?.kind ?? null,
+    sectionNotice: section.notice !== null,
+    saving: noteSaving,
+    fromCache: !!note?.fromCache,
+  });
+  const moving = useMoveNote({
+    api,
+    note: linkFile
+      ? {
+          id: linkFile.id,
+          title: linkFile.title,
+          file: linkFile.file,
+          tags: linkFile.tags,
+          type: linkFile.type,
+        }
+      : null,
+    isRoot: linkFile !== null && linkFile.id === index?.root,
+    online,
+    serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
+    waitReason: moveWait,
+    claimStatus,
+    reload,
+  });
+  const menuNotes = [mocLinking.menuNote, moving.menuNote].filter((n): n is string => !!n);
+  const menuNote =
+    menuNotes.length > 1
+      ? menuNotes.map((n) => n.replace(/\.$/u, '')).join('. ') + '.'
+      : (menuNotes[0] ?? null);
 
   // Delete note (delete-note): the last item of the same menu, for the file
   // (a heading node's file), from the server's copy only. The root note has none;
@@ -894,8 +927,8 @@ export function NoteScreen({
                 mode === 'read' ? (
                   <OverflowMenu
                     label="More actions"
-                    items={[...mocLinking.menuItems, ...deleting.menuItems]}
-                    note={mocLinking.menuNote}
+                    items={[...mocLinking.menuItems, ...moving.menuItems, ...deleting.menuItems]}
+                    note={menuNote}
                   />
                 ) : undefined,
               )}
@@ -1019,6 +1052,7 @@ export function NoteScreen({
       />
       {mocLinking.overlay}
       {deleting.overlay}
+      {moving.overlay}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </OrgProvider>
   );

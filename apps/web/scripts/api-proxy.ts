@@ -12,9 +12,9 @@ export interface ApiProxyOptions {
    * `POST /api/notes/<id>/resolve`, `POST /api/conflicts/<id>/discard` and
    * `POST /api/conflicts/<id>/restore` (round 1), `POST /api/restore` (round 3,
    * NA), and (batch 12) `POST /api/link`
-   * and `POST /api/link/undo`, (delete-note) `POST /api/notes/<id>/delete`, and
-   * `PUT /api/settings` (the sidebar title, app settings), with a JSON body.
-   * Never set by vite.config.ts.
+   * and `POST /api/link/undo`, (delete-note) `POST /api/notes/<id>/delete`, (move-note)
+   * `POST /api/notes/<id>/move`, and `PUT /api/settings` (the sidebar title, app settings),
+   * with a JSON body. Never set by vite.config.ts.
    */
   allowSave?: boolean;
 }
@@ -52,6 +52,15 @@ const LINK_URLS: ReadonlySet<string> = new Set(['/api/link', '/api/link/undo']);
 /** True when `url` is exactly a link path (link to MOC, or its Undo). */
 export function isLinkUrl(url: string): boolean {
   return LINK_URLS.has(url);
+}
+
+/** Moving a note to another folder (move-note): the same id shape as a save. */
+const MOVE_URL = /^\/api\/notes\/([A-Za-z0-9._:-]{1,200})\/move$/;
+
+/** True when `url` is exactly a move path (the id as for a save). */
+export function isMoveUrl(url: string): boolean {
+  const id = MOVE_URL.exec(url)?.[1];
+  return id !== undefined && !id.includes('..') && id !== '.';
 }
 
 /** True when `url` is exactly the journal path. */
@@ -114,7 +123,8 @@ function isWriteUrl(url: string): boolean {
     isDiscardUrl(url) ||
     isRestoreUrl(url) ||
     isLinkUrl(url) ||
-    isDeleteUrl(url)
+    isDeleteUrl(url) ||
+    isMoveUrl(url)
   );
 }
 
@@ -144,7 +154,8 @@ function isAllowedSave(req: IncomingMessage): boolean {
  * /api/notes/<id>/resolve`, `POST /api/conflicts/<id>/discard` and
  * `POST /api/conflicts/<id>/restore` and `POST /api/restore` (batch 10), and
  * `POST /api/link` and
- * `/api/link/undo` (batch 12) and `POST /api/notes/<id>/delete` (delete-note)
+ * `/api/link/undo` (batch 12), `POST /api/notes/<id>/delete` (delete-note) and
+ * `POST /api/notes/<id>/move` (move-note)
  * with `content-type: application/json`; every
  * other write (index, other paths, other methods, method-override
  * headers) still gets 405 from the proxy and never reaches the API.
