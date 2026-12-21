@@ -105,6 +105,7 @@ export interface TasksScreenProps {
  */
 function TaskCheckbox({
   done,
+  closed,
   repeating,
   disabled,
   title,
@@ -112,6 +113,8 @@ function TaskCheckbox({
   onPress,
 }: {
   done: boolean;
+  /** The task is closed in the notes (DONE/KILL), not just completed this session. */
+  closed: boolean;
   repeating: boolean;
   disabled: boolean;
   title: string;
@@ -123,7 +126,13 @@ function TaskCheckbox({
     <button
       type="button"
       data-checkbox-button
-      aria-label={disabled ? `Not available: ${title}` : `Mark done: ${title}`}
+      aria-label={
+        closed && !disabled
+          ? `Done: ${title}`
+          : disabled
+            ? `Not available: ${title}`
+            : `Mark done: ${title}`
+      }
       aria-describedby={disabled ? reasonId : undefined}
       aria-pressed={done}
       aria-disabled={disabled || undefined}
@@ -272,6 +281,7 @@ function TaskRow({
       <div className="flex min-h-11 w-full items-start gap-1 border-0 border-b border-solid border-border bg-transparent pr-1">
         <TaskCheckbox
           done={checked}
+          closed={closedTask}
           repeating={repeating}
           disabled={disabled}
           title={task.title}

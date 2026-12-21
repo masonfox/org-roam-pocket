@@ -484,6 +484,8 @@ describe('done list rows render checked (t_a29ffa2a)', () => {
       );
       expect(row.querySelector('[data-row-title]')?.className).toContain('line-through');
     }
+    // A closed row is named for what it is, not as an available action.
+    expect(screen.getByRole('button', { name: 'Done: Finished thing' })).toBeTruthy();
     // Keywords stay what the note says.
     expect(doneRows[1]?.textContent).toContain('KILL');
   });
