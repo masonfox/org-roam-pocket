@@ -308,10 +308,10 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    slug: 'more',
-    shows: 'More: theme, sync details, app information',
+    slug: 'settings',
+    shows: 'Settings: theme, sidebar title, sync details, app information',
     state: 'clean',
-    hash: () => '#/more',
+    hash: () => '#/settings',
     open: async (page) => {
       await page.getByText('Last pull', { exact: true }).waitFor();
     },
@@ -503,15 +503,15 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    slug: 'more-offline',
-    shows: 'More offline with one entry queued: Queued, notes on this device, Storage',
+    slug: 'settings-offline',
+    shows: 'Settings offline with one entry queued: Queued, notes on this device, Storage',
     state: 'clean',
     offline: { warm: () => '#/' },
     hash: () => '#/',
     open: async (page, ctx) => {
       await queueOne(page);
       // A hash change: no reload, the page stays offline on the worker's shell.
-      await page.goto(`${ctx.h.base}/#/more`);
+      await page.goto(`${ctx.h.base}/#/settings`);
       await page.locator('[data-persistence]').waitFor();
     },
   },

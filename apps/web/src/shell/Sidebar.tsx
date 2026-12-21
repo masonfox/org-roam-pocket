@@ -6,9 +6,8 @@ import type { SyncStatus } from '../sync/status';
 import { isPlainClick } from './links';
 import { RecentList } from './RecentList';
 import { NAV_ITEMS, type Route } from './nav';
+import { useSidebarTitle } from './sidebar-title';
 
-/** The sidebar's title (C37): the notes, not the app's name. */
-export const SIDEBAR_TITLE = 'Notes';
 /** The sidebar's search field's text (C37); it opens Find. */
 export const SIDEBAR_SEARCH = 'Search notes…';
 /** The footer's wording of the idle status, Saved (C37). */
@@ -28,8 +27,9 @@ function focusFindField() {
 }
 
 /**
- * Left sidebar at 1024px and above (C37): the title "Notes", a search field
- * that opens Find, the top-level areas (Today, Find, New note, More; the
+ * Left sidebar at 1024px and above (C37): the title ("Notes" unless the user
+ * set one on Settings; never the app's name by default), a search field
+ * that opens Find, the top-level areas (Today, Find, New note, Settings; the
  * current one on a sunken pill), a Recent list of one-line titles and the
  * sync status ("All changes saved" when idle). Recent rows with an `href`
  * open their note in the read view. Areas come from NAV_ITEMS, so a new one
@@ -40,6 +40,8 @@ function focusFindField() {
  * and there is one search, not two.
  */
 export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: SidebarProps) {
+  // The device's own title; "Notes" until one is set on Settings.
+  const title = useSidebarTitle();
   return (
     <aside className="sticky top-0 hidden h-dvh w-68 shrink-0 flex-col border-0 border-r border-solid border-border bg-raised pt-safe pl-safe lg:flex">
       <div
@@ -47,7 +49,7 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
         className="flex items-center gap-3 px-5 pt-6 pb-4 font-reading fs-19 font-semibold text-ink"
       >
         <BrandMark />
-        {SIDEBAR_TITLE}
+        <span className="min-w-0 break-words">{title}</span>
       </div>
       <div className="px-3 pb-4">
         <a

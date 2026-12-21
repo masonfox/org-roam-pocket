@@ -1,7 +1,7 @@
 /**
  * The phone shell and the note header (conformance batch B3) in a real
  * browser: COMPUTED styles and boxes on the built app. One test per finding:
- * no phone title bar (C01), the 20px gutter (C02), the hamburger More tab
+ * no phone title bar (C01), the 20px gutter (C02), the gear Settings tab
  * (C04), a glyph shape per sync state (C17), the one-row note header (C25),
  * the eyebrow parent (C26), the "…" menu by keyboard only (C28) and the
  * missing-link sheet (C31).
@@ -72,7 +72,7 @@ test('C01: no title bar on a phone; the eyebrow names the screen and carries the
     ['today', 'Today'],
     ['find', 'Find'],
     ['new', 'New note'],
-    ['more', 'More'],
+    ['settings', 'Settings'],
   ] as const) {
     const page = await show(browser, slug);
     // No banner or header bar is drawn: every <header> but the note's is not rendered.
@@ -137,17 +137,16 @@ test('C02: a 20px phone gutter from --space-5', async ({ browser }) => {
   await page.context().close();
 });
 
-test('C04: the More tab is a hamburger', async ({ browser }) => {
+test('C04: the Settings tab is a gear', async ({ browser }) => {
   const page = await show(browser, 'today');
-  const svg = page.getByRole('navigation', { name: 'Primary' }).last();
-  const more = svg.getByRole('link', { name: 'More' }).locator('svg');
-  await expect(more).toHaveAttribute('data-icon', 'more');
-  const d = (await more.locator('path').getAttribute('d')) ?? '';
-  expect(d.match(/M\d+ \d+h\d+/g)).toHaveLength(3);
-  // Drawn: three lines about as wide as the icon, stacked.
-  const b = await box(more.locator('path'));
+  const nav = page.getByRole('navigation', { name: 'Primary' }).last();
+  const gear = nav.getByRole('link', { name: 'Settings' }).locator('svg');
+  await expect(gear).toHaveAttribute('data-icon', 'settings');
+  await expect(nav.getByRole('link', { name: 'More' })).toHaveCount(0);
+  // Drawn: a gear about as wide and tall as the icon (not three stacked lines).
+  const b = await box(gear.locator('path'));
   expect(b.width).toBeGreaterThan(14);
-  expect(b.height).toBeGreaterThan(8);
+  expect(b.height).toBeGreaterThan(14);
   await page.context().close();
 });
 

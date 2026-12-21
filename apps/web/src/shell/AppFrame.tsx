@@ -57,7 +57,7 @@ import {
   type NoteSearch,
   type Route,
 } from './nav';
-import { MoreScreen } from './screens/MoreScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { systemClock, today, type Clock } from '../journal/clock';
 import {
@@ -73,6 +73,7 @@ import type { OfflineCache } from '../offline/cache';
 import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
 import { anyWriteOut } from '../editor/pending-saves';
 import { useOnline } from '../api/useOnline';
+import { refreshSidebarTitle, saveSidebarTitle, type SaveTitleResult } from './sidebar-title';
 import type { ToastRequest } from '../tasks/completion';
 
 /**
@@ -152,10 +153,12 @@ interface Screens {
   flushQueue: (from?: 'add') => Promise<FlushOutcome>;
   /** Retry everything owed: pull and push, then the queue. */
   retryAll: () => Promise<void>;
-  /** The device's read caches (batch 11), for More. */
+  /** The device's read caches (batch 11), for Settings. */
   cache: OfflineCache | null;
   /** `navigator.onLine`, kept current (Tasks' completion disables offline). */
   online: boolean;
+  /** Saves the sidebar title to the server (the device's copy only when the app is not live). */
+  saveSidebarTitle: (raw: string) => Promise<SaveTitleResult>;
   /** The shell's one toast host (batch 10), reused by Tasks' completion (tasks.md 5.2). */
   showToast: (t: ToastRequest) => void;
 }
@@ -337,6 +340,27 @@ export function AppFrame() {
     await flushQueue();
   }, [syncNow, flushQueue]);
   const status = sync.status;
+  // The sidebar title is the server's, shared by every device (app-shell
+  // "Sidebar title setting"): read on open, back online and foreground (the
+  // server's value wins; the device's copy served the first paint). A
+  // non-live app (tests, stories) has no server to ask and keeps the copy.
+  const saveTitle = useCallback(
+    (raw: string) => saveSidebarTitle(live ? baseApi : {}, raw),
+    [baseApi, live],
+  );
+  useEffect(() => {
+    if (!live || !online) return;
+    const ctl = new AbortController();
+    void refreshSidebarTitle(baseApi, ctl.signal);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshSidebarTitle(baseApi);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      ctl.abort();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [baseApi, live, online]);
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
   const indexLoad = useQuery(indexQuery(api));
@@ -717,6 +741,7 @@ export function AppFrame() {
     retryAll,
     cache,
     online,
+    saveSidebarTitle: saveTitle,
     showToast,
   };
   const toastNode = toast ? (
@@ -873,9 +898,9 @@ export function AreaScreen({ route }: { route: Route }) {
           />
         </Suspense>
       );
-    case 'more':
+    case 'settings':
       return (
-        <MoreScreen
+        <SettingsScreen
           status={s.status}
           details={s.sync.details}
           onSyncNow={async () => {
@@ -888,6 +913,8 @@ export function AreaScreen({ route }: { route: Route }) {
           queue={s.queue}
           queueState={s.queueState}
           cache={s.cache}
+          online={s.online}
+          onSaveSidebarTitle={s.saveSidebarTitle}
         />
       );
   }

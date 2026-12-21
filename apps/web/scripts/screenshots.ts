@@ -43,10 +43,10 @@ const SHOTS: Shot[] = [
   ...THEMES.map((theme): Shot => ({
     task: '3.1',
     file: `3.1-theme-390-${theme}.png`,
-    path: '/#/more',
+    path: '/#/settings',
     width: 390,
     theme,
-    shows: `Theme setting (System / Light / Sepia / Dark) on More at 390px, ${theme} saved`,
+    shows: `Theme setting (System / Light / Sepia / Dark) on Settings at 390px, ${theme} saved`,
   })),
   ...[390, 820, 1280].flatMap((width) =>
     THEMES.map((theme): Shot => ({
@@ -57,7 +57,7 @@ const SHOTS: Shot[] = [
       theme,
       shows: `Navigation shell on Today at ${width}px, ${theme}: ${
         width >= 1024
-          ? 'sidebar (Today, Find, New note, More, Recent, sync status)'
+          ? 'sidebar (Today, Find, New note, Settings, Recent, sync status)'
           : 'header with sync status, bottom tab bar, Add to today'
       }`,
     })),

@@ -348,7 +348,7 @@ export class JournalQueue {
   /**
    * Asks the browser to keep this site's storage (11.4): once, on the first
    * queued entry, when the text first depends on the device. The answer is
-   * kept and shown in More.
+   * kept and shown in Settings.
    */
   async requestPersistence(): Promise<Persistence> {
     let answer: Persistence;

@@ -1,6 +1,6 @@
 # Themes
 
-Pocket has two independent choices on the More tab:
+Pocket has two independent choices on the Settings tab:
 
 - **Appearance**: System, Light or Dark. It picks which half of the theme family is in effect.
 - **Theme**: the family. Each family has a light and a dark half, so one tile covers both.

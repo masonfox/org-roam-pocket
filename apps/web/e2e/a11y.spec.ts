@@ -96,7 +96,7 @@ const byId = (slug: string) => {
 
 test.describe('keyboard', () => {
   test('spec: Focus ring by keyboard only', async ({ browser }) => {
-    for (const slug of ['today', 'read-note', 'find-results', 'edit', 'new-title', 'more']) {
+    for (const slug of ['today', 'read-note', 'find-results', 'edit', 'new-title', 'settings']) {
       for (const width of [390, 1280]) {
         const page = await show(browser, byId(slug), { width });
         // From the top of the page: every stop Tab reaches draws the 2px accent ring.
@@ -169,9 +169,9 @@ test.describe('keyboard', () => {
     for (const [width, nav] of [
       [390, null],
       // The sidebar's search field (C37) comes before the areas.
-      [1280, ['Search notes…', 'Today', 'Find', 'New note', 'Tasks', 'More']],
+      [1280, ['Search notes…', 'Today', 'Find', 'New note', 'Tasks', 'Settings']],
     ] as const) {
-      const page = await show(browser, byId('more'), { width });
+      const page = await show(browser, byId('settings'), { width });
       const names: string[] = [];
       for (let i = 0; i < 7; i++) {
         await page.keyboard.press('Tab');
@@ -181,7 +181,7 @@ test.describe('keyboard', () => {
       if (nav) expect(names.slice(1, 1 + nav.length)).toEqual(nav);
       // The skip link: Enter moves focus to the content, and the next Tab is in it.
       await page.reload();
-      await byId('more').open(page, ctx);
+      await byId('settings').open(page, ctx);
       await page.keyboard.press('Tab');
       await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
       await page.keyboard.press('Enter');

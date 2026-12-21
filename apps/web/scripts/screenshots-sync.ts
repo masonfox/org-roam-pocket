@@ -12,7 +12,7 @@
  * then a save from the revision before it) shown in the status, the conflict
  * view in both modes and Merge by hand; the conflict dropped; then pushes
  * refused by a pre-receive hook in the temporary bare remote and a save kept
- * unpushed: Not synced, its detail, the error toast after Sync now and More's
+ * unpushed: Not synced, its detail, the error toast after Sync now and Settings'
  * sync details. "N queued" has no source until batch 11 (display only), so it
  * is captured from the story page's status indicator row. The blocked banner
  * (Q94) is captured with the browser answering `GET /api/sync` with a
@@ -87,8 +87,8 @@ const STATES: State[] = [
     slug: 'saved-more',
     task: '10.1, 10.4',
     shows:
-      'More with everything synced: the status is Saved (the 6px dot only, here and in the header or sidebar), and the sync details: last pull, last push, branch and remote head, Not pushed 0, Queued 0, Last error None, Sync now',
-    hash: () => '#/more',
+      'Settings with everything synced: the status is Saved (the 6px dot only, here and in the header or sidebar), and the sync details: last pull, last push, branch and remote head, Not pushed 0, Queued 0, Last error None, Sync now',
+    hash: () => '#/settings',
     run: async (page) => {
       await page.getByText('Last pull', { exact: true }).waitFor();
       await status(page, 'saved');
@@ -190,8 +190,8 @@ const STATES: State[] = [
     slug: 'error-toast',
     task: '10.3',
     shows:
-      'More, Sync now with the remote still refusing: the toast "Couldn\'t push to the repo." with Retry above the tab bar; the status stays Not synced',
-    hash: () => '#/more',
+      'Settings, Sync now with the remote still refusing: the toast "Couldn\'t push to the repo." with Retry above the tab bar; the status stays Not synced',
+    hash: () => '#/settings',
     run: async (page) => {
       await page.getByText('Last pull', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Sync now' }).click();
@@ -202,8 +202,8 @@ const STATES: State[] = [
     slug: 'more-not-synced',
     task: '10.4',
     shows:
-      "More's sync details while a save waits: Not pushed 1, Last error from the server, the status Not synced",
-    hash: () => '#/more',
+      "Settings' sync details while a save waits: Not pushed 1, Last error from the server, the status Not synced",
+    hash: () => '#/settings',
     run: async (page) => {
       await page.getByText('The repository rejected the push.').waitFor();
       await status(page, 'not-synced');

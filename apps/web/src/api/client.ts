@@ -289,7 +289,7 @@ export type JournalResult = (
   | { kind: 'offline' }
 ) & { otherConflictIds?: string[] };
 
-/** What `GET /api/sync` reports (batch 10): the More tab and the Not synced detail. */
+/** What `GET /api/sync` reports (batch 10): the Settings tab and the Not synced detail. */
 export interface SyncDetails {
   lastPullAt: string | null;
   lastPushAt: string | null;
@@ -506,7 +506,25 @@ export interface NotesApi {
   undoLink?(rev: string): Promise<LinkResult>;
   /** Deletes a note's file (delete-note). Never throws for an HTTP or network failure. */
   deleteNote?(id: string, body: DeleteRequest): Promise<DeleteResult>;
+  /** The server's app settings (`GET /api/settings`). Throws ApiError or a network error. */
+  getSettings?(signal?: AbortSignal): Promise<AppSettings>;
+  /**
+   * Saves the sidebar title (`PUT /api/settings`; null, blank or spaces mean the
+   * default). Never throws: a refusal or no network is a result.
+   */
+  saveSidebarTitle?(title: string | null): Promise<SettingsResult>;
 }
+
+/** The server's app settings, shared by every device (app-shell "Sidebar title setting"). */
+export interface AppSettings {
+  /** The sidebar's title, or null for the default ("Notes"). */
+  sidebarTitle: string | null;
+}
+
+export type SettingsResult =
+  | { kind: 'saved'; settings: AppSettings }
+  | { kind: 'offline' }
+  | { kind: 'refused'; message: string };
 
 /** Reads a JSON object body, or null when there is none. */
 async function jsonOrNull(res: Response): Promise<Record<string, unknown> | null> {
@@ -756,6 +774,34 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
     }
   }
   return {
+    getSettings: async (signal) => {
+      const body = await get<Record<string, unknown>>('/api/settings', signal);
+      return { sidebarTitle: typeof body.sidebarTitle === 'string' ? body.sidebarTitle : null };
+    },
+    async saveSidebarTitle(title) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/settings`, {
+          method: 'PUT',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify({ sidebarTitle: title }),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      const body = await jsonOrNull(res);
+      if (res.ok) {
+        const saved = body?.sidebarTitle;
+        return {
+          kind: 'saved',
+          settings: { sidebarTitle: typeof saved === 'string' ? saved : null },
+        };
+      }
+      return {
+        kind: 'refused',
+        message: str(body?.message) ?? 'Could not save the title. Nothing changed.',
+      };
+    },
     syncDetails: (signal) => get<SyncDetails>('/api/sync', signal),
     async sync(opts) {
       const res = await post('/api/sync', { push: opts.push });
