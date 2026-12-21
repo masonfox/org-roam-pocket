@@ -7,7 +7,7 @@ Defines the navigation shell on phone and desktop, the More tab, shared empty an
 ## Requirements
 
 ### Requirement: Phone navigation
-The system SHALL show a bottom tab bar of Today, Find, New, Recent and More on phones, 56px tall plus the safe-area inset, with the "Add to today…" composer pinned above it on Today. The tabs SHALL share the width equally, each at least 44px by 44px with its label whole, down to 320px. Recent SHALL open the same notes, in the same order, as the sidebar's Recent list. Phone screens SHALL have no title bar. (C01, 2026-12-17; Recent tab, 2026-12-20, t_d33df9c8.)
+The system SHALL show a bottom tab bar of Today, Find, New, Tasks and More on phones, 56px tall plus the safe-area inset, with the "Add to today…" composer pinned above it on Today. The tabs SHALL share the width equally, each at least 44px by 44px with its label whole, down to 320px. Tasks SHALL open the Tasks area (`tasks`) and use its own icon, a check in a circle drawn with the same stroke as the other tab icons. There SHALL be no Recent tab: recent notes are Find's default list (`search`), and a link or bookmark to `#/recent` SHALL open Find. Phone screens SHALL have no title bar. (C01, 2026-12-17; Recent tab, 2026-12-20, t_d33df9c8, replaced by Tasks, 2026-12-20.)
 
 #### Scenario: Notch and home indicator
 - **WHEN** the app runs full-screen on a notched iPhone
@@ -20,14 +20,26 @@ The system SHALL show a bottom tab bar of Today, Find, New, Recent and More on p
 
 #### Scenario: Five tabs fit a small phone
 - **WHEN** the tab bar is shown at 320px, 375px or 390px
-- **THEN** Today, Find, New, Recent and More are five equal-width tabs, each at least 44px by 44px, with no label clipped and no sideways scroll
+- **THEN** Today, Find, New, Tasks and More are five equal-width tabs, each at least 44px by 44px, with no label clipped and no sideways scroll
 
 #### Scenario: Recent tab lists what the sidebar lists
-- **WHEN** the user taps Recent
-- **THEN** the Recent screen opens with the tab marked current and shows the same note titles, in the same order, as the sidebar's Recent list; a row opens its note; with nothing to list it reads "Nothing opened yet"
+- **WHEN** the user wants a recently opened note on a phone
+- **THEN** there is no Recent tab (it was replaced by Tasks); Find's default list shows the same note titles, in the same order, as the sidebar's Recent list (`search`, "Recent notes by default")
+
+#### Scenario: Tasks takes the fourth slot
+- **WHEN** the tab bar is shown on a phone
+- **THEN** the tabs read, in order, Today, Find, New, Tasks, More, and there is no Recent tab
+
+#### Scenario: Tasks tab opens Tasks
+- **WHEN** the user taps Tasks
+- **THEN** the Tasks screen opens with the Tasks tab marked current
+
+#### Scenario: Old Recent link
+- **WHEN** the app is opened at `#/recent`
+- **THEN** Find opens with its default list
 
 ### Requirement: Wide navigation
-The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding Today, Find, New note, a Recent list and the sync status, and SHALL leave room for additional sidebar entries. The Recent tab is a phone tab only: the sidebar SHALL NOT list a Recent area link, because it shows the Recent list itself.
+The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding Today, Find, New note, Tasks, More, a Recent list and the sync status, and SHALL leave room for additional sidebar entries. The sidebar SHALL NOT list a Recent area link, because it shows the Recent list itself; the list SHALL stay as it is.
 
 #### Scenario: Add an area later
 - **WHEN** a new top-level area is added in a later change
@@ -40,7 +52,11 @@ The system SHALL replace the tab bar with a left sidebar at 1024px and above, ho
 
 #### Scenario: Sidebar unchanged by the Recent tab
 - **WHEN** the app is open at 1024px or wider
-- **THEN** the sidebar's area links are Today, Find, New note and More, and its Recent list is as before
+- **THEN** the sidebar has no Recent area link and its Recent list is as before; removing the phone's Recent tab changes nothing here
+
+#### Scenario: Sidebar gains Tasks
+- **WHEN** the app is open at 1024px or wider
+- **THEN** the sidebar's area links are Today, Find, New note, Tasks and More, in that order, and its Recent list is as before
 
 ### Requirement: Read and Edit are one surface
 The system SHALL present Read and Edit as a toggle on one note screen rather than separate screens, keeping scroll position when toggling.
@@ -84,11 +100,15 @@ The system SHALL show an error as an in-screen state with a plain sentence and a
 - **THEN** the detail screen explains the cause, lists unpushed files and offers Retry now
 
 ### Requirement: Empty states
-The system SHALL use one empty-state component with a plain sentence of why and the next useful action, for Today, Find, MOC lists and Linked-from.
+The system SHALL use one empty-state component with a plain sentence of why and the next useful action, for Today, Find, Tasks, MOC lists and Linked-from.
 
 #### Scenario: Empty MOC
 - **WHEN** a MOC has no entries
 - **THEN** the empty state says the map has no notes yet and offers "Add a note to this map"
+
+#### Scenario: Empty Tasks
+- **WHEN** no note has any task
+- **THEN** the empty state says there are no tasks yet and shows how a TODO heading gets there (`tasks`, "Empty states")
 
 ### Requirement: Installable PWA
 The system SHALL ship a web app manifest, icons, a service worker and a standalone display mode so it installs to the iOS home screen and desktop.
