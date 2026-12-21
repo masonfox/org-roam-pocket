@@ -134,7 +134,7 @@ describe('navigation shell', () => {
     expect(search.querySelector('svg[data-icon="find"]')).not.toBeNull();
     // The hint: ⌘K on Apple platforms, Ctrl K elsewhere (jsdom's platform is neither Mac).
     expect(search.querySelector('kbd')!.textContent).toBe('Ctrl K');
-    expect(search.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K');
+    expect(search.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K /');
     // Above the areas.
     const nav = within(aside).getByRole('navigation', { name: 'Primary' });
     expect(search.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

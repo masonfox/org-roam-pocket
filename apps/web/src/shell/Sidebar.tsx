@@ -62,7 +62,7 @@ export function Sidebar({
           type="button"
           data-sidebar-search
           aria-haspopup="dialog"
-          aria-keyshortcuts="Control+K Meta+K"
+          aria-keyshortcuts="Control+K Meta+K /"
           onClick={() => {
             if (onOpenSearch) onOpenSearch();
             else if (route === 'find') focusFindField();

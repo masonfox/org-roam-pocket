@@ -85,6 +85,7 @@ async function renderApp(hash = '#/today') {
   return userEvent.setup();
 }
 
+const opened = () => screen.findByRole('dialog', { name: 'Quick search' });
 const box = () => screen.queryByRole('dialog', { name: 'Quick search' });
 const combo = () => screen.getByRole('combobox', { name: 'Search titles and aliases' });
 const options = () => within(screen.getByRole('listbox')).getAllByRole('option');
@@ -93,12 +94,13 @@ const selected = () => options().filter((o) => o.getAttribute('aria-selected') =
 
 const recentTitles = () => recentNotes(index, []).map((n) => n.title);
 
-describe('opening the box (AC1)', () => {
+describe('opening the box (AC1, AC2)', () => {
   it('Cmd-K opens a modal box with the field focused, empty, on Recent', async () => {
     setWidth(1280);
     const user = await renderApp();
     expect(box()).toBeNull();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     expect(box()).not.toBeNull();
     expect(box()!.hasAttribute('open')).toBe(true);
     expect(document.activeElement).toBe(combo());
@@ -116,10 +118,12 @@ describe('opening the box (AC1)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Control>}k{/Control}');
+    await opened();
     expect(box()).not.toBeNull();
     await user.keyboard('{Escape}');
     expect(box()).toBeNull();
     await user.keyboard('/');
+    await opened();
     expect(box()).not.toBeNull();
     // The slash opens the box; it is not typed into the field.
     expect((combo() as HTMLInputElement).value).toBe('');
@@ -186,7 +190,7 @@ describe('opening the box (AC1)', () => {
     await user.click(
       within(document.querySelector('aside')!).getByRole('button', { name: 'Search notes…' }),
     );
-    expect(box()).not.toBeNull();
+    await opened();
     expect(window.location.hash).toBe('#/today');
   });
 
@@ -194,16 +198,18 @@ describe('opening the box (AC1)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'compost');
     expect((combo() as HTMLInputElement).value).toBe('compost');
     await user.keyboard('{Escape}');
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     expect((combo() as HTMLInputElement).value).toBe('');
     expect(within(box()!).getByRole('heading', { name: 'Recent' })).toBeTruthy();
   });
 });
 
-describe('the shortcuts by width (AC2)', () => {
+describe('the shortcuts by width (AC8)', () => {
   it('768 to 1023px: Cmd-K and "/" go to Find with its field focused, and show no box', async () => {
     setWidth(800);
     const user = await renderApp('#/today');
@@ -248,6 +254,7 @@ describe('searching (AC3)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'compost');
     const titles = optionTitles();
     expect(titles[0]).toContain('Compost basics');
@@ -264,6 +271,7 @@ describe('searching (AC3)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'pat s.');
     expect(optionTitles()[0]).toContain('Pat Sample');
     expect(optionTitles()[0]).toContain('aka Pat S.');
@@ -273,6 +281,7 @@ describe('searching (AC3)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'sample');
     const rows = options();
     expect(rows.length).toBeGreaterThan(2);
@@ -290,6 +299,7 @@ describe('searching (AC3)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'sample');
     const rows = options();
     await user.hover(rows[1]!);
@@ -322,11 +332,12 @@ describe('searching (AC3)', () => {
   });
 });
 
-describe('full text and Create (AC4)', () => {
+describe('full text and Create (AC4, AC5)', () => {
   it('Search full text opens Find on Full text with the query, and the address is a plain #/find', async () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'compost');
     await user.keyboard('{ArrowUp}{Enter}');
     expect(box()).toBeNull();
@@ -345,6 +356,7 @@ describe('full text and Create (AC4)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'compost');
     expect(screen.queryByText(/Create note/u)).toBeNull();
     await user.clear(combo());
@@ -368,6 +380,7 @@ describe('full text and Create (AC4)', () => {
       window.dispatchEvent(new Event('offline'));
     });
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'zzqx');
     const create = options()[1]!;
     expect(create.getAttribute('aria-disabled')).toBe('true');
@@ -385,7 +398,7 @@ describe('full text and Create (AC4)', () => {
   });
 });
 
-describe('closing (AC5)', () => {
+describe('closing (AC6)', () => {
   it('Esc closes and returns focus to where it was', async () => {
     setWidth(1280);
     const user = await renderApp();
@@ -394,6 +407,7 @@ describe('closing (AC5)', () => {
     });
     search.focus();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     expect(box()).not.toBeNull();
     await user.keyboard('{Escape}');
     expect(box()).toBeNull();
@@ -407,6 +421,7 @@ describe('closing (AC5)', () => {
       name: 'Search notes…',
     });
     await user.click(search);
+    await opened();
     await user.click(screen.getByRole('listbox'));
     expect(box()).not.toBeNull();
     await user.click(box()!);
@@ -414,10 +429,40 @@ describe('closing (AC5)', () => {
     expect(document.activeElement).toBe(search);
   });
 
+  it('opening a note does not hand focus back to the opener (only a dismissal does)', async () => {
+    setWidth(1280);
+    const user = await renderApp();
+    const search = within(document.querySelector('aside')!).getByRole('button', {
+      name: 'Search notes…',
+    });
+    search.focus();
+    await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
+    await user.type(combo(), 'compost');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/note\//u));
+    expect(box()).toBeNull();
+    expect(document.activeElement).not.toBe(search);
+  });
+
+  it('Escape belongs to an input method that is composing', async () => {
+    setWidth(1280);
+    const user = await renderApp();
+    await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
+    await user.type(combo(), 'compost');
+    expect(fireEvent.keyDown(combo(), { key: 'Escape', isComposing: true })).toBe(true);
+    expect(box()).not.toBeNull();
+    expect((combo() as HTMLInputElement).value).toBe('compost');
+    fireEvent.keyDown(combo(), { key: 'Escape' });
+    expect(box()).toBeNull();
+  });
+
   it('closes when the window shrinks below 1024px', async () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     expect(box()).not.toBeNull();
     setWidth(800);
     act(() => {
@@ -427,11 +472,12 @@ describe('closing (AC5)', () => {
   });
 });
 
-describe('accessibility (AC6)', () => {
+describe('accessibility (AC9)', () => {
   it('is a combobox over one listbox, pointing at the selected option', async () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     const field = combo();
     const list = screen.getByRole('listbox');
     expect(field.getAttribute('aria-expanded')).toBe('true');
@@ -453,6 +499,7 @@ describe('accessibility (AC6)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'sample');
     const clear = within(box()!).getByRole('button', { name: 'Clear search' });
     await user.tab();
@@ -467,6 +514,7 @@ describe('accessibility (AC6)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     const status = () => box()!.querySelector('[role="status"]')!;
     expect(status().getAttribute('aria-live')).toBe('polite');
     await waitFor(() => expect(status().textContent).toMatch(/^Recent notes, \d+$/u));
@@ -485,6 +533,7 @@ describe('accessibility (AC6)', () => {
     setWidth(1280);
     const user = await renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
+    await opened();
     await user.type(combo(), 'sample');
     const row = selected()[0]!;
     expect(row.className).toContain('forced-colors:outline-2');

@@ -282,11 +282,9 @@ test.describe('searching', () => {
     await page.keyboard.press(KEY);
     // A single letter matches most of the fixture titles.
     await field(page).fill('a');
-    const heading = quick(page).getByRole('heading').first();
-    const text = (await heading.textContent()) ?? '';
-    const n = await rows(page).count();
-    expect(n).toBeLessThanOrEqual(9);
-    if (/^Top 8 of \d+$/u.test(text)) expect(n).toBe(9);
+    await expect(quick(page).getByRole('heading').first()).toHaveText(/^Top 8 of \d+$/u);
+    // Eight title rows and the pinned full-text row.
+    await expect(rows(page)).toHaveCount(9);
     await expect(rows(page).last()).toContainText('Search full text');
     await expect(rows(page).last()).toBeInViewport();
   });

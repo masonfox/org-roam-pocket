@@ -57,7 +57,7 @@ const SHOTS: Shot[] = [
       theme,
       shows: `Navigation shell on Today at ${width}px, ${theme}: ${
         width >= 1024
-          ? 'sidebar (Today, Find, New note, More, Recent, sync status)'
+          ? 'sidebar (search field, Today, New note, Tasks, More, Recent, sync status)'
           : 'header with sync status, bottom tab bar, Add to today'
       }`,
     })),

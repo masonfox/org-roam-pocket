@@ -169,13 +169,19 @@ test.describe('keyboard', () => {
     for (const [width, nav] of [
       [390, null],
       // The sidebar's search field (C37) comes before the areas.
-      [1280, ['Search notes…', 'Today', 'Find', 'New note', 'Tasks', 'More']],
+      [1280, ['Search notes…', 'Today', 'New note', 'Tasks', 'More']],
     ] as const) {
       const page = await show(browser, byId('more'), { width });
       const names: string[] = [];
       for (let i = 0; i < 7; i++) {
         await page.keyboard.press('Tab');
-        names.push(await page.evaluate(() => (document.activeElement?.textContent ?? '').trim()));
+        // The search field's text carries its shortcut hint (⌘K, or Ctrl K off Apple platforms).
+        names.push(
+          (await page.evaluate(() => (document.activeElement?.textContent ?? '').trim())).replace(
+            /(⌘K|Ctrl K)$/u,
+            '',
+          ),
+        );
       }
       expect(names[0]).toBe('Skip to content');
       if (nav) expect(names.slice(1, 1 + nav.length)).toEqual(nav);

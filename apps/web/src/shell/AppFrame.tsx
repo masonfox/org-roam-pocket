@@ -26,7 +26,6 @@ import { NoteScreen } from '../read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import { focusFindField } from './find-field';
-import { QuickSearch } from './QuickSearch';
 import { shortcutTarget, shortcutViewport } from './quick-search';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
@@ -74,6 +73,12 @@ import type { ToastRequest } from '../tasks/completion';
 const TasksWithCompletion = lazy(() =>
   import('../tasks/completion').then((m) => ({ default: m.TasksWithCompletion })),
 );
+
+/**
+ * The quick search box (search spec, "Quick search"): its own chunk, loaded the
+ * first time it opens (the service worker precaches it, so it opens offline too).
+ */
+const QuickSearch = lazy(() => import('./QuickSearch').then((m) => ({ default: m.QuickSearch })));
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -798,15 +803,18 @@ export function AppFrame() {
           <Outlet />
         </AppShell>
       )}
-      <QuickSearch
-        open={quickOpen}
-        onClose={closeQuickSearch}
-        index={index}
-        recent={recent}
-        onOpenNote={openNote}
-        onFullText={quickFullText}
-        onCreate={createFrom}
-      />
+      {quickOpen && (
+        <Suspense fallback={null}>
+          <QuickSearch
+            onClose={closeQuickSearch}
+            index={index}
+            recent={recent}
+            onOpenNote={openNote}
+            onFullText={quickFullText}
+            onCreate={createFrom}
+          />
+        </Suspense>
+      )}
     </ScreensContext.Provider>
   );
 }

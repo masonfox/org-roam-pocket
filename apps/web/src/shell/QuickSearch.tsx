@@ -21,9 +21,10 @@ export const QUICK_CREATE_NEEDS_CONNECTION = 'Creating notes needs a connection.
 
 /** How long the result count waits after a keystroke before it is spoken. */
 const ANNOUNCE_MS = 300;
+/** The first line waits a moment after the box opens, so the live region is already registered. */
+const FIRST_ANNOUNCE_MS = 150;
 
 interface QuickSearchProps {
-  open: boolean;
   /** Closes the box. The box returns focus to where it was only on a dismissal (Esc, scrim). */
   onClose: () => void;
   index: IndexSnapshot | null;
@@ -52,11 +53,7 @@ const ROW =
  * page behind is inert and focus stays inside. A combobox: the field keeps
  * focus and points at the highlighted row with `aria-activedescendant`.
  */
-export function QuickSearch(props: QuickSearchProps) {
-  return props.open ? <QuickSearchBox {...props} /> : null;
-}
-
-function QuickSearchBox({
+export function QuickSearch({
   onClose,
   index,
   recent,
@@ -64,7 +61,7 @@ function QuickSearchBox({
   onFullText,
   onCreate,
 }: QuickSearchProps) {
-  // The box mounts per opening, so it always starts empty at Recent.
+  // The box is mounted per opening, so it always starts empty at Recent.
   const [query, setQuery] = useState('');
   const [sel, setSel] = useState(0);
   const online = useOnline();
@@ -137,7 +134,10 @@ function QuickSearchBox({
   const announcement = quickAnnouncement(query, results);
   const [spoken, setSpoken] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => setSpoken(announcement), spoken === '' ? 0 : ANNOUNCE_MS);
+    const t = setTimeout(
+      () => setSpoken(announcement),
+      spoken === '' ? FIRST_ANNOUNCE_MS : ANNOUNCE_MS,
+    );
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a changed text restarts the wait
   }, [announcement]);
@@ -152,6 +152,8 @@ function QuickSearchBox({
   };
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
+    // An input method that is composing owns Escape (it cancels the composition) and Enter.
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       dismiss();
@@ -161,7 +163,6 @@ function QuickSearchBox({
       const step = e.key === 'ArrowDown' ? 1 : -1;
       setSel((active + step + items.length) % items.length);
     } else if (e.key === 'Enter') {
-      if (e.nativeEvent.isComposing) return;
       e.preventDefault();
       run(activeItem);
     } else if (e.key === 'Tab') {
@@ -321,7 +322,9 @@ function QuickSearchBox({
             id={listId}
             role="listbox"
             aria-label={q === '' ? 'Recent notes' : 'Results'}
-            className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0"
+            // `scroll-pb-14`: the pinned last row (56px) covers the list's bottom edge, so a
+            // row scrolled into view stops above it (WCAG 2.4.11, focus not obscured).
+            className="m-0 min-h-0 flex-1 scroll-pb-14 list-none overflow-y-auto p-0"
           >
             {items.map(renderItem)}
           </ul>
