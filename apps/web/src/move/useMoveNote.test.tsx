@@ -11,20 +11,15 @@ import type { MoveRequest, MoveResult, NotesApi } from '../api/client';
 import { ApiError } from '../api/client';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { installDialogPolyfill, renderWithQuery } from '../test-utils';
-import {
-  MOVE_DRAFT_WAITS,
-  MOVE_IN_CONFLICT,
-  MOVE_ONE_AT_A_TIME,
-  moveWaitReason,
-  useMoveNote,
-} from './useMoveNote';
+import { MOVE_DRAFT_WAITS, MOVE_IN_CONFLICT, moveWaitReason, useMoveNote } from './useMoveNote';
 import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
 import {
   MOVE_FOLDERS_FAILED,
   MOVE_NEEDS_CONNECTION,
   MOVE_NO_MATCH,
+  MOVE_ONE_AT_A_TIME,
   type MovingNote,
-} from './MoveSheet';
+} from './messages';
 
 const FOLDERS = [
   'archive',

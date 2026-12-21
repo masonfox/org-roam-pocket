@@ -47,3 +47,5 @@ The note header's "…" menu has **Move to…** after the MOC actions (not for t
 - a refusal keeps the sheet open with the server's own message: a taken name adds "Pick another folder."; a folder that is gone clears the choice and refreshes the list; conflict, busy, unreachable and unknown outcomes show their messages.
 
 The item is disabled, with the reason under the menu, while the device is offline ("Moving needs a connection."), while it holds an unsynced draft of the note ("Sync your changes before moving this note.") and while the note is in conflict. Code: `apps/web/src/move/` (`useMoveNote` the action, `MoveSheet` the picker, `folders` the pure helpers); `NoteScreen` adds the item and the sheet.
+
+The entry chunk carries only the menu item and its reasons; the sheet, the write and the toast are one lazy chunk (`MoveController`), requested the first time "Move to…" is chosen. `apps/web/e2e/bundle-size.spec.ts` has the measured allowance.
