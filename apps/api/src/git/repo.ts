@@ -501,6 +501,8 @@ export interface LinkWrite {
 export type LinkResult =
   | ({ status: 'linked'; rev: string; paths: string[] } & OtherConflicts)
   | ({ status: 'undone'; rev: string; paths: string[] } & OtherConflicts)
+  /** The note's file was removed by one pushed commit (`deleteNote`). */
+  | ({ status: 'deleted'; rev: string; paths: string[] } & OtherConflicts)
   /** The note already has this parent: nothing written. */
   | ({ status: 'already-linked' } & OtherConflicts)
   /**
@@ -548,6 +550,13 @@ export interface NotesRepoOptions {
      */
     syncStep?: (step: 'rebuilt' | 'worktree' | 'moved') => Promise<void>;
   };
+}
+
+/** One file of a commit built beside the branch: written as `text`, or removed (`remove`). */
+interface CommitFile {
+  path: string;
+  text: string;
+  remove?: true;
 }
 
 /** The conflicts a result carries, as a spreadable object. */
@@ -1381,6 +1390,46 @@ export class NotesRepo {
     return this.run(() => this.undoLinkLocked(rev, { ...opts, action: 'undo-link' }));
   }
 
+  /**
+   * Deletes the note file `path` as one pushed commit (`#pocket: DELETE`), by
+   * the create path's machinery. `baseRev` is the commit the user saw: the
+   * file must be byte for byte the same at HEAD after the pull, else the
+   * answer is `changed` and nothing is written (an edit nobody saw is never
+   * deleted). A file already gone is `changed` too.
+   */
+  deleteNote(path: string, opts: CommitTrailers & { baseRev: string }): Promise<LinkResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    assertNotePath(path);
+    return this.run(() => this.deleteNoteLocked(path, opts));
+  }
+
+  private async deleteNoteLocked(
+    path: string,
+    opts: CommitTrailers & { baseRev: string },
+  ): Promise<LinkResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+    const { baseRev, ...trailers } = opts;
+    await notSent(() => this.assertKnownCommit(baseRev));
+    const blobAt = async (rev: string): Promise<string | null> => {
+      const r = await this.git(['rev-parse', '--verify', '--quiet', `${rev}:${path}`]);
+      return r.code === 0 ? r.stdout.trim() : null;
+    };
+    const res = await this.commitBeside<LinkResult>(async (pulled, others) => {
+      const seen = await blobAt(baseRev);
+      const now = await blobAt('HEAD');
+      // An unpushed save of the file that conflicted upstream counts as a change.
+      if (seen === null || now === null || seen !== now || pulled.some((c) => c.path === path)) {
+        return { result: { status: 'changed', ...others() } };
+      }
+      return { files: [{ path, text: '', remove: true }] };
+    }, trailers);
+    if (res.status === 'created') {
+      return { status: 'deleted', rev: res.rev, paths: [path], ...othersOf(res) };
+    }
+    return res as LinkResult;
+  }
+
   private async linkLocked(write: LinkWrite, opts: CommitTrailers): Promise<LinkResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
     if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
@@ -1593,7 +1642,7 @@ export class NotesRepo {
     prepare: (
       pulled: readonly PulledConflict[],
       others: () => OtherConflicts,
-    ) => Promise<{ result: R } | { files: { path: string; text: string }[] }>,
+    ) => Promise<{ result: R } | { files: CommitFile[] }>,
     trailers: CommitTrailers,
   ): Promise<R | CreateResult> {
     const otherIds: string[] = [];
@@ -1700,7 +1749,7 @@ export class NotesRepo {
    * the commit ID. Blobs are the exact bytes of each text (`exactBlob`).
    */
   private async createCommit(
-    files: readonly { path: string; text: string }[],
+    files: readonly CommitFile[],
     trailers: CommitTrailers,
   ): Promise<string> {
     for (const f of files) {
@@ -1716,7 +1765,13 @@ export class NotesRepo {
     const env = { GIT_INDEX_FILE: indexFile };
     try {
       await this.gitOk(['read-tree', 'HEAD'], undefined, env);
-      for (const f of files) await this.stageBlob(f.path, await this.exactBlob(f), env);
+      for (const f of files) {
+        if (f.remove) {
+          await this.gitOk(['rm', '--cached', '-q', '--', f.path], undefined, env);
+        } else {
+          await this.stageBlob(f.path, await this.exactBlob(f), env);
+        }
+      }
       const tree = (await this.gitOk(['write-tree'], undefined, env)).trim();
       const head = await this.head();
       return (
@@ -1726,6 +1781,7 @@ export class NotesRepo {
             head,
             files.map((f) => f.path),
             trailers,
+            files.some((f) => f.remove),
           ),
         )
       ).trim();
@@ -2545,8 +2601,10 @@ export class NotesRepo {
     parent: string,
     paths: readonly string[],
     trailers: CommitTrailers,
+    removing = false,
   ): Promise<string> {
-    return commitMessage(paths, this.now(), trailers, await this.verbFor(parent, paths));
+    const verb = removing ? 'DELETE' : await this.verbFor(parent, paths);
+    return commitMessage(paths, this.now(), trailers, verb);
   }
 
   /** Pushes `src` (the local branch, or a create commit's ID) to the remote branch. */

@@ -130,6 +130,14 @@
  *   502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as
  *   for a create.
  *
+ * POST /api/notes/:id/delete (delete-note) removes the note's file as one pushed commit
+ * `#pocket: DELETE <file>` through the create path's machinery (NotesRepo.deleteNote).
+ *   baseRev the commit the client read the note at; the file must be unchanged since.
+ *   200 { status: 'deleted', rev, paths }: written and pushed.
+ *   409 { error: 'changed', message }: the file changed (or is gone) since `baseRev`; nothing written.
+ *   400 the root note or a file-level-only refusal (a heading node); 404 unknown note; 403,
+ *   502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as for a link.
+ *
  * POST /api/link/undo puts back the bytes both files had before the link commit `rev`, as
  * a new commit (never a history rewrite).
  *   200 { status: 'undone', rev, paths }.
@@ -382,6 +390,13 @@ interface LinkBody {
   baseRev: string;
   device?: string;
 }
+
+const DELETE_BODY = {
+  type: 'object',
+  required: ['baseRev'],
+  additionalProperties: false,
+  properties: { baseRev: REV, device: { type: 'string', maxLength: 64 } },
+} as const;
 
 const UNDO_BODY = {
   type: 'object',
@@ -678,6 +693,15 @@ export const UNDO_BUSY =
 export const UNDO_UNCERTAIN =
   'Could not confirm whether the link was undone. If it was, it shows after the next sync.';
 export const UNDO_NOT_SENT = 'Could not undo the link. Nothing was undone.';
+/** Note deletion answers (delete-note). */
+export const DELETE_CHANGED =
+  'This note changed since you opened it. Nothing was deleted. Open it again to review the changes.';
+export const DELETE_BUSY =
+  'The notes repository kept changing while deleting. Nothing was deleted. Try again.';
+export const DELETE_UNCERTAIN =
+  'Could not confirm whether the note was deleted. If it was, it disappears after the next sync.';
+export const DELETE_NOT_SENT = 'Could not delete the note. Nothing was deleted.';
+export const DELETE_ROOT = 'The root note cannot be deleted.';
 export const linkNotUtf8 = (path: string) =>
   `This file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was linked.`;
 export const PARENT_CHANGED =
@@ -1142,6 +1166,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     switch (res.status) {
       case 'linked':
       case 'undone':
+      case 'deleted':
         return reply
           .code(200)
           .send({ status: res.status, rev: res.rev, paths: res.paths, ...others });
@@ -1258,6 +1283,30 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       },
     );
   });
+
+  app.post<{ Params: { id: string }; Body: { baseRev: string; device?: string } }>(
+    '/api/notes/:id/delete',
+    { schema: { params: ID_PARAM, body: DELETE_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) return reply.code(503).send(blockedBody(repo.blockReason));
+      const note = index.node(req.params.id);
+      if (!note) return reply.code(404).send({ error: 'not found' });
+      if (note.level !== 0) return reply.code(400).send({ error: 'not a file note' });
+      if (rootPath !== '' && note.file === rootPath) {
+        return reply.code(400).send({ error: 'root note', message: DELETE_ROOT });
+      }
+      const { baseRev, device } = req.body;
+      return runLinkWrite(req, reply, () => repo.deleteNote(note.file, { baseRev, device }), {
+        changed: DELETE_CHANGED,
+        busy: DELETE_BUSY,
+        uncertain: DELETE_UNCERTAIN,
+        notSent: DELETE_NOT_SENT,
+      });
+    },
+  );
 
   app.post<{ Body: UndoBody }>(
     '/api/link/undo',
