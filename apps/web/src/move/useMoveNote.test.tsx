@@ -11,7 +11,14 @@ import type { MoveRequest, MoveResult, NotesApi } from '../api/client';
 import { ApiError } from '../api/client';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { installDialogPolyfill, renderWithQuery } from '../test-utils';
-import { MOVE_DRAFT_WAITS, MOVE_IN_CONFLICT, MOVE_ONE_AT_A_TIME, useMoveNote } from './useMoveNote';
+import {
+  MOVE_DRAFT_WAITS,
+  MOVE_IN_CONFLICT,
+  MOVE_ONE_AT_A_TIME,
+  moveWaitReason,
+  useMoveNote,
+} from './useMoveNote';
+import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
 import {
   MOVE_FOLDERS_FAILED,
   MOVE_NEEDS_CONNECTION,
@@ -160,12 +167,14 @@ describe('the folder picker (variant B)', () => {
     const dialog = await openSheet();
     const rows = [...dialog.querySelectorAll<HTMLButtonElement>('[data-folder]')];
     expect(rows.map((r) => r.dataset.folder)).toEqual(['', ...FOLDERS]);
-    expect(row(dialog, '').textContent).toBe('Notes root');
-    expect(row(dialog, 'archive/2026/q4').textContent).toBe('q4archive/2026');
-    expect(row(dialog, 'archive').textContent).toBe('archivein the notes root');
+    // The accessible names read as words, not run together ("q4archive/2026").
+    const names = (f: string) => within(dialog).getByRole('button', { name: f });
+    expect(names('Notes root')).toBe(row(dialog, ''));
+    expect(names('q4 archive/2026')).toBe(row(dialog, 'archive/2026/q4'));
+    expect(names('archive in the notes root')).toBe(row(dialog, 'archive'));
     const current = row(dialog, 'permanent');
+    expect(names('permanent in the notes root Current')).toBe(current);
     expect(current.getAttribute('aria-disabled')).toBe('true');
-    expect(current.textContent).toContain('Current');
     // A deeply nested, long name: the leaf is the name, the whole path is kept in the title.
     const long = row(dialog, FOLDERS.at(-1)!);
     expect(long.textContent).toContain('interviews-and-transcripts-long-name');
@@ -450,6 +459,85 @@ describe('refusals keep the sheet open and show the server’s words', () => {
     await screen.findByText('Moved to archive');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await screen.findByText('Taken back.');
+  });
+});
+
+describe('while a save of the note is out', () => {
+  it('a save that starts after the sheet opened refuses the move, claims no status and shows why', async () => {
+    const { api, moveNote } = makeApi();
+    const claim = vi.fn(() => ({}) as never);
+    function Claimed() {
+      const m = useMoveNote({
+        api,
+        note: NOTE,
+        isRoot: false,
+        online: true,
+        serverRev: REV,
+        waitReason: null,
+        claimStatus: claim,
+        reload: () => undefined,
+      });
+      return (
+        <>
+          <OverflowMenu label="More actions" items={m.menuItems} note={m.menuNote} />
+          {m.overlay}
+        </>
+      );
+    }
+    renderWithQuery(<Claimed />);
+    const dialog = await openSheet();
+    fireEvent.click(row(dialog, 'archive'));
+    const end = beginSave(NOTE.id);
+    try {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Move to archive' }));
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(NOTE_STILL_SAVING);
+    } finally {
+      end();
+    }
+    expect(moveNote).not.toHaveBeenCalled();
+    // Nothing was claimed, so nothing is left claimed.
+    expect(claim).not.toHaveBeenCalled();
+  });
+});
+
+describe('Cancel', () => {
+  it('waits while a move is out (the move cannot be called back) and closes the sheet otherwise', async () => {
+    let finish: (r: MoveResult) => void = () => undefined;
+    const { api } = makeApi(() => new Promise((r) => (finish = r)));
+    renderWithQuery(<Harness api={api} />);
+    const dialog = await openSheet();
+    fireEvent.click(row(dialog, 'archive'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move to archive' }));
+    const cancel = await within(dialog).findByRole('button', { name: 'Cancel' });
+    expect((cancel as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => finish(moved('archive/basil_cuttings.org')));
+    await screen.findByText('Moved to archive');
+    // Opened again, Cancel closes without a request.
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    const again = await screen.findByRole('dialog');
+    fireEvent.click(within(again).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('moveWaitReason', () => {
+  const none = { draft: null, sectionNotice: false, saving: false, fromCache: false } as const;
+  it('is null when nothing waits on this device', () => {
+    expect(moveWaitReason(none)).toBeNull();
+  });
+  it('names a conflict first, and every kind of unsynced text', () => {
+    expect(moveWaitReason({ ...none, draft: 'conflict' })).toBe(MOVE_IN_CONFLICT);
+    expect(moveWaitReason({ ...none, draft: 'conflict', saving: true })).toBe(MOVE_IN_CONFLICT);
+    for (const waits of [
+      { draft: 'elsewhere' },
+      { draft: 'unsaved' },
+      { sectionNotice: true },
+      { saving: true },
+      { fromCache: true },
+    ] as const) {
+      expect(moveWaitReason({ ...none, ...waits })).toBe(MOVE_DRAFT_WAITS);
+    }
   });
 });
 

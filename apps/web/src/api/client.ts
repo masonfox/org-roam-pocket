@@ -746,7 +746,9 @@ export async function readMoveResponse(res: Response): Promise<MoveResult> {
   const noWrite =
     (res.status >= 400 && res.status < 500) ||
     (res.status === 502 && code === 'unreachable') ||
-    (res.status === 503 && (code === 'busy' || code === 'blocked' || code === 'restarting'));
+    (res.status === 503 && (code === 'busy' || code === 'blocked' || code === 'restarting')) ||
+    // An error before the push was sent: the server guarantees nothing was written.
+    (res.status === 500 && code === 'not-created');
   if (!noWrite) return { kind: 'uncertain', message: str(body?.message) ?? MOVE_UNCERTAIN };
   return {
     kind: 'refused',

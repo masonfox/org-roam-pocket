@@ -209,6 +209,7 @@ function MoveBody({
                       <Icon name="folder" size={20} className="shrink-0 text-muted" />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="type-ui font-semibold break-words">{leafOf(folder)}</span>
+                        {/* Real spaces between the parts: the row's accessible name reads "q4 archive/2026". */}{' '}
                         {parent && (
                           <span
                             title={parent}
@@ -220,7 +221,10 @@ function MoveBody({
                         )}
                       </span>
                       {isCurrent && (
-                        <span className="type-label shrink-0 text-muted uppercase">Current</span>
+                        <>
+                          {' '}
+                          <span className="type-label shrink-0 text-muted uppercase">Current</span>
+                        </>
                       )}
                     </button>
                   </li>
@@ -260,12 +264,12 @@ function MoveBody({
           size="large"
           block
           disabled={selected === null || busy}
-          aria-disabled={selected === null || busy ? true : undefined}
           onClick={() => void send()}
         >
           {label}
         </Button>
-        <Button variant="secondary" size="large" block onClick={onClose}>
+        {/* While a move is out Cancel waits too: the move cannot be called back, only undone. */}
+        <Button variant="secondary" size="large" block disabled={busy} onClick={onClose}>
           Cancel
         </Button>
       </div>
