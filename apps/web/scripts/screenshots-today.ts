@@ -496,19 +496,31 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
       indent: parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue('--org-indent'),
       ),
+      // What the shared rules give `*`, `**` and `***`: the h1, h2 and h3 size tokens.
+      want: ['--org-h1-size', '--org-h2-size', '--org-h3-size'].map((token) => {
+        const p = document.createElement('span');
+        p.style.fontSize = `var(${token})`;
+        document.body.append(p);
+        const px = parseFloat(getComputedStyle(p).fontSize);
+        p.remove();
+        return px;
+      }),
     };
   });
   const problems: string[] = [];
   const { frost, beds, north } = m;
   if (!frost || !beds || !north) throw new Error(`hierarchy ${file}: headings not found`);
   // Today shares the note view's heading styles (2026-12-21): sizes step down by level,
-  // `***` is upright-italic 400 like a note's h4, each level indents by --org-indent,
+  // `***` is italic 400 like a note's h4, each level indents by --org-indent,
   // and the stars sit in the margin just before the title; rows are at least 44px (the controls).
   const near = (a: number, b: number, tol = 1.5) => Math.abs(a - b) <= tol;
   if (`${frost.tag}${beds.tag}${north.tag}` !== 'H2H3H4')
     problems.push('levels are not h2, h3, h4');
-  if (!(frost.size > beds.size || near(frost.size, beds.size, 0.1)) || beds.size < north.size - 0.1)
-    problems.push(`sizes ${frost.size}/${beds.size}/${north.size} do not step down by level`);
+  const [w1 = 0, w2 = 0, w3 = 0] = m.want;
+  if (!near(frost.size, w1, 0.1) || !near(beds.size, w2, 0.1) || !near(north.size, w3, 0.1))
+    problems.push(
+      `sizes ${frost.size}/${beds.size}/${north.size} are not the tokens ${w1}/${w2}/${w3}`,
+    );
   if (north.style !== 'italic' || north.weight !== '400') problems.push('*** is not italic 400');
   if (!near(beds.left - frost.left, m.indent)) problems.push(`** indent ${beds.left - frost.left}`);
   if (!near(north.left - beds.left, m.indent))
@@ -520,8 +532,9 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
   ] as const) {
     if (h.nextLeft !== null && !near(h.nextLeft, h.left))
       problems.push(`${name}: body not at its indent`);
-    if (h.starsRight === null || h.left - h.starsRight < 0 || h.left - h.starsRight > 14)
-      problems.push(`${name}: stars not in the margin just before the text`);
+    // The stars sit 10px left of the title, as in a note (`.org-stars`: margin-right 10px).
+    if (h.starsRight === null || !near(h.left - h.starsRight, 10, 1.5))
+      problems.push(`${name}: stars not 10px before the text`);
     if ((h.starsLeft ?? -1) < 0) problems.push(`${name}: stars clipped`);
     if (h.starsHidden !== 'true') problems.push(`${name}: stars not aria-hidden`);
     if (h.bottom - h.rowTop < 43.5) problems.push(`${name}: row ${h.bottom - h.rowTop}px < 44px`);

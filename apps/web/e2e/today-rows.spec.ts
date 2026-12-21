@@ -237,9 +237,11 @@ test('nesting: indent only, no rail, tint or hairlines on any level', async ({ b
 async function look(page: Page) {
   return page.evaluate(() =>
     [1, 2, 3].map((level) => {
-      const section = document.querySelector<HTMLElement>(
+      // Level 1: the SECOND section (the first has no space above it in either view).
+      const found = document.querySelectorAll<HTMLElement>(
         `[data-day-body] section[data-level="${level}"], [data-note-body] section[data-level="${level}"]`,
-      ) as HTMLElement;
+      );
+      const section = (level === 1 ? found[1] : found[0]) as HTMLElement;
       const heading = section.querySelector<HTMLElement>('.org-heading') as HTMLElement;
       const stars = heading.querySelector<HTMLElement>('.org-stars') as HTMLElement;
       const hs = getComputedStyle(heading);
@@ -258,7 +260,7 @@ async function look(page: Page) {
         starsGap: Math.round(
           heading.getBoundingClientRect().left - stars.getBoundingClientRect().right,
         ),
-        marginTop: level === 1 ? 'first' : sec.marginTop,
+        marginTop: sec.marginTop,
         paddingLeft: sec.paddingLeft,
         titleAt: Math.round(heading.getBoundingClientRect().left - left),
         bodyAt: body ? Math.round(body.getBoundingClientRect().left - left) : null,
