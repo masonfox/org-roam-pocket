@@ -1,9 +1,9 @@
 /**
- * Today's redesign (Mason 2026-12-20; mockups 1-rows-header, 2-nesting-T2) in a
- * real browser, at phone width: COMPUTED styles, boxes and hit tests on the
- * built app. Ghost row actions pinned right (44 by 44 px, a gap), a fixed marker
- * gutter, even rows, the header's icons right-aligned, and the nesting (indent only:
- * no rail, no tint, no hairlines, one text color).
+ * Today's rows in a real browser, at phone width: COMPUTED styles, boxes and
+ * hit tests on the built app. Ghost row actions pinned right (44 by 44 px, a
+ * gap), the header's icons right-aligned, and, since 2026-12-21, STYLE PARITY
+ * with the note view: the same org text gets the same heading sizes, colors,
+ * stars and indent in both (Today only adds its controls).
  *
  * Screenshots (iPhone width, 2x) are written to docs/screenshots/today-redesign/
  * only when `TODAY_SHOTS=1`.
@@ -143,9 +143,7 @@ async function rows(page: Page) {
   );
 }
 
-test('rows: ghost 44px actions in a fixed right column, a fixed marker gutter, even rows, 3 levels', async ({
-  browser,
-}) => {
+test('rows: ghost 44px actions in a fixed right column, 3 levels', async ({ browser }) => {
   const page = await show(browser, 390, 'dark');
   const rs = await rows(page);
   // Frost > Beds > North bed, then Kitchen.
@@ -163,36 +161,16 @@ test('rows: ghost 44px actions in a fixed right column, a fixed marker gutter, e
     expect(add.x, r.stars).toBeCloseTo((rs[0] as (typeof rs)[0]).buttons[1]?.x ?? 0, 0);
     // The title never runs under the controls.
     expect(r.titleRight, r.stars).toBeLessThanOrEqual(edit.x + 0.5);
-    // Even rows: 56 to 60 px for a one-line title.
-    expect(r.height, r.stars).toBeGreaterThanOrEqual(56);
-    expect(r.height, r.stars).toBeLessThanOrEqual(60);
-    // Ghost: the icon at about 55%, no pill, border or fill.
-    expect(r.fontSize).toBe((rs[0] as (typeof rs)[0]).fontSize);
+    // Stars sit in the margin, left of the title, on one line.
+    expect(r.starsLeft, r.stars).toBeLessThan(r.startsAt);
+    expect(r.starsLines, r.stars).toBe(1);
   }
+  // Ghost: the icon at about 55%, no pill, border or fill.
   const edit = page.getByRole('button', { name: /^Edit “/u }).first();
   expect(await css(edit, 'opacity')).toBe('0.55');
   expect(await css(edit, 'background-color')).toMatch(/, 0\)$|^transparent$/u);
   expect(await css(edit, 'border-top-width')).toBe('0px');
   expect(await css(edit, 'box-shadow')).toBe('none');
-  // The marker gutter is one width: titles of one level start at one x, and each
-  // star run starts at the same x inside its row's indent.
-  const byLevel = (l: number) => rs.filter((r) => r.level === l).map((r) => r.startsAt);
-  expect(new Set(byLevel(1).map((x) => Math.round(x))).size).toBe(1);
-  // The gutter is a fixed 34px (t_9e525f1e): the title starts 34px after its heading
-  // box, and every star run fits inside it on one line, unclipped.
-  for (const r of rs) {
-    expect(Math.round(r.startsAt - r.headingLeft), r.stars).toBe(34);
-    expect(r.starsWidth, r.stars).toBeLessThanOrEqual(34);
-    expect(r.starsScroll, r.stars).toBeLessThanOrEqual(r.starsClient);
-    expect(r.starsLines, r.stars).toBe(1);
-  }
-  // +6px per level.
-  expect(Math.round((rs[1] as (typeof rs)[0]).startsAt - (rs[0] as (typeof rs)[0]).startsAt)).toBe(
-    6,
-  );
-  expect(Math.round((rs[2] as (typeof rs)[0]).startsAt - (rs[1] as (typeof rs)[0]).startsAt)).toBe(
-    6,
-  );
   await page.context().close();
 });
 
@@ -230,9 +208,7 @@ test('taps: both actions hit across their whole 44 by 44 px box and open their f
   await p2.context().close();
 });
 
-test('nesting: indent only, no rail, tint, hairlines or lighter text on any level', async ({
-  browser,
-}) => {
+test('nesting: indent only, no rail, tint or hairlines on any level', async ({ browser }) => {
   const page = await show(browser, 390, 'dark');
   const groups = page.locator('[data-day-body] > section[data-level="1"]');
   expect(await groups.count()).toBe(2);
@@ -250,18 +226,80 @@ test('nesting: indent only, no rail, tint, hairlines or lighter text on any leve
       /, 0\)$|^transparent$/u,
     );
   }
-  // Text: every level is the one color (#d9c8a5); the markers stay orange (#d9743a).
-  const rs = await rows(page);
-  expect(rs.map((r) => nums(r.color))).toEqual(rs.map(() => [217, 200, 165]));
-  expect(new Set(rs.map((r) => r.stars)).size).toBeGreaterThanOrEqual(3);
+  // The stars are the pocket dark orange (#d9743a), as in the note view.
   for (const stars of await page.locator('[data-today] .org-heading-row .org-stars').all()) {
     expect(nums(await css(stars, 'color'))).toEqual([217, 116, 58]);
   }
-  // The indent is still there: +6px per level.
-  const at = rs.map((r) => Math.round(r.startsAt));
-  const [a0 = 0, a1 = 0, a2 = 0] = at;
-  expect([a1 - a0, a2 - a1]).toEqual([6, 6]);
   await page.context().close();
+});
+
+/** What the eye reads off a heading: size, weight, color, stars, the section's space and indent. */
+async function look(page: Page) {
+  return page.evaluate(() =>
+    [1, 2, 3].map((level) => {
+      const section = document.querySelector<HTMLElement>(
+        `[data-day-body] section[data-level="${level}"], [data-note-body] section[data-level="${level}"]`,
+      ) as HTMLElement;
+      const heading = section.querySelector<HTMLElement>('.org-heading') as HTMLElement;
+      const stars = heading.querySelector<HTMLElement>('.org-stars') as HTMLElement;
+      const hs = getComputedStyle(heading);
+      const ss = getComputedStyle(stars);
+      const sec = getComputedStyle(section);
+      const body = section.querySelector<HTMLElement>(
+        ':scope > :not(section):not(.org-heading-row):not(.org-heading)',
+      );
+      // Offsets inside the section, so a different column width does not matter.
+      const left = section.getBoundingClientRect().left;
+      return {
+        level,
+        tag: heading.tagName,
+        font: `${hs.fontFamily}|${hs.fontSize}|${hs.fontWeight}|${hs.fontStyle}|${hs.color}`,
+        stars: `${ss.fontFamily}|${ss.fontSize}|${ss.fontWeight}|${ss.color}|${ss.position}`,
+        starsGap: Math.round(
+          heading.getBoundingClientRect().left - stars.getBoundingClientRect().right,
+        ),
+        marginTop: level === 1 ? 'first' : sec.marginTop,
+        paddingLeft: sec.paddingLeft,
+        titleAt: Math.round(heading.getBoundingClientRect().left - left),
+        bodyAt: body ? Math.round(body.getBoundingClientRect().left - left) : null,
+        bodyColor: body ? getComputedStyle(body).color : null,
+      };
+    }),
+  );
+}
+
+test('parity: a day reads the same on Today as it does as a note', async ({ browser }) => {
+  for (const theme of ['light', 'sepia', 'dark'] as const) {
+    const today = await show(browser, 390, theme);
+    const onToday = await look(today);
+    await today.context().close();
+
+    const screen = SCREENS.find((s) => s.slug === 'read-journal');
+    if (!screen) throw new Error('no read-journal screen');
+    const context = await browser.newContext({
+      viewport: { width: 390, height: HEIGHTS[390] ?? 844 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 2,
+    });
+    await context.clock.setFixedTime(CLOCK);
+    await context.addInitScript(...themeInit(theme));
+    const note = await context.newPage();
+    // The same day, 2026-12-14, as a note.
+    await load(
+      note,
+      {
+        ...screen,
+        hash: () => `#/note/${encodeURIComponent(ctx.h.idOfFile('journal/2026-12-14.org'))}`,
+      },
+      ctx,
+    );
+    await note.locator('[data-note-body] .org-heading').first().waitFor();
+    await settle(note);
+    const onNote = await look(note);
+    await context.close();
+
+    expect(onToday, theme).toEqual(onNote);
+  }
 });
 
 test('header: the date pill left, calendar and note icons right-aligned, ghost, 44px', async ({
@@ -388,7 +426,7 @@ test('light: the markers use the darker orange token', async ({ browser }) => {
 });
 
 // Last: it adds a topic, which changes the day the harness serves for later tests.
-test('nesting goes deeper than 3 levels: a level-4 row has the same text and background, +6px more indent', async ({
+test('nesting goes deeper than 3 levels: a level-4 row keeps the same background and gets the note view indent', async ({
   browser,
 }) => {
   const page = await show(browser, 390, 'dark');
@@ -400,19 +438,17 @@ test('nesting goes deeper than 3 levels: a level-4 row has the same text and bac
   const rs = await rows(page);
   expect(rs.slice(0, 5).map((r) => r.stars)).toEqual(['*', '**', '***', '****', '*']);
   const [l3, l4] = [rs[2], rs[3]] as [(typeof rs)[0], (typeof rs)[0]];
-  expect(Math.round(l4.startsAt - l3.startsAt)).toBe(6);
-  // `****` fits the 34px gutter too: one line, not clipped, title still 34px after it.
+  // One indent token per level, as in the note view.
+  const indent = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--org-indent')),
+  );
+  expect(Math.round(l4.startsAt - l3.startsAt)).toBe(indent);
   expect(l4.starsLines).toBe(1);
-  expect(l4.starsWidth).toBeLessThanOrEqual(34);
-  expect(l4.starsScroll).toBeLessThanOrEqual(l4.starsClient);
-  expect(Math.round(l4.startsAt - l4.headingLeft)).toBe(34);
-  expect(nums(l4.color)).toEqual([217, 200, 165]);
   // No tint or hairline at any level.
   expect(nums(await css(four, 'background-color')).every((n) => n === 0)).toBe(true);
   const two = page.locator('section[data-level="2"]').first();
   expect(nums(await css(two, 'background-color')).every((n) => n === 0)).toBe(true);
   expect(await css(four, 'border-top-width')).toBe('0px');
-  expect((await box(four.locator('.org-heading-row'))).height).toBeGreaterThanOrEqual(56);
   if (SHOTS) await page.screenshot({ path: join(OUT, 'dark-four-levels.png') });
   await page.context().close();
 });

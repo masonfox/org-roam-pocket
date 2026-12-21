@@ -1,11 +1,18 @@
 # Today view redesign (rows, header, nesting)
 
 Approved by Mason, 2026-12-20 (mockups `1-rows-header.html`, `2-nesting-T2.html`).
-Code: `apps/web/src/app.css` (`[data-today]` rows), `components/IconButton.tsx`
-(`RowActions`, `RowAction`), `journal/DayNav.tsx`, `styles/tokens.css`
-(`--today-marker`, `--today-text`). Checks: `apps/web/e2e/today-rows.spec.ts`.
+Code: `components/IconButton.tsx` (`RowActions`, `RowAction`),
+`journal/DayNav.tsx`. Checks: `apps/web/e2e/today-rows.spec.ts`.
 
-- **Rows.** Every heading is one row, at least 56 px tall. The marker gutter is
+**Superseded in part, 2026-12-21:** Today no longer has its own heading styles
+(the `[data-today]` rows, the 34 px gutter, 56 px rows, +6 px indent and the
+`--today-*` tokens are gone). Headings, stars, indent, spacing and body text
+come from the note view's rules, so the same org text looks the same in both;
+`e2e/today-rows.spec.ts` has a parity test. The stars use `--org-star`, set to
+the orange below in the pocket themes. The row controls, header and composers
+below still stand.
+
+- **Rows (superseded).** Every heading is one row, at least 56 px tall. The marker gutter is
   a fixed 34 px (tightened from 48 px after the device check; mockup
   `3-gutter.html` variant B; it just fits `***`), so `*`, `**` and `***` titles start at one x per level (+6 px
   per level). The title wraps and never runs under the controls.
@@ -15,11 +22,11 @@ Code: `apps/web/src/app.css` (`[data-today]` rows), `components/IconButton.tsx`
   calendar (jump to date) and the note icon are on the right, 44 px, same ghost
   style. The sync dot and the note icon's meaning are unchanged.
 - **Bottom.** The quick-add field with its round + stays the only top-level add.
-- **Nesting.** Indent alone shows depth (+6 px per level). There is no rail,
+- **Nesting (superseded).** Indent alone shows depth (+6 px per level). There is no rail,
   no tint and no hairlines (removed after the device check): every level has the
   same background, the same size and the same text color (`--today-text`).
   The markers stay orange (`--today-marker`).
-- **Colors.** Pocket dark: markers #d9743a, text #d9c8a5. Light and sepia use a
+- **Colors (markers only now: `--org-star`).** Pocket dark: markers #d9743a, text #d9c8a5. Light and sepia use a
   darker orange (#b4501c) for the markers; every themed family derives the
   tokens from its own palette.
 

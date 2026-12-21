@@ -132,8 +132,9 @@ describe('heading hierarchy: nested sections (Mason, 2026-12-16)', () => {
     for (const t of ['org-space-h1', 'org-space-h2', 'org-space-h3']) {
       expect(tokens).toContain(`--${t}:`);
     }
-    // --org-star is an alias of --org-meta in each theme until the colour review (task 3.5).
-    expect(tokens.match(/--org-star: var\(--org-meta\);/gu)).toHaveLength(3);
+    // The pocket themes give the stars the orange Today's rows used (2026-12-21), so Today and notes match.
+    expect(tokens.match(/--org-star: #[0-9A-F]{6};/gu)).toHaveLength(3);
+    expect(tokens).not.toContain('--today-');
   });
 });
 
