@@ -103,7 +103,7 @@ The system SHALL write links by ID only and never by title, so renaming a title 
 - **THEN** the link is written as `[[id:2026-12-09][<journal title>]]`
 
 ### Requirement: Insert an external link
-The system SHALL treat text in the picker's search field that begins with a URL scheme (`http:`, `https:`, `mailto:`, `tel:`, or any typed `scheme:` followed by a non-space character) as a link target and SHALL offer a "Web link" row above the note results, highlighted so Enter picks it. Picking it SHALL insert `[[<url>]]`, or `[[<url>][<text>]]` when text is given, at the cursor and place the cursor after the link. When text is selected, the selected text SHALL be the description and the Text field SHALL NOT be shown. Brackets and trailing backslashes in the URL and description SHALL be escaped as Emacs' `org-link-make-string` does. Note results SHALL still be searched below the row. The search field's placeholder SHALL be "Search notes or paste a link".
+The system SHALL treat text in the picker's search field that begins with a URL scheme (`http:`, `https:`, `mailto:`, `tel:`, or any typed `scheme:` followed by a non-space character) as a link target and SHALL offer a "Web link" row above the note results, highlighted so Enter picks it. The row's accessible name SHALL read "Link to <host>" (or "Link the selection to <host>"), without repeating its visible "Link" label. Picking it SHALL insert `[[<url>]]`, or `[[<url>][<text>]]` when text is given, at the cursor and place the cursor after the link. When text is selected, the selected text SHALL be the description and the Text field SHALL NOT be shown. Brackets and trailing backslashes in the URL and description SHALL be escaped as Emacs' `org-link-make-string` does. Note results SHALL still be searched below the row. The search field's placeholder SHALL be "Search notes or paste a link".
 
 #### Scenario: Paste a URL
 - **WHEN** the user pastes `https://stables.example.invalid/features` into the picker and picks the "Web link" row
@@ -129,8 +129,12 @@ The system SHALL treat text in the picker's search field that begins with a URL 
 - **WHEN** the query is plain words such as `stables pricing`
 - **THEN** no "Web link" row is offered and results are the usual note matches
 
+#### Scenario: Accessible name of the Web link row
+- **WHEN** a screen reader reads the "Web link" row for `https://stables.example.invalid`
+- **THEN** its name is "Link to stables.example.invalid"
+
 ### Requirement: Edit an existing link
-When the link action is used with the cursor or selection inside a bracket link (`[[target]]` or `[[target][description]]`, `id:` or external), the system SHALL open an "Edit link" sheet showing the target and the text. Saving SHALL replace only that link's characters. For an `id:` target the target SHALL be shown as the note's title. The user SHALL be able to pick a different note or enter a URL as the new target. "Remove" SHALL replace the link with its description, or with its target when it has none. Cancel SHALL leave the document untouched.
+When the link action is used with the cursor or selection inside a bracket link (`[[target]]` or `[[target][description]]`, `id:` or external), the system SHALL open an "Edit link" sheet showing the target and the text. Saving SHALL replace only that link's characters. For an `id:` target the target SHALL be shown as the note's title; until the note index has loaded the Target field SHALL be empty with the placeholder "Loading note…" (never the raw `id:` path), and Save SHALL keep the note linked. The user SHALL be able to pick a different note or enter a URL as the new target. "Remove" SHALL replace the link with its description, or with its target when it has none. Cancel SHALL leave the document untouched.
 
 #### Scenario: Edit an external link
 - **WHEN** the cursor is inside `[[https://stables.example.invalid][Stables]]`, the target is changed to `https://stables.example.invalid/pricing` and the user saves
@@ -151,3 +155,7 @@ When the link action is used with the cursor or selection inside a bracket link 
 #### Scenario: Cancel
 - **WHEN** the user dismisses Edit link
 - **THEN** the document is unchanged
+
+#### Scenario: Target while the index loads
+- **WHEN** Edit link opens on an `id:` link before the note index has loaded
+- **THEN** the Target field is empty with the placeholder "Loading note…", and saving without touching it keeps `[[id:<ID>]...]` linked
