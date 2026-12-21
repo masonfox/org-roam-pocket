@@ -1,7 +1,7 @@
 /**
  * Every themed half in a real browser (theme-families slice 5, task 5.3): for
  * each half of each enabled family, Today with an `emacs-lisp` source block,
- * the read view with the same block, and More with the picker. Each page
+ * the read view with the same block, and Settings with the picker. Each page
  * asserts `data-theme`, the computed `color-scheme` and the `theme-color` meta
  * (the half's `surface`), and runs axe with `color-contrast` off: themed
  * palettes are authentic, so the floor tier, not axe's 4.5:1, guards their
@@ -154,8 +154,8 @@ for (const half of HALVES) {
       await shot(page, 'read', half.id);
     });
 
-    test('More with the picker', async ({ page }) => {
-      await open(page, half, '#/more');
+    test('Settings with the picker', async ({ page }) => {
+      await open(page, half, '#/settings');
       const group = page.getByRole('radiogroup', { name: 'Theme' });
       await expect(group).toBeVisible();
       const family = FAMILIES.find((f) => f.id === half.family);

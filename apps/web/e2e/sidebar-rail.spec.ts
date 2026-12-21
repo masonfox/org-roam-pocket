@@ -77,6 +77,78 @@ const sidebar = (page: Page) => page.locator('aside').first();
 
 for (const width of WIDE) {
   test.describe(`C37 at ${width}px`, () => {
+    test('a title set on Settings heads the sidebar at once, survives a reload, and a long one wraps inside the rail', async ({
+      browser,
+    }) => {
+      const page = await open(browser, '#/settings', width);
+      const title = sidebar(page).locator('[data-sidebar-title]');
+      await expect(title).toHaveText('Notes');
+      const field = page.getByRole('textbox', { name: 'Sidebar title' });
+      const long = 'Garden Notes And Field Observations 2026 Spring'; // cut to 40 on save
+      await field.fill(long);
+      await field.press('Enter');
+      const saved = long.slice(0, 40).trim();
+      await expect(title).toHaveText(saved);
+      // The long title wraps within the 17rem rail and does not push past it.
+      const rail = await box(sidebar(page));
+      const t = await box(title);
+      expect(t.x + t.width).toBeLessThanOrEqual(rail.x + rail.width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await page.reload();
+      await expect(sidebar(page).locator('[data-sidebar-title]')).toHaveText(saved);
+      // Blank resets to the default.
+      const again = page.getByRole('textbox', { name: 'Sidebar title' });
+      await again.fill('   ');
+      await again.press('Enter');
+      await expect(sidebar(page).locator('[data-sidebar-title]')).toHaveText('Notes');
+      await page.context().close();
+    });
+
+    test("the title is the server's: set in one browser context, a fresh one (empty storage) shows it; offline locks the field", async ({
+      browser,
+    }) => {
+      const first = await open(browser, '#/settings', width);
+      const field = first.getByRole('textbox', { name: 'Sidebar title' });
+      await field.fill('Shared Garden');
+      await field.press('Enter');
+      await expect(sidebar(first).locator('[data-sidebar-title]')).toHaveText('Shared Garden');
+      // The server has it (what the second device reads).
+      await expect
+        .poll(async () => (await (await fetch(`${h.base}/api/settings`)).json()).sidebarTitle)
+        .toBe('Shared Garden');
+      // A second device: a new context with nothing stored. Its first paint has no copy, then the server's wins.
+      const second = await open(browser, '#/today', width);
+      await expect(sidebar(second).locator('[data-sidebar-title]')).toHaveText('Shared Garden');
+      // Offline, the field cannot change it and says so; nothing is queued.
+      await second.goto(`${h.base}/#/settings`);
+      await second.context().setOffline(true);
+      await second.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await expect(second.getByRole('textbox', { name: 'Sidebar title' })).toBeDisabled();
+      await expect(second.getByText('Connect to change')).toBeVisible();
+      // Still shown offline, from this device's copy.
+      await expect(sidebar(second).locator('[data-sidebar-title]')).toHaveText('Shared Garden');
+      await second.context().close();
+      // Back to the default for the tests after this one.
+      await field.fill('');
+      await field.press('Enter');
+      await expect(sidebar(first).locator('[data-sidebar-title]')).toHaveText('Notes');
+      await expect
+        .poll(async () => (await (await fetch(`${h.base}/api/settings`)).json()).sidebarTitle)
+        .toBeNull();
+      await first.context().close();
+    });
+
+    test('the old #/more address opens Settings with the address rewritten', async ({
+      browser,
+    }) => {
+      const page = await open(browser, '#/more', width);
+      await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+      expect(new URL(page.url()).hash).toBe('#/settings');
+      await page.context().close();
+    });
+
     test('the sidebar is titled "Notes", not the app name', async ({ browser }) => {
       const page = await openNote(browser, CHILD, width);
       const title = sidebar(page).locator('[data-sidebar-title]');
@@ -118,7 +190,7 @@ for (const width of WIDE) {
       await page.context().close();
     });
 
-    test('the current area sits on a sunken pill; More stays; a note marks no area', async ({
+    test('the current area sits on a sunken pill; Settings stays; a note marks no area', async ({
       browser,
     }) => {
       const page = await open(browser, '#/find', width);
@@ -140,7 +212,7 @@ for (const width of WIDE) {
         }),
       );
       expect(await style(today, 'color')).toBe(await color(page, '--muted'));
-      await expect(nav.getByRole('link', { name: 'More' })).toBeVisible();
+      await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
       await page.goto(`${h.base}/${noteHash(CHILD)}`);
       await page.getByRole('heading', { level: 1, name: CHILD }).waitFor();
       await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);

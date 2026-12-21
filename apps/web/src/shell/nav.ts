@@ -7,7 +7,7 @@ import type { IconName } from '../components/icons';
  * (tasks, agenda) is one more route plus its metadata and needs no change to
  * existing screens (app-shell spec, "Add an area later").
  */
-export const ROUTES = ['today', 'find', 'new', 'tasks', 'more'] as const;
+export const ROUTES = ['today', 'find', 'new', 'tasks', 'settings'] as const;
 export type Route = (typeof ROUTES)[number];
 
 interface RouteMeta {
@@ -26,7 +26,7 @@ const ROUTE_META: Record<Route, RouteMeta> = {
   find: { label: 'Find', icon: 'find' },
   new: { label: 'New', sidebarLabel: 'New note', icon: 'new' },
   tasks: { label: 'Tasks', icon: 'tasks' },
-  more: { label: 'More', icon: 'more' },
+  settings: { label: 'Settings', icon: 'settings' },
 };
 
 export interface NavItem extends RouteMeta {
@@ -51,6 +51,9 @@ export function parseRoute(hash: string): Route {
   // `#/recent` (the Recent tab, removed: app-shell "Old Recent link"):
   // Find's default list carries it now.
   if (name === 'recent') return 'find';
+  // `#/more` (the More tab, renamed Settings): old bookmarks and installed
+  // PWA links open Settings (app-shell "Old More link").
+  if (name === 'more') return 'settings';
   return (ROUTES as readonly string[]).includes(name ?? '') ? (name as Route) : 'today';
 }
 

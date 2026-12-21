@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { CopyMeta, OfflineCache } from '../../offline/cache';
 import type { JournalQueue, Persistence, QueueState } from '../../offline/queue';
 import type { SyncDetails, SyncOutcome } from '../../api/client';
@@ -6,9 +6,16 @@ import { Button } from '../../components/Button';
 import { StatusIndicator } from '../../sync/StatusIndicator';
 import type { SyncStatus } from '../../sync/status';
 import { ThemeSwitcher } from '../../theme/ThemeSwitcher';
+import {
+  DEFAULT_SIDEBAR_TITLE,
+  SIDEBAR_TITLE_MAX,
+  useSidebarTitle,
+  saveSidebarTitle,
+  type SaveTitleResult,
+} from '../sidebar-title';
 import { BUILD_VERSION } from '../version';
 
-/** A time as the More tab shows it (device locale), or a dash. */
+/** A time as the Settings tab shows it (device locale), or a dash. */
 function when(iso: string | null | undefined): string {
   if (!iso) return '—';
   const t = new Date(iso);
@@ -55,7 +62,88 @@ function VersionText({ label }: { label: string }) {
   );
 }
 
-export interface MoreScreenProps {
+/**
+ * The "Sidebar title" field: saved on blur or Enter (blank, or only spaces,
+ * puts the default back), Reset restores "Notes". Like the theme it applies
+ * at once; unlike it, the server keeps it. The field shows what is saved, so a trimmed or cut
+ * title reads as it will appear. Offline the field is locked (the title is the
+ * server's, shared by every device; nothing is queued).
+ */
+function SidebarTitleField({
+  online,
+  save,
+}: {
+  online: boolean;
+  save: (raw: string) => Promise<SaveTitleResult>;
+}) {
+  const saved = useSidebarTitle();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  const hintId = `${id}-hint`;
+  const shown = draft ?? (saved === DEFAULT_SIDEBAR_TITLE ? '' : saved);
+  // The title is the server's, so it cannot change offline and nothing is queued for later.
+  const locked = !online;
+  const send = (raw: string) => {
+    setDraft(null);
+    setProblem(null);
+    void save(raw).then((res) => setProblem(res.ok ? null : res.message));
+  };
+  const commit = () => {
+    if (draft === null) return;
+    send(draft);
+  };
+  return (
+    <>
+      <label htmlFor={id} className="type-ui mb-1.5 block text-muted">
+        Sidebar title
+      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          id={id}
+          type="text"
+          autoComplete="off"
+          autoCapitalize="sentences"
+          spellCheck={false}
+          enterKeyHint="done"
+          maxLength={SIDEBAR_TITLE_MAX}
+          placeholder={DEFAULT_SIDEBAR_TITLE}
+          aria-describedby={hintId}
+          disabled={locked}
+          value={shown}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commit();
+            }
+          }}
+          className="min-h-11 min-w-0 flex-1 rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 text-ink placeholder:text-muted"
+        />
+        <Button
+          variant="secondary"
+          disabled={locked || (saved === DEFAULT_SIDEBAR_TITLE && draft === null)}
+          onClick={() => send('')}
+        >
+          Reset
+        </Button>
+      </div>
+      <p id={hintId} className="type-ui mt-2 mb-0 text-muted">
+        Heads the sidebar on wide screens, on every device. Up to {SIDEBAR_TITLE_MAX} characters;
+        leave it blank for “{DEFAULT_SIDEBAR_TITLE}”.
+        {locked && ' Connect to change.'}
+      </p>
+      {problem && (
+        <p role="alert" className="type-ui mt-2 mb-0 text-status-error">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+export interface SettingsScreenProps {
   status: SyncStatus;
   /** `GET /api/sync` (batch 10); null until loaded or when the server is not reached. */
   details?: SyncDetails | null;
@@ -69,9 +157,13 @@ export interface MoreScreenProps {
   cache?: Pick<OfflineCache, 'copyMeta'> | null;
   /** About's Version text, `x.y.z (abc1234)`; defaults to this build's (stamped at build time). */
   version?: string;
+  /** False offline: the sidebar title is the server's, so its field is locked then. */
+  online?: boolean;
+  /** Saves the sidebar title (to the server); defaults to this device's copy only. */
+  onSaveSidebarTitle?: (raw: string) => Promise<SaveTitleResult>;
 }
 
-/** What More says about the browser keeping this device's storage (batch 11, task 11.4). */
+/** What Settings says about the browser keeping this device's storage (batch 11, task 11.4). */
 export const PERSISTENCE_TEXT: Record<Persistence, string> = {
   granted: 'Kept: the browser will not clear it',
   denied: 'May be cleared by the browser when space runs low',
@@ -79,7 +171,7 @@ export const PERSISTENCE_TEXT: Record<Persistence, string> = {
   unknown: 'Not asked yet (asked with the first queued text)',
 };
 
-/** The offline copy's line in More. */
+/** The offline copy's line in Settings. */
 export function copyLine(meta: CopyMeta | null): string {
   if (!meta) return 'Not on this device yet';
   const left = meta.skipped > 0 ? `, ${meta.skipped} left out (too large)` : '';
@@ -87,12 +179,12 @@ export function copyLine(meta: CopyMeta | null): string {
 }
 
 /**
- * More: theme setting, sync status and details, app information (app-shell
- * spec, "More tab"; task 10.4): last pull, last push, branch head, unpushed
+ * Settings: theme setting, sync status and details, app information (app-shell
+ * spec, "Settings tab"; task 10.4): last pull, last push, branch head, unpushed
  * count, last error, and Sync now. "Writes disabled: <reason>" when the
  * server has no usable deploy key (the reason only; never the key or its path).
  */
-export function MoreScreen({
+export function SettingsScreen({
   status,
   details = null,
   onSyncNow,
@@ -102,7 +194,9 @@ export function MoreScreen({
   queueState,
   cache = null,
   version = BUILD_VERSION,
-}: MoreScreenProps) {
+  online = true,
+  onSaveSidebarTitle = (raw) => saveSidebarTitle({}, raw),
+}: SettingsScreenProps) {
   const [result, setResult] = useState<string | null>(null);
   const [copy, setCopy] = useState<CopyMeta | null>(null);
   useEffect(() => {
@@ -125,6 +219,9 @@ export function MoreScreen({
         <p className="type-ui mt-2 mb-0 text-muted">
           System follows your device. Sepia is light only: with Dark in effect it shows Pocket Dark.
         </p>
+      </Section>
+      <Section title="Sidebar">
+        <SidebarTitleField online={online} save={onSaveSidebarTitle} />
       </Section>
       <Section title="Sync">
         <dl className="m-0 border-0 border-t border-solid border-border">

@@ -12,8 +12,9 @@ export interface ApiProxyOptions {
    * `POST /api/notes/<id>/resolve`, `POST /api/conflicts/<id>/discard` and
    * `POST /api/conflicts/<id>/restore` (round 1), `POST /api/restore` (round 3,
    * NA), and (batch 12) `POST /api/link`
-   * and `POST /api/link/undo`, and (delete-note) `POST /api/notes/<id>/delete`
-   * with a JSON body. Never set by vite.config.ts.
+   * and `POST /api/link/undo`, (delete-note) `POST /api/notes/<id>/delete`, and
+   * `PUT /api/settings` (the sidebar title, app settings), with a JSON body.
+   * Never set by vite.config.ts.
    */
   allowSave?: boolean;
 }
@@ -92,6 +93,11 @@ export function isRestoreUrl(url: string): boolean {
   return RESTORE_URL.test(url) || url === RESTORE_PATH_URL;
 }
 
+/** True when `url` is exactly the settings path (the one write that is a PUT). */
+export function isSettingsUrl(url: string): boolean {
+  return url === '/api/settings';
+}
+
 /** True when `url` is exactly the sync path. */
 export function isSyncUrl(url: string): boolean {
   return url === SYNC_URL;
@@ -118,9 +124,11 @@ function isWriteUrl(url: string): boolean {
  * API, whose remote is the temporary fixture remote.
  */
 function isAllowedSave(req: IncomingMessage): boolean {
-  if (req.method !== 'POST') return false;
+  if (req.method !== 'POST' && req.method !== 'PUT') return false;
   const raw = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
-  if (raw !== req.url || !isWriteUrl(raw)) return false;
+  // A PUT is only the app settings (the sidebar title); every other write is a POST.
+  if (raw !== req.url || !(req.method === 'PUT' ? isSettingsUrl(raw) : isWriteUrl(raw)))
+    return false;
   if (METHOD_OVERRIDE.some((h) => req.headers[h] !== undefined)) return false;
   return JSON_TYPE.test(req.headers['content-type'] ?? '');
 }
@@ -153,7 +161,10 @@ export function apiProxy(target: string, options: ApiProxyOptions = {}): ProxyOp
         }
         res.statusCode = 405;
         const url = req.url ?? '';
-        res.setHeader('allow', isWriteUrl(url) ? 'POST' : 'GET, HEAD');
+        res.setHeader(
+          'allow',
+          isSettingsUrl(url) ? 'GET, HEAD, PUT' : isWriteUrl(url) ? 'POST' : 'GET, HEAD',
+        );
         res.end();
         return req.url;
       },

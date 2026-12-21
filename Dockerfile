@@ -27,7 +27,7 @@ COPY apps/web/scripts/api-proxy.ts apps/web/scripts/
 COPY apps/web/src apps/web/src
 # Manifest, favicon and icons (served by apps/api/src/static.ts).
 COPY apps/web/public apps/web/public
-# The commit the PWA names in More > About (pocket-real-version; CI passes github.sha).
+# The commit the PWA names in Settings > About (pocket-real-version; CI passes github.sha).
 # Empty or not a hex SHA: the build reports `dev` (the context has no .git).
 # Declared after the COPYs so only this stage's build step depends on it.
 ARG COMMIT_SHA=

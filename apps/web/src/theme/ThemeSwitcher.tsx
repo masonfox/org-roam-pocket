@@ -11,7 +11,7 @@ const CAPTIONS: Record<string, string> = { modus: 'High contrast' };
 
 /**
  * Appearance (System / Light / Dark) and the theme family tiles. Applies
- * immediately and is remembered on the device (app-shell spec, "More tab").
+ * immediately and is remembered on the device (app-shell spec, "Settings tab").
  * Each tile previews the half currently in effect: its preview element sets
  * `data-theme`, so it reads that theme's real tokens (no color literals). The
  * tiles are one native radio group: arrow keys, a name and a checked state come

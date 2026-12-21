@@ -28,7 +28,7 @@ function prepaintTheme(): PluginOption {
 
 /**
  * Stamps the build's version and commit into the app as `__APP_VERSION__` and
- * `__APP_COMMIT__` (pocket-real-version; More > About shows them). Computed
+ * `__APP_COMMIT__` (pocket-real-version; Settings > About shows them). Computed
  * once, when the build or the dev server starts.
  */
 function buildInfo(): PluginOption {

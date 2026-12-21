@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * Batch 10 screens without the app: More's sync details (task 10.4), the Not
+ * Batch 10 screens without the app: Settings's sync details (task 10.4), the Not
  * synced detail (10.3) and the conflict view with Merge by hand (10.2), on an
  * in-memory API. The app-level flows (toast, pull, routes) are in
  * `test/sync-flow.test.tsx`; the bytes of every resolution path are in
@@ -28,7 +28,7 @@ import {
   type Draft,
 } from '../editor/drafts';
 import { anyWriteOut } from '../editor/pending-saves';
-import { MoreScreen } from '../shell/screens/MoreScreen';
+import { SettingsScreen } from '../shell/screens/SettingsScreen';
 import { installMatchMedia, renderWithQuery } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { CONFLICT_OFFLINE, ConflictScreen, type KeptTheirs } from './ConflictScreen';
@@ -70,13 +70,13 @@ const DETAILS: SyncDetails = {
   conflicts: 0,
 };
 
-/** More holds the theme switcher, so it renders inside the theme provider. */
-const renderMore = (ui: ReactElement) => {
+/** Settings holds the theme switcher, so it renders inside the theme provider. */
+const renderSettings = (ui: ReactElement) => {
   installMatchMedia(false);
   return renderWithQuery(<ThemeProvider>{ui}</ThemeProvider>);
 };
 
-describe('More: sync details (task 10.4)', () => {
+describe('Settings: sync details (task 10.4)', () => {
   it('shows last pull, last push, branch head, unpushed count and last error, and Sync now', async () => {
     const user = userEvent.setup();
     const onSyncNow = vi.fn(async (): Promise<SyncOutcome> => ({
@@ -84,8 +84,8 @@ describe('More: sync details (task 10.4)', () => {
       changed: true,
       details: DETAILS,
     }));
-    renderMore(
-      <MoreScreen status={{ kind: 'not-synced' }} details={DETAILS} onSyncNow={onSyncNow} />,
+    renderSettings(
+      <SettingsScreen status={{ kind: 'not-synced' }} details={DETAILS} onSyncNow={onSyncNow} />,
     );
     const row = (term: string) => screen.getByText(term, { selector: 'dt' }).nextElementSibling!;
     expect(row('Last pull').textContent).not.toBe('—');
@@ -103,8 +103,8 @@ describe('More: sync details (task 10.4)', () => {
 
   it('shows dashes before the details load, and the result of a failed Sync now', async () => {
     const user = userEvent.setup();
-    renderMore(
-      <MoreScreen
+    renderSettings(
+      <SettingsScreen
         status={{ kind: 'saved' }}
         details={null}
         onSyncNow={async () => ({ kind: 'offline' })}
@@ -121,13 +121,15 @@ describe('More: sync details (task 10.4)', () => {
     ['no deploy key', 'Writes disabled: no deploy key'],
     ['key file permissions', 'Writes disabled: key file permissions'],
   ])(
-    'spec: Key file too open (and %s): More shows the server reason, never the key or its path',
+    'spec: Key file too open (and %s): Settings shows the server reason, never the key or its path',
     (reason, line) => {
       const details: SyncDetails = {
         ...DETAILS,
         writes: { enabled: false, reason, message: line },
       };
-      const { container } = renderMore(<MoreScreen status={{ kind: 'saved' }} details={details} />);
+      const { container } = renderSettings(
+        <SettingsScreen status={{ kind: 'saved' }} details={details} />,
+      );
       expect(screen.getByRole('note').textContent).toBe(line);
       expect(container.textContent).not.toMatch(/secrets|deploy_key|BEGIN/);
     },

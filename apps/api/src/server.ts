@@ -200,6 +200,7 @@ import {
 } from './git/repo';
 import { readNotesAt, ServedIndex } from './notes';
 import { registerSearch } from './search/route';
+import { normalizeSidebarTitle, SettingsStore } from './settings';
 
 export interface AppDeps {
   repo: NotesRepo;
@@ -214,7 +215,12 @@ export interface AppDeps {
   onFatal?: () => void;
   /** The root note's path in the notes (ROOT_NOTE_PATH, moc-linking): a parent besides MOCs. */
   rootNotePath?: string;
+  /** The app's settings (sidebar title); in memory only when not given. */
+  settings?: SettingsStore;
 }
+
+/** The longest raw setting text read (the stored title is cut far shorter). */
+const MAX_SETTING_INPUT = 1000;
 
 const ID_PARAM = {
   type: 'object',
@@ -1326,7 +1332,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     },
   );
 
-  /** What the More tab and the Not synced detail show (batch 10). Never a path but note paths. */
+  /** What the Settings tab and the Not synced detail show (batch 10). Never a path but note paths. */
   const syncDetails = async () => {
     const commits = await repo.unpushedCommits();
     const ids = await repo.conflicts.list().catch(() => [] as string[]);
@@ -1353,6 +1359,30 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   };
 
   app.get('/api/sync', async () => syncDetails());
+
+  // App settings (app-shell "Sidebar title setting"): one small JSON file under
+  // DATA_DIR, shared by every device. Not a note: no git, and it works while
+  // writes to the notes repo are disabled. The body is checked by hand because
+  // Fastify's default schema validation coerces types (a number would pass as a string).
+  const settings = deps.settings ?? new SettingsStore();
+  app.get('/api/settings', async () => settings.get());
+  app.put<{ Body: unknown }>('/api/settings', async (req, reply) => {
+    const body = req.body;
+    const title =
+      body !== null && typeof body === 'object' && !Array.isArray(body)
+        ? (body as Record<string, unknown>).sidebarTitle
+        : undefined;
+    const keys = body !== null && typeof body === 'object' ? Object.keys(body) : [];
+    const valid =
+      keys.length === 1 &&
+      (title === null || (typeof title === 'string' && title.length <= MAX_SETTING_INPUT));
+    if (!valid) return reply.code(400).send({ error: 'invalid request' });
+    try {
+      return await settings.update({ sidebarTitle: normalizeSidebarTitle(title) });
+    } catch {
+      return reply.code(500).send({ error: 'not-saved', message: 'Could not save the setting.' });
+    }
+  });
 
   // Open conflicts (batch 10, task 10.2), oldest first: what the status and the view read.
   app.get('/api/conflicts', async () => {

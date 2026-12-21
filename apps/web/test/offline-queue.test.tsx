@@ -21,7 +21,7 @@ import { beginWrite } from '../src/editor/pending-saves';
 import { QUEUE_EMPTY } from '../src/offline/QueueScreen';
 import { ADD_INSTEAD, EDIT_OFFLINE } from '../src/read/NoteScreen';
 import { CREATE_NEEDS_CONNECTION } from '../src/editor/create-note';
-import { PERSISTENCE_TEXT } from '../src/shell/screens/MoreScreen';
+import { PERSISTENCE_TEXT } from '../src/shell/screens/SettingsScreen';
 import {
   appReady,
   installDialogPolyfill,
@@ -305,7 +305,7 @@ describe('spec: Queue durability and visibility', () => {
     expect(await screen.findByText(QUEUE_EMPTY)).toBeTruthy();
   });
 
-  it('More shows the storage answer asked with the first queued text', async () => {
+  it('Settings shows the storage answer asked with the first queued text', async () => {
     const persist = {
       persist: () => Promise.resolve(true),
       persisted: () => Promise.resolve(false),
@@ -314,7 +314,7 @@ describe('spec: Queue durability and visibility', () => {
     act(() => setOnline(false));
     await q.add({ date: '2027-01-10', text: 'Kept' });
     await waitFor(() => expect(q.snapshot().persistence).toBe('granted'));
-    await mount('#/more', fx.api, q);
+    await mount('#/settings', fx.api, q);
     const row = await waitFor(() => {
       const el = document.querySelector('[data-persistence]');
       if (!el) throw new Error('no row');

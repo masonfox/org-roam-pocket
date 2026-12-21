@@ -63,14 +63,14 @@ test('End-to-end smoke: Today add-topic, search, read a link, edit and save', as
   expect(h.blob('people/pat_sample.org')).toMatch(/\nMet at the sample allotment gate\.\n?$/u);
 });
 
-test('More > About names the build: the root package version and its commit (pocket-real-version)', async ({
+test('Settings > About names the build: the root package version and its commit (pocket-real-version)', async ({
   page,
 }) => {
   const root = JSON.parse(
     readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),
   ) as { version: string };
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${h.base}/#/more`);
+  await page.goto(`${h.base}/#/settings`);
   const version = page
     .locator('dt', { hasText: /^Version$/u })
     .locator('xpath=following-sibling::dd');
