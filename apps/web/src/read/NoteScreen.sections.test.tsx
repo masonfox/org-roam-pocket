@@ -117,8 +117,12 @@ describe('section pencil and add-under on a plain note', () => {
     }
     expect(screen.getAllByRole('button', { name: /^Edit “/u })).toHaveLength(3);
     expect(screen.getAllByRole('button', { name: /^Add under /u })).toHaveLength(3);
-    // One pill per heading (T0).
-    expect(document.querySelectorAll('[data-icon-button-group]')).toHaveLength(3);
+    // One ghost action column per heading, no pill.
+    expect(document.querySelectorAll('[data-row-actions]')).toHaveLength(3);
+    expect(document.querySelector('[data-icon-button-group]')).toBeNull();
+    // Same icon set as Today: the pencil, then the add-child arrow.
+    const add = screen.getAllByRole('button', { name: /^Add under /u })[0] as HTMLElement;
+    expect(add.querySelector('path')?.getAttribute('d')).toBe('M5 5v8h9M10 9l4 4-4 4');
   });
 
   it('pencil: edits one section and saves the whole note with only that section changed', async () => {
@@ -211,8 +215,8 @@ describe('section pencil and add-under on a plain note', () => {
     for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
-    const pill = document.querySelector('[data-icon-button-group]') as HTMLElement;
-    expect(pill.getAttribute('data-dimmed')).toBe('true');
+    const column = document.querySelector('[data-row-actions]') as HTMLElement;
+    expect(column.getAttribute('data-dimmed')).toBe('true');
   });
 
   it('a failed send keeps the text as a draft: the controls wait and the note view says so', async () => {
@@ -356,7 +360,7 @@ describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
     );
   });
 
-  it('a map with a Notes heading and no entries still shows its title beside the pill', async () => {
+  it('a map with a Notes heading and no entries still shows its title beside its actions', async () => {
     const empty: NoteResponse = { ...MOC, text: MOC_TEXT.replace('- [[id:note-1][Pond]]\n', '') };
     const { api } = memoryApi(empty);
     await renderIt(empty, api);
