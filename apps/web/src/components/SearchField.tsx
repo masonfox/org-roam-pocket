@@ -1,7 +1,9 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type InputHTMLAttributes } from 'react';
 import { Icon } from './icons';
 
 interface SearchFieldProps {
+  /** Extra attributes for the input (the quick search's combobox roles and `aria-activedescendant`). */
+  inputProps?: InputHTMLAttributes<HTMLInputElement>;
   value: string;
   onChange: (value: string) => void;
   /** Accessible name; also the placeholder unless `placeholder` is given. */
@@ -17,6 +19,7 @@ export function SearchField({
   label = 'Search notes',
   placeholder,
   autoFocus,
+  inputProps,
 }: SearchFieldProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -35,6 +38,7 @@ export function SearchField({
         autoCapitalize="off"
         spellCheck={false}
         autoFocus={autoFocus}
+        {...inputProps}
         value={value}
         placeholder={placeholder ?? label}
         onChange={(e) => onChange(e.target.value)}

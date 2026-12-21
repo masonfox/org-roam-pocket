@@ -25,6 +25,9 @@ import {
 import { NoteScreen } from '../read/NoteScreen';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
+import { focusFindField } from './find-field';
+import { QuickSearch } from './QuickSearch';
+import { shortcutTarget, shortcutViewport } from './quick-search';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { Toast } from '../components/Toast';
@@ -734,8 +737,31 @@ export function AppFrame() {
   // Read on every render: the entry's depth moves with Back and Forward.
   const backName = backLabel(previousEntry(), lookup, hasInAppBack());
   const back = useMemo<ShellBack>(() => ({ label: backName, onBack: goBack }), [backName]);
+  // The quick search (1024px and above) and its shortcuts (search spec, "Quick
+  // search"; app-shell spec, "Search shortcut").
+  const [quickOpen, setQuickOpen] = useState(false);
+  const openQuickSearch = useCallback(() => setQuickOpen(true), []);
+  const closeQuickSearch = useCallback(() => setQuickOpen(false), []);
+  const quickFullText = useCallback(
+    (query: string) =>
+      void navigate({ to: '/find', search: { q: query, mode: 'text' }, state: (prev) => prev }),
+    [navigate],
+  );
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = shortcutTarget(e, shortcutViewport());
+      if (target === null) return;
+      e.preventDefault();
+      if (target === 'overlay') setQuickOpen(true);
+      // 768 to 1023px: Find, its field focused (on Find already, focus it; else Find opens focused).
+      else if (!focusFindField()) onNavigate('find');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onNavigate]);
   const shellExtras = {
     onOpenStatus: openStatus,
+    onOpenSearch: openQuickSearch,
     ...(banner ? { banner } : {}),
     ...(toastNode ? { toast: toastNode } : {}),
   };
@@ -772,8 +798,54 @@ export function AppFrame() {
           <Outlet />
         </AppShell>
       )}
+      <QuickSearch
+        open={quickOpen}
+        onClose={closeQuickSearch}
+        index={index}
+        recent={recent}
+        onOpenNote={openNote}
+        onFullText={quickFullText}
+        onCreate={createFrom}
+      />
     </ScreensContext.Provider>
   );
+}
+
+/** Find, on the query, mode and chip the app kept. */
+function FindArea() {
+  const s = useScreens();
+  return (
+    <FindScreen
+      api={s.api}
+      index={s.index}
+      indexError={s.indexError}
+      onRetryIndex={s.retryIndex}
+      recent={s.recent}
+      onOpen={s.openFromFind}
+      initial={s.findState}
+      onStateChange={s.setFindState}
+      onCreate={s.createFrom}
+    />
+  );
+}
+
+/**
+ * Find at `#/find` or `#/find?q=<query>[&mode=text]` (search spec, "Quick
+ * search"). A query in the address starts Find on it: it is taken into the
+ * state the app keeps for Find and dropped from the address (the entry is
+ * replaced), so Back and reload do not bring a stale query back over what was
+ * typed since.
+ */
+export function FindRouteScreen({ q, mode }: { q: string | undefined; mode: 'text' | undefined }) {
+  const { setFindState } = useScreens();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (q === undefined) return;
+    setFindState({ query: q, mode: mode ?? 'titles', filter: 'All' });
+    void navigate({ to: '/find', search: {}, replace: true, state: (prev) => prev });
+  }, [q, mode, setFindState, navigate]);
+  // Find mounts once the query is in its state, so it starts on it.
+  return q === undefined ? <FindArea /> : null;
 }
 
 /** A top-level area's screen. */
@@ -783,19 +855,7 @@ export function AreaScreen({ route }: { route: Route }) {
     case 'today':
       return <TodayArea date={null} />;
     case 'find':
-      return (
-        <FindScreen
-          api={s.api}
-          index={s.index}
-          indexError={s.indexError}
-          onRetryIndex={s.retryIndex}
-          recent={s.recent}
-          onOpen={s.openFromFind}
-          initial={s.findState}
-          onStateChange={s.setFindState}
-          onCreate={s.createFrom}
-        />
-      );
+      return <FindArea />;
     case 'new':
       // The router serves New through NewArea; one entry point either way.
       return <NewArea title="" />;

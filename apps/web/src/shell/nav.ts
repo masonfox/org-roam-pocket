@@ -117,6 +117,23 @@ export function validateNewSearch(raw: Record<string, unknown>): NewSearch {
   return { title: typeof t === 'string' && t !== '' ? t.slice(0, 1000) : undefined };
 }
 
+/** Find's search (`#/find?q=<query>&mode=text`): a query to start from, and the mode it is for. */
+export interface FindSearch extends Record<string, unknown> {
+  q?: string | undefined;
+  mode?: 'text' | undefined;
+}
+
+/**
+ * A non-empty query (at most 1,000 characters) and, only for `text`, the Full
+ * text mode (Titles is the default and is never written). Keys are returned in
+ * the order `routerPath` compares them in: `q`, then `mode`.
+ */
+export function validateFindSearch(raw: Record<string, unknown>): FindSearch {
+  const q = raw.q;
+  const query = typeof q === 'string' && q.trim() !== '' ? q.slice(0, 1000) : undefined;
+  return { q: query, mode: query !== undefined && raw.mode === 'text' ? 'text' : undefined };
+}
+
 /**
  * Search strings as plain strings, first value wins (as `URLSearchParams.get`
  * read them before), not the router's default JSON parsing.
@@ -190,6 +207,7 @@ export function routerPath(hash: string): string {
     // `#/?…` is the index route (Today), as `#/` is.
     path = typed?.[1] === '/' ? '/' : `/${at.route ?? 'today'}`;
     if (path === '/new') validate = (raw) => ({ ...validateNewSearch(raw) });
+    if (path === '/find') validate = (raw) => ({ ...validateFindSearch(raw) });
   }
   if (typed?.[1] === path && typed[2] !== undefined) {
     const raw = parseSearch(typed[2]);

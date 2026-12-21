@@ -8,6 +8,7 @@ import type { JournalQueue } from './offline/queue';
 import {
   AppFrame,
   AreaScreen,
+  FindRouteScreen,
   NewArea,
   NewTitleArea,
   ConflictRouteScreen,
@@ -22,6 +23,7 @@ import {
   noteHeading,
   parseSearch,
   stringifySearch,
+  validateFindSearch,
   validateNewSearch,
   validateNoteSearch,
   type Route,
@@ -86,6 +88,20 @@ const area = <R extends Route>(route: R) =>
     staticData: { area: route },
     component: () => <AreaScreen route={route} />,
   });
+
+/** Find: `?q=<query>&mode=text` starts it on a query (the quick search's "Search full text"). */
+const findRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/find',
+  staticData: { area: 'find' },
+  validateSearch: validateFindSearch,
+  component: FindRoute,
+});
+
+function FindRoute() {
+  const { q, mode } = findRoute.useSearch();
+  return <FindRouteScreen q={q} mode={mode} />;
+}
 
 /** A journal day (batch 9). A date that is not real shows Today, as the old parser read it. */
 const todayDateRoute = createRoute({
@@ -183,7 +199,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   area('today'),
   todayDateRoute,
-  area('find'),
+  findRoute,
   newRoute,
   newKindRoute,
   area('tasks'),
