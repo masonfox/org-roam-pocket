@@ -293,6 +293,66 @@ export const SCREENS: Screen[] = [
       await page.locator('[data-banner="blocked"]').waitFor();
     },
   },
+  // Tasks (OpenSpec `add-tasks-tab`, task 6.4): empty, Agenda, Backlog, each disabled state.
+  {
+    slug: 'tasks-empty',
+    shows: 'Tasks, zero tasks anywhere: the empty state with no switch or chips',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.route('**/api/tasks', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ rev: 'r0', builtAt: '2026-12-14T09:00:00.000Z', tasks: [] }),
+        });
+      });
+      await page.reload();
+      await page.getByText('No tasks yet').waitFor();
+    },
+  },
+  {
+    slug: 'tasks-agenda',
+    shows: 'Tasks, Agenda: Overdue, Today, Next 7 days, the Backlog link',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('group', { name: 'Tasks view' }).waitFor();
+      await page.getByRole('heading', { level: 2, name: /Overdue/u }).waitFor();
+    },
+  },
+  {
+    slug: 'tasks-backlog',
+    shows: 'Tasks, Backlog: Later, then Unscheduled grouped by note',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('radio', { name: 'Backlog' }).click();
+      await page.getByRole('heading', { level: 2, name: /Unscheduled/u }).waitFor();
+    },
+  },
+  {
+    slug: 'tasks-disabled-offline',
+    shows: 'Tasks offline: every checkbox disabled, "Completing needs a connection."',
+    state: 'clean',
+    offline: { warm: () => '#/tasks' },
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.locator('[data-task]').first().waitFor();
+      await page.locator('[data-checkbox-button][aria-disabled="true"]').first().waitFor();
+    },
+  },
+  {
+    slug: 'tasks-disabled-readonly',
+    shows: 'Tasks read-only: every checkbox disabled, "Saving is paused…"',
+    state: 'clean',
+    blocked: true,
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.locator('[data-task]').first().waitFor();
+      await page.locator('[data-checkbox-button][aria-disabled="true"]').first().waitFor();
+    },
+  },
   // Batch 11: offline (the app shell from the service worker, the data from the device).
   {
     slug: 'read-offline',

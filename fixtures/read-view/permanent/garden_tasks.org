@@ -1,0 +1,72 @@
+:PROPERTIES:
+:ID:       tasks-board
+:END:
+#+title: Garden task board
+#+created: [2026-12-01 Tue 08:00]
+#+filetags: :garden:tasks:
+
+A single invented note to drive the Tasks tab (OpenSpec `add-tasks-tab`):
+every open and closed keyword, every Agenda group, a repeater, tags
+inherited at several levels, and a priority cookie. The device clock in the
+Tasks e2e specs is fixed to Mon 14 Dec 2026, 09:30.
+
+* TODO Replace the drip irrigation tubing behind the greenhouse before the next hard frost :irrigation:
+SCHEDULED: <2026-12-10 Thu>
+Overdue by four days: a long title and note name, for the wrap and nowrap checks.
+
+* TODO Mend the cold frame hinge
+DEADLINE: <2026-12-12 Sat>
+Overdue by two days, via a deadline rather than a schedule.
+
+* TODO [#A] Pot on the tomato seedlings
+SCHEDULED: <2026-12-14 Mon>
+Due today: the priority cookie, and the date phrase must be heavier, not overdue-coloured.
+
+* TODO Check the beehive entrance block
+DEADLINE: <2026-12-14 Mon>
+Also due today, by deadline.
+
+* Outdoor beds :outdoor:
+Ancestor heading carrying its own tag, inherited by every task below it.
+** TODO Top up the mulch on the strawberry bed :mulch:
+SCHEDULED: <2026-12-15 Tue>
+Tags at three levels: file (garden, tasks), ancestor (outdoor), own (mulch).
+** TODO Net the brassicas against pigeons
+SCHEDULED: <2026-12-16 Wed>
+** TODO Sow a second tray of winter lettuce
+SCHEDULED: <2026-12-17 Thu>
+** TODO Turn the compost heap
+SCHEDULED: <2026-12-18 Fri>
+** TODO Check the rainwater butts for ice
+SCHEDULED: <2026-12-19 Sat>
+** TODO Order a replacement pane for the cold frame
+SCHEDULED: <2026-12-20 Sun>
+Six rows due in the next 7 days: one over the cap, so all six show with no "Show more".
+
+* LOOP Water the greenhouse tomatoes
+SCHEDULED: <2026-12-22 Tue>
+A LOOP keyword counts as repeating even with no repeater on the date; dated into Backlog's Later so it never changes the Next 7 days count.
+
+* TODO Turn the compost tumbler
+SCHEDULED: <2026-12-23 Wed +1w>
+A real repeater, also dated into Later: the checkbox is disabled and the row names it ("repeats +1w").
+
+* PROJ Rebuild the raised bed irrigation manifold
+A PROJ task with no date: Backlog, Unscheduled, under this note.
+
+* IDEA Try a three-sisters bed next spring
+Undated: Backlog, Unscheduled.
+
+* HOLD Wait for the new seed catalogue before ordering
+Undated: Backlog, Unscheduled.
+
+* WAIT Pat to confirm the shared seed order
+Undated: Backlog, Unscheduled.
+
+* DONE Clean and oil the hand tools
+CLOSED: [2026-12-08 Tue 17:20]
+A closed task with a CLOSED stamp, for the Done list.
+
+* DONE Winterise the outdoor tap
+CLOSED: [2026-12-09 Wed 11:05]
+A second closed task, for the Done list's newest-first order.

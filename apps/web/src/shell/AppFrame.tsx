@@ -765,8 +765,8 @@ export function AppFrame() {
           onNavigate={onNavigate}
           status={status}
           recent={recent}
-          // Today draws its own eyebrow row (TODAY or JOURNAL) with the status.
-          ownRow={at.route === 'today'}
+          // Today and Tasks draw their own eyebrow row (with the status).
+          ownRow={at.route === 'today' || at.route === 'tasks'}
           {...shellExtras}
         >
           <Outlet />

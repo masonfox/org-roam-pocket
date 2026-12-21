@@ -83,25 +83,34 @@ export interface TasksScreenProps {
   onComplete?: (task: Task) => void;
 }
 
-/** The task's checkbox: the read view's list checkbox, in a 44px target (design D8). */
+/**
+ * The task's checkbox: the read view's list checkbox, in a 44px target
+ * (design D8). Its accessible name is "Mark done: <title>" when enabled, or
+ * "Not available: <title>" when disabled, with the reason attached as its
+ * description (spec "Tasks screen accessibility and layout").
+ */
 function TaskCheckbox({
   done,
   repeating,
   disabled,
-  label,
+  title,
+  reasonId,
   onPress,
 }: {
   done: boolean;
   repeating: boolean;
   disabled: boolean;
-  label: string;
+  title: string;
+  /** The id of the element holding the disabled reason, when there is one. */
+  reasonId?: string | undefined;
   onPress: () => void;
 }) {
   return (
     <button
       type="button"
       data-checkbox-button
-      aria-label={label}
+      aria-label={disabled ? `Not available: ${title}` : `Mark done: ${title}`}
+      aria-describedby={disabled ? reasonId : undefined}
       aria-pressed={done}
       aria-disabled={disabled || undefined}
       onClick={onPress}
@@ -178,9 +187,9 @@ function TaskRow({
       <span
         key="w"
         data-when
-        className={`whitespace-nowrap ${when.overdue ? 'text-status-conflict' : ''} ${
-          !lingering && offset === 0 ? 'font-semibold' : ''
-        }`}
+        className={`inline-block max-w-full overflow-x-auto align-bottom whitespace-nowrap [scrollbar-width:none] ${
+          when.overdue ? 'text-status-conflict' : ''
+        } ${!lingering && offset === 0 ? 'font-semibold' : ''}`}
       >
         {when.label}
       </span>,
@@ -193,6 +202,8 @@ function TaskRow({
       </span>,
     );
   }
+  const reasonText = repeating ? REPEAT_TEXT : disabledReason;
+  const reasonId = disabled ? `${taskKey(task)}-reason` : undefined;
   return (
     <li className="list-none" data-task={taskKey(task)}>
       <div className="flex min-h-11 w-full items-start gap-1 border-0 border-b border-solid border-border bg-transparent pr-1">
@@ -200,9 +211,15 @@ function TaskRow({
           done={lingering}
           repeating={repeating}
           disabled={disabled}
-          label={`Complete: ${task.title}`}
+          title={task.title}
+          reasonId={reasonId}
           onPress={disabled ? onExplain : onComplete}
         />
+        {disabled && reasonText && !explain && (
+          <span id={reasonId} className="sr-only">
+            {reasonText}
+          </span>
+        )}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-2.5 pb-2">
           <button
             type="button"
@@ -248,12 +265,12 @@ function TaskRow({
             )}
           </button>
           {explain && repeating && (
-            <p role="note" className="m-0 type-ui text-muted">
+            <p role="note" id={reasonId} className="m-0 type-ui text-muted">
               {REPEAT_TEXT}
             </p>
           )}
           {explain && !repeating && disabledReason && (
-            <p role="note" className="m-0 type-ui text-muted">
+            <p role="note" id={reasonId} className="m-0 type-ui text-muted">
               {disabledReason}
             </p>
           )}
@@ -445,7 +462,8 @@ export default function TasksScreen({
       </ScreenRow>
       {fromCache && (
         <p data-from-cache className="type-ui m-0 mt-2 text-muted">
-          From cache · updated {relativeTime(new Date(fromCache), new Date())}
+          Offline. From cache, updated {relativeTime(new Date(fromCache), new Date())}. Completing
+          needs a connection.
         </p>
       )}
 
