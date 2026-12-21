@@ -1,149 +1,644 @@
 <!doctype html>
 <html lang="en" data-theme="light">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Move note: design prototype (t_41271d9f)</title>
-<style>
-/* Tokens lifted from apps/web/src/styles/tokens.css (light and dark). */
-:root, [data-theme="light"] { --surface:#F8F7F4; --raised:#FFFFFF; --sunken:#ECEAE5; --ink:#1C1B19; --muted:#6B6862; --border:#E3E0DA; --accent:#2B59C3; --on-accent:#FFFFFF; --status-queued:#8A5A00; --status-conflict:#A8441A; --status-error:#B3261E; --status-saved:#37704A; --toast-surface:#1F1F1E; --toast-ink:#F4F2ED; --toast-accent:#8DA9F0; }
-[data-theme="dark"] { --surface:#161616; --raised:#1F1F1E; --sunken:#262524; --ink:#E9E7E2; --muted:#A09C94; --border:#2E2D2B; --accent:#8DA9F0; --on-accent:#111111; --status-queued:#E8C15A; --status-conflict:#F0884A; --status-error:#F07878; --status-saved:#7FB88B; }
-* { box-sizing: border-box; }
-body { margin:0; font: 16px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif; background:#d9d7d2; color:#222; }
-.bar { position:sticky; top:0; z-index:5; background:#222; color:#eee; padding:8px 12px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:13px; }
-.bar b { margin-right:6px; }
-.bar button { background:#444; color:#eee; border:0; border-radius:14px; padding:5px 10px; font-size:13px; cursor:pointer; }
-.bar button.on { background:#8DA9F0; color:#111; }
-.bar .sp { flex:1; }
-.wrap { display:flex; flex-wrap:wrap; gap:24px; padding:20px; justify-content:center; }
-.col h3 { margin:0 0 8px; font-size:14px; color:#333; max-width:390px; }
-.col p.note { margin:6px 0 0; font-size:12px; color:#444; max-width:390px; }
-.phone { width:390px; height:760px; position:relative; overflow:hidden; background:var(--surface); color:var(--ink); border-radius:20px; box-shadow:0 4px 24px rgba(0,0,0,.25); }
-/* Note screen behind */
-.hdr { display:flex; align-items:center; justify-content:space-between; padding:14px 16px 6px; }
-.hdr .back { color:var(--muted); font-size:14px; }
-.pill { display:flex; gap:2px; background:var(--raised); border:1px solid var(--border); border-radius:20px; padding:2px; }
-.pill span { width:38px; height:38px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:18px; }
-.title { font: 600 26px/1.2 Georgia, serif; padding:8px 16px 4px; }
-.meta { padding:0 16px; color:var(--muted); font-size:13px; }
-.body { padding:14px 16px; color:var(--ink); font-size:15px; }
-.body i { display:block; height:9px; background:var(--sunken); border-radius:4px; margin:10px 0; }
-.menu { position:absolute; right:12px; top:62px; width:230px; background:var(--raised); border:1px solid var(--border); border-radius:12px; box-shadow:0 6px 20px rgba(0,0,0,.2); padding:6px; }
-.menu div { padding:11px 12px; border-radius:8px; font-size:15px; display:flex; justify-content:space-between; }
-.menu div.hl { background:var(--sunken); }
-.menu div.dis { color:var(--muted); }
-.menu small { display:block; color:var(--muted); padding:4px 12px 6px; font-size:12px; }
-.scrim { position:absolute; inset:0; background:rgba(0,0,0,.4); }
-.sheet { position:absolute; left:0; right:0; bottom:0; max-height:88%; display:flex; flex-direction:column; background:var(--raised); border-radius:20px 20px 0 0; box-shadow:0 -4px 20px rgba(0,0,0,.2); }
-.grab { align-self:center; width:36px; height:4px; border-radius:2px; background:var(--border); margin:8px 0 2px; }
-.sh { display:flex; justify-content:space-between; align-items:center; padding:2px 16px 0; }
-.sh h2 { margin:6px 0 2px; font:600 20px/1.2 Georgia, serif; }
-.sh .x { width:44px; height:44px; margin-right:-10px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:20px; }
-.sub { padding:0 16px 8px; color:var(--muted); font-size:13px; }
-.field { margin:4px 16px 8px; display:flex; align-items:center; gap:8px; background:var(--sunken); border-radius:12px; padding:0 12px; height:44px; color:var(--muted); font-size:15px; }
-.list { overflow:auto; padding:0 8px 8px; min-height:0; flex:1; }
-.row { display:flex; align-items:center; gap:10px; min-height:52px; padding:6px 10px; border-radius:12px; }
-.row .ic { width:22px; text-align:center; color:var(--muted); flex:none; }
-.row .tx { min-width:0; flex:1; }
-.row .nm { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.row .pt { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; }
-.row .pt bdi { direction:ltr; }
-.row .tg { font-size:12px; color:var(--muted); flex:none; border:1px solid var(--border); border-radius:10px; padding:1px 8px; }
-.row.sel { background:var(--sunken); outline:2px solid var(--accent); outline-offset:-2px; }
-.row.dis { color:var(--muted); opacity:.75; }
-.row .chev { color:var(--muted); flex:none; }
-.wrapnm .nm { white-space:normal; word-break:break-word; }
-.foot { padding:10px 16px 16px; border-top:1px solid var(--border); background:var(--raised); }
-.warn { font-size:13px; margin:0 0 10px; padding:8px 10px; border-radius:10px; background:var(--sunken); color:var(--ink); border-left:3px solid var(--status-queued); }
-.err { font-size:13px; margin:0 0 10px; padding:8px 10px; border-radius:10px; background:var(--sunken); border-left:3px solid var(--status-error); color:var(--ink); }
-.btn { display:flex; align-items:center; justify-content:center; height:48px; border-radius:24px; font-weight:600; background:var(--accent); color:var(--on-accent); }
-.btn.dis { background:var(--sunken); color:var(--muted); }
-.btn2 { display:flex; align-items:center; justify-content:center; height:44px; border-radius:22px; margin-top:8px; border:1px solid var(--border); color:var(--ink); }
-.crumb { display:flex; gap:4px; align-items:center; padding:0 16px 8px; font-size:13px; color:var(--muted); overflow:auto; white-space:nowrap; }
-.crumb b { color:var(--ink); font-weight:600; }
-.toast { position:absolute; left:12px; right:12px; bottom:18px; background:var(--toast-surface); color:var(--toast-ink); border-radius:12px; padding:14px 16px; display:flex; justify-content:space-between; font-size:14px; }
-.toast u { color:var(--toast-accent); text-decoration:none; font-weight:600; }
-.banner { margin:0 16px 8px; padding:8px 10px; border-radius:10px; background:var(--sunken); font-size:13px; color:var(--muted); }
-.spec { max-width:1100px; margin:0 auto; padding:0 20px 30px; font-size:14px; color:#222; }
-.spec h2 { font-size:17px; } .spec li { margin:3px 0; } .spec code { background:#fff8; padding:0 3px; border-radius:3px; }
-</style>
-</head>
-<body>
-<div class="bar" id="bar"></div>
-<div class="wrap" id="wrap"></div>
-<div class="spec" id="spec"></div>
-<script>
-const FOLDERS = ['archive','archive/2026','archive/2026/q4','literature','maps','people','permanent','projects','projects/website-redesign-2027/research-notes/interviews-and-transcripts-long-name'];
-const NOTE = { title: 'Basil cuttings', file: 'permanent/basil_cuttings.org', folder: 'permanent', type: 'note' };
-const TYPE = { maps: 'moc', journal: 'journal', people: 'person', literature: 'literature', permanent: 'note' };
-const typeOf = f => TYPE[f.split('/')[0]] || 'note';
-const state = { variant: 'all', scenario: 'default', theme: 'light' };
-const SCEN = {
-  default: 'Default', search: 'Search typed', long: 'Long and wrapping names', deep: 'Deeply nested', current: 'Current folder selected (disabled)',
-  typewarn: 'Type changes', collision: 'Error: name taken', missing: 'Error: folder gone', offline: 'Offline', draft: 'Unsynced draft', conflict: 'Note in conflict', busy: 'Moving…', success: 'Success toast', menu: 'Overflow menu'
-};
-const leaf = f => f === '' ? 'Notes root' : f.split('/').pop();
-const parent = f => f.includes('/') ? f.split('/').slice(0, -1).join('/') : (f === '' ? '' : 'in the notes root');
-const bg = (extra = '') => `<div class="hdr"><span class="back">‹ Back</span><div class="pill"><span>✎</span><span>⋯</span></div></div><div class="title">${NOTE.title}</div><div class="meta">${NOTE.file} · note</div><div class="body"><i></i><i style="width:80%"></i><i style="width:90%"></i><i style="width:60%"></i></div>${extra}`;
-const menu = (offline) => `<div class="menu"><div>Link to a MOC…</div><div class="hl">Move to…</div><div>Delete note</div></div>`;
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Move note: design prototype (t_41271d9f)</title>
+    <style>
+      /* Tokens lifted from apps/web/src/styles/tokens.css (light and dark). */
+      :root,
+      [data-theme='light'] {
+        --surface: #f8f7f4;
+        --raised: #ffffff;
+        --sunken: #eceae5;
+        --ink: #1c1b19;
+        --muted: #6b6862;
+        --border: #e3e0da;
+        --accent: #2b59c3;
+        --on-accent: #ffffff;
+        --status-queued: #8a5a00;
+        --status-conflict: #a8441a;
+        --status-error: #b3261e;
+        --status-saved: #37704a;
+        --toast-surface: #1f1f1e;
+        --toast-ink: #f4f2ed;
+        --toast-accent: #8da9f0;
+      }
+      [data-theme='dark'] {
+        --surface: #161616;
+        --raised: #1f1f1e;
+        --sunken: #262524;
+        --ink: #e9e7e2;
+        --muted: #a09c94;
+        --border: #2e2d2b;
+        --accent: #8da9f0;
+        --on-accent: #111111;
+        --status-queued: #e8c15a;
+        --status-conflict: #f0884a;
+        --status-error: #f07878;
+        --status-saved: #7fb88b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          16px/1.4 -apple-system,
+          system-ui,
+          'Segoe UI',
+          sans-serif;
+        background: #d9d7d2;
+        color: #222;
+      }
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: #222;
+        color: #eee;
+        padding: 8px 12px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .bar b {
+        margin-right: 6px;
+      }
+      .bar button {
+        background: #444;
+        color: #eee;
+        border: 0;
+        border-radius: 14px;
+        padding: 5px 10px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .bar button.on {
+        background: #8da9f0;
+        color: #111;
+      }
+      .bar .sp {
+        flex: 1;
+      }
+      .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        padding: 20px;
+        justify-content: center;
+      }
+      .col h3 {
+        margin: 0 0 8px;
+        font-size: 14px;
+        color: #333;
+        max-width: 390px;
+      }
+      .col p.note {
+        margin: 6px 0 0;
+        font-size: 12px;
+        color: #444;
+        max-width: 390px;
+      }
+      .phone {
+        width: 390px;
+        height: 760px;
+        position: relative;
+        overflow: hidden;
+        background: var(--surface);
+        color: var(--ink);
+        border-radius: 20px;
+        box-shadow: 0 4px 24px rgba(0, 0, 0, 0.25);
+      }
+      /* Note screen behind */
+      .hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px 6px;
+      }
+      .hdr .back {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .pill {
+        display: flex;
+        gap: 2px;
+        background: var(--raised);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 2px;
+      }
+      .pill span {
+        width: 38px;
+        height: 38px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+        font-size: 18px;
+      }
+      .title {
+        font:
+          600 26px/1.2 Georgia,
+          serif;
+        padding: 8px 16px 4px;
+      }
+      .meta {
+        padding: 0 16px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .body {
+        padding: 14px 16px;
+        color: var(--ink);
+        font-size: 15px;
+      }
+      .body i {
+        display: block;
+        height: 9px;
+        background: var(--sunken);
+        border-radius: 4px;
+        margin: 10px 0;
+      }
+      .menu {
+        position: absolute;
+        right: 12px;
+        top: 62px;
+        width: 230px;
+        background: var(--raised);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+        padding: 6px;
+      }
+      .menu div {
+        padding: 11px 12px;
+        border-radius: 8px;
+        font-size: 15px;
+        display: flex;
+        justify-content: space-between;
+      }
+      .menu div.hl {
+        background: var(--sunken);
+      }
+      .menu div.dis {
+        color: var(--muted);
+      }
+      .menu small {
+        display: block;
+        color: var(--muted);
+        padding: 4px 12px 6px;
+        font-size: 12px;
+      }
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.4);
+      }
+      .sheet {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        max-height: 88%;
+        display: flex;
+        flex-direction: column;
+        background: var(--raised);
+        border-radius: 20px 20px 0 0;
+        box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.2);
+      }
+      .grab {
+        align-self: center;
+        width: 36px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--border);
+        margin: 8px 0 2px;
+      }
+      .sh {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 2px 16px 0;
+      }
+      .sh h2 {
+        margin: 6px 0 2px;
+        font:
+          600 20px/1.2 Georgia,
+          serif;
+      }
+      .sh .x {
+        width: 44px;
+        height: 44px;
+        margin-right: -10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+        font-size: 20px;
+      }
+      .sub {
+        padding: 0 16px 8px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .field {
+        margin: 4px 16px 8px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--sunken);
+        border-radius: 12px;
+        padding: 0 12px;
+        height: 44px;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .list {
+        overflow: auto;
+        padding: 0 8px 8px;
+        min-height: 0;
+        flex: 1;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 52px;
+        padding: 6px 10px;
+        border-radius: 12px;
+      }
+      .row .ic {
+        width: 22px;
+        text-align: center;
+        color: var(--muted);
+        flex: none;
+      }
+      .row .tx {
+        min-width: 0;
+        flex: 1;
+      }
+      .row .nm {
+        font-size: 15px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .row .pt {
+        font-size: 12px;
+        color: var(--muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        direction: rtl;
+        text-align: left;
+      }
+      .row .pt bdi {
+        direction: ltr;
+      }
+      .row .tg {
+        font-size: 12px;
+        color: var(--muted);
+        flex: none;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 1px 8px;
+      }
+      .row.sel {
+        background: var(--sunken);
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+      .row.dis {
+        color: var(--muted);
+        opacity: 0.75;
+      }
+      .row .chev {
+        color: var(--muted);
+        flex: none;
+      }
+      .wrapnm .nm {
+        white-space: normal;
+        word-break: break-word;
+      }
+      .foot {
+        padding: 10px 16px 16px;
+        border-top: 1px solid var(--border);
+        background: var(--raised);
+      }
+      .warn {
+        font-size: 13px;
+        margin: 0 0 10px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: var(--sunken);
+        color: var(--ink);
+        border-left: 3px solid var(--status-queued);
+      }
+      .err {
+        font-size: 13px;
+        margin: 0 0 10px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: var(--sunken);
+        border-left: 3px solid var(--status-error);
+        color: var(--ink);
+      }
+      .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 48px;
+        border-radius: 24px;
+        font-weight: 600;
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .btn.dis {
+        background: var(--sunken);
+        color: var(--muted);
+      }
+      .btn2 {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 44px;
+        border-radius: 22px;
+        margin-top: 8px;
+        border: 1px solid var(--border);
+        color: var(--ink);
+      }
+      .crumb {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+        padding: 0 16px 8px;
+        font-size: 13px;
+        color: var(--muted);
+        overflow: auto;
+        white-space: nowrap;
+      }
+      .crumb b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .toast {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 18px;
+        background: var(--toast-surface);
+        color: var(--toast-ink);
+        border-radius: 12px;
+        padding: 14px 16px;
+        display: flex;
+        justify-content: space-between;
+        font-size: 14px;
+      }
+      .toast u {
+        color: var(--toast-accent);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .banner {
+        margin: 0 16px 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: var(--sunken);
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .spec {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 0 20px 30px;
+        font-size: 14px;
+        color: #222;
+      }
+      .spec h2 {
+        font-size: 17px;
+      }
+      .spec li {
+        margin: 3px 0;
+      }
+      .spec code {
+        background: #fff8;
+        padding: 0 3px;
+        border-radius: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar" id="bar"></div>
+    <div class="wrap" id="wrap"></div>
+    <div class="spec" id="spec"></div>
+    <script>
+      const FOLDERS = [
+        'archive',
+        'archive/2026',
+        'archive/2026/q4',
+        'literature',
+        'maps',
+        'people',
+        'permanent',
+        'projects',
+        'projects/website-redesign-2027/research-notes/interviews-and-transcripts-long-name',
+      ];
+      const NOTE = {
+        title: 'Basil cuttings',
+        file: 'permanent/basil_cuttings.org',
+        folder: 'permanent',
+        type: 'note',
+      };
+      const TYPE = {
+        maps: 'moc',
+        journal: 'journal',
+        people: 'person',
+        literature: 'literature',
+        permanent: 'note',
+      };
+      const typeOf = (f) => TYPE[f.split('/')[0]] || 'note';
+      const state = { variant: 'all', scenario: 'default', theme: 'light' };
+      const SCEN = {
+        default: 'Default',
+        search: 'Search typed',
+        long: 'Long and wrapping names',
+        deep: 'Deeply nested',
+        current: 'Current folder selected (disabled)',
+        typewarn: 'Type changes',
+        collision: 'Error: name taken',
+        missing: 'Error: folder gone',
+        offline: 'Offline',
+        draft: 'Unsynced draft',
+        conflict: 'Note in conflict',
+        busy: 'Moving…',
+        success: 'Success toast',
+        menu: 'Overflow menu',
+      };
+      const leaf = (f) => (f === '' ? 'Notes root' : f.split('/').pop());
+      const parent = (f) =>
+        f.includes('/') ? f.split('/').slice(0, -1).join('/') : f === '' ? '' : 'in the notes root';
+      const bg = (extra = '') =>
+        `<div class="hdr"><span class="back">‹ Back</span><div class="pill"><span>✎</span><span>⋯</span></div></div><div class="title">${NOTE.title}</div><div class="meta">${NOTE.file} · note</div><div class="body"><i></i><i style="width:80%"></i><i style="width:90%"></i><i style="width:60%"></i></div>${extra}`;
+      const menu = (offline) =>
+        `<div class="menu"><div>Link to a MOC…</div><div class="hl">Move to…</div><div>Delete note</div></div>`;
 
-function list(variant, s) {
-  const folders = ['', ...FOLDERS];
-  let items = folders;
-  if (s === 'long') items = ['', 'literature', 'projects', FOLDERS.at(-1), 'archive/2026/q4'];
-  if (s === 'deep') items = ['', 'archive', 'archive/2026', 'archive/2026/q4', FOLDERS.at(-1)];
-  if (s === 'search') items = folders.filter(f => f.includes('arch') || f.includes('pro'));
-  const selected = ['typewarn', 'collision', 'missing', 'busy'].includes(s) ? (s === 'typewarn' ? 'maps' : 'archive/2026') : (s === 'search' ? 'archive/2026' : null);
-  const dis = (f) => f === NOTE.folder;
-  if (variant === 'A') return items.map(f => `<div class="row ${dis(f)?'dis':''} ${f===selected?'sel':''}"><span class="ic">▭</span><div class="tx"><div class="nm" style="${s==='long'?'white-space:normal;word-break:break-all':''}">${f === '' ? 'Notes root' : f}</div></div>${dis(f)?'<span class="tg">Current</span>':''}</div>`).join('');
-  if (variant === 'B') return items.map(f => `<div class="row ${dis(f)?'dis':''} ${f===selected?'sel':''} ${s==='long'?'wrapnm':''}"><span class="ic">▭</span><div class="tx"><div class="nm"><b style="font-weight:600">${leaf(f)}</b></div>${f===''?'':`<div class="pt"><bdi>${parent(f)}</bdi></div>`}</div>${dis(f)?'<span class="tg">Current</span>':''}</div>`).join('');
-  // C: drill-down
-  const level = s === 'deep' ? 'archive/2026' : s === 'long' ? 'projects' : '';
-  const kids = FOLDERS.filter(f => (level === '' ? !f.includes('/') : f.startsWith(level + '/') && !f.slice(level.length + 1).includes('/')) || (level === 'projects' && f.startsWith('projects/') && f.split('/').length === 2));
-  const more = s === 'long' ? ['projects/website-redesign-2027'] : kids;
-  return (more.length ? more : kids).map(f => `<div class="row ${dis(f)?'dis':''} ${f===selected?'sel':''}"><span class="ic">▭</span><div class="tx"><div class="nm">${leaf(f)}</div></div>${dis(f)?'<span class="tg">Current</span>':'<span class="chev">›</span>'}</div>`).join('');
-}
+      function list(variant, s) {
+        const folders = ['', ...FOLDERS];
+        let items = folders;
+        if (s === 'long') items = ['', 'literature', 'projects', FOLDERS.at(-1), 'archive/2026/q4'];
+        if (s === 'deep')
+          items = ['', 'archive', 'archive/2026', 'archive/2026/q4', FOLDERS.at(-1)];
+        if (s === 'search') items = folders.filter((f) => f.includes('arch') || f.includes('pro'));
+        const selected = ['typewarn', 'collision', 'missing', 'busy'].includes(s)
+          ? s === 'typewarn'
+            ? 'maps'
+            : 'archive/2026'
+          : s === 'search'
+            ? 'archive/2026'
+            : null;
+        const dis = (f) => f === NOTE.folder;
+        if (variant === 'A')
+          return items
+            .map(
+              (f) =>
+                `<div class="row ${dis(f) ? 'dis' : ''} ${f === selected ? 'sel' : ''}"><span class="ic">▭</span><div class="tx"><div class="nm" style="${s === 'long' ? 'white-space:normal;word-break:break-all' : ''}">${f === '' ? 'Notes root' : f}</div></div>${dis(f) ? '<span class="tg">Current</span>' : ''}</div>`,
+            )
+            .join('');
+        if (variant === 'B')
+          return items
+            .map(
+              (f) =>
+                `<div class="row ${dis(f) ? 'dis' : ''} ${f === selected ? 'sel' : ''} ${s === 'long' ? 'wrapnm' : ''}"><span class="ic">▭</span><div class="tx"><div class="nm"><b style="font-weight:600">${leaf(f)}</b></div>${f === '' ? '' : `<div class="pt"><bdi>${parent(f)}</bdi></div>`}</div>${dis(f) ? '<span class="tg">Current</span>' : ''}</div>`,
+            )
+            .join('');
+        // C: drill-down
+        const level = s === 'deep' ? 'archive/2026' : s === 'long' ? 'projects' : '';
+        const kids = FOLDERS.filter(
+          (f) =>
+            (level === ''
+              ? !f.includes('/')
+              : f.startsWith(level + '/') && !f.slice(level.length + 1).includes('/')) ||
+            (level === 'projects' && f.startsWith('projects/') && f.split('/').length === 2),
+        );
+        const more = s === 'long' ? ['projects/website-redesign-2027'] : kids;
+        return (more.length ? more : kids)
+          .map(
+            (f) =>
+              `<div class="row ${dis(f) ? 'dis' : ''} ${f === selected ? 'sel' : ''}"><span class="ic">▭</span><div class="tx"><div class="nm">${leaf(f)}</div></div>${dis(f) ? '<span class="tg">Current</span>' : '<span class="chev">›</span>'}</div>`,
+          )
+          .join('');
+      }
 
-function sheet(variant, s) {
-  const offline = s === 'offline', draft = s === 'draft', conflict = s === 'conflict', busy = s === 'busy';
-  const blocked = offline || draft || conflict;
-  const reason = offline ? 'Moving needs a connection.' : draft ? 'Sync your changes before moving this note.' : conflict ? 'This note has an unresolved sync conflict. Resolve it first.' : '';
-  const dest = s === 'typewarn' ? 'maps' : (['collision','missing','busy'].includes(s) ? 'archive/2026' : null);
-  const warn = s === 'typewarn' ? `<p class="warn">Moving into <b>maps</b> makes this a <b>MOC</b> in Pocket (its type follows the top-level folder). The file itself does not change.</p>` : '';
-  const err = s === 'collision' ? `<p class="err" role="alert">A note file named like this already exists in that folder (archive/2026/basil_cuttings.org). Nothing was overwritten or moved. Pick another folder.</p>` : s === 'missing' ? `<p class="err" role="alert">There is no folder “archive/2026” in the notes any more, and Pocket does not create folders. Nothing was moved. The list has been refreshed.</p>` : '';
-  const crumb = variant === 'C' ? `<div class="crumb"><span>Notes</span><span>›</span>${s==='deep'?'<span>archive</span><span>›</span><b>2026</b>':s==='long'?'<b>projects</b>':'<b>Notes root</b>'}</div>` : '';
-  const search = variant !== 'C' ? `<div class="field" style="${blocked?'opacity:.55':''}">⌕ <span>${s === 'search' ? 'arch' : 'Search folders'}</span></div>` : '';
-  const sub = `<div class="sub">${NOTE.title} · now in <b>${NOTE.folder}</b></div>`;
-  const banner = blocked ? `<div class="banner" role="status">${reason}</div>` : '';
-  const label = busy ? 'Moving…' : dest ? `Move to ${leaf(dest)}` : 'Choose a folder';
-  const btnDis = blocked || busy || !dest;
-  return `<div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="sh"><h2>Move to…</h2><span class="x">✕</span></div>${sub}${banner}${search}${crumb}<div class="list" style="${blocked?'opacity:.55':''}">${list(variant, s)}</div><div class="foot">${warn}${err}${dest && variant!=='A' ? `<div class="sub" style="padding:0 0 8px">To <b>${dest}/</b>${NOTE.file.split('/').pop()}</div>`:''}<div class="btn ${btnDis?'dis':''}">${label}</div><div class="btn2">Cancel</div></div></div>`;
-}
+      function sheet(variant, s) {
+        const offline = s === 'offline',
+          draft = s === 'draft',
+          conflict = s === 'conflict',
+          busy = s === 'busy';
+        const blocked = offline || draft || conflict;
+        const reason = offline
+          ? 'Moving needs a connection.'
+          : draft
+            ? 'Sync your changes before moving this note.'
+            : conflict
+              ? 'This note has an unresolved sync conflict. Resolve it first.'
+              : '';
+        const dest =
+          s === 'typewarn'
+            ? 'maps'
+            : ['collision', 'missing', 'busy'].includes(s)
+              ? 'archive/2026'
+              : null;
+        const warn =
+          s === 'typewarn'
+            ? `<p class="warn">Moving into <b>maps</b> makes this a <b>MOC</b> in Pocket (its type follows the top-level folder). The file itself does not change.</p>`
+            : '';
+        const err =
+          s === 'collision'
+            ? `<p class="err" role="alert">A note file named like this already exists in that folder (archive/2026/basil_cuttings.org). Nothing was overwritten or moved. Pick another folder.</p>`
+            : s === 'missing'
+              ? `<p class="err" role="alert">There is no folder “archive/2026” in the notes any more, and Pocket does not create folders. Nothing was moved. The list has been refreshed.</p>`
+              : '';
+        const crumb =
+          variant === 'C'
+            ? `<div class="crumb"><span>Notes</span><span>›</span>${s === 'deep' ? '<span>archive</span><span>›</span><b>2026</b>' : s === 'long' ? '<b>projects</b>' : '<b>Notes root</b>'}</div>`
+            : '';
+        const search =
+          variant !== 'C'
+            ? `<div class="field" style="${blocked ? 'opacity:.55' : ''}">⌕ <span>${s === 'search' ? 'arch' : 'Search folders'}</span></div>`
+            : '';
+        const sub = `<div class="sub">${NOTE.title} · now in <b>${NOTE.folder}</b></div>`;
+        const banner = blocked ? `<div class="banner" role="status">${reason}</div>` : '';
+        const label = busy ? 'Moving…' : dest ? `Move to ${leaf(dest)}` : 'Choose a folder';
+        const btnDis = blocked || busy || !dest;
+        return `<div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="sh"><h2>Move to…</h2><span class="x">✕</span></div>${sub}${banner}${search}${crumb}<div class="list" style="${blocked ? 'opacity:.55' : ''}">${list(variant, s)}</div><div class="foot">${warn}${err}${dest && variant !== 'A' ? `<div class="sub" style="padding:0 0 8px">To <b>${dest}/</b>${NOTE.file.split('/').pop()}</div>` : ''}<div class="btn ${btnDis ? 'dis' : ''}">${label}</div><div class="btn2">Cancel</div></div></div>`;
+      }
 
-function render() {
-  document.documentElement.dataset.theme = state.theme;
-  const names = { A: 'A · Flat list (conservative)', B: 'B · Searchable list, leaf + path (recommended)', C: 'C · Drill-down browser (divergent)' };
-  const notes = {
-    A: 'The link picker pattern: one flat searchable list of full paths. Cheapest to build. Long paths wrap or truncate badly; every row repeats its parents.',
-    B: 'Same flat list, but each row shows the folder name large with its parent path below (truncated from the left so the nearest parent always shows). Best for phones, scales with depth, one tap to select, one to confirm.',
-    C: 'Tap into folders like Files. Best for a deep tree, worst for jumping across the tree and for a keyboard-first flow; more screens and states to build.'
-  };
-  const vs = state.variant === 'all' ? ['A', 'B', 'C'] : [state.variant];
-  document.getElementById('wrap').innerHTML = vs.map(v => {
-    const s = state.scenario;
-    let inner;
-    if (s === 'menu') inner = bg(menu(false));
-    else if (s === 'success') inner = bg() + `<div class="toast"><span>Moved to <b>archive/2026</b></span><u>Undo</u></div>`;
-    else inner = bg() + sheet(v, s);
-    return `<div class="col"><h3>${names[v]}</h3><div class="phone">${inner}</div><p class="note">${notes[v]}</p></div>`;
-  }).join('');
-}
-const bar = document.getElementById('bar');
-bar.innerHTML = '<b>Move note</b>' + ['all','A','B','C'].map(v => `<button data-v="${v}">${v === 'all' ? 'All variants' : v}</button>`).join('') + '<span class="sp"></span>' + Object.entries(SCEN).map(([k, l]) => `<button data-s="${k}">${l}</button>`).join('') + '<span class="sp"></span><button data-t="light">Light</button><button data-t="dark">Dark</button>';
-bar.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v) state.variant = b.dataset.v; if (b.dataset.s) state.scenario = b.dataset.s; if (b.dataset.t) state.theme = b.dataset.t; paint(); });
-function paint() { [...bar.querySelectorAll('button')].forEach(b => b.classList.toggle('on', b.dataset.v === state.variant || b.dataset.s === state.scenario || b.dataset.t === state.theme)); render(); }
-const q = new URLSearchParams(location.search); if (q.get('v')) state.variant = q.get('v'); if (q.get('s')) state.scenario = q.get('s'); if (q.get('t')) state.theme = q.get('t');
-document.getElementById('spec').innerHTML = `<h2>Behaviour common to every variant</h2><ul>
+      function render() {
+        document.documentElement.dataset.theme = state.theme;
+        const names = {
+          A: 'A · Flat list (conservative)',
+          B: 'B · Searchable list, leaf + path (recommended)',
+          C: 'C · Drill-down browser (divergent)',
+        };
+        const notes = {
+          A: 'The link picker pattern: one flat searchable list of full paths. Cheapest to build. Long paths wrap or truncate badly; every row repeats its parents.',
+          B: 'Same flat list, but each row shows the folder name large with its parent path below (truncated from the left so the nearest parent always shows). Best for phones, scales with depth, one tap to select, one to confirm.',
+          C: 'Tap into folders like Files. Best for a deep tree, worst for jumping across the tree and for a keyboard-first flow; more screens and states to build.',
+        };
+        const vs = state.variant === 'all' ? ['A', 'B', 'C'] : [state.variant];
+        document.getElementById('wrap').innerHTML = vs
+          .map((v) => {
+            const s = state.scenario;
+            let inner;
+            if (s === 'menu') inner = bg(menu(false));
+            else if (s === 'success')
+              inner =
+                bg() +
+                `<div class="toast"><span>Moved to <b>archive/2026</b></span><u>Undo</u></div>`;
+            else inner = bg() + sheet(v, s);
+            return `<div class="col"><h3>${names[v]}</h3><div class="phone">${inner}</div><p class="note">${notes[v]}</p></div>`;
+          })
+          .join('');
+      }
+      const bar = document.getElementById('bar');
+      bar.innerHTML =
+        '<b>Move note</b>' +
+        ['all', 'A', 'B', 'C']
+          .map((v) => `<button data-v="${v}">${v === 'all' ? 'All variants' : v}</button>`)
+          .join('') +
+        '<span class="sp"></span>' +
+        Object.entries(SCEN)
+          .map(([k, l]) => `<button data-s="${k}">${l}</button>`)
+          .join('') +
+        '<span class="sp"></span><button data-t="light">Light</button><button data-t="dark">Dark</button>';
+      bar.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.v) state.variant = b.dataset.v;
+        if (b.dataset.s) state.scenario = b.dataset.s;
+        if (b.dataset.t) state.theme = b.dataset.t;
+        paint();
+      });
+      function paint() {
+        [...bar.querySelectorAll('button')].forEach((b) =>
+          b.classList.toggle(
+            'on',
+            b.dataset.v === state.variant ||
+              b.dataset.s === state.scenario ||
+              b.dataset.t === state.theme,
+          ),
+        );
+        render();
+      }
+      const q = new URLSearchParams(location.search);
+      if (q.get('v')) state.variant = q.get('v');
+      if (q.get('s')) state.scenario = q.get('s');
+      if (q.get('t')) state.theme = q.get('t');
+      document.getElementById('spec').innerHTML = `<h2>Behaviour common to every variant</h2><ul>
 <li>Entry: note header “…” menu, between “Link to a MOC…” and “Delete note”; hidden for the root note. Disabled (focusable, aria-disabled, reason in the menu note) offline, with an unsynced draft, and while a conflict is open.</li>
 <li>Sheet: bottom sheet on phone, dialog from <code>md</code> up (the existing <code>Sheet</code>). Focus goes to the search field (A, B) or the first folder (C); Escape closes; the current folder is shown as “Current” and cannot be chosen.</li>
 <li>Choosing a folder only selects it; the primary button names it (“Move to archive”). The server stays the authority: the sheet shows the server's own message for a name collision (409), a vanished folder (404, list refreshes), a note that changed or is in conflict (409), and unreachable or busy (502/503/504).</li>
@@ -156,7 +651,7 @@ document.getElementById('spec').innerHTML = `<h2>Behaviour common to every varia
 <li>Show the notes root as a destination: <b>yes, as “Notes root”</b>.</li>
 <li>Undo toast after a move: <b>yes, 4 s, same as delete and link</b>.</li>
 <li>Should “Current” folder be hidden instead of shown disabled: <b>shown disabled</b> (so it is clear why it cannot be picked).</li></ol>`;
-paint();
-</script>
-</body>
+      paint();
+    </script>
+  </body>
 </html>
