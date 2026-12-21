@@ -138,7 +138,7 @@ describe('shared with the server', () => {
   });
 
   it('a refresh that lands while a save is in flight does not undo the typed title', async () => {
-    let release: (v: { kind: 'saved'; settings: { sidebarTitle: string } }) => void = () => {};
+    let release: (v: { kind: 'saved'; settings: { sidebarTitle: string } }) => void = () => undefined;
     const pending = saveSidebarTitle(
       { saveSidebarTitle: () => new Promise((res) => (release = res)) },
       'Typed',
