@@ -20,6 +20,8 @@ const PATHS = {
   edit: 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4',
   /** Add a child entry: an indent arrow (down, then right), so it is not another "+". */
   addChild: 'M5 5v8h9M10 9l4 4-4 4',
+  /** A folder (the move sheet's rows). */
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
   /** The selected-tile marker in the theme picker (a mark, not color alone). */
   check: 'm5 12.5 4.5 4.5L19 7.5',
 } as const;

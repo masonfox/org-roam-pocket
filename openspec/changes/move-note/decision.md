@@ -37,7 +37,8 @@ Mason asked to move a note to another folder from the PWA without losing content
 - AC11: `GET /api/folders` lists nested folders with parents, sorted, without hidden ones.
 - AC12: Non-UTF-8-safe: CRLF files move byte for byte (blob identical).
 - AC13: The derived type follows the new top-level folder and the answer reports `type {from,to}`.
-- AC14 (build 2, after the gate): the "…" menu has Move to…, a sheet with folder picker, success toast with Undo, collision/error states, disabled offline and with an unsynced draft.
+- AC14: the "…" menu has Move to… (not for the root note), a sheet with the folder picker (variant B), success toast with Undo for 4 s, collision/folder-gone/other error states, disabled offline, with an unsynced draft and while in conflict.
+- AC16: The picker lists the notes root as "Notes root", disables the current folder, filters by search, wraps long names, and warns before a move that changes the note's type (still allowed).
 - AC15: `npm run lint`, `typecheck`, `test`, `conformance`, `hygiene` pass; root version bumped; docs and `openspec/specs` updated.
 
 ## Test plan
@@ -57,13 +58,26 @@ Mason asked to move a note to another folder from the PWA without losing content
 | AC11 | `move-api.test.ts` › "GET /api/folders lists every folder with files..." |
 | AC12 | `move-api.test.ts` › "keeps non-UTF-8 bytes and CRLF exactly" |
 | AC13 | `move-api.test.ts` first test (`type` before/after, response) |
-| AC14 | Web build 2: component tests for menu, sheet, errors, offline; screenshots; QA pass walking every state (manual, QA agent, expected per the approved mockup) |
+| AC14 | `apps/web/src/move/useMoveNote.test.tsx` › "the menu item (AC14)" (enabled, offline, draft, conflict reasons, hidden for the root note / no API), "moving" (request body, sheet closes, reload, Undo at 3999/4000 ms, Undo back to the original folder or "Notes root", Moving… and double press, "unchanged"), "refusals keep the sheet open" (exists, folder gone, conflicted, changed, busy, unreachable, uncertain, offline, throwing API, failed Undo), "one write at a time"; `apps/web/src/read/NoteScreen.move.test.tsx` (menu order, move reads the note again, offline reasons); `apps/web/src/move/folders.test.ts` (`readMoveResponse` mapping); QA pass walking every state (QA agent, expected per the approved mockup) |
+| AC16 | `useMoveNote.test.tsx` › "the folder picker (variant B)" (rows, current disabled, deep long name with its path as title, selection only selects, search, "Notes root" move, type warning with and without a file tag, folder-list error with Retry); `folders.test.ts` (type prediction equals `classifyNoteType`) |
 | AC15 | Local run recorded in the PR body; CI jobs lint, typecheck, unit, conformance, build |
 
 ## Review
 
 Pending: independent proposal review of this revision (see PR).
 
+## Design gate (2026-12-21)
+
+Mockups on card t_41271d9f (copies in `docs/design/move-note/`). Mason: "Agree with your recommendation; B" (comment on the card), which was "approve B with the defaults": warn and allow a type-changing move; show the notes root as "Notes root"; Undo toast 4 s; the current folder shown disabled. Variant B = searchable list, folder name large, parent path below.
+
+Choices made while building, inside that approval (no new question):
+
+- The type warning is predicted client-side with `classifyNoteType` (file tag first, then top-level folder) so it never disagrees with the index; the server's `type {from,to}` stays the authority and is parsed but the toast does not repeat it.
+- "Unsynced draft" disables the item when the screen already knows of a kept draft, a kept section text or a save in flight (the same conditions that disable the section pencils); "conflict" when the kept draft belongs to a conflict. Anything the client cannot see (a conflict record made elsewhere) is refused by the server with 409 `conflicted`, shown in the sheet.
+- Undo names its destination (the folder the note came from) and sends no `baseRev`, because the screen's revision predates the move; the server moves the current file either way (design 6).
+- The search field exists from the first paint, so the sheet's opening focus lands on it while the list loads (found by a test).
+- Version stays `0.6.0` (stack: `0.5.0` from delete-note, plus this feature's minor); build 1 already bumped it.
+
 ## Disposition
 
-`proceed` (build 1). Build 2 gated on `DECISION:` for the mockup.
+`proceed` for build 1 and, after the design gate, build 2 (UI). Merge: bottom-up behind delete-note (#92), see PR.

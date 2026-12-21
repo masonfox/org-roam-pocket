@@ -35,3 +35,15 @@ A draft, or any save, based on a commit from before the move still lands: the se
 ## Not included
 
 Creating, renaming or deleting folders, renaming the file, moving several notes, moving the root note, and a move queued while offline.
+
+## In the app
+
+The note header's "…" menu has **Move to…** after the MOC actions (not for the root note). It opens a sheet (design variant B, approved on card t_41271d9f; mockups in `docs/design/move-note/`):
+
+- a search field (it has the focus) and the folders from `GET /api/folders`, "Notes root" first; each row shows the folder name with its parent path below it. The note's own folder is listed, disabled, marked "Current";
+- choosing a folder only selects it. The primary button names it ("Move to archive") and the line above it shows the file's new path;
+- when the destination's top-level folder changes the note's type (for instance `permanent` to `maps` makes it a MOC) the sheet says so first. The move is still allowed and no tags are rewritten;
+- after a move the sheet closes and a toast "Moved to <folder>" offers **Undo** for 4 seconds (a second move back). The open note stays open and is read again, so its path is current;
+- a refusal keeps the sheet open with the server's own message: a taken name adds "Pick another folder."; a folder that is gone clears the choice and refreshes the list; conflict, busy, unreachable and unknown outcomes show their messages.
+
+The item is disabled, with the reason under the menu, while the device is offline ("Moving needs a connection."), while it holds an unsynced draft of the note ("Sync your changes before moving this note.") and while the note is in conflict. Code: `apps/web/src/move/` (`useMoveNote` the action, `MoveSheet` the picker, `folders` the pure helpers); `NoteScreen` adds the item and the sheet.
