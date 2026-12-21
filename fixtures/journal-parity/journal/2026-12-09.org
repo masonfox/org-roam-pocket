@@ -1,0 +1,30 @@
+:PROPERTIES:
+:ID:       2026-12-09
+:END:
+#+title: December, 09 2026 (Wed)
+#+filetags: :journal:daily:
+
+* Frost :garden:weather:
+Hard frost overnight; the water butt froze over.
+** Beds
+Three beds, each with its own cover.
+- [X] cover the chard
+- [ ] check the garlic
+  - second row first
+- plain list item
+*** North bed
+Fleece pegged down on both sides.
+#+begin_src sh
+echo "check the pegs"
+ls -1 beds/
+#+end_src
+**** Corner stake
+One stake leans; reset it.
+* Kitchen
+Leek and potato soup, enough for three days.
+| Item   | Qty | Note     |
+|--------+-----+----------|
+| leeks  |   4 | washed   |
+| potato |   6 | the last |
+** Pantry
+Low on flour and oats.

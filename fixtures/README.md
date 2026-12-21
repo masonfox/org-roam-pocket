@@ -50,6 +50,9 @@ Invented content only (see the repository README). IDs are synthetic
 - `journal-days/`: four invented journal days (2026-11-21, 2026-12-11 with a
   UUID ID, 2026-12-14 with two topics, a subheading and a sub-subheading (three heading levels), 2026-12-15) layered on
   `read-view/` for the Today tests, the batch 9 screenshots and `npm run dev`.
+- `journal-parity/`: one invented journal day (2026-12-09) with heading levels 1 to 4, a checkbox
+  list with a nested item, a source block and a table, layered on the default seed for
+  `apps/web/e2e/today-note-parity.spec.ts` (the same day on Today and as a note).
 - `render-snapshots/`: the read view's rendered markup of every note in
   `edge-notes/` and `read-view/` (`apps/web/test/org-render.test.tsx`; update
   with `npx vitest run apps/web/test/org-render.test.tsx -u`). Kept under
