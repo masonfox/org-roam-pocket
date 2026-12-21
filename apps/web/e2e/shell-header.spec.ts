@@ -301,11 +301,11 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions and M
   );
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
-  // Delete note is last (delete-note); one more wraps to the first.
+  // Move to… (move-note) is third, Delete note (delete-note) last; one more wraps to the first.
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(2)).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(items.nth(2)).toBeFocused();
+  await expect(items.nth(3)).toBeFocused();
   // Past the last item the focus wraps to the first.
   await page.keyboard.press('ArrowDown');
   await expect(items.first()).toBeFocused();
