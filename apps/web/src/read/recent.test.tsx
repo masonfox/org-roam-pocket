@@ -205,6 +205,9 @@ describe('Recent rows open notes', () => {
     expect(link.className).toContain('min-h-11');
   });
 
+  // #/recent has no tab of its own (the Recent tab was replaced by Tasks):
+  // it opens Find, whose default list is Recent. Find's rows are buttons
+  // (onOpen), not anchors, so this clicks a row the same way as below.
   it('Recent tab and Find rows open the note; the opened note comes first in Recent', async () => {
     const user = userEvent.setup();
     await renderApp();
@@ -212,7 +215,8 @@ describe('Recent rows open notes', () => {
       window.location.hash = '#/recent';
     });
     const main = document.getElementById('main')!;
-    await user.click(await within(main).findByRole('link', { name: /Gamma Person/u }));
+    const title = await within(main).findByText('Gamma Person', { exact: true });
+    await user.click(title.closest('button')!);
     expect(window.location.hash).toBe('#/note/c');
     expect(await screen.findByRole('heading', { level: 1, name: 'Gamma Person' })).toBeTruthy();
     // The note screen is no area: no tab is current, and Back is offered.

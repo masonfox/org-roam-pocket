@@ -161,7 +161,7 @@ The system SHALL keep the shipped Today behaviour in each scenario below where i
 #### Scenario: Recently edited under the day (C11, supersedes design p01 and p02)
 - **WHEN** Today shows any day, with or without recently opened notes
 - **THEN** no "Recently edited" list is shown on Today at any screen width
-- **AND** the reason is Mason's decision of 2026-12-20 (card t_d33df9c8): on desktop it duplicated the sidebar's Recent list, and phones get a Recent tab instead (`app-shell`, "Phone navigation")
+- **AND** the reason is Mason's decision of 2026-12-20 (card t_d33df9c8): on desktop it duplicated the sidebar's Recent list, and phones list recent notes as Find's default list (`search`, "Recent notes by default"; the short-lived Recent tab was replaced by Tasks, `app-shell`, "Phone navigation")
 
 ### Requirement: Date picker on touch devices
 The system SHALL open the device's date picker when the user taps the "Pick a date" control on a phone or tablet (iOS Safari and Android Chrome), without depending on `showPicker()`, which some browsers provide but do not honour for date inputs.

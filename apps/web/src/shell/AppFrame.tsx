@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouteContext, useRouterState } from '@tanstack/react-router';
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -43,7 +45,6 @@ import {
   type NoteSearch,
   type Route,
 } from './nav';
-import { RecentScreen } from './RecentScreen';
 import { MoreScreen } from './screens/MoreScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { systemClock, today, type Clock } from '../journal/clock';
@@ -59,6 +60,17 @@ import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
 import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
 import { anyWriteOut } from '../editor/pending-saves';
+import { useOnline } from '../api/useOnline';
+import type { ToastRequest } from '../tasks/completion';
+
+/**
+ * The Tasks screen (tasks.md 4.2, 5, 6): its own chunk, lazily loaded like
+ * MergeEditor/MocPicker. `TasksWithCompletion` wires the real completion
+ * hook (`tasks/completion.tsx`) onto it.
+ */
+const TasksWithCompletion = lazy(() =>
+  import('../tasks/completion').then((m) => ({ default: m.TasksWithCompletion })),
+);
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -128,6 +140,10 @@ interface Screens {
   retryAll: () => Promise<void>;
   /** The device's read caches (batch 11), for More. */
   cache: OfflineCache | null;
+  /** `navigator.onLine`, kept current (Tasks' completion disables offline). */
+  online: boolean;
+  /** The shell's one toast host (batch 10), reused by Tasks' completion (tasks.md 5.2). */
+  showToast: (t: ToastRequest) => void;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -233,6 +249,7 @@ export function AppFrame() {
   const [queue] = useState(() => givenQueue ?? new JournalQueue(clock));
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const online = useOnline();
   const at = useAppLocation();
   // A journal day other than today (`/today/<date>`), for Back's name.
   const day = useRouterState({
@@ -647,6 +664,8 @@ export function AppFrame() {
     flushQueue,
     retryAll,
     cache,
+    online,
+    showToast,
   };
   const toastNode = toast ? (
     <Toast
@@ -746,8 +765,8 @@ export function AppFrame() {
           onNavigate={onNavigate}
           status={status}
           recent={recent}
-          // Today draws its own eyebrow row (TODAY or JOURNAL) with the status.
-          ownRow={at.route === 'today'}
+          // Today and Tasks draw their own eyebrow row (with the status).
+          ownRow={at.route === 'today' || at.route === 'tasks'}
           {...shellExtras}
         >
           <Outlet />
@@ -780,8 +799,28 @@ export function AreaScreen({ route }: { route: Route }) {
     case 'new':
       // The router serves New through NewArea; one entry point either way.
       return <NewArea title="" />;
-    case 'recent':
-      return <RecentScreen recent={s.recent} />;
+    case 'tasks':
+      return (
+        <Suspense
+          fallback={
+            <p role="status" className="type-ui text-muted">
+              Loading tasks…
+            </p>
+          }
+        >
+          <TasksWithCompletion
+            api={s.api}
+            clock={s.clock}
+            onOpenTask={(noteId: string, ordinal: number) => s.openNote(noteId, ordinal)}
+            online={s.online}
+            readOnly={Boolean(s.sync.details?.blocked)}
+            readOnlyMessage={s.sync.details?.blocked?.message ?? null}
+            showToast={s.showToast}
+            openConflict={s.openConflict}
+            onStatus={s.onStatus}
+          />
+        </Suspense>
+      );
     case 'more':
       return (
         <MoreScreen

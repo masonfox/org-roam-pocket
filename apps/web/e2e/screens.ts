@@ -274,15 +274,6 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    slug: 'recent',
-    shows: "Recent (phones): the sidebar's Recent list as a screen",
-    state: 'clean',
-    hash: () => '#/recent',
-    open: async (page) => {
-      await page.locator('#main [data-recent-screen]').waitFor();
-    },
-  },
-  {
     slug: 'more',
     shows: 'More: theme, sync details, app information',
     state: 'clean',
@@ -300,6 +291,135 @@ export const SCREENS: Screen[] = [
     open: async (page) => {
       await title(page, 'Compost basics');
       await page.locator('[data-banner="blocked"]').waitFor();
+    },
+  },
+  // Tasks (OpenSpec `add-tasks-tab`, task 6.4): empty, Agenda, Backlog, each disabled state.
+  {
+    slug: 'tasks-empty',
+    shows: 'Tasks, zero tasks anywhere: the empty state with no switch or chips',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.route('**/api/tasks', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ rev: 'r0', builtAt: '2026-12-14T09:00:00.000Z', tasks: [] }),
+        });
+      });
+      await page.reload();
+      await page.getByText('No tasks yet').waitFor();
+    },
+  },
+  {
+    slug: 'tasks-agenda',
+    shows: 'Tasks, Agenda: Overdue, Today, Next 7 days, the Backlog link',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('group', { name: 'Tasks view' }).waitFor();
+      await page.getByRole('heading', { level: 2, name: /Overdue/u }).waitFor();
+    },
+  },
+  {
+    slug: 'tasks-backlog',
+    shows: 'Tasks, Backlog: Later, then Unscheduled grouped by note',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('radio', { name: 'Backlog' }).click();
+      await page.getByRole('heading', { level: 2, name: /Unscheduled/u }).waitFor();
+    },
+  },
+  {
+    slug: 'tasks-disabled-offline',
+    shows: 'Tasks offline: every checkbox disabled, "Completing needs a connection."',
+    state: 'clean',
+    offline: { warm: () => '#/tasks' },
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.locator('[data-task]').first().waitFor();
+      await page.locator('[data-checkbox-button][aria-disabled="true"]').first().waitFor();
+    },
+  },
+  {
+    slug: 'tasks-disabled-readonly',
+    shows: 'Tasks read-only: every checkbox disabled, "Saving is paused…"',
+    state: 'clean',
+    blocked: true,
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.locator('[data-task]').first().waitFor();
+      await page.locator('[data-checkbox-button][aria-disabled="true"]').first().waitFor();
+    },
+  },
+  {
+    slug: 'tasks-tag-sheet',
+    shows: 'Tasks, the tag sheet open: every tag present in the current view with its count',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('group', { name: 'Tasks view' }).waitFor();
+      await page.getByRole('button', { name: 'Tags' }).click();
+      await page.getByRole('dialog', { name: 'Tags' }).waitFor();
+    },
+    sheet: {
+      name: 'Tags',
+      opener: (page) => page.getByRole('button', { name: 'Tags' }),
+    },
+  },
+  {
+    slug: 'tasks-done',
+    shows: 'Tasks, the Done chip selected: the flat list of recently closed tasks',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('group', { name: 'Tasks view' }).waitFor();
+      await page.getByRole('button', { name: /^Done/u }).click();
+      await page.getByText('Clean and oil the hand tools', { exact: true }).waitFor();
+    },
+  },
+  {
+    slug: 'tasks-conflict-row',
+    shows: 'Tasks online: a completion refused with a conflict, Review and Try again',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      let attempts = 0;
+      await page.route('**/api/notes/*/save', async (route) => {
+        attempts += 1;
+        if (attempts === 1) {
+          await route.fulfill({
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({ conflictId: 'tasks-a11y-conflict' }),
+          });
+          return;
+        }
+        await route.abort();
+      });
+      const row = page
+        .locator('[data-task]')
+        .filter({ has: page.getByText('Top up the mulch on the strawberry bed', { exact: true }) });
+      await row.scrollIntoViewIfNeeded();
+      await row.getByRole('button', { name: /^Mark done:/u }).click();
+      await row.getByText('Not completed: this note changed on another device.').waitFor();
+    },
+  },
+  {
+    slug: 'tasks-repeating-row',
+    shows: 'Tasks online: a repeating task, disabled checkbox with its reason shown',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('radio', { name: 'Backlog' }).click();
+      await page.getByRole('heading', { level: 2, name: /^Later/u }).waitFor();
+      const row = page
+        .locator('[data-task]')
+        .filter({ has: page.getByText('Turn the compost tumbler', { exact: true }) });
+      await row.scrollIntoViewIfNeeded();
+      await row.getByRole('button', { name: /^Not available:/u }).click({ force: true });
+      await row.getByRole('note').waitFor();
     },
   },
   // Batch 11: offline (the app shell from the service worker, the data from the device).
@@ -500,23 +620,33 @@ async function deviceReady(page: Page): Promise<void> {
     .toBe(true);
 }
 
-/** Answers GET /api/sync with a blocked checkout; everything else reaches the real API. */
+/** Answers GET /api/sync with a blocked checkout; everything else reaches the real API.
+ * Also answers POST /api/sync (the shell's own periodic pull, `useSync.ts`) the same way:
+ * without this, the pull's real (unblocked) `details` races the GET's faked one and the
+ * read-only state flickers back off within a second or two (seen capturing Tasks' S07).
+ * Swallows disposed-context errors from a pull still in flight when a test's page closes. */
 export async function routeBlocked(page: Page): Promise<void> {
   await page.route('**/api/sync', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    const res = await route.fetch();
-    const body = (await res.json()) as Record<string, unknown>;
-    await route.fulfill({
-      response: res,
-      json: {
-        ...body,
-        blocked: {
-          error: 'blocked',
-          message:
-            'Saving is paused: the notes checkout has changes in no commit. Reading still works.',
-        },
-      },
-    });
+    try {
+      const res = await route.fetch();
+      const body = (await res.json()) as Record<string, unknown>;
+      const blocked = {
+        error: 'blocked',
+        message:
+          'Saving is paused: the notes checkout has changes in no commit. Reading still works.',
+      };
+      if (route.request().method() === 'GET') {
+        await route.fulfill({ response: res, json: { ...body, blocked } });
+        return;
+      }
+      const details = body.details as Record<string, unknown> | undefined;
+      await route.fulfill({
+        response: res,
+        json: details ? { ...body, details: { ...details, blocked } } : body,
+      });
+    } catch {
+      // The page or context closed while this pull was in flight: nothing to answer.
+    }
   });
 }
 

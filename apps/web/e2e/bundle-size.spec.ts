@@ -22,9 +22,14 @@ const PALETTE_REGISTRY_GZ = 1_000;
 // props and one state). The toolbar itself is a separate lazy chunk. Measured +245 B gz locally
 // and ~+260 B in CI; main alone already sat within ~110 B of the 2 KB allowance.
 const COMPOSER_TOOLBAR_GZ = 500;
-// The Recent tab (a route, RecentScreen, a clock icon; Today's section removed) adds ~135 B gz;
-// main sat about 100 B under the 2 KB limit before it, so the allowance is 300 B for headroom.
-const RECENT_TAB_GZ = 300;
+// The Tasks tab (replaced the Recent tab, t_0bd7aea1, tasks.md 4.7): a route, the Tasks icon,
+// AppFrame's plumbing for the lazy Tasks screen (online flag, toast host, read-only message)
+// and the legacy `#/recent` entry. The screen and its completion code are separate lazy
+// chunks. Measured: build 1 177,933 B gz locally; with this change 178,993 B locally
+// (+1,060 B net of the removed Recent screen) and 179,286 B in CI (4,788 B over the
+// baseline, run 50707515904). The 300 B Recent slot is replaced by 1,400 B, 1,100 B more
+// than before, which leaves ~110 B of headroom on the CI number.
+const TASKS_TAB_GZ = 1_400;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -49,7 +54,7 @@ test('the entry chunk grows by under 2 KB gz', () => {
   const size = gz(entry);
   console.log(`entry ${entry}: ${size} B gz, ${size - ENTRY_BASELINE_GZ} B over the baseline`);
   expect(
-    size - ENTRY_BASELINE_GZ - PALETTE_REGISTRY_GZ - RECENT_TAB_GZ - COMPOSER_TOOLBAR_GZ,
+    size - ENTRY_BASELINE_GZ - PALETTE_REGISTRY_GZ - TASKS_TAB_GZ - COMPOSER_TOOLBAR_GZ,
   ).toBeLessThan(2_000);
 });
 

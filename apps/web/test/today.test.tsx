@@ -250,6 +250,14 @@ describe('spec: Today screen', () => {
     expect(within(body).queryByText(/^Add under/u)).toBeNull();
   });
 
+  it('Today shows no task list', async () => {
+    await openApp('#/');
+    await waitFor(() => {
+      if (!document.querySelector('[data-day-body]')) throw new Error('not loaded');
+    });
+    expect(document.querySelector('[data-tasks]')).toBeNull();
+  });
+
   it('spec: Time to first keystroke (one tap from launch: the new-topic field has focus)', async () => {
     await openApp('#/');
     const user = userEvent.setup();

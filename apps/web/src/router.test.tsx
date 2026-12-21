@@ -123,7 +123,7 @@ const LEGACY_URLS: [hash: string, opened: AppLocation][] = [
   ['#/today', { route: 'today', noteId: null }],
   ['#/find', { route: 'find', noteId: null }],
   ['#/new', { route: 'new', noteId: null }],
-  ['#/recent', { route: 'recent', noteId: null }],
+  ['#/recent', { route: 'find', noteId: null }],
   ['#/more', { route: 'more', noteId: null }],
   ['#/more?x=1', { route: 'more', noteId: null }],
   ['#/?q=abc', { route: 'today', noteId: null }],
@@ -313,6 +313,23 @@ describe('the shell reads its area from the typed routes', () => {
     // Batch 8: the title step belongs to New.
     expect(leaf('/new/note').staticData).toEqual({ area: 'new' });
   });
+
+  it('#/tasks is an area route', async () => {
+    const { router } = createApp(api().value);
+    expect(router.matchRoutes('/tasks', {}).at(-1)!.staticData).toEqual({ area: 'tasks' });
+    await openAt('#/tasks');
+    expect(currentTab()).toBe('Tasks');
+    // Tasks is a lazy chunk: wait for it rather than weaken the assertion.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tasks' })).toBeTruthy();
+  });
+
+  it('#/recent opens Find', async () => {
+    await openAt('#/recent');
+    expect(currentTab()).toBe('Find');
+    expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
+    // The router leaves the address as it was.
+    expect(window.location.hash).toBe('#/recent');
+  });
 });
 
 describe('the history adapter (routerPath)', () => {
@@ -343,6 +360,8 @@ describe('the history adapter (routerPath)', () => {
     ['#/more?x=1&x=2', '/more'],
     ['#/find?q=a b', '/find'],
     ['#/find?', '/find'],
+    // The old Recent tab's address (app-shell "Old Recent link").
+    ['#/recent', '/find'],
     ['#/note/abc?h=002', '/note/abc?h=2'],
     ['#/note/abc?h=x', '/note/abc'],
     ['#/note/abc?h=1#x', '/note/abc'],

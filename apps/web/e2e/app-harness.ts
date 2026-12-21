@@ -34,6 +34,16 @@ const CONFLICT_LINE = /^(Three beds, each 1.2 m wide)/mu;
 /** The note saved while the remote refuses pushes. */
 export const UNPUSHED_FILE = 'permanent/seed_starting.org';
 
+export interface AppHarnessOptions {
+  /**
+   * Extra fixture directories layered on top of the default seed
+   * (read-view, journal-days, moc-link/before), e.g. fixtures/tasks-garden
+   * for the Tasks e2e. Non-Tasks specs omit this, so their note/row counts
+   * stay as before.
+   */
+  seeds?: readonly string[];
+}
+
 export interface AppHarness {
   /** The app's origin, e.g. http://localhost:4197 (no trailing slash). */
   base: string;
@@ -74,7 +84,7 @@ async function cleanup(remote: Remote): Promise<void> {
   }
 }
 
-export async function startAppHarness(): Promise<AppHarness> {
+export async function startAppHarness(opts: AppHarnessOptions = {}): Promise<AppHarness> {
   if (!existsSync(join(WEB_ROOT, 'dist', 'index.html'))) {
     throw new Error('dist/ has no index.html: build the app first (vite build)');
   }
@@ -82,6 +92,7 @@ export async function startAppHarness(): Promise<AppHarness> {
     join(FIXTURES, 'read-view'),
     join(FIXTURES, 'journal-days'),
     join(FIXTURES, 'moc-link', 'before'),
+    ...(opts.seeds ?? []),
   ]);
   let fts: ReturnType<typeof FtsStore.open> | undefined;
   let app: ReturnType<typeof buildApp> | undefined;

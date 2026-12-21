@@ -4,13 +4,18 @@
  * Every wait is on something the page shows or stores, never on time.
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { startHarness, type Harness } from './harness.ts';
+import { join } from 'node:path';
+import { startHarness, WEB_ROOT, type Harness } from './harness.ts';
+
+/** tasks.md 6.2, 8.1's Tasks offline test needs the invented garden-theme
+ * tasks, kept out of the shared read-view/journal-days dirs. */
+const TASKS_GARDEN = join(WEB_ROOT, '..', '..', 'fixtures', 'tasks-garden');
 
 let h: Harness;
 const CLOCK = new Date(2026, 11, 14, 9, 30);
 
 test.beforeAll(async () => {
-  h = await startHarness();
+  h = await startHarness({ seeds: [TASKS_GARDEN] });
 });
 test.afterAll(async () => {
   await h?.close();
@@ -183,4 +188,37 @@ test('spec: Push fails on flush: the entry stays queued, the status shows Not sy
   }
   await page.getByRole('button', { name: 'Retry now' }).click();
   await expect.poll(() => h.blob('journal/2026-12-11.org')).toContain('* Waits for the remote');
+});
+
+// tasks.md 6.2, 8.1: Tasks offline, against the dev fixture server's garden
+// tasks (fixtures/tasks-garden/permanent/garden_tasks.org and
+// fixtures/tasks-garden/journal/2026-12-16.org). The spec's offline line
+// ("Reading offline"), rows opening cached notes, and the existing
+// not-yet-cached pattern for a note the device never had.
+test('Tasks reads from the cache offline', async ({ context }) => {
+  const page = await open(context, '#/tasks');
+  await page.getByRole('heading', { level: 1, name: 'Tasks' }).waitFor();
+  await page.locator('[data-task]').first().waitFor();
+  await ready(page);
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByRole('heading', { level: 1, name: 'Tasks' }).waitFor();
+  // The from-cache line (spec "Reading offline"): Offline, From cache with
+  // the age, and that completing needs a connection.
+  const fromCache = page.locator('[data-from-cache]');
+  await expect(fromCache).toContainText('Offline.');
+  await expect(fromCache).toContainText('From cache, updated');
+  await expect(fromCache).toContainText('Completing needs a connection.');
+  // Rows open their notes from the cache.
+  await page
+    .locator('[data-task]')
+    .filter({ hasText: 'Replace the drip irrigation tubing' })
+    .getByRole('button', { name: /Garden task board/u })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Garden task board' })).toBeVisible();
+  await expect(page.locator('[data-from-cache]')).toContainText('From cache');
+  // A note this device never had still says so (the same pattern as reading
+  // any other note offline, "Not yet cached").
+  await page.goto(`${h.base}/#/note/note-added-after-sync`);
+  await expect(page.getByText('This note is not available offline.')).toBeVisible();
 });
