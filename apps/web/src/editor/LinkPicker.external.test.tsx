@@ -232,6 +232,14 @@ describe('insert an external link: the picker (task 2.3)', () => {
     expect(screen.getByRole('status').textContent).toContain('Web link to example.invalid');
   });
 
+  it('the Web link option is named "Link to <host>", not "Link Link to <host>"', async () => {
+    const { field } = open();
+    await userEvent.type(field, URL_A);
+    expect(screen.getByRole('option', { name: 'Link to example.invalid' })).toBeTruthy();
+    // The visible "Link" label is a visual cue only.
+    expect(screen.queryByRole('option', { name: /^Link Link/u })).toBeNull();
+  });
+
   it('the MOC chooser is unchanged: no Web link row, its own placeholder', async () => {
     const onPickNode = vi.fn();
     const { field } = open({ onPickNode, allowCreate: false, chips: false, title: 'Choose a map' });
@@ -329,6 +337,40 @@ describe('edit an existing link: the sheet (task 3.2)', () => {
   it('an id: target whose note is not in the index shows the raw target', () => {
     open({ edit: { ...EDIT_ID, path: 'id:n-gone' } });
     expect(target().value).toBe('id:n-gone');
+  });
+
+  it('spec: Target while the index loads: an id: target shows a placeholder, not the raw path, and still saves', async () => {
+    const { onEdit } = open({ edit: EDIT_ID, nodes: null });
+    expect(target().value).toBe('');
+    expect(target().placeholder).toBe('Loading note…');
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(save.disabled).toBe(false);
+    await userEvent.click(save);
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: 'save',
+      target: { id: 'n-sample', description: 'the sample' },
+    });
+  });
+
+  it('while the index loads, typing a URL replaces the target and clearing it disables Save', async () => {
+    const { onEdit } = open({ edit: EDIT_ID, nodes: null });
+    await userEvent.type(target(), 'https://example.invalid');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: 'save',
+      target: { url: 'https://example.invalid', description: 'the sample' },
+    });
+    await userEvent.clear(target());
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+  });
+
+  it('Cancel is a plain button: it never submits the form', async () => {
+    const { onEdit, onClose } = open({ edit: EDIT_URL });
+    const cancel = screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' });
+    expect(cancel.type).toBe('button');
+    await userEvent.click(cancel);
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('an id: target can be replaced by typing a URL', async () => {
