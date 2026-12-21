@@ -77,3 +77,27 @@ async function setServerTitle(title: string | null): Promise<void> {
     body: JSON.stringify({ sidebarTitle: title }),
   }).catch(() => undefined);
 }
+
+// The Sidebar title field itself (after only: main has no such field), scrolled into view.
+for (const width of [390, 1280]) {
+  test(`Sidebar title field ${width}px`, async ({ browser }) => {
+    await setServerTitle(CUSTOM);
+    const context = await browser.newContext({
+      viewport: { width, height: HEIGHTS[width] ?? 800 },
+      deviceScaleFactor: width < 1024 ? 2 : 1,
+      reducedMotion: 'reduce',
+      colorScheme: 'light',
+    });
+    const page = await context.newPage();
+    await page.goto(`${h.base}/${HASH}`);
+    const field = page.getByRole('textbox', { name: 'Sidebar title' });
+    test.skip((await field.count()) === 0, 'this build has no Sidebar title field');
+    await field.scrollIntoViewIfNeeded();
+    await settle(page);
+    // A fresh context with empty storage: the title is the server's.
+    await page.locator('[data-sidebar-title]').first().waitFor({ state: 'attached' });
+    mkdirSync(DIR ?? '.', { recursive: true });
+    await page.screenshot({ path: join(DIR ?? '.', `settings-field-${width}.png`) });
+    await context.close();
+  });
+}
