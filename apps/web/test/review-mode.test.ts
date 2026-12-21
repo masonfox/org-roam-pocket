@@ -202,6 +202,50 @@ describe('review mode', () => {
     expect(await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main'])).toBe('');
   });
 
+  it('delete note (delete-note) and its Undo land in the temp remote: a #pocket: DELETE commit, then the file back', async () => {
+    const headBefore = await remoteHead();
+    const index = (await (await fetch(`${server.webUrl}/api/index`)).json()) as {
+      nodes: { id: string; file: string; level: number }[];
+    };
+    const target = index.nodes.find(
+      (n) => n.level === 0 && n.file === 'permanent/basil_cuttings.org',
+    )!;
+    const read = (await (
+      await fetch(`${server.webUrl}/api/notes/${encodeURIComponent(target.id)}`)
+    ).json()) as { rev: string; text: string };
+    const post = (path: string, body: unknown) =>
+      fetch(`${server.webUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const res = await post(`/api/notes/${encodeURIComponent(target.id)}/delete`, {
+      baseRev: read.rev,
+    });
+    expect(res.status).toBe(200);
+    const deleted = (await res.json()) as { status: string; rev: string; paths: string[] };
+    expect(deleted.status).toBe('deleted');
+    expect(deleted.paths).toEqual([target.file]);
+    expect(await git(server.paths.bare, ['rev-parse', 'main'])).toBe(deleted.rev);
+    expect(await git(server.paths.bare, ['diff', '--name-only', headBefore, 'main'])).toBe(
+      target.file,
+    );
+    expect(await git(server.paths.bare, ['log', '-1', '--format=%s', 'main'])).toMatch(
+      /^#pocket: DELETE basil_cuttings\.org - /,
+    );
+    // Undo: the restore route puts the same bytes back at the path.
+    const undo = await post('/api/restore', {
+      path: target.file,
+      text: read.text,
+      theirsRev: deleted.rev,
+    });
+    expect(undo.status).toBe(200);
+    const blob = await runGit(['cat-file', 'blob', `main:${target.file}`], {
+      cwd: server.paths.bare,
+    });
+    expect(blob.stdout).toBe(read.text);
+  });
+
   it('proxy rejects every other write', async () => {
     const id = encodeURIComponent(server.notes[0]!.id);
     const json = { 'content-type': 'application/json' };
@@ -261,6 +305,15 @@ describe('review mode', () => {
       '/api/link%2Fundo',
       '/api/link/../link',
       '/api/links',
+      // delete-note: only exactly /api/notes/<id>/delete.
+      `/api/notes/${id}/delete/x`,
+      `/api/notes/${id}/delete/`,
+      `/api/notes/${id}/delete?x=1`,
+      `/api//notes/${id}/delete`,
+      `/api/notes/${id}%2Fdelete`,
+      '/api/notes/../delete',
+      '/api/notes/./delete',
+      '/api/notes/..%2Fsync/delete',
     ];
     const cases: { method: string; path: string; headers: Record<string, string> }[] = [];
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
@@ -277,6 +330,7 @@ describe('review mode', () => {
       cases.push({ method, path: '/api/restore', headers: json });
       cases.push({ method, path: '/api/link', headers: json });
       cases.push({ method, path: '/api/link/undo', headers: json });
+      cases.push({ method, path: `/api/notes/${id}/delete`, headers: json });
     }
     const save = `/api/notes/${id}/save`;
     cases.push(
