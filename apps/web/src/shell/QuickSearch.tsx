@@ -81,14 +81,25 @@ function QuickSearchBox({
   const active = items.length === 0 ? -1 : Math.min(sel, items.length - 1);
   const activeItem = active >= 0 ? items[active] : undefined;
 
+  // A dismissal (Esc, scrim) hands focus back to the opener once the box is gone: while
+  // the modal dialog is open the page behind is inert and could not take it.
+  const returnFocus = useRef(false);
   const dismiss = () => {
+    returnFocus.current = true;
     onClose();
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
   };
   const dismissRef = useRef(dismiss);
   useEffect(() => {
     dismissRef.current = dismiss;
   });
+  useEffect(
+    () => () => {
+      if (returnFocus.current && opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus();
+      }
+    },
+    [opener],
+  );
 
   useEffect(() => {
     const node = dialog.current;

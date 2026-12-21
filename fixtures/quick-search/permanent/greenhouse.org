@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID:       bbbbbbbb-0000-4000-8000-000000000023
+:ROAM_ALIASES: "Garden glasshouse"
+:END:
+#+title: Greenhouse notes
+#+created: [2026-11-20 Fri 09:00]
+#+parent: [[id:bbbbbbbb-0000-4000-8000-000000000001][Sample Garden (MOC)]]
+
+Invented sample text for a design prototype.

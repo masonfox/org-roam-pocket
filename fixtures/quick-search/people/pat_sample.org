@@ -1,0 +1,18 @@
+:PROPERTIES:
+:ID:       bbbbbbbb-0000-4000-8000-000000000002
+:ROAM_ALIASES: "Pat S." Pat
+:END:
+#+title: Pat Sample
+#+created: [2026-11-05 Thu]
+#+filetags: :person:
+#+parent: [[id:bbbbbbbb-0000-4000-8000-000000000001][Sample Garden (MOC)]]
+
+Neighbour two doors down. Keeps *very* good notes on [[id:bbbbbbbb-0000-4000-8000-000000000003][compost]].
+
+* Shared projects
+- Swap seedlings in spring, see [[id:bbbbbbbb-0000-4000-8000-000000000004][Seed starting indoors]]
+- [ ] Return the borrowed sieve
+- [X] Lend the [[roam:Soil Test Kit][soil test kit]]
+
+* Contact
+Prefers email: [[mailto:pat@example.com][pat@example.com]]

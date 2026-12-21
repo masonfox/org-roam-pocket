@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
-    "screenshots": "vite build --mode stories && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts && tsx scripts/screenshots-picker.ts && tsx scripts/screenshots-create.ts && tsx scripts/screenshots-today.ts && tsx scripts/screenshots-moc.ts && tsx scripts/screenshots-sync.ts && tsx scripts/screenshots-offline.ts && tsx scripts/screenshots-batch13.ts && tsx scripts/screenshots-tasks.ts",
+    "screenshots": "vite build --mode stories && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts && tsx scripts/screenshots-picker.ts && tsx scripts/screenshots-create.ts && tsx scripts/screenshots-today.ts && tsx scripts/screenshots-moc.ts && tsx scripts/screenshots-sync.ts && tsx scripts/screenshots-offline.ts && tsx scripts/screenshots-batch13.ts && tsx scripts/screenshots-tasks.ts && tsx scripts/screenshots-cmdk.ts",
     "e2e": "vite build && playwright test",
     "review": "node --import tsx scripts/review.ts"
   },
