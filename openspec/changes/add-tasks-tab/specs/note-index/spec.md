@@ -18,7 +18,7 @@ The system SHALL derive, from the same files and commit as the index, a task lis
 - **THEN** the task does not inherit `crypt`
 
 #### Scenario: Same ordinal as the read view
-- **WHEN** a file has a source block containing a `* TODO` line before a real task heading
+- **WHEN** a file has a source block containing an indented `  * TODO` line before a real task heading
 - **THEN** the task's ordinal is the one the read view gives that heading, and `#/note/<id>?h=<ordinal>` scrolls to it
 
 #### Scenario: Repeaters and ranges are read

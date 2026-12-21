@@ -1,0 +1,10 @@
+:PROPERTIES:
+:ID: 2026-12-20
+:END:
+#+title: Sunday, December 20, 2026
+#+filetags: :journal:daily:
+
+* Morning
+** TODO Call the nursery
+DEADLINE: <2026-12-21 Mon>
+* Notes

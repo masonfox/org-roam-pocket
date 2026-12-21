@@ -2,7 +2,7 @@
  * Batch 11: the device's IndexedDB database (design D7). One database,
  * `orp-offline`, with four stores:
  *
- *   kv     the index snapshot (`index`), the full-text copy's meta (`copy`),
+ *   kv     the index snapshot (`index`), the task list (`tasks`), the full-text copy's meta (`copy`),
  *          the persistent-storage answer (`persist`); out-of-line keys
  *   notes  the rendered-note cache: one note response per node ID
  *   texts  the full-text cache: one note file's text per path

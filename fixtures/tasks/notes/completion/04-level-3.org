@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: task-note-c04
+:END:
+#+title: Completion case 04
+
+* Beds
+** Front
+*** TODO Order seed potatoes
+body

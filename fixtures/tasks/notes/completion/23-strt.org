@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: task-note-c23
+:END:
+#+title: Completion case 23
+
+* STRT Order seed potatoes
+body

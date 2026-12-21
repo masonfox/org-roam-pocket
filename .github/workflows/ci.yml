@@ -96,6 +96,9 @@ jobs:
       # Batch 8: the app's file slug against org-roam's own org-roam-node-slug.
       - name: Compare file slugs with org-roam-node-slug
         run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/slug.ts --no-build --image org-roam-pocket-oracle:ci
+      # Batch 7 (add-tasks-tab): task extraction and completion bytes versus the oracle.
+      - name: Compare tasks with the oracle
+        run: npx tsx --tsconfig conformance/tsconfig.json conformance/src/tasks.ts --details --no-build --image org-roam-pocket-oracle:ci
       # The maintainer's counts-only entry point, so a break in it fails CI too.
       - name: Run the local counts-only entry point over fixtures/edge-notes
         run: bash conformance/run-local.sh --notes-dir fixtures/edge-notes --no-build --image org-roam-pocket-oracle:ci

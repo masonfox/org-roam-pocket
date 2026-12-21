@@ -11,3 +11,6 @@ fixtures/moc-link/before/maps/kitchen_map.org -text
 fixtures/moc-link/notes/maps/kitchen_map.org -text
 fixtures/moc-link/before/permanent/chive_flowers.org -text
 fixtures/moc-link/notes/permanent/chive_flowers.org -text
+# The task completion CRLF fixtures (add-tasks-tab) keep their CRLF line endings byte for byte.
+fixtures/tasks/notes/completion/31-crlf.org -text
+fixtures/tasks/notes/completion/32-crlf-no-planning.org -text

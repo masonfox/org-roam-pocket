@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: task-note-c12
+:END:
+#+title: Completion case 12
+
+* TODO Order seed potatoes
+SCHEDULED: <2026-12-20 Sun>--<2026-12-22 Tue>
+body

@@ -37,6 +37,9 @@
       (message "sidecar: compiled")
       (kill-emacs 0))))
 
+;; Org 9.8 batch quirk: org-element must be loaded before org in some paths.
+(require 'org-element)
+
 (defun sidecar-env (k default) (let ((v (getenv k))) (if (and v (> (length v) 0)) v default)))
 
 (defvar sidecar-notes-src (sidecar-env "NOTES_SRC" "/notes"))
@@ -59,6 +62,8 @@
 (require 'org)
 (require 'org-attach)
 (require 'org-id)
+;; org-todo's repeater shifting (org-auto-repeat-maybe) needs org-clock loaded.
+(require 'org-clock)
 
 ;;; ---- Doom lang/org defaults that affect what lands in the db --------------
 (setq org-todo-keywords
@@ -154,5 +159,151 @@
                         titles)))
     (let ((coding-system-for-write 'utf-8))
       (with-temp-file out (insert (json-serialize (vconcat slugs)) "\n")))))
+
+;;; ---- tasks (batch 7, task conformance) ------------------------------------
+;; Entry points:
+;;   emacs --batch -Q -l /opt/sidecar.el -f sidecar-tasks
+;;   emacs --batch -Q -l /opt/sidecar.el -f sidecar-complete
+;;
+;;   NOTES_SRC    notes to read, read-only mount   (default /notes)
+;;   OUT          sidecar-tasks's JSON dump         (default /out/tasks.json)
+;;   COMPLETE_DIR sidecar-complete's input files    (default NOTES_SRC/completion)
+;;   OUT_DIR      sidecar-complete's output tree    (default /out)
+
+(defconst sidecar-fixed-time (encode-time 0 42 13 20 12 2026)
+  "2026-12-20 13:42:00, the container's local time (TZ=UTC): design D3's clock.")
+
+(defun sidecar--org-files (dir)
+  "Every `.org' file under DIR, relative to DIR, `/'-separated, sorted.
+Hidden files and directories are skipped."
+  (let ((dir (file-name-as-directory dir)))
+    (sort
+     (mapcar (lambda (f) (file-relative-name f dir))
+             (directory-files-recursively
+              dir "\\.org\\'" nil
+              (lambda (sub) (not (string-match-p "/\\." sub)))))
+     #'string<)))
+
+(defun sidecar--unit-char (u)
+  (cond ((eq u 'hour) "h") ((eq u 'day) "d") ((eq u 'week) "w")
+        ((eq u 'month) "m") ((eq u 'year) "y") (t "")))
+
+(defun sidecar--ts-json (ts)
+  "TS is an org-element timestamp object (or nil). JSON-ready value or :null."
+  (if (null ts)
+      :null
+    (let* ((y (org-element-property :year-start ts))
+           (mo (org-element-property :month-start ts))
+           (d (org-element-property :day-start ts))
+           (h (org-element-property :hour-start ts))
+           (mi (org-element-property :minute-start ts))
+           (ye (org-element-property :year-end ts))
+           (moe (org-element-property :month-end ts))
+           (de (org-element-property :day-end ts))
+           (rtype (org-element-property :repeater-type ts))
+           (rval (org-element-property :repeater-value ts))
+           (runit (org-element-property :repeater-unit ts))
+           (wtype (org-element-property :warning-type ts))
+           (wval (org-element-property :warning-value ts))
+           (wunit (org-element-property :warning-unit ts))
+           (alist (list (cons 'date (format "%04d-%02d-%02d" y mo d)))))
+      (when h (push (cons 'time (format "%02d:%02d" h mi)) alist))
+      (when rtype
+        (push (cons 'repeater
+                     (concat (cond ((eq rtype 'cumulate) "+")
+                                   ((eq rtype 'catch-up) "++")
+                                   ((eq rtype 'restart) ".+")
+                                   (t "+"))
+                             (number-to-string rval) (sidecar--unit-char runit)))
+              alist))
+      (when wtype
+        (push (cons 'warning
+                     (concat (if (eq wtype 'first) "--" "-")
+                             (number-to-string wval) (sidecar--unit-char wunit)))
+              alist))
+      (when (and de (or (/= de d) (/= moe mo) (/= ye y)))
+        (push (cons 'end (format "%04d-%02d-%02d" ye moe de)) alist))
+      alist)))
+
+(defun sidecar--heading-json (hl ordinal)
+  "HL is an org-element headline object; ORDINAL its 0-based index."
+  (let* ((kw (org-element-property :todo-keyword hl))
+         (pri (org-element-property :priority hl))
+         (title (string-trim (or (org-element-property :raw-value hl) "")))
+         (begin (org-element-property :begin hl))
+         (level (org-element-property :level hl))
+         (tags (sort (org-with-point-at begin (org-get-tags)) #'string<)))
+    (list (cons 'ordinal ordinal)
+          (cons 'level level)
+          (cons 'keyword (or kw :null))
+          (cons 'priority (if pri (char-to-string pri) :null))
+          (cons 'title title)
+          (cons 'tags (vconcat tags))
+          (cons 'scheduled (sidecar--ts-json (org-element-property :scheduled hl)))
+          (cons 'deadline (sidecar--ts-json (org-element-property :deadline hl)))
+          (cons 'closed (sidecar--ts-json (org-element-property :closed hl))))))
+
+(defun sidecar--read-org-buffer (file)
+  "Insert FILE's bytes into the current (empty) buffer, decoded as utf-8 with
+end-of-line detection (so CRLF files are read, and written back, as CRLF),
+then turn on `org-mode' without its hooks."
+  (let ((coding-system-for-read 'utf-8))
+    (insert-file-contents file))
+  (delay-mode-hooks (org-mode)))
+
+(defun sidecar-tasks ()
+  "Dump every headline of every note under NOTES_SRC to OUT as JSON."
+  (let* ((src (sidecar-env "NOTES_SRC" "/notes"))
+         (out (sidecar-env "OUT" "/out/tasks.json"))
+         (files
+          (mapcar
+           (lambda (rel)
+             (let (headings (ordinal -1))
+               (with-temp-buffer
+                 (sidecar--read-org-buffer (expand-file-name rel src))
+                 (org-element-map (org-element-parse-buffer) 'headline
+                   (lambda (hl)
+                     (setq ordinal (1+ ordinal))
+                     (push (sidecar--heading-json hl ordinal) headings))))
+               (list (cons 'path rel) (cons 'headings (vconcat (nreverse headings))))))
+           (sidecar--org-files src))))
+    (make-directory (file-name-directory out) t)
+    (let ((coding-system-for-write 'utf-8))
+      (with-temp-file out
+        (insert (json-serialize (list (cons 'files (vconcat files)))) "\n")))))
+
+(defun sidecar--goto-first-open-task ()
+  "Move point to the first heading whose keyword is an open (not-done) one.
+Returns point, or nil when there is none."
+  (goto-char (point-min))
+  (catch 'found
+    (while (not (eobp))
+      (when (and (org-at-heading-p) (member (org-get-todo-state) org-not-done-keywords))
+        (throw 'found (point)))
+      (forward-line 1))
+    nil))
+
+(defun sidecar-complete ()
+  "Apply `org-todo' 'done to the first open task of every file under
+COMPLETE_DIR (default NOTES_SRC/completion), writing each result to
+OUT_DIR under the same relative path. A file with no open task is copied
+unchanged."
+  (setq org-log-done 'time
+        org-log-into-drawer nil
+        org-adapt-indentation nil
+        org-todo-log-states nil)
+  (advice-add 'current-time :override (lambda () sidecar-fixed-time))
+  (let* ((src (sidecar-env "COMPLETE_DIR"
+                            (expand-file-name "completion" (sidecar-env "NOTES_SRC" "/notes"))))
+         (out-dir (sidecar-env "OUT_DIR" "/out")))
+    (dolist (rel (sidecar--org-files src))
+      (with-temp-buffer
+        (sidecar--read-org-buffer (expand-file-name rel src))
+        (when (sidecar--goto-first-open-task)
+          (org-todo 'done))
+        (let ((out-file (expand-file-name rel out-dir))
+              (coding-system-for-write buffer-file-coding-system))
+          (make-directory (file-name-directory (expand-file-name rel out-dir)) t)
+          (write-region (point-min) (point-max) out-file nil 'quiet))))))
 
 ;;; sidecar.el ends here

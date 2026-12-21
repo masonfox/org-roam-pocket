@@ -26,7 +26,7 @@ Choices made here that the approved design did not settle (each reversible, each
 ## Acceptance criteria
 
 - AC1: Navigation. A phone shows five tabs, Today, Find, New, Tasks, More, each at least 44px by 44px, equal width, nothing clipped at 320px, 375px and 390px; there is no Recent tab; `#/recent` opens Find; the sidebar (1024px and above) lists Today, Find, New note, Tasks and More plus its Recent list, with no Recent link; Find's default list is the sidebar's Recent list.
-- AC2: What counts. The seven open keywords are listed, DONE and KILL are hidden and counted by the Done chip, journal-note tasks are listed with the journal label, OKAY, YES, NO and checkbox keywords and `* TODO` lines inside blocks are not tasks, and tasks in a file with no file node are not listed.
+- AC2: What counts. The seven open keywords are listed, DONE and KILL are hidden and counted by the Done chip, journal-note tasks are listed with the journal label, OKAY, YES, NO and checkbox keywords and indented or comma-escaped `* TODO` lines inside blocks are not tasks (a star at column 0 is a heading to Org, so it is one here), and tasks in a file with no file node are not listed.
 - AC3: Dates. A task with both dates is grouped by the earlier (a deadline wins a tie); time of day and warning periods do not move it; ranges count by their start; a repeater or LOOP makes it repeating; "today" is the device's local date.
 - AC4: Agenda. Overdue, Today and Next 7 days, all expanded, ordered by date, empty groups omitted; the foot link reads "Backlog · N later · M undated" with a zero part dropped; the Agenda does not grow with the backlog.
 - AC5: Backlog. Later, then undated tasks by source note, collapsed, most open tasks first then title; expanding lists the tasks with the heading path on line 2; nothing is remembered after leaving Tasks.
@@ -152,3 +152,17 @@ IDs are the headings of the decision notes (`decisions-v1.md` to `decisions-v3.m
 
 - dev: proceed to Mason's review with seven open points; apply not started.
 - Independent review: (filled in below after the multi-review run)
+
+## Apply log
+
+Build 1 of 2 (card "org-roam-pocket: Tasks build 1/2: task extraction, /api/tasks, Emacs conformance (add-tasks-tab groups 1, 2, 7) (t_4f904088)"): tasks.md groups 1, 2 and 7. Mason's answers to the open questions, as recommended: `org-log-done 'time` accepted as Doom's default, live value not checked (recorded in `fixtures/tasks/README.md`); tag re-padding difference accepted; Undo is a second commit; tags stay off rows; `#/recent` opens Find; Done list flat, 50; the editor-toggle CLOSED gap is a separate follow-up.
+
+Material changes to the plan, found by running the oracle (dev's call, within the spec's own rule that Emacs is the reference; the Multi Review of this PR checks them, see the PR):
+
+- **A column-0 star inside a block is a heading.** The oracle reads `* TODO` at column 0 between `#+begin_src` and `#+end_src` as a headline (Org looks for the block's closer only up to the next heading), and the read view's parser agrees, so the spec sentence "a `* ` line inside a block is not a heading" held only for indented or comma-escaped lines. The requirement, the scenarios, AC2 and task 1.2 now say so; the fixture `extraction/blocks.org` holds both kinds and the oracle agrees on every line.
+- **Removing a stale CLOSED leaves one space, not two.** The conformance run found two cases (a stale stamp last on the planning line, or between SCHEDULED and DEADLINE) where the first implementation left a doubled or trailing space; fixed in `completeTask`, covered by the table rows "stale CLOSED last / in the middle" and fixtures 13 to 16.
+- **Digit priority cookies are left out of the fixtures.** With org-roam's `compat` package loaded (the oracle image loads it), the pinned Org reads `[#1]` and a cookie not directly after the keyword differently from plain Org; this is a quirk of the oracle's library mix, not documented Org or app behaviour, so those two headings are not in `fixtures/tasks/notes/extraction/priorities.org`. The app keeps the read view's rule (one letter or digit).
+- **`GET /api/tasks`** serves what `/api/index` serves in the same situations (no 503 of its own: a failed refresh is retried first, then the last good list is answered).
+- **Client API** (`getTasks?`, `tasksQuery`, `kv/tasks`) is optional on `NotesApi` so test doubles of other screens stay untouched; the tasks query is read again on every mount (`staleTime: 0`), because any write anywhere can change the list.
+- **Multi Review round 1 fixes** (subagent lenses, read-only plus a mutation lens): a last heading with no final break in a lone-CR file got an LF stamp line (now the file's first break is used); `completeTask` now returns null for a task whose SCHEDULED or DEADLINE has a repeater, because Emacs shifts the date and keeps the keyword for those (D3, last rows) and the function must never write bytes Emacs would not; the conformance runner exits 2 instead of printing PASS when it compared nothing; `crypt` among the `#+filetags` is now covered by a unit test and by `extraction/tags-file-crypt.org`.
+- **Known gap, said plainly:** Undo has no oracle comparison (it is the exact inverse of the app's own completion, proved by the round-trip property test); the sidecar only applies `org-todo 'done`.

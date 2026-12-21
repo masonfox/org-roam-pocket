@@ -6,7 +6,12 @@
  * and the save flow's reload after Done updates the note's cache entry.
  */
 import { EditorView } from '@codemirror/view';
-import { focusManager, onlineManager, QueryClientProvider } from '@tanstack/react-query';
+import {
+  focusManager,
+  onlineManager,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,9 +27,17 @@ import {
   type FakeDarkQuery,
 } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
-import type { IndexSnapshot, NoteResponse, NotesApi, SaveResult } from './client';
+import {
+  httpApi,
+  type IndexSnapshot,
+  type NoteResponse,
+  type NotesApi,
+  type SaveResult,
+  type Task,
+  type TasksSnapshot,
+} from './client';
 import { NOTE_STILL_SAVING } from '../editor/pending-saves';
-import { createQueryClient, queryKeys } from './queries';
+import { createQueryClient, queryKeys, tasksQuery } from './queries';
 
 const INDEX: IndexSnapshot = {
   rev: 'r1',
@@ -396,5 +409,98 @@ describe('the note query', () => {
     await flushQueued();
     expect(cached(client)).toEqual(NEWER);
     expect(screen.getByText(/Saved on another device\./u)).toBeTruthy();
+  });
+});
+
+describe('tasks query', () => {
+  const task = (title: string): Task => ({
+    noteId: 'note-1',
+    noteTitle: 'Sample Pond',
+    journal: false,
+    file: 'sample_pond.org',
+    ordinal: 0,
+    line: `* TODO ${title}`,
+    keyword: 'TODO',
+    priority: null,
+    title,
+    tags: [],
+    scheduled: null,
+    deadline: { date: '2026-12-24' },
+    closed: null,
+    path: [],
+  });
+  const snap = (title: string): TasksSnapshot => ({
+    rev: 'r1',
+    builtAt: '2026-12-20T00:00:00.000Z',
+    tasks: [task(title)],
+  });
+  const apiWith = (getTasks?: NotesApi['getTasks']): NotesApi => ({
+    getIndex: unused,
+    getNote: unused,
+    search: unused,
+    saveNote: unused,
+    createNote: unused,
+    ...(getTasks ? { getTasks } : {}),
+  });
+
+  it('fetches the list through getTasks under the tasks key', async () => {
+    const getTasks = vi
+      .fn<NonNullable<NotesApi['getTasks']>>()
+      .mockResolvedValue(snap('Order seed potatoes'));
+    const client = createQueryClient();
+    const got = await client.fetchQuery(tasksQuery(apiWith(getTasks)));
+    expect(got.tasks.map((t) => t.title)).toEqual(['Order seed potatoes']);
+    expect(client.getQueryData(queryKeys.tasks)).toEqual(got);
+    expect(getTasks).toHaveBeenCalledTimes(1);
+    // The abort signal reaches the request.
+    expect(getTasks.mock.calls[0]![0]).toBeInstanceOf(AbortSignal);
+  });
+
+  it('is read again on every mount, showing the last list meanwhile', async () => {
+    const getTasks = vi
+      .fn<NonNullable<NotesApi['getTasks']>>()
+      .mockResolvedValueOnce(snap('First list'))
+      .mockResolvedValueOnce(snap('Second list'));
+    const client = createQueryClient();
+    const options = tasksQuery(apiWith(getTasks));
+    const first = new QueryObserver(client, options);
+    const stop = first.subscribe(() => undefined);
+    await waitFor(() => expect(first.getCurrentResult().data?.tasks[0]?.title).toBe('First list'));
+    stop();
+    // A second mount: the old list is there at once, and the server's answer replaces it.
+    const second = new QueryObserver(client, options);
+    expect(second.getCurrentResult().data?.tasks[0]?.title).toBe('First list');
+    const stop2 = second.subscribe(() => undefined);
+    await waitFor(() =>
+      expect(second.getCurrentResult().data?.tasks[0]?.title).toBe('Second list'),
+    );
+    stop2();
+    expect(getTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails plainly on an API that cannot list tasks, and a failure is not retried', async () => {
+    const client = createQueryClient();
+    await expect(client.fetchQuery(tasksQuery(apiWith()))).rejects.toThrow(/cannot list tasks/u);
+    const getTasks = vi
+      .fn<NonNullable<NotesApi['getTasks']>>()
+      .mockRejectedValue(new Error('down'));
+    await expect(client.fetchQuery(tasksQuery(apiWith(getTasks)))).rejects.toThrow('down');
+    expect(getTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it('httpApi reads GET /api/tasks and throws an ApiError on an HTTP error', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify(snap('Over the wire')), { status: 200 }));
+    const api = httpApi('http://example.invalid', fetchImpl);
+    const got = await (api.getTasks as NonNullable<NotesApi['getTasks']>)();
+    expect(got.tasks[0]?.title).toBe('Over the wire');
+    expect(fetchImpl.mock.calls[0]![0]).toBe('http://example.invalid/api/tasks');
+    expect(fetchImpl.mock.calls[0]![1]).toMatchObject({ method: 'GET' });
+    fetchImpl.mockResolvedValue(new Response(JSON.stringify({ error: 'stale' }), { status: 503 }));
+    await expect((api.getTasks as NonNullable<NotesApi['getTasks']>)()).rejects.toMatchObject({
+      status: 503,
+      code: 'stale',
+    });
   });
 });

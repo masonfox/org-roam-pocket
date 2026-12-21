@@ -1,0 +1,9 @@
+:PROPERTIES:
+:ID: task-note-tags-file-crypt
+:END:
+#+title: File tags with crypt
+#+filetags: :crypt:garden:
+
+* TODO Inherits garden but not crypt
+* Beds :crypt:
+** TODO Inherits garden, not the ancestor's crypt

@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: task-note-c20
+:END:
+#+title: Completion case 20
+
+* IDEA Order seed potatoes
+body

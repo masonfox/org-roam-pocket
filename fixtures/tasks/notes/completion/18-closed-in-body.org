@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: task-note-c18
+:END:
+#+title: Completion case 18
+
+* TODO Order seed potatoes
+body CLOSED: [2026-12-19 Sat 08:00]

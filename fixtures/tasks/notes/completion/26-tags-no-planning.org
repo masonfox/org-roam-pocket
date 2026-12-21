@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: task-note-c26
+:END:
+#+title: Completion case 26
+
+* TODO Order seed potatoes :garden:
+body
