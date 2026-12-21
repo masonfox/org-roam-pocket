@@ -138,6 +138,19 @@
  *   400 the root note or a file-level-only refusal (a heading node); 404 unknown note; 403,
  *   502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as for a link.
  *
+ * POST /api/notes/:id/move (move-note) renames the note's file into another folder as one
+ * pushed commit `#pocket: MOVE <file>` (NotesRepo.moveNote): same blob, same name, new folder.
+ *   folder  the destination ('' is the notes root); baseRev optional (a stale one still moves).
+ *   200 { status: 'moved', rev, from, to, paths, type: {from, to} }: written and pushed.
+ *   200 { status: 'unchanged', path }: already in that folder; no commit.
+ *   404 unknown note, or { error: 'folder-not-found' } (folders are never created).
+ *   400 root note, a heading, or a folder outside the notes (traversal, absolute, .git, hidden).
+ *   409 { error: 'exists' } the name is taken there (never overwritten); { error: 'conflicted' }
+ *   an open conflict names the note; { error: 'changed' } the file left its indexed path.
+ *   403, 502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as
+ *   for a create.
+ * GET /api/folders -> { rev, folders } lists the folders a note can be moved into.
+ *
  * POST /api/link/undo puts back the bytes both files had before the link commit `rev`, as
  * a new commit (never a history rewrite).
  *   200 { status: 'undone', rev, paths }.
@@ -1439,9 +1452,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       try {
         // Already in that folder: success, and no commit, no fetch.
         if (moveDestination(note.file, folder).path === note.file) {
-          return reply
-            .code(200)
-            .send({ status: 'unchanged', rev: index.rev, path: note.file });
+          return reply.code(200).send({ status: 'unchanged', rev: index.rev, path: note.file });
         }
         let res: MoveResult | null = null;
         try {
@@ -1450,7 +1461,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           if (repo.halted) fatalAfter(reply.raw);
           else await refreshQuietly(repo, index, req.log);
         }
-        return moveAnswer(reply, res, { from: note.type, to: index.node(req.params.id)?.type ?? null });
+        return moveAnswer(reply, res, {
+          from: note.type,
+          to: index.node(req.params.id)?.type ?? null,
+        });
       } catch (err) {
         if (err instanceof PathError) {
           return reply.code(400).send({ error: 'bad folder', message: MOVE_BAD_FOLDER });
