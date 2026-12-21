@@ -17,6 +17,7 @@ import type {
 } from '../api/client';
 import { App, createApp } from '../App';
 import { draftKey, writeDraft } from '../editor/drafts';
+import { queryKeys } from '../api/queries';
 import { OfflineCache } from '../offline/cache';
 import { NOTE } from '../read/note-fixture';
 import {
@@ -96,6 +97,7 @@ async function openNote(s: ReturnType<typeof setup>) {
     window.location.hash = '#/note/note-1';
   });
   await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+  return app;
 }
 
 async function deleteIt(user: ReturnType<typeof userEvent.setup>) {
@@ -189,12 +191,17 @@ describe('delete-note: after the delete', () => {
     const s = setup(() =>
       Promise.resolve({ kind: 'refused', status: 400, message: 'The note could not be restored.' }),
     );
-    await openNote(s);
+    const app = await openNote(s);
+    const invalidate = vi.spyOn(app.queryClient, 'invalidateQueries');
     const user = userEvent.setup();
     await deleteIt(user);
     await screen.findByText('Deleted Sample Pond');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('The note could not be restored.')).toBeTruthy();
     expect(screen.queryByText('Restored Sample Pond')).toBeNull();
+    // Whatever came back, the index is read again: it may know the note after all.
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: queryKeys.index, exact: true }),
+    );
   });
 });

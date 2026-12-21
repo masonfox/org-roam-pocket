@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Button } from '../components/Button';
 import { Sheet } from '../components/Sheet';
 
@@ -33,16 +34,22 @@ export function ConfirmDeleteDialog({
   onCancel,
 }: ConfirmDeleteDialogProps) {
   const sentence = linkCountSentence(linkCount);
+  const sentenceId = useId();
+  // Busy: the buttons are aria-disabled, not `disabled`, so the one holding focus (Delete,
+  // just pressed) keeps it; a disabled focused button drops focus to the page behind.
+  const busyProps = busy ? { 'aria-disabled': true, 'data-busy': '' } : {};
+  const busyClass = busy ? 'cursor-not-allowed opacity-50' : '';
   return (
     <Sheet
       open={title !== null}
       onClose={busy ? () => undefined : onCancel}
       title={`Delete ${title ?? ''}?`}
       adaptive
+      {...(sentence ? { describedBy: sentenceId } : {})}
     >
       <div data-confirm-delete>
         {sentence && (
-          <p data-link-count className="type-body m-0 mb-2 text-ink">
+          <p id={sentenceId} data-link-count className="type-body m-0 mb-2 text-ink">
             {sentence}
           </p>
         )}
@@ -50,10 +57,15 @@ export function ConfirmDeleteDialog({
           The file is removed from your notes. You can undo for a few seconds afterwards.
         </p>
         <div className="flex flex-wrap justify-end gap-2">
-          <Button data-autofocus disabled={busy} onClick={onCancel}>
+          <Button
+            data-autofocus
+            className={busyClass}
+            {...busyProps}
+            onClick={busy ? undefined : onCancel}
+          >
             Cancel
           </Button>
-          <Button variant="danger" disabled={busy} onClick={onConfirm}>
+          <Button variant="danger" className={busyClass} {...busyProps} onClick={onConfirm}>
             {busy ? 'Deleting…' : 'Delete'}
           </Button>
         </div>

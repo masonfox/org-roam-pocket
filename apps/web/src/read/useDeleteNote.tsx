@@ -139,7 +139,7 @@ export function useDeleteNote(input: DeleteNoteInput): {
       say(DELETE_NEEDS_CONNECTION);
       return;
     }
-    if (serverRev === null) {
+    if (serverRev === null || isSaving(note.id)) {
       setConfirming(false);
       say(NOTE_STILL_SAVING);
       return;

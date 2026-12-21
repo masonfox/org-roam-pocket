@@ -5,7 +5,7 @@
  * toast with Undo and going back belong to the shell (see
  * `shell/delete-note.test.tsx`), so here the screen's `onDeleted` is a spy.
  */
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -19,7 +19,9 @@ import { installDialogPolyfill, renderWithQuery as render } from '../test-utils'
 import { NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE } from './note-fixture';
-import { DELETE_NEEDS_CONNECTION } from './useDeleteNote';
+import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
+import type { ClaimStatus, StatusClaim } from '../sync/status-owner';
+import { DELETE_NEEDS_CONNECTION, DELETE_ONE_AT_A_TIME } from './useDeleteNote';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -61,6 +63,9 @@ interface Setup {
   /** The screen's note id when it is not `note.id` (a heading node), and the nodes the lookup knows. */
   screenId?: string;
   nodes?: NoteResponse[];
+  claimStatus?: ClaimStatus;
+  /** The device's copy answers the screen's read (a note that is not the server's). */
+  readNote?: NotesApi['readNote'];
 }
 
 async function renderIt({
@@ -70,6 +75,8 @@ async function renderIt({
   getNote,
   screenId,
   nodes,
+  claimStatus,
+  readNote,
 }: Setup = {}) {
   const deleteNote = vi.fn<NonNullable<NotesApi['deleteNote']>>(
     del ?? (() => Promise.resolve(DONE)),
@@ -82,8 +89,9 @@ async function renderIt({
     createNote: () => Promise.reject(new Error('unused')),
     saveNote: () => Promise.reject(new Error('unused')),
     ...(del === null ? {} : { deleteNote }),
+    ...(readNote ? { readNote } : {}),
   };
-  render(
+  const view = render(
     <NoteScreen
       id={screenId ?? note.id}
       api={api}
@@ -91,12 +99,13 @@ async function renderIt({
       index={indexOf(root)}
       onOpen={() => undefined}
       onDeleted={onDeleted}
+      {...(claimStatus ? { claimStatus } : {})}
     />,
   );
   await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
   const user = userEvent.setup();
   const more = screen.getByRole('button', { name: 'More actions' });
-  return { user, more, deleteNote, onDeleted, api };
+  return { user, more, deleteNote, onDeleted, api, unmount: view.unmount };
 }
 
 const dialog = () => screen.findByRole('dialog', { name: 'Delete Sample Pond?' });
@@ -269,23 +278,184 @@ describe('Delete note: the write', () => {
     });
   });
 
-  it('waits on the answer: both buttons are disabled and Delete reads "Deleting…"', async () => {
+  it('waits on the answer: both buttons are aria-disabled, Delete reads "Deleting…" and keeps focus', async () => {
     let answer: (r: DeleteResult) => void = () => undefined;
-    const { user, more, onDeleted } = await renderIt({
+    const { user, more, onDeleted, deleteNote } = await renderIt({
       del: () => new Promise<DeleteResult>((r) => (answer = r)),
     });
     await user.click(more);
     await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
     const d = await dialog();
-    await user.click(within(d).getByRole('button', { name: 'Delete' }));
+    const del = within(d).getByRole('button', { name: 'Delete' });
+    del.focus();
+    await user.keyboard('{Enter}');
     const busy = await within(d).findByRole('button', { name: 'Deleting…' });
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
-    expect((within(d).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    expect(within(d).getByRole('button', { name: 'Cancel' }).getAttribute('aria-disabled')).toBe(
+      'true',
     );
+    // Not natively disabled: a disabled focused button would drop focus to the page behind.
+    expect((busy as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(busy);
+    // Cancel does nothing while the write is out.
+    await user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
     expect(onDeleted).not.toHaveBeenCalled();
     answer(DONE);
     await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(deleteNote).toHaveBeenCalledOnce();
+  });
+
+  it('a second confirm while the first is out sends nothing more', async () => {
+    let answer: (r: DeleteResult) => void = () => undefined;
+    const { user, more, deleteNote, onDeleted } = await renderIt({
+      del: () => new Promise<DeleteResult>((r) => (answer = r)),
+    });
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    const del = within(await dialog()).getByRole('button', { name: 'Delete' });
+    // Two presses in one tick, before the screen has drawn "Deleting…".
+    act(() => {
+      fireEvent.click(del);
+      fireEvent.click(del);
+    });
+    await screen.findByRole('button', { name: 'Deleting…' });
+    expect(deleteNote).toHaveBeenCalledOnce();
+    answer(DONE);
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(deleteNote).toHaveBeenCalledOnce();
+  });
+
+  it('the screen closing while the delete is out: the owner still hears of it', async () => {
+    let answer: (r: DeleteResult) => void = () => undefined;
+    const { user, more, onDeleted, unmount } = await renderIt({
+      del: () => new Promise<DeleteResult>((r) => (answer = r)),
+    });
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    await user.click(within(await dialog()).getByRole('button', { name: 'Delete' }));
+    await screen.findByRole('button', { name: 'Deleting…' });
+    unmount();
+    await act(async () => {
+      answer(DONE);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(onDeleted.mock.calls[0]![0]).toMatchObject({ id: 'note-1', rev: 'd'.repeat(40) });
+  });
+
+  it('while a save of the note is out: no dialog on choosing, and nothing sent on confirming', async () => {
+    const first = await renderIt();
+    const end = beginSave(NOTE.id);
+    await first.user.click(first.more);
+    await first.user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    end();
+    cleanup();
+    // The save starts after the dialog opened.
+    const { user, more, deleteNote, onDeleted } = await renderIt();
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    const d = await dialog();
+    const end2 = beginSave(NOTE.id);
+    await user.click(within(d).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
+    expect(deleteNote).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    end2();
+  });
+
+  it("the text on screen is the device's copy, not the server's: still saving, no dialog", async () => {
+    const cached = { ...NOTE, fromCache: '2026-12-20T09:00:00.000Z' };
+    const { user, more, deleteNote } = await renderIt({
+      readNote: () => Promise.resolve(cached),
+    });
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(deleteNote).not.toHaveBeenCalled();
+  });
+
+  it('another create, link or delete holds the status: nothing is sent and the sentence says so', async () => {
+    const { user, more, deleteNote, onDeleted } = await renderIt({
+      claimStatus: () => null,
+    });
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    await user.click(within(await dialog()).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(DELETE_ONE_AT_A_TIME)).toBeTruthy();
+    expect(deleteNote).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('the status claim shows Saving for the write and is put back: Saved after a delete, the old status after a refusal', async () => {
+    const claims: {
+      claim: StatusClaim;
+      set: ReturnType<typeof vi.fn>;
+      end: ReturnType<typeof vi.fn>;
+    }[] = [];
+    const claimStatus: ClaimStatus = (status) => {
+      expect(status).toEqual({ kind: 'saving' });
+      const set = vi.fn();
+      const end = vi.fn();
+      const claim: StatusClaim = {
+        before: { kind: 'saved' },
+        owned: () => true,
+        set,
+        end,
+      };
+      claims.push({ claim, set, end });
+      return claim;
+    };
+    const done = await renderIt({ claimStatus });
+    await done.user.click(done.more);
+    await done.user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    await done.user.click(within(await dialog()).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(done.onDeleted).toHaveBeenCalledOnce());
+    expect(claims).toHaveLength(1);
+    expect(claims[0]!.set).toHaveBeenCalledWith({ kind: 'saved' });
+    cleanup();
+
+    const refused = await renderIt({
+      claimStatus,
+      del: () =>
+        Promise.resolve({ kind: 'refused', status: 403, code: null, message: 'Writes are off.' }),
+    });
+    await refused.user.click(refused.more);
+    await refused.user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    await refused.user.click(within(await dialog()).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Writes are off.')).toBeTruthy();
+    expect(claims).toHaveLength(2);
+    // The status before the claim comes back; nothing says Saved for a refused write.
+    expect(claims[1]!.set).toHaveBeenCalledWith({ kind: 'saved' });
+    expect(claims[1]!.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('a claim someone else overwrote is let go, not written over', async () => {
+    const end = vi.fn();
+    const set = vi.fn();
+    const { user, more, onDeleted } = await renderIt({
+      claimStatus: () => ({ before: { kind: 'saved' }, owned: () => false, set, end }),
+    });
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    await user.click(within(await dialog()).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(end).toHaveBeenCalledOnce();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('the dialog is described by the link-count sentence', async () => {
+    const { user, more } = await renderIt({ note: withBacklinks(3) });
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    const d = await dialog();
+    expect(document.getElementById(d.getAttribute('aria-describedby')!)!.textContent).toBe(
+      '3 notes link here and will show a missing link.',
+    );
   });
 
   it('changed since opened (409): the server sentence shows, nothing is handed on, the note is read again', async () => {

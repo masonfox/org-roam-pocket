@@ -40,6 +40,8 @@ describe('httpApi.deleteNote', () => {
     [403, { error: 'writes disabled', message: 'Writes are off.' }],
     [404, { error: 'not found' }],
     [503, { error: 'restarting', message: 'Restarting.' }],
+    [503, { error: 'blocked', message: 'The checkout is blocked.' }],
+    [503, { error: 'busy', message: 'Busy.' }],
     [502, { error: 'unreachable', message: 'No remote.' }],
     [500, { error: 'not-created', message: 'Nothing written.' }],
   ])('%s is a refusal (nothing was written)', async (status, body) => {
