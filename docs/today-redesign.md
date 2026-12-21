@@ -1,9 +1,9 @@
-# Today view redesign (rows, header, nesting T2)
+# Today view redesign (rows, header, nesting)
 
 Approved by Mason, 2026-12-20 (mockups `1-rows-header.html`, `2-nesting-T2.html`).
 Code: `apps/web/src/app.css` (`[data-today]` rows), `components/IconButton.tsx`
 (`RowActions`, `RowAction`), `journal/DayNav.tsx`, `styles/tokens.css`
-(`--today-*`). Checks: `apps/web/e2e/today-rows.spec.ts`.
+(`--today-marker`, `--today-text`). Checks: `apps/web/e2e/today-rows.spec.ts`.
 
 - **Rows.** Every heading is one row, at least 56 px tall. The marker gutter is
   a fixed 34 px (tightened from 48 px after the device check; mockup
@@ -15,19 +15,19 @@ Code: `apps/web/src/app.css` (`[data-today]` rows), `components/IconButton.tsx`
   calendar (jump to date) and the note icon are on the right, 44 px, same ghost
   style. The sync dot and the note icon's meaning are unchanged.
 - **Bottom.** The quick-add field with its round + stays the only top-level add.
-- **Nesting (T2).** One 3 px rail (`--today-rail`, 80% opacity) per top-level
-  group spanning the parent and all descendants. Levels 2 and 3 (and deeper)
-  share one tint (`--today-tint`) with hairlines (`--today-hair`). Every level is
-  one size; the top line is `--today-top`, all lower levels `--today-low`.
-- **Colors.** Pocket dark uses the mockup's exact values (#d9743a, #1a1d24,
-  #21252c, #d9c8a5, #b3a68a). Light and sepia use a darker orange (#b4501c);
-  every themed family derives the tokens from its own palette.
+- **Nesting.** Indent alone shows depth (+6 px per level). There is no rail,
+  no tint and no hairlines (removed after the device check): every level has the
+  same background, the same size and the same text color (`--today-text`).
+  The markers stay orange (`--today-marker`).
+- **Colors.** Pocket dark: markers #d9743a, text #d9c8a5. Light and sepia use a
+  darker orange (#b4501c) for the markers; every themed family derives the
+  tokens from its own palette.
 
 ## Contrast notes (not changed, flagged)
 
 Ghost icons at 55% opacity measure 2.2:1 (light), 2.3:1 (sepia), 2.9:1 (dark)
 against the ground, below the 3:1 non-text guideline; the spec asks for about
-55%. The rail at 80% is 4.0:1 on dark. Judge both on a real device.
+55%. Judge it on a real device.
 
 Screenshots (390 px, 2x): `docs/screenshots/today-redesign/`. Regenerate with
 `TODAY_SHOTS=1 npx playwright test e2e/today-rows.spec.ts` (from `apps/web`).

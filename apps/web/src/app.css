@@ -235,12 +235,11 @@ h4.org-heading {
  * 2-nesting-T2). Each heading is a row: a fixed marker gutter (the stars, so
  * `*`, `**` and `***` titles align per level), the title (it wraps, never under
  * the controls) and the ghost actions pinned in a fixed right-hand column.
- * Rows are at least 56px. Nesting is style T2: one thin rail per top-level
- * group spanning the parent and all its descendants; levels 2 and 3 share one
- * tint with hairlines above and below and indent 6px per level; every level
- * is the same size; the top line is --today-top, all lower levels --today-low.
- * Colors are tokens: the spec's exact values in the pocket dark theme, derived
- * from the theme's own tokens everywhere else. */
+ * Rows are at least 56px. Nesting is shown by indent alone (6px per level):
+ * every level has the same background, the same size and the same text color
+ * (--today-text), and the markers are orange (--today-marker). Colors are
+ * tokens: the spec's values in the pocket dark theme, derived from the theme's
+ * own tokens everywhere else. */
 [data-today] {
   --today-gutter: 34px;
 }
@@ -254,34 +253,6 @@ h4.org-heading {
 }
 [data-today] [data-day-body] .org-section .org-section {
   padding-left: 0;
-}
-/* One rail per top-level group, parent and descendants. */
-[data-today] [data-day-body] > .org-section[data-level='1'] {
-  position: relative;
-  margin-bottom: 2px;
-}
-[data-today] [data-day-body] > .org-section[data-level='1']::before {
-  content: '';
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--today-rail);
-  opacity: 0.8;
-  z-index: 1;
-  pointer-events: none;
-}
-/* Levels 2 and 3 (and deeper): one tint, hairlines. */
-[data-today] [data-day-body] .org-section .org-section {
-  background: var(--today-tint);
-  border-top: 1px solid var(--today-hair);
-  border-bottom: 1px solid var(--today-hair);
-}
-/* A tint inside a tint stays one tint: the deeper sections sit on their parent's (tested at level 4). */
-[data-today] [data-day-body] .org-section .org-section .org-section {
-  background: none;
 }
 [data-today] .org-heading-row {
   display: flex;
@@ -330,7 +301,7 @@ h4.org-heading {
   width: var(--today-gutter);
   margin: 0;
   font: 600 calc(17 * var(--type-unit)) / 1 var(--font-ui);
-  color: var(--today-rail);
+  color: var(--today-marker);
 }
 /* The 34px gutter holds `***` at 17px. Deeper runs shrink so they still fit
  * unclipped and never run into the title (`****` is ~37px at 17px). */
@@ -347,14 +318,7 @@ h4.org-heading {
   font-size: calc(9 * var(--type-unit));
 }
 [data-today] [data-day-body] .org-heading:not(.text-muted) {
-  color: var(--today-low);
-}
-[data-today]
-  [data-day-body]
-  > .org-section[data-level='1']
-  > .org-heading-row
-  .org-heading:not(.text-muted) {
-  color: var(--today-top);
+  color: var(--today-text);
 }
 /* The fixed right-hand column. */
 [data-today] .org-heading-tools {
@@ -410,7 +374,7 @@ h4.org-heading {
   width: var(--today-gutter);
   margin: 0;
   font: 600 calc(17 * var(--type-unit)) / 1 var(--font-ui);
-  color: var(--today-rail);
+  color: var(--today-marker);
 }
 /* Phones: room in the reading column for level-1 stars. */
 @media (max-width: 479.98px) {

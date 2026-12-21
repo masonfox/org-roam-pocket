@@ -1108,7 +1108,7 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
  * arrow, not a plus). Two real 44 by 44 px buttons with a gap, so a tap on one
  * never reaches the other and a title never runs under them. When another
  * edit is open both are disabled and the column dims; offline only the pencil
- * is. The row layout, the marker gutter and the nesting rails are CSS under
+ * is. The row layout, the marker gutter and the nesting indent are CSS under
  * `[data-today]` (app.css).
  */
 

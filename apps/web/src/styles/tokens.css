@@ -54,12 +54,9 @@
 
   /* Today's entry rows (redesign, style T2). Defaults derived from the theme's
    * own tokens, so every themed family follows its palette; the pocket themes
-   * below set their own values. The rail is drawn at 80% opacity. */
-  --today-rail: var(--org-star);
-  --today-tint: color-mix(in srgb, var(--ink) 5%, var(--surface));
-  --today-hair: color-mix(in srgb, var(--ink) 9%, var(--surface));
-  --today-top: var(--ink);
-  --today-low: color-mix(in srgb, var(--ink) 80%, var(--surface));
+   * below set their own values. Every row level shares one background and one text color. */
+  --today-marker: var(--org-star);
+  --today-text: var(--ink);
 }
 
 [data-theme="sepia"] {
@@ -102,7 +99,7 @@
   --pill-shadow: 0 1px 2px rgba(47, 38, 23, 0.12), 0 1px 4px rgba(47, 38, 23, 0.06);
 
   /* Today's entry rows: a darker orange (4.3:1 on the ground; the stars are decoration, 3:1). */
-  --today-rail: #B4501C; /* [PROPOSED] */
+  --today-marker: #B4501C; /* [PROPOSED] */
 }
 
 [data-theme="dark"] {
@@ -146,16 +143,13 @@
   --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 
   /* Today's entry rows (style T2): the approved mockup's values. */
-  --today-rail: #D9743A;
-  --today-tint: #1A1D24;
-  --today-hair: #21252C;
-  --today-top: #D9C8A5;
-  --today-low: #B3A68A;
+  --today-marker: #D9743A;
+  --today-text: #D9C8A5;
 }
 
 /* Light: the orange darkened so the markers keep 4.7:1 on the ground (sepia sets its own above). */
 [data-theme="light"] {
-  --today-rail: #B4501C; /* [PROPOSED] */
+  --today-marker: #B4501C; /* [PROPOSED] */
 }
 
 /* Type, space, radius, elevation, touch (theme independent) [PDF] */
