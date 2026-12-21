@@ -20,6 +20,7 @@ import { NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE } from './note-fixture';
 import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
+import type { SyncStatus } from '../sync/status';
 import type { ClaimStatus, StatusClaim } from '../sync/status-owner';
 import { DELETE_NEEDS_CONNECTION, DELETE_ONE_AT_A_TIME } from './useDeleteNote';
 
@@ -397,12 +398,14 @@ describe('Delete note: the write', () => {
       set: ReturnType<typeof vi.fn>;
       end: ReturnType<typeof vi.fn>;
     }[] = [];
+    // What the shell showed before the delete: the claim puts this back unless the write landed.
+    let before: SyncStatus = { kind: 'saved' };
     const claimStatus: ClaimStatus = (status) => {
       expect(status).toEqual({ kind: 'saving' });
       const set = vi.fn();
       const end = vi.fn();
       const claim: StatusClaim = {
-        before: { kind: 'saved' },
+        before,
         owned: () => true,
         set,
         end,
@@ -419,6 +422,7 @@ describe('Delete note: the write', () => {
     expect(claims[0]!.set).toHaveBeenCalledWith({ kind: 'saved' });
     cleanup();
 
+    before = { kind: 'not-synced' };
     const refused = await renderIt({
       claimStatus,
       del: () =>
@@ -430,7 +434,7 @@ describe('Delete note: the write', () => {
     expect(await screen.findByText('Writes are off.')).toBeTruthy();
     expect(claims).toHaveLength(2);
     // The status before the claim comes back; nothing says Saved for a refused write.
-    expect(claims[1]!.set).toHaveBeenCalledWith({ kind: 'saved' });
+    expect(claims[1]!.set).toHaveBeenCalledWith({ kind: 'not-synced' });
     expect(claims[1]!.set).toHaveBeenCalledTimes(1);
   });
 
