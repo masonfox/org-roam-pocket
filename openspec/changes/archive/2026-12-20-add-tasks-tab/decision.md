@@ -181,3 +181,9 @@ Build 2 of 2 (card "org-roam-pocket: Tasks build 2/2: Tasks screen, nav swap, co
 - **Screenshots:** S01 to S14 in `docs/screenshots/tasks-tab/` (50 files). S01 at 390 shows 5 whole rows on the first screen, not the design's 6: the fixture has ten overdue tasks, so the 5-row cap and "Show 5 more" take the sixth slot (a fixture difference, not a layout change).
 - **Local-only failures, not from this change:** `e2e/smoke.spec.ts` (Control+End in the editor fails on macOS Chromium, passes in CI on Linux; fails identically on build 1) and `screenshots-batch13` overlap check (identical on build 1 locally). CI is the authority.
 - **Verdicts:** dev: proceed to Mason's review; independent Multi Review lenses: round 1 found six blocking items (all fixed), round 2 found one test-pinning gap (fixed) and the all-closed question above (logged as an assumption).
+
+**Round 3 (review of PR #86, head f003ee3):**
+
+- **Line-2 separator.** The "·" before an item now travels with that item (a nowrap span: `·&nbsp;` + item, with a breakable space before it), so no line of line 2 ends with "·". A wrapped item may start a line with "·"; accepted as the reviewer's own suggested form. Guarded by the e2e "no line of a row's second line ends with a dot" (320, 390, 1280; 100% and 200% text), which failed on the old markup at 320px.
+- **Accepted by Mason (2026-12-20):** (1) the lone Done chip when only closed tasks exist stays; (2) at 320px with 200% text the date phrase scrolls inside its box. Both are final, no longer open assumptions.
+- **Verdicts:** dev: proceed; delta Multi Review (correctness/conventions, test quality, a11y): clean.
