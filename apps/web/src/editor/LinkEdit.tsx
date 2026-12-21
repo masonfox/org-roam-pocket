@@ -47,7 +47,10 @@ export function LinkEditBody({ edit, nodes, onEdit, onCancel, renderNotes }: Lin
   // An untouched `id:` target is shown as the note's title (its raw path
   // until the index has it); typing in the field replaces it.
   const [typed, setTyped] = useState<string | null>(null);
-  const initial = noteId !== null ? (noteTitle ?? edit.path) : edit.path;
+  // While the index loads the title is unknown: the field stays empty (with a
+  // placeholder) rather than showing the raw `id:` path.
+  const loadingTitle = noteId !== null && noteTitle === null && nodes === null;
+  const initial = noteId !== null ? (noteTitle ?? (loadingTitle ? '' : edit.path)) : edit.path;
   const shown = typed ?? initial;
   // Typing the same text back is not a change: the note stays linked by its ID.
   // Stray leading or trailing spaces do not count as a change either.
@@ -65,7 +68,7 @@ export function LinkEditBody({ edit, nodes, onEdit, onCancel, renderNotes }: Lin
     }
     root.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
   }, [picking]);
-  const canSave = shown.trim() !== '';
+  const canSave = shown.trim() !== '' || (loadingTitle && typed === null);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -119,6 +122,7 @@ export function LinkEditBody({ edit, nodes, onEdit, onCancel, renderNotes }: Lin
             spellCheck={false}
             enterKeyHint="done"
             data-autofocus
+            placeholder={loadingTitle ? 'Loading note…' : undefined}
             value={shown}
             onChange={(e) => setTyped(e.target.value)}
             className={FIELD}
@@ -140,7 +144,9 @@ export function LinkEditBody({ edit, nodes, onEdit, onCancel, renderNotes }: Lin
           />
         </div>
         <div className="flex justify-end gap-2">
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button type="button" onClick={onCancel}>
+            Cancel
+          </Button>
           <Button type="submit" variant="primary" disabled={!canSave}>
             Save
           </Button>

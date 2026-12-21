@@ -33,7 +33,7 @@ import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
-import { IconButton, IconButtonGroup } from '../components/IconButton';
+import { RowAction, RowActions } from '../components/IconButton';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
@@ -655,14 +655,14 @@ export function NoteScreen({
   // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
   const waitingNotice = section.notice ?? editorDraft;
   const byLine = new Map((sections?.heads ?? []).map((h) => [h.lineNo, h]));
-  /** The pill on heading block `b` (null: not a heading of this text). */
+  /** The ghost actions on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
     const h = byLine.get(b.from);
     if (!h || !sections || mode !== 'read') return null;
     const name = sections.names[h.ordinal] ?? h.line;
     return (
-      <IconButtonGroup dimmed={!canOpen}>
-        <IconButton
+      <RowActions dimmed={!canOpen}>
+        <RowAction
           icon="edit"
           aria-label={`Edit “${name}”`}
           disabled={!canOpen}
@@ -671,8 +671,8 @@ export function NoteScreen({
             section.open(note, sections.sections[h.ordinal] as Section, name);
           }}
         />
-        <IconButton
-          icon="new"
+        <RowAction
+          icon="addChild"
           aria-label={`Add under ${name}`}
           disabled={!canOpen}
           onClick={() => {
@@ -680,7 +680,7 @@ export function NoteScreen({
             section.openUnder(note, h, name);
           }}
         />
-      </IconButtonGroup>
+      </RowActions>
     );
   };
   const sectionHooks: SectionHooks | undefined = sections

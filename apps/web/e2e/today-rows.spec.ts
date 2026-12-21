@@ -2,8 +2,8 @@
  * Today's redesign (Mason 2026-12-20; mockups 1-rows-header, 2-nesting-T2) in a
  * real browser, at phone width: COMPUTED styles, boxes and hit tests on the
  * built app. Ghost row actions pinned right (44 by 44 px, a gap), a fixed marker
- * gutter, even rows, the header's icons right-aligned, and the T2 nesting (one
- * rail per top-level group, one tint for levels 2 and 3, two text colors).
+ * gutter, even rows, the header's icons right-aligned, and the nesting (indent only:
+ * no rail, no tint, no hairlines, one text color).
  *
  * Screenshots (iPhone width, 2x) are written to docs/screenshots/today-redesign/
  * only when `TODAY_SHOTS=1`.
@@ -122,6 +122,19 @@ async function rows(page: Page) {
         titleRight: t.right,
         startsAt,
         starsLeft: stars.getBoundingClientRect().left,
+        headingLeft: heading.getBoundingClientRect().left,
+        starsWidth: (() => {
+          const g = document.createRange();
+          g.selectNodeContents(stars);
+          return g.getBoundingClientRect().width;
+        })(),
+        starsScroll: stars.scrollWidth,
+        starsClient: stars.clientWidth,
+        starsLines: (() => {
+          const g = document.createRange();
+          g.selectNodeContents(stars);
+          return new Set([...g.getClientRects()].map((x) => Math.round(x.top / 4))).size;
+        })(),
         buttons,
         color: getComputedStyle(heading).color,
         fontSize: getComputedStyle(heading).fontSize,
@@ -165,6 +178,14 @@ test('rows: ghost 44px actions in a fixed right column, a fixed marker gutter, e
   // star run starts at the same x inside its row's indent.
   const byLevel = (l: number) => rs.filter((r) => r.level === l).map((r) => r.startsAt);
   expect(new Set(byLevel(1).map((x) => Math.round(x))).size).toBe(1);
+  // The gutter is a fixed 34px (t_9e525f1e): the title starts 34px after its heading
+  // box, and every star run fits inside it on one line, unclipped.
+  for (const r of rs) {
+    expect(Math.round(r.startsAt - r.headingLeft), r.stars).toBe(34);
+    expect(r.starsWidth, r.stars).toBeLessThanOrEqual(34);
+    expect(r.starsScroll, r.stars).toBeLessThanOrEqual(r.starsClient);
+    expect(r.starsLines, r.stars).toBe(1);
+  }
   // +6px per level.
   expect(Math.round((rs[1] as (typeof rs)[0]).startsAt - (rs[0] as (typeof rs)[0]).startsAt)).toBe(
     6,
@@ -209,54 +230,37 @@ test('taps: both actions hit across their whole 44 by 44 px box and open their f
   await p2.context().close();
 });
 
-test('nesting T2: one 3px rail per group, one tint for levels 2 and 3, two text colors', async ({
+test('nesting: indent only, no rail, tint, hairlines or lighter text on any level', async ({
   browser,
 }) => {
   const page = await show(browser, 390, 'dark');
   const groups = page.locator('[data-day-body] > section[data-level="1"]');
   expect(await groups.count()).toBe(2);
   const first = groups.first();
-  const rail = async (l: Locator) => ({
-    width: await css(l, 'width', '::before'),
-    bg: await css(l, 'background-color', '::before'),
-    opacity: await css(l, 'opacity', '::before'),
-  });
-  const r1 = await rail(first);
-  expect([r1.width, r1.opacity]).toEqual(['3px', '0.8']);
-  expect(nums(r1.bg)).toEqual([217, 116, 58]); // #d9743a
-  // The rail spans the parent and all descendants: the group's own height, 6px in from both ends.
-  expect([await css(first, 'top', '::before'), await css(first, 'bottom', '::before')]).toEqual([
-    '6px',
-    '6px',
-  ]);
-  expect(await css(first, 'position')).toBe('relative');
-  const gb = await box(first);
-  const last = await box(first.locator('section').last().locator('.org-heading-row'));
-  expect(last.y + last.height).toBeLessThanOrEqual(gb.y + gb.height + 0.5);
-  // Levels 2 and 3 share one tint and hairlines (#1a1d24, #21252c).
-  for (const level of [2, 3]) {
-    const s = first.locator(`section[data-level="${level}"]`).first();
-    // Level 3 sits on level 2's tint (no second layer): one tint for both.
-    const bg = nums(await css(s, 'background-color'));
-    expect(level === 2 ? bg : bg.every((n) => n === 0) ? [26, 29, 36] : bg, `L${level}`).toEqual([
-      26, 29, 36,
-    ]); // #1a1d24
-    expect(nums(await css(s, 'border-top-color')), `L${level}`).toEqual([33, 37, 44]); // #21252c
-    expect(nums(await css(s, 'border-bottom-color')), `L${level}`).toEqual([33, 37, 44]);
-    expect(await css(s, 'border-top-width'), `L${level}`).toBe('1px');
+  // No rail: the group draws nothing before itself.
+  expect(await css(first, 'content', '::before')).toMatch(/^(none|normal)$/u);
+  expect(await css(first, 'position')).toBe('static');
+  // Every section has the same (transparent) background and no borders.
+  for (const level of [1, 2, 3]) {
+    const s = page.locator(`section[data-level="${level}"]`).first();
+    expect(await css(s, 'background-color'), `L${level}`).toMatch(/, 0\)$|^transparent$/u);
+    expect(await css(s, 'border-top-width'), `L${level}`).toBe('0px');
+    expect(await css(s, 'border-bottom-width'), `L${level}`).toBe('0px');
+    expect(await css(s.locator('.org-heading-row').first(), 'background-color')).toMatch(
+      /, 0\)$|^transparent$/u,
+    );
   }
-  // A top-level row has no tint.
-  expect(await css(first.locator('.org-heading-row').first(), 'background-color')).toMatch(
-    /, 0\)$|^transparent$/u,
-  );
-  // Text: top line #d9c8a5, every lower level #b3a68a.
+  // Text: every level is the one color (#d9c8a5); the markers stay orange (#d9743a).
   const rs = await rows(page);
-  expect(rs.map((r) => nums(r.color))).toEqual([
-    [217, 200, 165],
-    [179, 166, 138],
-    [179, 166, 138],
-    [217, 200, 165],
-  ]);
+  expect(rs.map((r) => nums(r.color))).toEqual(rs.map(() => [217, 200, 165]));
+  expect(new Set(rs.map((r) => r.stars)).size).toBeGreaterThanOrEqual(3);
+  for (const stars of await page.locator('[data-today] .org-heading-row .org-stars').all()) {
+    expect(nums(await css(stars, 'color'))).toEqual([217, 116, 58]);
+  }
+  // The indent is still there: +6px per level.
+  const at = rs.map((r) => Math.round(r.startsAt));
+  const [a0 = 0, a1 = 0, a2 = 0] = at;
+  expect([a1 - a0, a2 - a1]).toEqual([6, 6]);
   await page.context().close();
 });
 
@@ -376,16 +380,15 @@ if (SHOTS) {
   }
 }
 
-test('light: the rail and the markers use the darker orange token', async ({ browser }) => {
+test('light: the markers use the darker orange token', async ({ browser }) => {
   const page = await show(browser, 390, 'light');
   const first = page.locator('[data-day-body] > section[data-level="1"]').first();
-  expect(nums(await css(first, 'background-color', '::before'))).toEqual([180, 80, 28]); // #b4501c
   expect(nums(await css(first.locator('.org-stars').first(), 'color'))).toEqual([180, 80, 28]);
   await page.context().close();
 });
 
 // Last: it adds a topic, which changes the day the harness serves for later tests.
-test('nesting goes deeper than 3 levels: a level-4 row sits on its parent tint, +6px more indent', async ({
+test('nesting goes deeper than 3 levels: a level-4 row has the same text and background, +6px more indent', async ({
   browser,
 }) => {
   const page = await show(browser, 390, 'dark');
@@ -398,14 +401,18 @@ test('nesting goes deeper than 3 levels: a level-4 row sits on its parent tint, 
   expect(rs.slice(0, 5).map((r) => r.stars)).toEqual(['*', '**', '***', '****', '*']);
   const [l3, l4] = [rs[2], rs[3]] as [(typeof rs)[0], (typeof rs)[0]];
   expect(Math.round(l4.startsAt - l3.startsAt)).toBe(6);
-  expect(nums(l4.color)).toEqual([179, 166, 138]);
-  // One tint: the level-4 section adds no second layer, and an ancestor carries the tint.
+  // `****` fits the 34px gutter too: one line, not clipped, title still 34px after it.
+  expect(l4.starsLines).toBe(1);
+  expect(l4.starsWidth).toBeLessThanOrEqual(34);
+  expect(l4.starsScroll).toBeLessThanOrEqual(l4.starsClient);
+  expect(Math.round(l4.startsAt - l4.headingLeft)).toBe(34);
+  expect(nums(l4.color)).toEqual([217, 200, 165]);
+  // No tint or hairline at any level.
   expect(nums(await css(four, 'background-color')).every((n) => n === 0)).toBe(true);
-  // ... the level-2 section above carries the one tint under levels 3, 4 and deeper.
   const two = page.locator('section[data-level="2"]').first();
-  expect(nums(await css(two, 'background-color'))).toEqual([26, 29, 36]);
-  expect(await two.locator('section[data-level="4"]').count()).toBe(1);
-  expect(await css(four, 'border-top-width')).toBe('1px');
+  expect(nums(await css(two, 'background-color')).every((n) => n === 0)).toBe(true);
+  expect(await css(four, 'border-top-width')).toBe('0px');
   expect((await box(four.locator('.org-heading-row'))).height).toBeGreaterThanOrEqual(56);
+  if (SHOTS) await page.screenshot({ path: join(OUT, 'dark-four-levels.png') });
   await page.context().close();
 });
