@@ -201,7 +201,7 @@ describe('POST /api/notes/:id/delete', () => {
   });
 
   it('403 when writes are disabled', async () => {
-    await start({ enabled: false, reason: 'no-key', message: 'Read-only.' } as WriteAccess);
+    await start({ enabled: false, reason: 'no deploy key', message: 'Read-only.' });
     const res = await del(BASIL, { baseRev: await remoteHead(r) });
     expect(res.statusCode).toBe(403);
   });
