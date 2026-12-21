@@ -15,7 +15,15 @@
  * save-less preview any more: a screen with no `onComplete` simply does not
  * write (used only by tests that do not exercise completion).
  */
-import { useMemo, useRef, useLayoutEffect, useCallback, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useMemo,
+  useRef,
+  useLayoutEffect,
+  useCallback,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Task } from '@org-roam-pocket/org';
 import type { NotesApi } from '../api/client';
@@ -301,16 +309,21 @@ function TaskRow({
                     </span>{' '}
                   </>
                 )}
-                {parts.map((p, i) => (
-                  <span key={i}>
-                    {p}
-                    {i < parts.length - 1 ? (
-                      <>
-                        <span aria-hidden="true"> ·</span>{' '}
-                      </>
-                    ) : null}
-                  </span>
-                ))}
+                {/* The separator travels with the item after it, so a line never ends
+                    with "·"; the only break opportunity is the space before it. */}
+                {parts.map((p, i) =>
+                  i === 0 ? (
+                    <span key={i}>{p}</span>
+                  ) : (
+                    <Fragment key={i}>
+                      {' '}
+                      <span data-meta-item className="whitespace-nowrap">
+                        <span aria-hidden="true">·&nbsp;</span>
+                        {p}
+                      </span>
+                    </Fragment>
+                  ),
+                )}
               </span>
             )}
           </button>
