@@ -48,3 +48,8 @@ Fixed by the chief of staff in the card body (reversible; a contradiction is fla
 | AC8 | `gh pr checks` on the exact head; the version line in `package.json`. |
 
 Classification `user-facing`: QA pass is the e2e walk above plus the before and after captures in `docs/screenshots/settings-tab/` (tab bar at 390px, sidebar at 1280px with a custom title).
+
+## Multi Review, round 1 (head d5e1df2, five Claude lenses, then Moderator tiering by the dev bot)
+
+- Correctness: PASS. Test quality: one surviving mutant (the pre-slice `trim`): fixed with a padded-input case on both the web and API normalizers. A11y/UX: (1) a natively disabled input is skipped by Tab: declined, because the card's decision is "disable the field with a short hint" and the reason is also plain text on the screen, so it is not hidden; (2) "Settings" is the longest tab label: checked, `tasks-tab.spec.ts` "the 5 tabs fit at 320px, 375px, 390px" passes. Conventions: two stale "More" comments fixed; the renamed requirements also have rewritten bodies (the RENAMED entries are the titles, the MODIFIED blocks carry the new text), noted here for the archive reader. Security: the temp file was `.settings.<pid>.tmp` written with plain `w`, so a pre-planted symlink would be followed. Fixed: a random name and the exclusive `wx` flag, with a regression test that plants a symlink at the old name.
+- Also from the full e2e run: `bundle-size.spec.ts` allows the entry chunk 2 KB over a sum of per-feature allowances; this change adds ~1.4 KB gz, so it gets its own `SETTINGS_TAB_GZ` allowance (1,500 B) like the Tasks tab did. `smoke.spec.ts` "End-to-end smoke" fails the same way on main on this machine (checked on an untouched main build), so it is not from this change.

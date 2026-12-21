@@ -1332,7 +1332,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     },
   );
 
-  /** What the More tab and the Not synced detail show (batch 10). Never a path but note paths. */
+  /** What the Settings tab and the Not synced detail show (batch 10). Never a path but note paths. */
   const syncDetails = async () => {
     const commits = await repo.unpushedCommits();
     const ids = await repo.conflicts.list().catch(() => [] as string[]);

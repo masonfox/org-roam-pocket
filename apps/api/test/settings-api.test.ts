@@ -5,7 +5,16 @@
  * tests; the settings file lives in its own temporary directory.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -54,6 +63,7 @@ async function serve(store: SettingsStore, writes: WriteAccess = WRITES_OFF) {
   return app;
 }
 
+const mkdirSyncSafe = (p: string) => mkdirSync(p, { recursive: true });
 const file = () => join(dataDir, 'settings.json');
 const put = (app: FastifyInstance, payload: unknown) =>
   app.inject({ method: 'PUT', url: '/api/settings', payload: payload as object });
@@ -63,6 +73,8 @@ describe('normalizeSidebarTitle', () => {
     expect(normalizeSidebarTitle('  Field Notes ')).toBe('Field Notes');
     expect(normalizeSidebarTitle('a'.repeat(41))).toBe('a'.repeat(40));
     expect(normalizeSidebarTitle('😀'.repeat(45))).toBe('😀'.repeat(40));
+    // Padding spaces never eat into the 40-character budget.
+    expect(normalizeSidebarTitle(`   ${'a'.repeat(45)}`)).toBe('a'.repeat(40));
     expect(normalizeSidebarTitle('')).toBeNull();
     expect(normalizeSidebarTitle(' \t\n')).toBeNull();
     expect(normalizeSidebarTitle(null)).toBeNull();
@@ -169,6 +181,18 @@ describe('the settings file', () => {
     writeFileSync(join(dataDir, 'dir'), 'a file where a directory should be');
     await expect(blocked.update({ sidebarTitle: 'Two' })).rejects.toThrow();
     expect(blocked.get()).toEqual({ sidebarTitle: null });
+  });
+
+  it('never writes through a symlink planted where a temp file might go', async () => {
+    const outside = join(dataDir, 'outside.txt');
+    writeFileSync(outside, 'untouched');
+    mkdirSyncSafe(join(dataDir, 'data'));
+    const target = join(dataDir, 'data', 'settings.json');
+    symlinkSync(outside, join(dataDir, 'data', `.settings.${process.pid}.tmp`));
+    const store = new SettingsStore(target);
+    await store.update({ sidebarTitle: 'Safe' });
+    expect(readFileSync(outside, 'utf8')).toBe('untouched');
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ sidebarTitle: 'Safe' });
   });
 
   it('reads a missing, malformed or hand-edited file as safe defaults', () => {

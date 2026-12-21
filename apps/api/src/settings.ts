@@ -7,6 +7,7 @@
  * Writes are atomic (a temp file in the same directory, then a rename), so a
  * crash leaves the old file or the new one, never half of one.
  */
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -64,10 +65,12 @@ export class SettingsStore {
       const next: Settings = { ...this.current };
       if ('sidebarTitle' in change) next.sidebarTitle = normalizeSidebarTitle(change.sidebarTitle);
       if (this.file !== null) {
-        const tmp = join(dirname(this.file), `.settings.${process.pid}.tmp`);
+        // A fresh unguessable name, created exclusively (`wx` fails on anything already there,
+        // a planted symlink included), so the write can never follow a link out of DATA_DIR.
+        const tmp = join(dirname(this.file), `.settings.${randomUUID()}.tmp`);
         try {
           mkdirSync(dirname(this.file), { recursive: true });
-          writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+          writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
           renameSync(tmp, this.file);
         } catch (err) {
           rmSync(tmp, { force: true });

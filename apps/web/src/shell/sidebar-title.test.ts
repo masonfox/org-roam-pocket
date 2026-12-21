@@ -23,6 +23,8 @@ describe('normalizeSidebarTitle', () => {
   it('keeps at most 40 whole characters (never half an emoji), then trims again', () => {
     expect(SIDEBAR_TITLE_MAX).toBe(40);
     expect(normalizeSidebarTitle('a'.repeat(41))).toBe('a'.repeat(40));
+    // Padding spaces never eat into the 40-character budget.
+    expect(normalizeSidebarTitle(`   ${'a'.repeat(45)}`)).toBe('a'.repeat(40));
     expect(normalizeSidebarTitle('😀'.repeat(41))).toBe('😀'.repeat(40));
     expect(normalizeSidebarTitle(`${'a'.repeat(39)}  b`)).toBe('a'.repeat(39));
   });

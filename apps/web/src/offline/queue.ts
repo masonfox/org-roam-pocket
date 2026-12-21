@@ -365,7 +365,7 @@ export class JournalQueue {
     return answer;
   }
 
-  /** Reads whether storage is already persistent (More), without asking. */
+  /** Reads whether storage is already persistent (Settings), without asking. */
   async checkPersistence(): Promise<void> {
     if (!this.storage?.persisted) {
       if (this.state.persistence === 'unknown') this.set({ persistence: 'unsupported' });
