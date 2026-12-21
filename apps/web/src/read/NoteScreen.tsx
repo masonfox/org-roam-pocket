@@ -52,6 +52,7 @@ import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
+import { deletedMessage, useDeleteNote, type DeletedNote } from './useDeleteNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
@@ -132,6 +133,12 @@ interface NoteScreenProps {
    * the note's link, `[[id:<ID>][<title>]]`.
    */
   onAddToToday?: (link: string) => void;
+  /**
+   * The note was deleted (delete-note): the owner goes back, drops the
+   * device's copies of it and shows "Deleted <title>" with Undo. Without one
+   * the screen only says so.
+   */
+  onDeleted?: (deleted: DeletedNote) => void;
 }
 
 /**
@@ -226,6 +233,7 @@ export function NoteScreen({
   onCreated,
   pullHead = null,
   onAddToToday,
+  onDeleted,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   const noteLoad = useQuery(noteQuery(api, id));
@@ -496,6 +504,22 @@ export function NoteScreen({
     online,
     claimStatus,
     onOpen,
+    reload,
+  });
+
+  // Delete note (delete-note): the last item of the same menu, for the file
+  // (a heading node's file), from the server's copy only. The root note has none;
+  // until the index says which note is the root, none either.
+  const deleting = useDeleteNote({
+    api,
+    note: linkFile ? { id: linkFile.id, title: linkFile.title, file: linkFile.file } : null,
+    isRoot: index === null || linkFile?.id === index.root,
+    text: note?.text ?? '',
+    serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
+    linkCount: note?.level === 0 ? note.backlinks.length : null,
+    online,
+    claimStatus,
+    onDeleted: (d) => (onDeleted ? onDeleted(d) : setToast(deletedMessage(d.title))),
     reload,
   });
 
@@ -870,7 +894,7 @@ export function NoteScreen({
                 mode === 'read' ? (
                   <OverflowMenu
                     label="More actions"
-                    items={mocLinking.menuItems}
+                    items={[...mocLinking.menuItems, ...deleting.menuItems]}
                     note={mocLinking.menuNote}
                   />
                 ) : undefined,
@@ -994,6 +1018,7 @@ export function NoteScreen({
         }}
       />
       {mocLinking.overlay}
+      {deleting.overlay}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
     </OrgProvider>
   );
