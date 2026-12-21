@@ -2,8 +2,8 @@
 
 ## 1. API
 
-- [ ] 1.1 `repo.deleteNote(path, {baseRev, device})`: commit removal with subject `#pocket: DELETE <file> - <time>`, refuse when changed since `baseRev`; tests in `apps/api/test`
-- [ ] 1.2 `POST /api/notes/:id/delete`: 403 writes disabled, 503 blocked, 404 unknown, 400 root note, 409 changed; refresh index after; api tests
+- [x] 1.1 `repo.deleteNote(path, {baseRev, device})`: commit removal with subject `#pocket: DELETE <file> - <time>`, refuse when changed since `baseRev`; tests in `apps/api/test`
+- [x] 1.2 `POST /api/notes/:id/delete`: 403 writes disabled, 503 blocked, 404 unknown, 400 root note, 409 changed; refresh index after; api tests
 
 ## 2. Web
 
