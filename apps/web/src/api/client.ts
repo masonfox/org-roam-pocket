@@ -413,6 +413,29 @@ export type LinkResult = (
   | { kind: 'offline' }
 ) & { otherConflictIds?: string[] };
 
+/** The body of `POST /api/notes/:id/delete` (delete-note): the revision the user saw. */
+export interface DeleteRequest {
+  /** The commit the note was read at. */
+  baseRev: string;
+  device?: string;
+}
+
+/** The delete may or may not have been written (a 504, or an unreadable answer). */
+export const DELETE_UNCERTAIN =
+  'Could not confirm whether the note was deleted. If it was, it disappears after the next sync.';
+
+/**
+ * What a delete came back with: 200 `done` (the removal committed and pushed;
+ * `rev` is the deleting commit, which Undo is bound to); every 4xx and the
+ * no-write envelopes `refused` (a 409 `changed` carries the server's sentence);
+ * anything else `uncertain`; no answer `offline`.
+ */
+export type DeleteResult =
+  | { kind: 'done'; rev: string; paths: string[] }
+  | { kind: 'refused'; status: number; code: string | null; message: string }
+  | { kind: 'uncertain'; message: string }
+  | { kind: 'offline' };
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   /**
@@ -481,6 +504,8 @@ export interface NotesApi {
   linkToMoc?(body: LinkRequest): Promise<LinkResult>;
   /** Undoes the link commit `rev` (batch 12), as a new commit. */
   undoLink?(rev: string): Promise<LinkResult>;
+  /** Deletes a note's file (delete-note). Never throws for an HTTP or network failure. */
+  deleteNote?(id: string, body: DeleteRequest): Promise<DeleteResult>;
 }
 
 /** Reads a JSON object body, or null when there is none. */
@@ -684,6 +709,24 @@ export async function readLinkResponse(res: Response, undo = false): Promise<Lin
   return { kind: 'refused', status: res.status, code, message, ...withOthers };
 }
 
+/** Maps a delete response to a `DeleteResult`. */
+export async function readDeleteResponse(res: Response): Promise<DeleteResult> {
+  const body = await jsonOrNull(res);
+  const rev = str(body?.rev);
+  const paths = strings(body?.paths);
+  if (res.status === 200 && rev && paths) return { kind: 'done', rev, paths };
+  const code = str(body?.error) ?? null;
+  const noWrite =
+    (res.status >= 400 && res.status < 500) ||
+    (res.status === 502 && code === 'unreachable') ||
+    (res.status === 503 && (code === 'busy' || code === 'blocked' || code === 'restarting')) ||
+    (res.status === 500 && code === 'not-created');
+  if (!noWrite) return { kind: 'uncertain', message: DELETE_UNCERTAIN };
+  const message =
+    str(body?.message) ?? (code ? `${code}. Nothing was deleted.` : 'Nothing was deleted.');
+  return { kind: 'refused', status: res.status, code, message };
+}
+
 /**
  * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` and
  * `createNote` are the POSTs. `fetchImpl` is injectable for tests.
@@ -819,6 +862,19 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
         return { kind: 'offline' };
       }
       return readLinkResponse(res, true);
+    },
+    async deleteNote(id, body) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/notes/${encodeURIComponent(id)}/delete`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      return readDeleteResponse(res);
     },
     async createNote(body) {
       let res: Response;

@@ -280,7 +280,7 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions', asy
   await expect(menu).toBeVisible();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveText(['Link to MOC', 'Choose a different MOC']);
+  await expect(items).toHaveText(['Link to MOC', 'Choose a different MOC', 'Delete note']);
   await expect(items.first()).toBeFocused();
   // The focused item is visibly marked.
   expect(await style(items.first(), 'background-color')).toBe(
@@ -295,6 +295,9 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions', asy
   );
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
+  // Delete note is last (delete-note); one more wraps to the first.
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(2)).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(items.first()).toBeFocused();
   // Escape closes it and returns focus.

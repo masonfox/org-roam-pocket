@@ -252,9 +252,12 @@ export async function layoutProblems(page: Page): Promise<string[]> {
       /^(INPUT|TEXTAREA)$/.test(x.tagName) &&
       getComputedStyle(y).position === 'absolute' &&
       !!x.parentElement?.contains(y);
+    /** An open "…" menu is a popover: it covers what is under it by design. */
+    const inMenu = (x: Element) => !!x.closest('[data-overflow-menu]');
     for (const [i, a] of boxes.entries()) {
       for (const b of boxes.slice(i + 1)) {
         if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        if (inMenu(a.el) !== inMenu(b.el)) continue;
         // A pinned bar over content that scrolls under it is not an overlap.
         if (pinned(a.el) !== pinned(b.el)) continue;
         // A label wrapping its own field, or a field inside the same label.

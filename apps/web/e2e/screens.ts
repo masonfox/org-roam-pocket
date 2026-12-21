@@ -256,6 +256,40 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    slug: 'note-menu',
+    shows:
+      'Read, the header\'s "…" menu open: Link to MOC, then Delete note last in the danger colour',
+    state: 'clean',
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Delete note' }).waitFor();
+    },
+  },
+  {
+    slug: 'delete-confirm',
+    shows:
+      'Read, Delete note chosen: "Delete <title>?" with how many notes link to it, Cancel focused',
+    state: 'clean',
+    hash: note('Compost basics'),
+    open: async (page) => {
+      await title(page, 'Compost basics');
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Delete note' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Delete Compost basics?' });
+      await dialog.getByRole('button', { name: 'Cancel' }).waitFor();
+      await dialog.locator('[data-link-count]').waitFor();
+    },
+    sheet: {
+      name: 'Delete Compost basics?',
+      // Focus returns to the menu's button, where the action was chosen.
+      opener: (page) => page.getByRole('button', { name: 'More actions' }),
+      // Enter opens the menu on its first item, End moves to Delete note, Enter chooses it.
+      reopen: ['Enter', 'End', 'Enter'],
+    },
+  },
+  {
     slug: 'new',
     shows: 'New: the template cards',
     state: 'clean',

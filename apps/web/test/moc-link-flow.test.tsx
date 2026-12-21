@@ -276,8 +276,8 @@ describe('Link to MOC on a note (moc-linking)', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     await flushQueued();
-    // The undone note stays: no parent, so no "Choose a different MOC".
-    expect(await menuNames()).toEqual(['Link to MOC']);
+    // The undone note stays: no parent, so no "Choose a different MOC"; Delete note is last.
+    expect(await menuNames()).toEqual(['Link to MOC', 'Delete note']);
   });
 
   it('the toast and its Undo go after 4 seconds', async () => {

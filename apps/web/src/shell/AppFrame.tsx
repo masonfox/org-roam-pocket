@@ -23,12 +23,24 @@ import {
   type NoteSummary,
 } from '../read/lookup';
 import { NoteScreen } from '../read/NoteScreen';
+import {
+  deletedMessage,
+  restoredMessage,
+  undoDelete,
+  type DeletedNote,
+} from '../read/useDeleteNote';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { Toast } from '../components/Toast';
-import { defaultStorage, deleteDraftIf, restoreSetAside, unhideDraft } from '../editor/drafts';
+import {
+  defaultStorage,
+  deleteDraft,
+  deleteDraftIf,
+  restoreSetAside,
+  unhideDraft,
+} from '../editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
 import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
@@ -117,6 +129,8 @@ interface Screens {
    * field when it is empty, else added at its end.
    */
   addToToday: (prefill?: string) => void;
+  /** A note was deleted (delete-note): go back, drop its device copies, toast with Undo. */
+  noteDeleted: (deleted: DeletedNote) => void;
   /** Today opens its new-topic field once (set by addToToday). */
   todayAdd: boolean;
   todayAddOpened: () => void;
@@ -623,6 +637,43 @@ export function AppFrame() {
     [activity.kind, baseApi, hideConflict, navigate, owner, queryClient, rescan, showToast],
   );
 
+  // Delete note: the screen is gone with the note, so the shell (which lives on)
+  // goes back, drops the device's copies of it and holds the toast and its Undo.
+  const noteDeleted = useCallback(
+    (d: DeletedNote) => {
+      // Its draft and its cached text, so nothing of it is offered or searched again.
+      deleteDraft(defaultStorage(), d.id);
+      unhideDraft(d.id);
+      void cache?.forgetNote(d.id, d.path);
+      rescan();
+      if (hasInAppBack()) goBack();
+      else void navigate({ to: '/', replace: true, state: (prev) => prev });
+      let settled = false;
+      showToast({
+        message: deletedMessage(d.title),
+        action: {
+          label: 'Undo',
+          onAction: () => {
+            if (settled) return;
+            settled = true;
+            setToast(null);
+            void undoDelete(api, d).then((res) => {
+              // The note is back (or nothing was): the index reads it again.
+              void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
+              if (res.kind === 'resolved') showToast({ message: restoredMessage(d.title) });
+              else if (res.kind === 'offline') showToast({ message: 'Undo needs a connection.' });
+              else showToast({ message: res.message });
+            });
+          },
+        },
+        onDone: () => {
+          settled = true;
+        },
+      });
+    },
+    [api, cache, navigate, queryClient, rescan, showToast],
+  );
+
   const screens: Screens = {
     api,
     index,
@@ -651,6 +702,7 @@ export function AppFrame() {
     clock,
     openDay,
     addToToday,
+    noteDeleted,
     todayAdd,
     todayDrafts,
     todayAddOpened,
@@ -988,6 +1040,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       onCreated={(note) => s.openCreated(note, false)}
       pullHead={s.sync.details?.head ?? null}
       onAddToToday={(link) => s.addToToday(link)}
+      onDeleted={s.noteDeleted}
     />
   );
 }
