@@ -26,9 +26,11 @@ below still stand.
   no tint and no hairlines (removed after the device check): every level has the
   same background, the same size and the same text color (`--today-text`).
   The markers stay orange (`--today-marker`).
-- **Colors (markers only now: `--org-star`).** Pocket dark: markers #d9743a, text #d9c8a5. Light and sepia use a
-  darker orange (#b4501c) for the markers; every themed family derives the
-  tokens from its own palette.
+- **Colors (markers only now: `--org-star`).** Pocket dark: markers #d9743a.
+  Light and sepia use a darker orange (#b4501c) for the markers; every themed
+  family sets `--org-star` from its own palette. Heading text is `ink` in every
+  view (the tan `#d9c8a5` text is gone). The old sizes and spacing quoted under
+  "Rows" and "Nesting" are history, not rules.
 
 ## Contrast notes (not changed, flagged)
 
