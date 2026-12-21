@@ -230,6 +230,26 @@ describe('lingers 4 seconds then leaves', () => {
   });
 });
 
+describe('linger timer on unmount', () => {
+  it('clears the pending linger timer when the screen unmounts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clearSpy = vi.spyOn(window, 'clearTimeout');
+    const task = mkTask();
+    const getNote = vi.fn().mockResolvedValue(noteOf(task, NOTE_TEXT));
+    const saveNote = vi
+      .fn()
+      .mockResolvedValue({ kind: 'saved', rev: 'r2', changed: true } satisfies SaveResult);
+    const h = setup(mkApi(getNote, saveNote));
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(h.result.current.rowState[taskKey(task)]?.lingering).toBe(true);
+    const before = clearSpy.mock.calls.length;
+    h.unmount();
+    expect(clearSpy.mock.calls.length).toBeGreaterThan(before);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('counts drop at once', () => {
   it('the group header count drops as soon as the checkbox is tapped', async () => {
     const task = mkTask({ title: 'Order seed potatoes' });
@@ -560,7 +580,8 @@ describe('read-only mode', () => {
     const checkbox = screen.getByRole('button', { name: 'Not available: Order seed potatoes' });
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
     await userEvent.setup().click(checkbox);
-    expect(screen.getByText(READ_ONLY_REASON)).toBeTruthy();
+    expect(READ_ONLY_REASON).toBe("Saving is paused, so tasks can't be completed.");
+    expect(screen.getByText("Saving is paused, so tasks can't be completed.")).toBeTruthy();
     expect(saveNote).not.toHaveBeenCalled();
   });
 
