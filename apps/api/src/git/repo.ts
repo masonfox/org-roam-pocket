@@ -1543,7 +1543,8 @@ export class NotesRepo {
         return { result: { status: 'conflicted', conflictIds: held, ...others() } };
       }
       if (dest.folder !== '') {
-        const dir = await this.git(['ls-tree', '--name-only', 'HEAD', `${dest.folder}/`]);
+        // `--`: a folder named like an option (`-archive`) is a path, not a switch.
+        const dir = await this.git(['ls-tree', '--name-only', 'HEAD', '--', `${dest.folder}/`]);
         if (dir.code !== 0 || dir.stdout.trim() === '') {
           return { result: { status: 'no-folder', folder: dest.folder, ...others() } };
         }

@@ -449,6 +449,57 @@ describe('saves made before a move (drafts, queued saves)', () => {
   });
 });
 
+describe('folders that look like options, ignored destinations, a note moved twice', () => {
+  it('a folder whose name starts with "-" exists and can be moved into (review: no git option injection)', async () => {
+    await addFile('-archive/filler.org');
+    await start();
+    const listed = await app.inject({ method: 'GET', url: '/api/folders' });
+    expect(listed.json().folders).toContain('-archive');
+    const res = await move(BASIL, { folder: '-archive' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'moved', to: `-archive/${BASIL_NAME}` });
+    const head = await remoteHead(r);
+    expect(await repo.readAt(head, `-archive/${BASIL_NAME}`)).not.toBeNull();
+    expect(await repo.readAt(head, BASIL_PATH)).toBeNull();
+    // A missing folder of that shape is still a plain 404, not a git usage error.
+    const gone = await move(MINTY, { folder: '-nowhere' });
+    expect(gone.statusCode).toBe(404);
+    expect(gone.json().error).toBe('folder-not-found');
+  });
+
+  it('409 ignored when the repository ignores the destination path: nothing written', async () => {
+    await addFile('archive/filler.org');
+    await r.emacs.commit('.gitignore', `archive/${BASIL_NAME}\n`);
+    await start();
+    const before = await remoteHead(r);
+    const res = await move(BASIL, { folder: 'archive' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'ignored', path: `archive/${BASIL_NAME}` });
+    expect(await remoteHead(r)).toBe(before);
+    expect(await repo.readAt(before, BASIL_PATH)).not.toBeNull();
+  });
+
+  it('a note moved twice: a save from before both moves still merges into the final file', async () => {
+    await addFile('archive/filler.org');
+    await start();
+    const seen = await remoteHead(r);
+    const base = (await repo.readAt(seen, BASIL_PATH)) as string;
+    expect((await move(BASIL, { folder: 'maps' })).statusCode).toBe(200);
+    expect((await move(BASIL, { folder: 'archive' })).statusCode).toBe(200);
+    const edited = `${base}Typed before either move.\n`;
+    const saved = await app.inject({
+      method: 'POST',
+      url: `/api/notes/${BASIL}/save`,
+      payload: { text: edited, baseRev: seen },
+    });
+    expect(saved.statusCode).toBe(200);
+    const head = await remoteHead(r);
+    expect(await repo.readAt(head, `archive/${BASIL_NAME}`)).toBe(edited);
+    expect(await repo.readAt(head, `maps/${BASIL_NAME}`)).toBeNull();
+    expect(await repo.readAt(head, BASIL_PATH)).toBeNull();
+  });
+});
+
 describe('GET /api/folders', () => {
   it('lists every folder with files, parents included, sorted, hidden ones left out', async () => {
     await r.emacs.commit('archive/2026/q4/filler.org', '#+title: Filler\n');
