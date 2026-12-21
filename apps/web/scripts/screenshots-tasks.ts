@@ -238,6 +238,46 @@ const SHOTS: Shot[] = [
     [V390],
     LD,
     async (page, ctx) => {
+      // The worker must control the page and the device must hold the task list
+      // before the network goes away, or the reload below has nothing to serve
+      // (flaky on a fast runner otherwise: net::ERR_INTERNET_DISCONNECTED).
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        if (!navigator.serviceWorker.controller) {
+          await new Promise<void>((resolve) =>
+            navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
+              once: true,
+            }),
+          );
+        }
+      });
+      for (;;) {
+        const cached = await page.evaluate(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const req = indexedDB.open('orp-offline');
+              req.onerror = () => resolve(false);
+              req.onsuccess = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('kv')) {
+                  db.close();
+                  return resolve(false);
+                }
+                const get = db.transaction('kv').objectStore('kv').get('tasks');
+                get.onsuccess = () => {
+                  db.close();
+                  resolve(get.result !== undefined);
+                };
+                get.onerror = () => {
+                  db.close();
+                  resolve(false);
+                };
+              };
+            }),
+        );
+        if (cached) break;
+        await page.waitForTimeout(100);
+      }
       await ctx.setOffline(true);
       await page.reload();
       await page.locator('[data-task]').first().waitFor();
