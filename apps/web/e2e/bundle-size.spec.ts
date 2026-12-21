@@ -33,8 +33,9 @@ const TASKS_TAB_GZ = 1_400;
 // Delete note (t_c641d3dc, delete-note): the menu item and its hook, the confirm dialog, the
 // client's deleteNote and the shell's after-delete handler (back, drop the device's copies, the
 // toast with Undo). Measured: main alone 4,788 B over the baseline in CI before this; with this
-// change 180,206 B gz locally (5,708 B over). 1,100 B leaves ~290 B of headroom.
-const DELETE_NOTE_GZ = 1_100;
+// change 5,765 B over locally and 6,032 B over in CI (run 50831388964, +267 B against local).
+// 1,400 B leaves ~270 B of headroom on the CI number.
+const DELETE_NOTE_GZ = 1_400;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
