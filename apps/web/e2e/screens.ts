@@ -353,6 +353,75 @@ export const SCREENS: Screen[] = [
       await page.locator('[data-checkbox-button][aria-disabled="true"]').first().waitFor();
     },
   },
+  {
+    slug: 'tasks-tag-sheet',
+    shows: 'Tasks, the tag sheet open: every tag present in the current view with its count',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('group', { name: 'Tasks view' }).waitFor();
+      await page.getByRole('button', { name: 'Tags' }).click();
+      await page.getByRole('dialog', { name: 'Tags' }).waitFor();
+    },
+    sheet: {
+      name: 'Tags',
+      opener: (page) => page.getByRole('button', { name: 'Tags' }),
+    },
+  },
+  {
+    slug: 'tasks-done',
+    shows: 'Tasks, the Done chip selected: the flat list of recently closed tasks',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('group', { name: 'Tasks view' }).waitFor();
+      await page.getByRole('button', { name: /^Done/u }).click();
+      await page.getByText('Clean and oil the hand tools', { exact: true }).waitFor();
+    },
+  },
+  {
+    slug: 'tasks-conflict-row',
+    shows: 'Tasks online: a completion refused with a conflict, Review and Try again',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      let attempts = 0;
+      await page.route('**/api/notes/*/save', async (route) => {
+        attempts += 1;
+        if (attempts === 1) {
+          await route.fulfill({
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({ conflictId: 'tasks-a11y-conflict' }),
+          });
+          return;
+        }
+        await route.abort();
+      });
+      const row = page
+        .locator('[data-task]')
+        .filter({ has: page.getByText('Top up the mulch on the strawberry bed', { exact: true }) });
+      await row.scrollIntoViewIfNeeded();
+      await row.getByRole('button', { name: /^Mark done:/u }).click();
+      await row.getByText('Not completed: this note changed on another device.').waitFor();
+    },
+  },
+  {
+    slug: 'tasks-repeating-row',
+    shows: 'Tasks online: a repeating task, disabled checkbox with its reason shown',
+    state: 'clean',
+    hash: () => '#/tasks',
+    open: async (page) => {
+      await page.getByRole('radio', { name: 'Backlog' }).click();
+      await page.getByRole('heading', { level: 2, name: /^Later/u }).waitFor();
+      const row = page
+        .locator('[data-task]')
+        .filter({ has: page.getByText('Turn the compost tumbler', { exact: true }) });
+      await row.scrollIntoViewIfNeeded();
+      await row.getByRole('button', { name: /^Not available:/u }).click({ force: true });
+      await row.getByRole('note').waitFor();
+    },
+  },
   // Batch 11: offline (the app shell from the service worker, the data from the device).
   {
     slug: 'read-offline',
@@ -551,23 +620,33 @@ async function deviceReady(page: Page): Promise<void> {
     .toBe(true);
 }
 
-/** Answers GET /api/sync with a blocked checkout; everything else reaches the real API. */
+/** Answers GET /api/sync with a blocked checkout; everything else reaches the real API.
+ * Also answers POST /api/sync (the shell's own periodic pull, `useSync.ts`) the same way:
+ * without this, the pull's real (unblocked) `details` races the GET's faked one and the
+ * read-only state flickers back off within a second or two (seen capturing Tasks' S07).
+ * Swallows disposed-context errors from a pull still in flight when a test's page closes. */
 export async function routeBlocked(page: Page): Promise<void> {
   await page.route('**/api/sync', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
-    const res = await route.fetch();
-    const body = (await res.json()) as Record<string, unknown>;
-    await route.fulfill({
-      response: res,
-      json: {
-        ...body,
-        blocked: {
-          error: 'blocked',
-          message:
-            'Saving is paused: the notes checkout has changes in no commit. Reading still works.',
-        },
-      },
-    });
+    try {
+      const res = await route.fetch();
+      const body = (await res.json()) as Record<string, unknown>;
+      const blocked = {
+        error: 'blocked',
+        message:
+          'Saving is paused: the notes checkout has changes in no commit. Reading still works.',
+      };
+      if (route.request().method() === 'GET') {
+        await route.fulfill({ response: res, json: { ...body, blocked } });
+        return;
+      }
+      const details = body.details as Record<string, unknown> | undefined;
+      await route.fulfill({
+        response: res,
+        json: details ? { ...body, details: { ...details, blocked } } : body,
+      });
+    } catch {
+      // The page or context closed while this pull was in flight: nothing to answer.
+    }
   });
 }
 

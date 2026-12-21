@@ -10,7 +10,8 @@
  * starts a new worker, and so a new harness, and `ensure` makes the state again.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { startAppHarness, type AppHarness } from './app-harness.ts';
+import { join } from 'node:path';
+import { startAppHarness, WEB_ROOT, type AppHarness } from './app-harness.ts';
 import {
   HEIGHTS,
   axeProblems,
@@ -33,12 +34,16 @@ import {
   type Screen,
 } from './screens.ts';
 
+/** tasks-agenda/tasks-backlog in SCREENS need the invented garden-theme
+ * tasks, kept out of the shared read-view/journal-days dirs. */
+const TASKS_GARDEN = join(WEB_ROOT, '..', '..', 'fixtures', 'tasks-garden');
+
 let h: AppHarness;
 let ctx: Ctx;
 let state: RemoteState = 'clean';
 
 test.beforeAll(async () => {
-  h = await startAppHarness();
+  h = await startAppHarness({ seeds: [TASKS_GARDEN] });
   ctx = { h, conflictId: '' };
   state = 'clean';
 });

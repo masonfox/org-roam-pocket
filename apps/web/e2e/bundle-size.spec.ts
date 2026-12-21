@@ -25,10 +25,11 @@ const COMPOSER_TOOLBAR_GZ = 500;
 // The Tasks tab (replaced the Recent tab, t_0bd7aea1, tasks.md 4.7): a route, the Tasks icon,
 // AppFrame's plumbing for the lazy Tasks screen (online flag, toast host, read-only message)
 // and the legacy `#/recent` entry. The screen and its completion code are separate lazy
-// chunks. Measured locally: build 1 177,933 B gz (3,435 B over the baseline); with this
-// change 178,986 B (+1,053 B net of the removed Recent screen). The 300 B Recent slot is
-// replaced by 1,100 B, 800 B more than before.
-const TASKS_TAB_GZ = 1_100;
+// chunks. Measured: build 1 177,933 B gz locally; with this change 178,993 B locally
+// (+1,060 B net of the removed Recent screen) and 179,286 B in CI (4,788 B over the
+// baseline, run 50707515904). The 300 B Recent slot is replaced by 1,400 B, 1,100 B more
+// than before, which leaves ~110 B of headroom on the CI number.
+const TASKS_TAB_GZ = 1_400;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));

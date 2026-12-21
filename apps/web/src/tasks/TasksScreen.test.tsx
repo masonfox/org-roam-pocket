@@ -6,7 +6,7 @@
  * hook); "today" is always the clock's local date, Dec 20 2026 in these tests.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
@@ -471,6 +471,7 @@ describe('empty states', () => {
     renderScreen([laterOnly]);
     await settled();
     expect(screen.getByText('Nothing due')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Task filters' })).toBeNull();
     await user().click(screen.getByRole('button', { name: 'Open Backlog' }));
     expect(screen.getByText('Later task')).toBeTruthy();
     cleanup();
@@ -480,6 +481,7 @@ describe('empty states', () => {
     await settled();
     await user().click(screen.getByRole('radio', { name: 'Backlog' }));
     expect(screen.getByText('Backlog is empty')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Task filters' })).toBeNull();
   });
 });
 
@@ -502,5 +504,91 @@ describe('first task appears', () => {
     renderScreen([], { api });
     await screen.findByRole('radio', { name: 'Agenda' });
     expect(screen.getByText('Arrived task')).toBeTruthy();
+  });
+});
+
+/** A row refetches away (B6): built on a mutable task list and an invalidation the test drives. */
+function renderRefetchable(initial: Task[]) {
+  let tasks = initial;
+  const client = createQueryClient();
+  const api: NotesApi = {
+    getIndex: unused,
+    getNote: unused,
+    search: unused,
+    saveNote: unused,
+    createNote: unused,
+    getTasks: () => Promise.resolve({ rev: 'r1', builtAt: 't', tasks }),
+  };
+  render(
+    <QueryClientProvider client={client}>
+      <TasksScreen api={api} clock={CLOCK} onOpenTask={() => undefined} />
+    </QueryClientProvider>,
+  );
+  return {
+    setTasks: (next: Task[]) => {
+      tasks = next;
+    },
+    reload: () => client.invalidateQueries({ queryKey: ['tasks'] }),
+  };
+}
+
+describe('focus follows a row that leaves', () => {
+  it('moves focus to the next row checkbox when a row ahead of it leaves', async () => {
+    const [a, b, c] = [
+      mkTask({ title: 'Row A', scheduled: dateAt(1) }),
+      mkTask({ title: 'Row B', scheduled: dateAt(1) }),
+      mkTask({ title: 'Row C', scheduled: dateAt(1) }),
+    ];
+    const h = renderRefetchable([a, b, c]);
+    await settled();
+    const checkboxB = screen.getByRole('button', { name: 'Mark done: Row B' });
+    checkboxB.focus();
+    expect(document.activeElement).toBe(checkboxB);
+    h.setTasks([a, c]);
+    await act(() => h.reload());
+    await waitFor(() => expect(screen.queryByText('Row B')).toBeNull());
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Mark done: Row C');
+  });
+
+  it('moves focus to the previous row checkbox when the last row leaves', async () => {
+    const [a, b] = [
+      mkTask({ title: 'Row A', scheduled: dateAt(1) }),
+      mkTask({ title: 'Row B', scheduled: dateAt(1) }),
+    ];
+    const h = renderRefetchable([a, b]);
+    await settled();
+    const checkboxB = screen.getByRole('button', { name: 'Mark done: Row B' });
+    checkboxB.focus();
+    h.setTasks([a]);
+    await act(() => h.reload());
+    await waitFor(() => expect(screen.queryByText('Row B')).toBeNull());
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Mark done: Row A');
+  });
+
+  it('moves focus to the screen heading when no sibling row is left', async () => {
+    const a = mkTask({ title: 'Row A', scheduled: dateAt(1) });
+    const h = renderRefetchable([a]);
+    await settled();
+    const checkboxA = screen.getByRole('button', { name: 'Mark done: Row A' });
+    checkboxA.focus();
+    h.setTasks([]);
+    await act(() => h.reload());
+    await waitFor(() => expect(screen.queryByText('Row A')).toBeNull());
+    expect(document.activeElement?.textContent).toBe('Tasks');
+  });
+
+  it('never steals focus when it was not in the leaving row', async () => {
+    const [a, b] = [
+      mkTask({ title: 'Row A', scheduled: dateAt(1) }),
+      mkTask({ title: 'Row B', scheduled: dateAt(1) }),
+    ];
+    const h = renderRefetchable([a, b]);
+    await settled();
+    const elsewhere = screen.getByRole('radio', { name: 'Agenda' });
+    elsewhere.focus();
+    h.setTasks([a]);
+    await act(() => h.reload());
+    await waitFor(() => expect(screen.queryByText('Row B')).toBeNull());
+    expect(document.activeElement).toBe(elsewhere);
   });
 });
