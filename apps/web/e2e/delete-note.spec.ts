@@ -114,7 +114,8 @@ test('changed since opened: nothing is deleted, the server sentence shows, the n
 }) => {
   const file = 'literature/garden_book.org';
   const { page, context } = await openNoteFromToday(browser, file);
-  const text = h.blob(file)!;
+  const text = h.blob(file);
+  expect(text).not.toBeNull();
   // Someone else edits the note after this screen loaded.
   await h.remote.emacs.commit(file, `${text}\nAdded from Emacs after the screen loaded.\n`);
   const dialog = await chooseDelete(

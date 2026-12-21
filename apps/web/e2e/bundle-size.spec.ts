@@ -30,6 +30,11 @@ const COMPOSER_TOOLBAR_GZ = 500;
 // baseline, run 50707515904). The 300 B Recent slot is replaced by 1,400 B, 1,100 B more
 // than before, which leaves ~110 B of headroom on the CI number.
 const TASKS_TAB_GZ = 1_400;
+// Delete note (t_c641d3dc, delete-note): the menu item and its hook, the confirm dialog, the
+// client's deleteNote and the shell's after-delete handler (back, drop the device's copies, the
+// toast with Undo). Measured: main alone 4,788 B over the baseline in CI before this; with this
+// change 180,206 B gz locally (5,708 B over). 1,100 B leaves ~290 B of headroom.
+const DELETE_NOTE_GZ = 1_100;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -54,7 +59,12 @@ test('the entry chunk grows by under 2 KB gz', () => {
   const size = gz(entry);
   console.log(`entry ${entry}: ${size} B gz, ${size - ENTRY_BASELINE_GZ} B over the baseline`);
   expect(
-    size - ENTRY_BASELINE_GZ - PALETTE_REGISTRY_GZ - TASKS_TAB_GZ - COMPOSER_TOOLBAR_GZ,
+    size -
+      ENTRY_BASELINE_GZ -
+      PALETTE_REGISTRY_GZ -
+      TASKS_TAB_GZ -
+      COMPOSER_TOOLBAR_GZ -
+      DELETE_NOTE_GZ,
   ).toBeLessThan(2_000);
 });
 

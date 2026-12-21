@@ -7,12 +7,12 @@
 
 ## 2. Web
 
-- [ ] 2.1 `OverflowMenu`: `destructive` flag on `MenuAction`; test
-- [ ] 2.2 `deleteNote` in `api/client.ts`; confirm dialog component (focus on Cancel, Escape, backlink count); tests
-- [ ] 2.3 `NoteScreen`: "Delete note" item (hidden for root, disabled offline with note), delete flow, navigate back, toast with Undo via `/api/restore`; drop offline copy, draft and queued saves; tests
-- [ ] 2.4 Changed-since-opened (409) message and reload; test
+- [x] 2.1 `OverflowMenu`: `destructive` flag on `MenuAction`; test
+- [x] 2.2 `deleteNote` in `api/client.ts`; confirm dialog component (focus on Cancel, Escape, backlink count); tests
+- [x] 2.3 `NoteScreen`: "Delete note" item (hidden for root, disabled offline with note), delete flow, navigate back, toast with Undo via `/api/restore`; drop offline copy, draft and queued saves; tests
+- [x] 2.4 Changed-since-opened (409) message and reload; test
 
 ## 3. Wrap-up
 
-- [ ] 3.1 Screenshots script for the menu and dialog; fold the delta specs into `openspec/specs`
-- [ ] 3.2 Version bump one patch above main
+- [x] 3.1 Screenshots script for the menu and dialog; fold the delta specs into `openspec/specs`
+- [x] 3.2 Version bump one patch above main

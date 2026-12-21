@@ -11,6 +11,10 @@ The system SHALL offer "Delete note" as the last item of the note header's "…"
 - **WHEN** three notes link to the note and the user chooses "Delete note"
 - **THEN** the dialog reads "Delete <title>?" and says "3 notes link here and will show a missing link."
 
+#### Scenario: One or no linking note
+- **WHEN** one note links to the note, or none does, and the user chooses "Delete note"
+- **THEN** the dialog says "1 note links here and will show a missing link." or "No other notes link here."
+
 #### Scenario: Cancel
 - **WHEN** the user presses Cancel or Escape in the dialog
 - **THEN** nothing is deleted and focus returns to "…"
