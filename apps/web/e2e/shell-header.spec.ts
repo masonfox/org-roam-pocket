@@ -305,6 +305,9 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions and M
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(2)).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(items.nth(2)).toBeFocused();
+  // Past the last item the focus wraps to the first.
+  await page.keyboard.press('ArrowDown');
   await expect(items.first()).toBeFocused();
   // Escape closes it and returns focus.
   await page.keyboard.press('Escape');
