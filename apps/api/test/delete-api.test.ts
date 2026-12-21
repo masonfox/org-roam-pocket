@@ -6,11 +6,12 @@
  * branch and moved forward only on a confirmed push. A file that changed since
  * the revision the client saw is never deleted.
  */
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WriteAccess } from '../src/config';
-import { NotesRepo } from '../src/git/repo';
+import { MemoryConflictSink, NotesRepo, type ConflictSink } from '../src/git/repo';
 import { ServedIndex } from '../src/notes';
 import { buildApp, DELETE_CHANGED, DELETE_ROOT, refreshIndex } from '../src/server';
 import {
@@ -37,13 +38,14 @@ let app: FastifyInstance;
 let repo: NotesRepo;
 let index: ServedIndex;
 
-async function start(writes: WriteAccess = WRITES_ON) {
+async function start(writes: WriteAccess = WRITES_ON, conflicts?: ConflictSink) {
   repo = new NotesRepo({
     dir: r.appDir,
     remote: r.bare,
     branch: BRANCH,
     author: APP_AUTHOR,
     canPush: writes.enabled,
+    ...(conflicts ? { conflicts } : {}),
     now: () => SERVER_TIME,
   });
   index = new ServedIndex();
@@ -170,6 +172,32 @@ describe('POST /api/notes/:id/delete', () => {
     const res = await del(headingId, { baseRev: before });
     expect(res.statusCode).toBe(400);
     expect(await remoteHead(r)).toBe(before);
+  });
+
+  it('409 changed when an unpushed local save of the file conflicted upstream: the save is kept as a conflict, nothing deleted', async () => {
+    const sink = new MemoryConflictSink();
+    await start(WRITES_ON, sink);
+    const seen = await remoteHead(r);
+    writeFileSync(join(r.appDir, BASIL_PATH), '#+title: Mine\n');
+    await git(r.appDir, ['add', '--', BASIL_PATH]);
+    await git(r.appDir, [
+      '-c',
+      'user.name=app',
+      '-c',
+      'user.email=app@example.com',
+      'commit',
+      '--quiet',
+      '-m',
+      '#pocket: UPDATE basil_cuttings.org',
+    ]);
+    await r.emacs.pull();
+    await r.emacs.commit(BASIL_PATH, '#+title: Theirs\n');
+    const moved = await remoteHead(r);
+    const res = await del(BASIL, { baseRev: seen });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('changed');
+    expect(sink.items.map((c) => c.path)).toEqual([BASIL_PATH]);
+    expect(await remoteHead(r)).toBe(moved);
   });
 
   it('403 when writes are disabled', async () => {
