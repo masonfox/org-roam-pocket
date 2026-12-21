@@ -1144,7 +1144,7 @@ function DayBody({
   const byLine = new Map(heads.map((h) => [h.lineNo, h]));
   const siteOf = (from: number) => byLine.get(from);
   return (
-    <div data-day-body className="org-body type-body text-ink">
+    <div data-day-body className="org-body type-body max-w-[75ch] text-ink">
       <OrgBlocks
         blocks={doc.blocks}
         hooks={{
