@@ -9,7 +9,7 @@ import { isDeleteUrl, isSaveUrl } from '../scripts/api-proxy.ts';
 
 describe('isDeleteUrl', () => {
   it.each([
-    '/api/notes/bbbbbbbb-0000-4000-8000-000000000003/delete',
+    '/api/notes/sample-note-id/delete',
     '/api/notes/2026-12-10/delete',
     '/api/notes/a.b:c_d-e/delete',
   ])('accepts %s', (url) => {
