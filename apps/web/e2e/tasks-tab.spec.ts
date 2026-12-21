@@ -137,11 +137,12 @@ test('desktop: the sidebar gains Tasks and keeps its Recent list; no tab bar', a
   await expect(aside.getByRole('heading', { name: 'Recent' })).toBeVisible();
   await expect(aside.getByRole('navigation', { name: 'Primary' }).getByRole('link')).toHaveText([
     'Today',
-    'Find',
     'New note',
     'Tasks',
     'More',
   ]);
+  // Find is the search field above the areas (it opens the quick search), not a sidebar entry.
+  await expect(aside.getByRole('button', { name: 'Search notes…' })).toBeVisible();
   await expect(page.locator('nav:not(aside nav)[aria-label="Primary"]')).toBeHidden();
   await page.context().close();
 });

@@ -18,13 +18,8 @@ import {
 } from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { READ_VIEW, startFixtureApi, type FixtureApi } from '../../test/fixture-api';
-import {
-  QUICK_MAX_ROWS,
-  isEditableTarget,
-  quickAnnouncement,
-  quickResults,
-  shortcutTarget,
-} from './quick-search';
+import { isEditableTarget, shortcutTarget } from './quick-search';
+import { QUICK_MAX_ROWS, quickAnnouncement, quickResults } from './quick-results';
 
 let fx: FixtureApi;
 let index: IndexSnapshot;

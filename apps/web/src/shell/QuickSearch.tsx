@@ -14,7 +14,8 @@ import { RowBody } from '../components/Row';
 import { SearchField } from '../components/SearchField';
 import type { NoteSummary } from '../read/lookup';
 import { relativeTime } from '../search/relative-time';
-import { quickAnnouncement, quickResults, shortcutViewport, type QuickItem } from './quick-search';
+import { quickAnnouncement, quickResults, type QuickItem } from './quick-results';
+import { shortcutViewport } from './quick-search';
 
 /** The text under a disabled Create row (the same sentence Find shows). */
 export const QUICK_CREATE_NEEDS_CONNECTION = 'Creating notes needs a connection.';

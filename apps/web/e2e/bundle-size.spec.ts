@@ -30,6 +30,11 @@ const COMPOSER_TOOLBAR_GZ = 500;
 // baseline, run 50707515904). The 300 B Recent slot is replaced by 1,400 B, 1,100 B more
 // than before, which leaves ~110 B of headroom on the CI number.
 const TASKS_TAB_GZ = 1_400;
+// The quick search (cmdk-quick-search, t_e92d0bcf): the shortcut rules, Find's `?q=&mode=` route,
+// the sidebar's search button and AppFrame's lazy loader. The box itself (rows, announcements,
+// the dialog) is its own lazy chunk (`QuickSearch-*.js`), loaded the first time it opens.
+// Measured: main alone 178,774 B gz, with this change 179,635 B (+861 B) locally.
+const QUICK_SEARCH_GZ = 900;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -54,7 +59,12 @@ test('the entry chunk grows by under 2 KB gz', () => {
   const size = gz(entry);
   console.log(`entry ${entry}: ${size} B gz, ${size - ENTRY_BASELINE_GZ} B over the baseline`);
   expect(
-    size - ENTRY_BASELINE_GZ - PALETTE_REGISTRY_GZ - TASKS_TAB_GZ - COMPOSER_TOOLBAR_GZ,
+    size -
+      ENTRY_BASELINE_GZ -
+      PALETTE_REGISTRY_GZ -
+      TASKS_TAB_GZ -
+      COMPOSER_TOOLBAR_GZ -
+      QUICK_SEARCH_GZ,
   ).toBeLessThan(2_000);
 });
 
