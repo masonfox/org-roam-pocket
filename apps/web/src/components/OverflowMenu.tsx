@@ -4,15 +4,19 @@ import { Icon } from './icons';
 export interface MenuAction {
   label: string;
   onSelect: () => void;
-  /** Shown but not actionable; `note` says why. */
+  /** Shown but not actionable; the menu's `note` (or this item's own `why`) says why. */
   disabled?: boolean;
+  /** This item's own reason when disabled, shown under the items; else the menu's `note`. */
+  why?: string;
+  /** Text in the danger colour (an action that removes something). */
+  destructive?: boolean;
 }
 
 interface OverflowMenuProps {
   /** The button's accessible name, e.g. "More actions". */
   label: string;
   items: readonly MenuAction[];
-  /** A short sentence under the items, e.g. why one is disabled; disabled items point at it. */
+  /** A short sentence under the items, e.g. why one is disabled; disabled items point at it (unless they carry their own `why`). */
   note?: string | null;
 }
 
@@ -35,6 +39,12 @@ export function OverflowMenu({ label, items, note = null }: OverflowMenuProps) {
   const buttonId = `${id}-button`;
   const menuId = `${id}-menu`;
   const noteId = `${id}-note`;
+  /** The sentences under the items: the menu's note and each disabled item's own reason, once each. */
+  const reasonOf = (item: MenuAction) => (item.disabled ? (item.why ?? note) : null);
+  const reasons = [
+    ...new Set(items.map(reasonOf).filter((r): r is string => typeof r === 'string' && r !== '')),
+  ];
+  const reasonId = (text: string) => `${noteId}-${reasons.indexOf(text)}`;
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLUListElement>(null);
@@ -155,22 +165,31 @@ export function OverflowMenu({ label, items, note = null }: OverflowMenuProps) {
                   role="menuitem"
                   tabIndex={-1}
                   aria-disabled={item.disabled ? true : undefined}
-                  aria-describedby={item.disabled && note ? noteId : undefined}
+                  aria-describedby={reasonOf(item) ? reasonId(reasonOf(item) as string) : undefined}
                   onClick={() => choose(item)}
                   className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-4 text-left type-ui hover:bg-sunken focus:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                    item.disabled ? 'cursor-default text-muted' : 'text-ink'
+                    item.disabled
+                      ? 'cursor-default text-muted'
+                      : item.destructive
+                        ? 'text-status-error'
+                        : 'text-ink'
                   }`}
+                  {...(item.destructive ? { 'data-destructive': '' } : {})}
                 >
                   {item.label}
                 </button>
               </li>
             ))}
           </ul>
-          {note && (
-            <p id={noteId} className="type-ui m-0 px-4 pt-1 pb-2 text-muted">
-              {note}
+          {reasons.map((text, n) => (
+            <p
+              key={text}
+              id={`${noteId}-${n}`}
+              className={`type-ui m-0 px-4 pt-1 text-muted ${n === reasons.length - 1 ? 'pb-2' : ''}`}
+            >
+              {text}
             </p>
-          )}
+          ))}
         </div>
       )}
     </div>

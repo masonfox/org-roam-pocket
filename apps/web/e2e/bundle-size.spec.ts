@@ -35,6 +35,25 @@ const TASKS_TAB_GZ = 1_400;
 // the dialog) is its own lazy chunk (`QuickSearch-*.js`), loaded the first time it opens.
 // Measured: main alone 178,774 B gz, with this change 179,635 B (+861 B) locally.
 const QUICK_SEARCH_GZ = 900;
+// Delete note (t_c641d3dc, delete-note): the menu item and its hook, the confirm dialog, the
+// client's deleteNote and the shell's after-delete handler (back, drop the device's copies, the
+// toast with Undo). Measured: main alone 4,788 B over the baseline in CI before this; with this
+// change 5,765 B over locally and 6,032 B over in CI (run 50831388964, +267 B against local).
+// 1,400 B leaves ~270 B of headroom on the CI number.
+const DELETE_NOTE_GZ = 1_400;
+// The Settings tab and the shared sidebar title (t_a88a80d6): the gear icon, the redirect from
+// `#/more`, the title store (device copy, refresh and save against the server), two NotesApi
+// methods and AppFrame's wiring. The Settings screen itself is in the entry chunk already.
+// Measured: main 178,779 B gz; with this change 180,227 B gz locally (+1,448 B; 5,729 B over the
+// baseline, ~830 B past the old allowance), so 1,500 B leaves ~670 B of headroom locally and
+// ~380 B on the CI number (CI measures ~290 B above local).
+const SETTINGS_TAB_GZ = 1_500;
+// Move to… (t_41271d9f): the "…" menu item and its reasons in NoteScreen, `useMoveNote`, the
+// move/list calls and `readMoveResponse` in the API client, the folder helpers and a folder
+// icon. The sheet, the write and the toast are one lazy chunk (`MoveController`, with
+// `MoveSheet`). Measured locally: the entry chunk grows 958 B gz (178,780 to 179,738 B); a
+// first version with everything in the entry grew 1,683 B. CI measures ~290 B above local.
+const MOVE_NOTE_GZ = 800;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -64,6 +83,9 @@ test('the entry chunk grows by under 2 KB gz', () => {
       PALETTE_REGISTRY_GZ -
       TASKS_TAB_GZ -
       COMPOSER_TOOLBAR_GZ -
+      DELETE_NOTE_GZ -
+      SETTINGS_TAB_GZ -
+      MOVE_NOTE_GZ -
       QUICK_SEARCH_GZ,
   ).toBeLessThan(2_000);
 });

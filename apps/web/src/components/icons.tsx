@@ -8,8 +8,9 @@ const PATHS = {
   new: 'M12 5v14M5 12h14',
   /** The Tasks tab: a check in a circle. */
   tasks: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8 12.5l2.5 2.5L16 9',
-  /** The More tab: three horizontal lines, as the design draws it (C04). */
-  more: 'M4 7h16M4 12h16M4 17h16',
+  /** The Settings tab: a gear, drawn with the same stroke as the other tab icons. */
+  settings:
+    'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z',
   /** Three dots in a row: the note header's "…" overflow button (C28). */
   ellipsis: 'M5 12h.01M12 12h.01M19 12h.01',
   close: 'M6 6l12 12M18 6 6 18',
@@ -20,6 +21,8 @@ const PATHS = {
   edit: 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4',
   /** Add a child entry: an indent arrow (down, then right), so it is not another "+". */
   addChild: 'M5 5v8h9M10 9l4 4-4 4',
+  /** A folder (the move sheet's rows). */
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
   /** The selected-tile marker in the theme picker (a mark, not color alone). */
   check: 'm5 12.5 4.5 4.5L19 7.5',
 } as const;

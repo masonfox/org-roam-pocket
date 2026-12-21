@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Wide navigation
-The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding a search field, Today, New note, Tasks, More, a Recent list and the sync status, and SHALL leave room for additional sidebar entries. Find SHALL NOT be a sidebar entry: the search field takes its place and opens the quick search (`search`, "Quick search"). The tab bar SHALL keep Find. The sidebar SHALL NOT list a Recent area link, because it shows the Recent list itself; the list SHALL stay as it is.
+The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding a search field, Today, New note, Tasks, Settings, a Recent list and the sync status, and SHALL leave room for additional sidebar entries. Find SHALL NOT be a sidebar entry: the search field takes its place and opens the quick search (`search`, "Quick search"). The tab bar SHALL keep Find. The sidebar SHALL NOT list a Recent area link, because it shows the Recent list itself; the list SHALL stay as it is.
 
 #### Scenario: Add an area later
 - **WHEN** a new top-level area is added in a later change
@@ -9,7 +9,7 @@ The system SHALL replace the tab bar with a left sidebar at 1024px and above, ho
 
 #### Scenario: Sidebar (C37)
 - **WHEN** the app is open at 1024px or wider
-- **THEN** the sidebar is titled "Notes", then a pill search field (a button reading "Search notes…" with the shortcut at its right, ⌘K on Apple platforms and Ctrl K elsewhere) that opens the quick search over the current page, then the areas with the current one on a sunken pill (More stays, `decision.md:96`; a note screen marks no area, `decision.md:119`), then Recent as one-line titles in the muted UI face with no type label, and at the bottom the sync status, reading "● All changes saved" when idle and the status vocabulary's labels otherwise (Saving, N queued, Conflict, Not synced), with Conflict, Not synced and N queued still opening their views
+- **THEN** the sidebar is titled "Notes" (or the title set on Settings), then a pill search field (a button reading "Search notes…" with the shortcut at its right, ⌘K on Apple platforms and Ctrl K elsewhere) that opens the quick search over the current page, then the areas with the current one on a sunken pill (Settings stays, `decision.md:96`; a note screen marks no area, `decision.md:119`), then Recent as one-line titles in the muted UI face with no type label, and at the bottom the sync status, reading "● All changes saved" when idle and the status vocabulary's labels otherwise (Saving, N queued, Conflict, Not synced), with Conflict, Not synced and N queued still opening their views
 - **AND** a note screen has no top bar (no "‹ Back" bar with a rule): the sidebar and the browser's Back lead away from it; other screens keep their header with the screen title, and a detail screen its Back. Below 1024px nothing changes
 
 #### Scenario: Sidebar unchanged by the Recent tab
@@ -18,11 +18,11 @@ The system SHALL replace the tab bar with a left sidebar at 1024px and above, ho
 
 #### Scenario: Sidebar gains Tasks
 - **WHEN** the app is open at 1024px or wider
-- **THEN** the sidebar's area links are Today, New note, Tasks and More, in that order (Find is the search field above them), and its Recent list is as before
+- **THEN** the sidebar's area links are Today, New note, Tasks and Settings, in that order (Find is the search field above them), and its Recent list is as before
 
 #### Scenario: Tab bar keeps Find
 - **WHEN** the tab bar is shown below 1024px
-- **THEN** it reads Today, Find, New, Tasks, More, as before
+- **THEN** it reads Today, Find, New, Tasks, Settings, as before
 
 ## ADDED Requirements
 

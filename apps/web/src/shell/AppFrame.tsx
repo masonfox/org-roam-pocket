@@ -23,6 +23,12 @@ import {
   type NoteSummary,
 } from '../read/lookup';
 import { NoteScreen } from '../read/NoteScreen';
+import {
+  deletedMessage,
+  restoredMessage,
+  undoDelete,
+  type DeletedNote,
+} from '../read/useDeleteNote';
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import { focusFindField } from './find-field';
@@ -30,7 +36,13 @@ import { shortcutTarget, shortcutViewport } from './quick-search';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
 import { Toast } from '../components/Toast';
-import { defaultStorage, deleteDraftIf, restoreSetAside, unhideDraft } from '../editor/drafts';
+import {
+  defaultStorage,
+  deleteDraft,
+  deleteDraftIf,
+  restoreSetAside,
+  unhideDraft,
+} from '../editor/drafts';
 import { ConflictScreen, type KeptTheirs } from '../sync/ConflictScreen';
 import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
@@ -47,7 +59,7 @@ import {
   type NoteSearch,
   type Route,
 } from './nav';
-import { MoreScreen } from './screens/MoreScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { systemClock, today, type Clock } from '../journal/clock';
 import {
@@ -63,6 +75,7 @@ import type { OfflineCache } from '../offline/cache';
 import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
 import { anyWriteOut } from '../editor/pending-saves';
 import { useOnline } from '../api/useOnline';
+import { refreshSidebarTitle, saveSidebarTitle, type SaveTitleResult } from './sidebar-title';
 import type { ToastRequest } from '../tasks/completion';
 
 /**
@@ -125,6 +138,8 @@ interface Screens {
    * field when it is empty, else added at its end.
    */
   addToToday: (prefill?: string) => void;
+  /** A note was deleted (delete-note): go back, drop its device copies, toast with Undo. */
+  noteDeleted: (deleted: DeletedNote) => void;
   /** Today opens its new-topic field once (set by addToToday). */
   todayAdd: boolean;
   todayAddOpened: () => void;
@@ -146,10 +161,12 @@ interface Screens {
   flushQueue: (from?: 'add') => Promise<FlushOutcome>;
   /** Retry everything owed: pull and push, then the queue. */
   retryAll: () => Promise<void>;
-  /** The device's read caches (batch 11), for More. */
+  /** The device's read caches (batch 11), for Settings. */
   cache: OfflineCache | null;
   /** `navigator.onLine`, kept current (Tasks' completion disables offline). */
   online: boolean;
+  /** Saves the sidebar title to the server (the device's copy only when the app is not live). */
+  saveSidebarTitle: (raw: string) => Promise<SaveTitleResult>;
   /** The shell's one toast host (batch 10), reused by Tasks' completion (tasks.md 5.2). */
   showToast: (t: ToastRequest) => void;
 }
@@ -331,6 +348,27 @@ export function AppFrame() {
     await flushQueue();
   }, [syncNow, flushQueue]);
   const status = sync.status;
+  // The sidebar title is the server's, shared by every device (app-shell
+  // "Sidebar title setting"): read on open, back online and foreground (the
+  // server's value wins; the device's copy served the first paint). A
+  // non-live app (tests, stories) has no server to ask and keeps the copy.
+  const saveTitle = useCallback(
+    (raw: string) => saveSidebarTitle(live ? baseApi : {}, raw),
+    [baseApi, live],
+  );
+  useEffect(() => {
+    if (!live || !online) return;
+    const ctl = new AbortController();
+    void refreshSidebarTitle(baseApi, ctl.signal);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshSidebarTitle(baseApi);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      ctl.abort();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [baseApi, live, online]);
   // Fetched alongside the note, not before it: a refetch keeps the previous
   // snapshot in place until the new one arrives.
   const indexLoad = useQuery(indexQuery(api));
@@ -631,6 +669,43 @@ export function AppFrame() {
     [activity.kind, baseApi, hideConflict, navigate, owner, queryClient, rescan, showToast],
   );
 
+  // Delete note: the screen is gone with the note, so the shell (which lives on)
+  // goes back, drops the device's copies of it and holds the toast and its Undo.
+  const noteDeleted = useCallback(
+    (d: DeletedNote) => {
+      // Its draft and its cached text, so nothing of it is offered or searched again.
+      deleteDraft(defaultStorage(), d.id);
+      unhideDraft(d.id);
+      void cache?.forgetNote(d.id, d.path);
+      rescan();
+      if (hasInAppBack()) goBack();
+      else void navigate({ to: '/', replace: true, state: (prev) => prev });
+      let settled = false;
+      showToast({
+        message: deletedMessage(d.title),
+        action: {
+          label: 'Undo',
+          onAction: () => {
+            if (settled) return;
+            settled = true;
+            setToast(null);
+            void undoDelete(api, d).then((res) => {
+              // The note is back (or nothing was): the index reads it again.
+              void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
+              if (res.kind === 'resolved') showToast({ message: restoredMessage(d.title) });
+              else if (res.kind === 'offline') showToast({ message: 'Undo needs a connection.' });
+              else showToast({ message: res.message });
+            });
+          },
+        },
+        onDone: () => {
+          settled = true;
+        },
+      });
+    },
+    [api, cache, navigate, queryClient, rescan, showToast],
+  );
+
   const screens: Screens = {
     api,
     index,
@@ -659,6 +734,7 @@ export function AppFrame() {
     clock,
     openDay,
     addToToday,
+    noteDeleted,
     todayAdd,
     todayDrafts,
     todayAddOpened,
@@ -673,6 +749,7 @@ export function AppFrame() {
     retryAll,
     cache,
     online,
+    saveSidebarTitle: saveTitle,
     showToast,
   };
   const toastNode = toast ? (
@@ -889,9 +966,9 @@ export function AreaScreen({ route }: { route: Route }) {
           />
         </Suspense>
       );
-    case 'more':
+    case 'settings':
       return (
-        <MoreScreen
+        <SettingsScreen
           status={s.status}
           details={s.sync.details}
           onSyncNow={async () => {
@@ -904,6 +981,8 @@ export function AreaScreen({ route }: { route: Route }) {
           queue={s.queue}
           queueState={s.queueState}
           cache={s.cache}
+          online={s.online}
+          onSaveSidebarTitle={s.saveSidebarTitle}
         />
       );
   }
@@ -1056,6 +1135,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       onCreated={(note) => s.openCreated(note, false)}
       pullHead={s.sync.details?.head ?? null}
       onAddToToday={(link) => s.addToToday(link)}
+      onDeleted={s.noteDeleted}
     />
   );
 }

@@ -326,7 +326,7 @@ test.describe('the shortcuts by width and the tab bar', () => {
   test('the tab bar has Find and the sidebar does not', async ({ browser }) => {
     const wide = await open(browser, '#/today', 1280);
     const sidebarLinks = wide.locator('aside nav[aria-label="Primary"] a');
-    await expect(sidebarLinks).toHaveText(['Today', 'New note', 'Tasks', 'More']);
+    await expect(sidebarLinks).toHaveText(['Today', 'New note', 'Tasks', 'Settings']);
     await expect(wide.locator('aside').getByRole('link', { name: 'Find' })).toHaveCount(0);
     const tabBar = await open(browser, '#/today', 800);
     await expect(tabBar.locator('nav[aria-label="Primary"]:not(aside nav) a')).toHaveText([
@@ -334,7 +334,7 @@ test.describe('the shortcuts by width and the tab bar', () => {
       'Find',
       'New',
       'Tasks',
-      'More',
+      'Settings',
     ]);
   });
 });

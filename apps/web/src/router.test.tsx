@@ -124,8 +124,8 @@ const LEGACY_URLS: [hash: string, opened: AppLocation][] = [
   ['#/find', { route: 'find', noteId: null }],
   ['#/new', { route: 'new', noteId: null }],
   ['#/recent', { route: 'find', noteId: null }],
-  ['#/more', { route: 'more', noteId: null }],
-  ['#/more?x=1', { route: 'more', noteId: null }],
+  ['#/settings', { route: 'settings', noteId: null }],
+  ['#/settings?x=1', { route: 'settings', noteId: null }],
   ['#/?q=abc', { route: 'today', noteId: null }],
   ['#/find/extra', { route: 'find', noteId: null }],
   ['#find', { route: 'find', noteId: null }],
@@ -180,15 +180,15 @@ describe('navigation', () => {
     await openAt('#/today');
     await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
     expect(window.location.hash).toBe('#/find');
-    await user.click(within(tabBar()).getByRole('link', { name: 'More' }));
-    expect(window.location.hash).toBe('#/more');
+    await user.click(within(tabBar()).getByRole('link', { name: 'Settings' }));
+    expect(window.location.hash).toBe('#/settings');
   });
 
   it.each([
     ['#/find/extra', 'find'],
     ['#find', 'find'],
     ['#/find?x=1', 'find'],
-    ['#/more?x=1', 'more'],
+    ['#/settings?x=1', 'settings'],
     ['#/nowhere', 'today'],
   ] as const)(
     'tapping the current tab at %s adds the canonical address as an entry; Back returns to the form typed',
@@ -210,16 +210,16 @@ describe('navigation', () => {
 
   it('tapping the current tab at the canonical address adds no entry', async () => {
     const user = userEvent.setup();
-    await openAt('#/more');
+    await openAt('#/settings');
     await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
     await waitFor(() => expect(currentTab()).toBe('Find'));
     await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
     expect(window.location.hash).toBe('#/find');
-    // The second tap added no entry: Back returns to More (an entry of its
+    // The second tap added no entry: Back returns to Settings (an entry of its
     // own would leave the address at #/find).
     act(() => window.history.back());
-    await waitFor(() => expect(window.location.hash).toBe('#/more'));
-    await waitFor(() => expect(currentTab()).toBe('More'));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    await waitFor(() => expect(currentTab()).toBe('Settings'));
   });
 
   it('never scrolls the window', async () => {
@@ -247,8 +247,8 @@ describe('Back with the router', () => {
     const user = userEvent.setup();
     await openAt('#/note/abc');
     // A tab push (the router's pushState, no hashchange), then Back.
-    await user.click(within(tabBar()).getByRole('link', { name: 'More' }));
-    expect(window.location.hash).toBe('#/more');
+    await user.click(within(tabBar()).getByRole('link', { name: 'Settings' }));
+    expect(window.location.hash).toBe('#/settings');
     const popped = new Promise((r) => window.addEventListener('popstate', r, { once: true }));
     goBack();
     await popped;
@@ -330,6 +330,25 @@ describe('the shell reads its area from the typed routes', () => {
     // The router leaves the address as it was.
     expect(window.location.hash).toBe('#/recent');
   });
+
+  it.each([
+    ['#/more', '#/settings'],
+    ['#/more?x=1', '#/settings?x=1'],
+  ])('old More link %s opens Settings and the address becomes %s', async (typed, canonical) => {
+    const before = window.history.length;
+    await openAt(typed);
+    expect(currentTab()).toBe('Settings');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    // Rewritten in place: no extra history entry, and Settings is the area on screen.
+    expect(window.location.hash).toBe(canonical);
+    expect(window.history.length).toBe(before);
+  });
+
+  it('only the exact #/more address is rewritten (#/morex is Today)', async () => {
+    await openAt('#/morex');
+    expect(currentTab()).toBe('Today');
+    expect(window.location.hash).toBe('#/morex');
+  });
 });
 
 describe('the history adapter (routerPath)', () => {
@@ -342,7 +361,7 @@ describe('the history adapter (routerPath)', () => {
     // Not in the router's own form (Titles is never written): read as plain Find.
     ['#/find?q=abc&mode=titles', '/find'],
     ['#/find?mode=text', '/find'],
-    ['#/more?x=1', '/more?x=1'],
+    ['#/settings?x=1', '/settings?x=1'],
     ['#/find?h=1', '/find'],
     ['#/today?h=1', '/today?h=1'],
     ['#/note/abc?h=2', '/note/abc?h=2'],
@@ -364,7 +383,8 @@ describe('the history adapter (routerPath)', () => {
     ['#/conflict/note%3Aabc', '/conflict/note%3Aabc'],
     ['#/conflict/c1/x', '/today'],
     ['#/not-synced', '/not-synced'],
-    ['#/more?x=1&x=2', '/more'],
+    ['#/settings?x=1&x=2', '/settings'],
+    ['#/more?x=1&x=2', '/settings'],
     ['#/find?q=a b', '/find'],
     ['#/find?', '/find'],
     // The old Recent tab's address (app-shell "Old Recent link").
@@ -392,7 +412,7 @@ describe('the history adapter (routerPath)', () => {
   });
 
   it('a search the router reads as typed reaches it; the screen and address stay as before', async () => {
-    window.history.replaceState(null, '', '#/more?x=1');
+    window.history.replaceState(null, '', '#/settings?x=1');
     markOpenedEntry();
     const app = createApp(api().value);
     render(
@@ -402,8 +422,8 @@ describe('the history adapter (routerPath)', () => {
     );
     await appReady();
     expect(app.router.state.location.search).toEqual({ x: '1' });
-    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('More');
-    expect(window.location.hash).toBe('#/more?x=1');
+    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('Settings');
+    expect(window.location.hash).toBe('#/settings?x=1');
     // A hash change and Back through the browser's history keep it so.
     act(() => {
       window.location.hash = '#/new?title=Sample+Topic';
@@ -413,9 +433,9 @@ describe('the history adapter (routerPath)', () => {
     );
     await waitFor(() => expect(currentTab()).toBe('New'));
     act(() => window.history.back());
-    await waitFor(() => expect(window.location.hash).toBe('#/more?x=1'));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings?x=1'));
     await waitFor(() => expect(app.router.state.location.search).toEqual({ x: '1' }));
-    await waitFor(() => expect(currentTab()).toBe('More'));
+    await waitFor(() => expect(currentTab()).toBe('Settings'));
   });
 
   it('#/find?q=<query>&mode=text starts Find on that query in Full text, then leaves a plain #/find', async () => {
@@ -532,7 +552,7 @@ describe('the history adapter (routerPath)', () => {
     act(() => {
       window.location.hash = '#/more';
     });
-    await waitFor(() => expect(app.router.state.location.pathname).toBe('/more'));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe('/settings'));
     act(() => window.history.back());
     await waitFor(() => expect(window.location.hash).toBe('#/queue'));
     expect(await screen.findByRole('heading', { name: 'Queued on this device' })).toBeTruthy();

@@ -234,3 +234,39 @@ describe('the task list on the device (add-tasks-tab)', () => {
     expect(api.getTasks).toBeUndefined();
   });
 });
+
+describe('forgetNote (delete-note)', () => {
+  it('a deleted note is gone from reading and from Find on this device, others stay', async () => {
+    const cache = new OfflineCache(() => at);
+    const gone = node('id-gone', 'Seed trays', 'notes/gone.org');
+    const kept = node('id-kept', 'Pruning notes', 'notes/kept.org');
+    await cache.storeCopy({
+      rev: 'rev-one',
+      files: { 'notes/gone.org': 'Sow in March.\n', 'notes/kept.org': 'Prune in March.\n' },
+      backlinks: {},
+      nodes: [gone, kept],
+    });
+    await cache.putNote({
+      ...gone,
+      rev: 'rev-one',
+      text: 'Sow in March.\n',
+      backlinks: [],
+    });
+    expect((await cache.note(gone.id))?.text).toContain('Sow in March.');
+    expect((await cache.search('march', 0))?.groups.map((g) => g.id).sort()).toEqual([
+      'id-gone',
+      'id-kept',
+    ]);
+
+    await cache.forgetNote(gone.id, gone.file);
+
+    expect(await cache.note(gone.id)).toBeNull();
+    expect((await cache.search('march', 0))?.groups.map((g) => g.id)).toEqual(['id-kept']);
+    expect((await cache.note(kept.id))?.text).toContain('Prune in March.');
+  });
+
+  it('is quiet when the note was never cached', async () => {
+    const cache = new OfflineCache(() => at);
+    await expect(cache.forgetNote('id-none', 'notes/none.org')).resolves.toBeUndefined();
+  });
+});

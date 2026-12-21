@@ -5,4 +5,5 @@ export { NotesRepo, type SaveResult, type SyncResult } from './git/repo';
 export { FileConflictStore } from './git/conflicts';
 export { ServedIndex, readNotes, readNotesAt, walkOrder, type IndexSnapshot } from './notes';
 export { FtsStore } from './search/store';
+export { SettingsStore } from './settings';
 export type { SearchResponse, SearchGroup, SearchHit } from './search/route';

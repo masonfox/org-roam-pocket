@@ -1,5 +1,5 @@
 /**
- * Screenshots of the More tab's theme picker (theme-families slice 2, task
+ * Screenshots of the Settings tab's theme picker (theme-families slice 2, task
  * 2.6). Skipped unless `ORP_SHOTS_DIR` is set, so the normal e2e run does not
  * write files:
  *
@@ -7,7 +7,7 @@
  *
  * It seeds the legacy `orp-theme` key, which both the old and the new build
  * understand, so the same file captures the "before" build (main) and the
- * "after" build. The harness serves fixture notes only; More shows no note
+ * "after" build. The harness serves fixture notes only; Settings shows no note
  * content. Harness captures, not device captures.
  */
 import { mkdirSync } from 'node:fs';
@@ -52,7 +52,7 @@ const SHOTS: { name: string; saved: [string, string][] }[] = [
 
 for (const width of [390, 1280]) {
   for (const { name, saved } of SHOTS) {
-    test(`More picker ${width}px ${name}`, async ({ browser }) => {
+    test(`Settings picker ${width}px ${name}`, async ({ browser }) => {
       const context = await browser.newContext({
         viewport: { width, height: HEIGHTS[width] ?? 800 },
         deviceScaleFactor: width < 1024 ? 2 : 1,
@@ -63,7 +63,7 @@ for (const width of [390, 1280]) {
         for (const [k, v] of entries) localStorage.setItem(k, v);
       }, saved);
       const page = await context.newPage();
-      await page.goto(`${h.base}/#/more`);
+      await page.goto(`${h.base}/#/settings`);
       await page.getByText('Appearance', { exact: true }).first().waitFor();
       await settle(page);
       const out = join(DIR ?? '.', `more-${width}-${name}.png`);

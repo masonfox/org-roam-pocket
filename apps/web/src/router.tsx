@@ -32,7 +32,7 @@ import {
 /**
  * The screens as typed routes (design.md D14), on the hash history: every URL
  * the app used before keeps its meaning (`#/today`, `#/find`, `#/new`,
- * `#/more`, `#/note/<id>`, `#/note/<id>?h=<n>`; anything else is Today). The
+ * `#/settings` (`#/more` reads as it), `#/note/<id>`, `#/note/<id>?h=<n>`; anything else is Today). The
  * table is in `refactor-query-router-decision.md`; `router.test.tsx` checks it.
  * Batch 8 adds `#/new?title=<t>` (cards, title from Find) and
  * `#/new/<template>?title=<t>` (the title step; `routerPath` knows the path).
@@ -203,11 +203,25 @@ const routeTree = rootRoute.addChildren([
   newRoute,
   newKindRoute,
   area('tasks'),
-  area('more'),
+  area('settings'),
   noteRoute,
 ]);
 
+/**
+ * `#/more` (the More tab's address, now Settings): the address bar is
+ * rewritten in place to `#/settings` (no new history entry), keeping a query.
+ * `routerPath` already reads the old hash as Settings, so this is only the
+ * address; bookmarks and installed PWA links keep working.
+ */
+function redirectOldMoreAddress(): void {
+  const m = /^#\/more(?=[?]|$)/u.exec(window.location.hash);
+  if (!m) return;
+  const url = `${window.location.pathname}${window.location.search}#/settings${window.location.hash.slice(m[0].length)}`;
+  window.history.replaceState(window.history.state, '', url);
+}
+
 export function createAppRouter(context: RouterContext) {
+  redirectOldMoreAddress();
   const router = createRouter({
     routeTree,
     history: appHistory(),

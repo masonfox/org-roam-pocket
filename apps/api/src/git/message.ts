@@ -19,8 +19,8 @@ export function formatCommitTime(d: Date): string {
   )} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-/** `CREATE` for a commit that adds a file (Q113), `UPDATE` for one that only edits. */
-export type CommitVerb = 'CREATE' | 'UPDATE';
+/** `CREATE` for a commit that adds a file (Q113), `UPDATE` for one that only edits, `DELETE` for one that removes a note. */
+export type CommitVerb = 'CREATE' | 'UPDATE' | 'DELETE' | 'MOVE';
 
 export interface CommitTrailers {
   /** Device label, e.g. iPhone, iPad or Browser. */

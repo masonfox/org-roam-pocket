@@ -33,7 +33,7 @@ import {
   type SearchResponse,
   type TasksSnapshot,
 } from '../api/client';
-import { idbGet, idbPut, idbReplace, idbSnapshot, openDb, request } from './idb';
+import { idbDelete, idbGet, idbPut, idbReplace, idbSnapshot, openDb, request } from './idb';
 import { searchCopy, type CopiedNote } from './local-search';
 
 export const NOTE_CACHE_MAX = 300;
@@ -159,6 +159,16 @@ export class OfflineCache {
     } catch {
       // A device that cannot keep it reads it from the network only.
     }
+  }
+
+  /**
+   * Drops the device's copies of a deleted note (delete-note): its cached
+   * response and its text in the full-text copy, so neither offline reading
+   * nor offline search shows it. Quiet, as every cache write.
+   */
+  async forgetNote(id: string, file: string): Promise<void> {
+    await idbDelete('notes', id).catch(() => undefined);
+    await idbDelete('texts', file).catch(() => undefined);
   }
 
   async copyMeta(): Promise<CopyMeta | null> {

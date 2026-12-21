@@ -1,6 +1,6 @@
 /**
  * Tasks replaces Recent (task 3.2, change `add-tasks-tab`): the phone tab bar
- * now reads Today, Find, New, Tasks, More (no Recent tab), and Find's default
+ * now reads Today, Find, New, Tasks, Settings (no Recent tab), and Find's default
  * list carries the Recent notes the old Recent tab used to show (search spec,
  * "Recent notes by default"). Real browser, built app.
  *
@@ -65,7 +65,7 @@ for (const width of [320, 375, 390]) {
   test(`the 5 tabs fit at ${width}px`, async ({ browser }) => {
     const page = await show(browser, 'today', width);
     const links = tabBar(page).getByRole('link');
-    await expect(links).toHaveText(['Today', 'Find', 'New', 'Tasks', 'More']);
+    await expect(links).toHaveText(['Today', 'Find', 'New', 'Tasks', 'Settings']);
     const boxes = await links.evaluateAll((els) =>
       els.map((el) => {
         const r = el.getBoundingClientRect();
@@ -139,7 +139,7 @@ test('desktop: the sidebar gains Tasks and keeps its Recent list; no tab bar', a
     'Today',
     'New note',
     'Tasks',
-    'More',
+    'Settings',
   ]);
   // Find is the search field above the areas (it opens the quick search), not a sidebar entry.
   await expect(aside.getByRole('button', { name: 'Search notes…' })).toBeVisible();

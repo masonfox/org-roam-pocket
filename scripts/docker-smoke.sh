@@ -65,7 +65,7 @@ if [ -n "$stories" ]; then
 fi
 echo "image listing: no component story page in /app/public"
 
-# The build's identity (pocket-real-version): More > About reads it from the main chunk.
+# The build's identity (pocket-real-version): Settings > About reads it from the main chunk.
 version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/package.json" | head -n 1)"
 [ -n "$version" ] || { echo "smoke: FAIL could not read the version from package.json" >&2; exit 1; }
 sha7=""

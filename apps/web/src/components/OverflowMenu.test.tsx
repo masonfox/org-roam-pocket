@@ -140,6 +140,45 @@ describe('OverflowMenu (C28)', () => {
     }
   });
 
+  it('a destructive item is in the danger colour and marked; a disabled one is muted instead', async () => {
+    const { button, user } = setup([
+      { label: 'Safe', onSelect: vi.fn() },
+      { label: 'Remove it', onSelect: vi.fn(), destructive: true },
+      { label: 'Remove offline', onSelect: vi.fn(), destructive: true, disabled: true },
+    ]);
+    await user.click(button);
+    const [safe, remove, offline] = screen.getAllByRole('menuitem');
+    expect(safe!.className).toContain('text-ink');
+    expect(safe!.hasAttribute('data-destructive')).toBe(false);
+    expect(remove!.className).toContain('text-status-error');
+    expect(remove!.hasAttribute('data-destructive')).toBe(true);
+    expect(offline!.className).toContain('text-muted');
+    expect(offline!.className).not.toContain('text-status-error');
+  });
+
+  it('an item with its own `why` points at it; the others at the shared note; each sentence once', async () => {
+    const { button, user } = setup(
+      [
+        { label: 'Shared', onSelect: vi.fn(), disabled: true },
+        { label: 'Also shared', onSelect: vi.fn(), disabled: true },
+        { label: 'Own reason', onSelect: vi.fn(), disabled: true, why: 'Needs a connection.' },
+        { label: 'Enabled', onSelect: vi.fn(), why: 'Never shown' },
+      ],
+      'Shared reason',
+    );
+    await user.click(button);
+    const describe = (name: string) => {
+      const id = screen.getByRole('menuitem', { name }).getAttribute('aria-describedby');
+      return id ? document.getElementById(id)!.textContent : null;
+    };
+    expect(describe('Shared')).toBe('Shared reason');
+    expect(describe('Also shared')).toBe('Shared reason');
+    expect(describe('Own reason')).toBe('Needs a connection.');
+    expect(describe('Enabled')).toBeNull();
+    expect(screen.getAllByText('Shared reason')).toHaveLength(1);
+    expect(screen.queryByText('Never shown')).toBeNull();
+  });
+
   it('renders nothing without items', () => {
     render(<OverflowMenu label="More actions" items={[]} />);
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();

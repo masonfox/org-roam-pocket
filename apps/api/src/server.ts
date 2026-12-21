@@ -130,6 +130,27 @@
  *   502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as
  *   for a create.
  *
+ * POST /api/notes/:id/delete (delete-note) removes the note's file as one pushed commit
+ * `#pocket: DELETE <file>` through the create path's machinery (NotesRepo.deleteNote).
+ *   baseRev the commit the client read the note at; the file must be unchanged since.
+ *   200 { status: 'deleted', rev, paths }: written and pushed.
+ *   409 { error: 'changed', message }: the file changed (or is gone) since `baseRev`; nothing written.
+ *   400 the root note or a file-level-only refusal (a heading node); 404 unknown note; 403,
+ *   502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as for a link.
+ *
+ * POST /api/notes/:id/move (move-note) renames the note's file into another folder as one
+ * pushed commit `#pocket: MOVE <file>` (NotesRepo.moveNote): same blob, same name, new folder.
+ *   folder  the destination ('' is the notes root); baseRev optional (a stale one still moves).
+ *   200 { status: 'moved', rev, from, to, paths, type: {from, to} }: written and pushed.
+ *   200 { status: 'unchanged', path }: already in that folder; no commit.
+ *   404 unknown note, or { error: 'folder-not-found' } (folders are never created).
+ *   400 root note, a heading, or a folder outside the notes (traversal, absolute, .git, hidden).
+ *   409 { error: 'exists' } the name is taken there (never overwritten); { error: 'conflicted' }
+ *   an open conflict names the note; { error: 'changed' } the file left its indexed path.
+ *   403, 502 unreachable, 503 busy, blocked or restarting, 500 not-created, 504 uncertain: as
+ *   for a create.
+ * GET /api/folders -> { rev, folders } lists the folders a note can be moved into.
+ *
  * POST /api/link/undo puts back the bytes both files had before the link commit `rev`, as
  * a new commit (never a history rewrite).
  *   200 { status: 'undone', rev, paths }.
@@ -164,6 +185,7 @@ import {
   rewriteRoamLink,
   titleProblem,
   TITLE_PROBLEMS,
+  type NoteType,
 } from '@org-roam-pocket/org';
 import Fastify, {
   type FastifyInstance,
@@ -188,10 +210,13 @@ import {
   type JournalEntry,
   type JournalResult,
   type LinkResult,
+  type MoveResult,
   type ResolveOptions,
+  moveDestination,
 } from './git/repo';
 import { readNotesAt, ServedIndex } from './notes';
 import { registerSearch } from './search/route';
+import { normalizeSidebarTitle, SettingsStore } from './settings';
 
 export interface AppDeps {
   repo: NotesRepo;
@@ -206,7 +231,12 @@ export interface AppDeps {
   onFatal?: () => void;
   /** The root note's path in the notes (ROOT_NOTE_PATH, moc-linking): a parent besides MOCs. */
   rootNotePath?: string;
+  /** The app's settings (sidebar title); in memory only when not given. */
+  settings?: SettingsStore;
 }
+
+/** The longest raw setting text read (the stored title is cut far shorter). */
+const MAX_SETTING_INPUT = 1000;
 
 const ID_PARAM = {
   type: 'object',
@@ -382,6 +412,24 @@ interface LinkBody {
   baseRev: string;
   device?: string;
 }
+
+const DELETE_BODY = {
+  type: 'object',
+  required: ['baseRev'],
+  additionalProperties: false,
+  properties: { baseRev: REV, device: { type: 'string', maxLength: 64 } },
+} as const;
+
+const MOVE_BODY = {
+  type: 'object',
+  required: ['folder'],
+  additionalProperties: false,
+  properties: {
+    folder: { type: 'string', maxLength: 1024 },
+    baseRev: REV,
+    device: { type: 'string', maxLength: 64 },
+  },
+} as const;
 
 const UNDO_BODY = {
   type: 'object',
@@ -678,6 +726,33 @@ export const UNDO_BUSY =
 export const UNDO_UNCERTAIN =
   'Could not confirm whether the link was undone. If it was, it shows after the next sync.';
 export const UNDO_NOT_SENT = 'Could not undo the link. Nothing was undone.';
+/** Note deletion answers (delete-note). */
+export const DELETE_CHANGED =
+  'This note changed since you opened it. Nothing was deleted. Open it again to review the changes.';
+export const DELETE_BUSY =
+  'The notes repository kept changing while deleting. Nothing was deleted. Try again.';
+export const DELETE_UNCERTAIN =
+  'Could not confirm whether the note was deleted. If it was, it disappears after the next sync.';
+export const DELETE_NOT_SENT = 'Could not delete the note. Nothing was deleted.';
+export const DELETE_ROOT = 'The root note cannot be deleted.';
+/** Note move answers (move-note). */
+export const MOVE_ROOT = 'The root note cannot be moved.';
+export const MOVE_CHANGED =
+  'This note is no longer where it was (it was moved, renamed or deleted elsewhere). Nothing was moved. Refresh and try again.';
+export const MOVE_CONFLICTED =
+  'This note has an unresolved sync conflict. Resolve it first. Nothing was moved.';
+export const MOVE_BUSY =
+  'The notes repository kept changing while moving. Nothing was moved. Try again.';
+export const MOVE_UNCERTAIN =
+  'Could not confirm whether the note was moved. If it was, it shows in the new folder after the next sync.';
+export const MOVE_NOT_SENT = 'Could not move the note. Nothing was moved.';
+export const MOVE_BAD_FOLDER = 'That is not a folder inside the notes. Nothing was moved.';
+export const moveNoFolder = (folder: string) =>
+  `There is no folder “${folder}” in the notes, and Pocket does not create folders. Nothing was moved.`;
+export const moveExists = (path: string) =>
+  `A note file named like this already exists in that folder (${path}). Nothing was overwritten or moved.`;
+export const moveIgnored = (path: string) =>
+  `The notes repository ignores the destination (${path}). Nothing was moved.`;
 export const linkNotUtf8 = (path: string) =>
   `This file (${path}) is not UTF-8 text, so Pocket will not change it. Nothing was linked.`;
 export const PARENT_CHANGED =
@@ -807,6 +882,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.get('/api/tasks', async (req) => {
     if (index.stale) await refreshQuietly(repo, index, req.log);
     return index.tasksSnapshot();
+  });
+
+  // The folders a note can be moved into (move-note): every directory of the notes at the
+  // index's commit that holds a file, parents included; the root is '' and not listed.
+  app.get('/api/folders', async (req, reply) => {
+    if (index.stale) await refreshQuietly(repo, index, req.log);
+    const rev = index.rev;
+    if (rev === null) return reply.code(503).send({ error: 'stale', message: NOTE_STALE });
+    return { rev, folders: await repo.foldersAt(rev) };
   });
 
   // The device's offline copy (batch 11, offline-queue "Offline read cache"):
@@ -1142,6 +1226,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     switch (res.status) {
       case 'linked':
       case 'undone':
+      case 'deleted':
         return reply
           .code(200)
           .send({ status: res.status, rev: res.rev, paths: res.paths, ...others });
@@ -1259,6 +1344,144 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     );
   });
 
+  app.post<{ Params: { id: string }; Body: { baseRev: string; device?: string } }>(
+    '/api/notes/:id/delete',
+    { schema: { params: ID_PARAM, body: DELETE_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      if (repo.worktreeBlocked) return reply.code(503).send(blockedBody(repo.blockReason));
+      const note = index.node(req.params.id);
+      if (!note) return reply.code(404).send({ error: 'not found' });
+      if (note.level !== 0) return reply.code(400).send({ error: 'not a file note' });
+      if (rootPath !== '' && note.file === rootPath) {
+        return reply.code(400).send({ error: 'root note', message: DELETE_ROOT });
+      }
+      const { baseRev, device } = req.body;
+      return runLinkWrite(req, reply, () => repo.deleteNote(note.file, { baseRev, device }), {
+        changed: DELETE_CHANGED,
+        busy: DELETE_BUSY,
+        uncertain: DELETE_UNCERTAIN,
+        notSent: DELETE_NOT_SENT,
+      });
+    },
+  );
+
+  // move-note: the answer for a MoveResult.
+  const moveAnswer = (
+    reply: FastifyReply,
+    res: MoveResult,
+    types: { from: NoteType; to: NoteType | null },
+  ) => {
+    const others = res.otherConflictIds ? { otherConflictIds: res.otherConflictIds } : {};
+    switch (res.status) {
+      case 'moved':
+        // A note's type follows its top-level folder when it has no type tag
+        // (note-index "Note type classification"), so a move can change it.
+        return reply.code(200).send({
+          status: 'moved',
+          rev: res.rev,
+          from: res.from,
+          to: res.to,
+          paths: [res.to],
+          type: { from: types.from, to: types.to ?? types.from },
+          ...others,
+        });
+      case 'unchanged':
+        return reply
+          .code(200)
+          .send({ status: 'unchanged', rev: res.rev, path: res.path, ...others });
+      case 'changed':
+        return reply.code(409).send({ error: 'changed', message: MOVE_CHANGED, ...others });
+      case 'conflicted':
+        return reply.code(409).send({
+          error: 'conflicted',
+          message: MOVE_CONFLICTED,
+          conflictIds: res.conflictIds,
+          ...others,
+        });
+      case 'no-folder':
+        return reply.code(404).send({
+          error: 'folder-not-found',
+          message: moveNoFolder(res.folder),
+          ...others,
+        });
+      case 'exists':
+        return reply
+          .code(409)
+          .send({ error: 'exists', path: res.path, message: moveExists(res.path), ...others });
+      case 'ignored':
+        return reply
+          .code(409)
+          .send({ error: 'ignored', path: res.path, message: moveIgnored(res.path), ...others });
+      case 'busy':
+        return reply.code(503).send({ error: 'busy', message: MOVE_BUSY, ...others });
+      case 'unreachable':
+        return reply
+          .code(502)
+          .send({ error: 'unreachable', cause: res.cause, message: res.message, ...others });
+      case 'uncertain':
+        return reply
+          .code(504)
+          .send({ error: 'uncertain', cause: res.cause, message: MOVE_UNCERTAIN, ...others });
+    }
+  };
+
+  // move-note: POST /api/notes/:id/move moves the note's file into another folder as one
+  // pushed commit (NotesRepo.moveNote); the `:ID:` and every byte stay as they were.
+  app.post<{
+    Params: { id: string };
+    Body: { folder: string; baseRev?: string; device?: string };
+  }>(
+    '/api/notes/:id/move',
+    { schema: { params: ID_PARAM, body: MOVE_BODY } },
+    async (req, reply) => {
+      if (!writes.enabled) {
+        return reply.code(403).send({ error: 'writes disabled', message: writes.message });
+      }
+      // Before any lookup: a blocked checkout is never indexed, so every ID would read as unknown.
+      if (repo.worktreeBlocked) return reply.code(503).send(blockedBody(repo.blockReason));
+      const note = index.node(req.params.id);
+      if (!note) return reply.code(404).send({ error: 'not found' });
+      if (note.level !== 0) return reply.code(400).send({ error: 'not a file note' });
+      if (rootPath !== '' && note.file === rootPath) {
+        return reply.code(400).send({ error: 'root note', message: MOVE_ROOT });
+      }
+      const { folder, baseRev, device } = req.body;
+      try {
+        // Already in that folder: success, and no commit, no fetch.
+        if (moveDestination(note.file, folder).path === note.file) {
+          return reply.code(200).send({ status: 'unchanged', rev: index.rev, path: note.file });
+        }
+        let res: MoveResult | null = null;
+        try {
+          res = await repo.moveNote(note.file, folder, { baseRev, device });
+        } finally {
+          if (repo.halted) fatalAfter(reply.raw);
+          else await refreshQuietly(repo, index, req.log);
+        }
+        return moveAnswer(reply, res, {
+          from: note.type,
+          to: index.node(req.params.id)?.type ?? null,
+        });
+      } catch (err) {
+        if (err instanceof PathError) {
+          return reply.code(400).send({ error: 'bad folder', message: MOVE_BAD_FOLDER });
+        }
+        if (err instanceof SaveError) return reply.code(400).send({ error: err.message });
+        if (err instanceof WorktreeBlockedError) {
+          return reply.code(503).send(blockedBody(err.reason));
+        }
+        if (err instanceof CreateNotSentError) {
+          req.log.error({ err: logSafe(err.cause) }, 'move failed before sending');
+          return reply.code(500).send({ error: 'not-created', message: MOVE_NOT_SENT });
+        }
+        throw err;
+      }
+    },
+  );
+
   app.post<{ Body: UndoBody }>(
     '/api/link/undo',
     { schema: { body: UNDO_BODY } },
@@ -1277,7 +1500,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     },
   );
 
-  /** What the More tab and the Not synced detail show (batch 10). Never a path but note paths. */
+  /** What the Settings tab and the Not synced detail show (batch 10). Never a path but note paths. */
   const syncDetails = async () => {
     const commits = await repo.unpushedCommits();
     const ids = await repo.conflicts.list().catch(() => [] as string[]);
@@ -1304,6 +1527,30 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   };
 
   app.get('/api/sync', async () => syncDetails());
+
+  // App settings (app-shell "Sidebar title setting"): one small JSON file under
+  // DATA_DIR, shared by every device. Not a note: no git, and it works while
+  // writes to the notes repo are disabled. The body is checked by hand because
+  // Fastify's default schema validation coerces types (a number would pass as a string).
+  const settings = deps.settings ?? new SettingsStore();
+  app.get('/api/settings', async () => settings.get());
+  app.put<{ Body: unknown }>('/api/settings', async (req, reply) => {
+    const body = req.body;
+    const title =
+      body !== null && typeof body === 'object' && !Array.isArray(body)
+        ? (body as Record<string, unknown>).sidebarTitle
+        : undefined;
+    const keys = body !== null && typeof body === 'object' ? Object.keys(body) : [];
+    const valid =
+      keys.length === 1 &&
+      (title === null || (typeof title === 'string' && title.length <= MAX_SETTING_INPUT));
+    if (!valid) return reply.code(400).send({ error: 'invalid request' });
+    try {
+      return await settings.update({ sidebarTitle: normalizeSidebarTitle(title) });
+    } catch {
+      return reply.code(500).send({ error: 'not-saved', message: 'Could not save the setting.' });
+    }
+  });
 
   // Open conflicts (batch 10, task 10.2), oldest first: what the status and the view read.
   app.get('/api/conflicts', async () => {

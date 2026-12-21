@@ -120,6 +120,8 @@ interface SheetProps {
   keyboardInset?: number;
   /** See `SheetPanel`: a child scrolls by itself. */
   ownScroll?: boolean;
+  /** The id of the element inside that describes the dialog (a decision's consequence), read after its title. */
+  describedBy?: string;
   children: ReactNode;
 }
 
@@ -190,6 +192,7 @@ export function Sheet({
   anchor = null,
   keyboardInset = 0,
   ownScroll = false,
+  describedBy,
   children,
 }: SheetProps) {
   const titleId = useId();
@@ -238,6 +241,7 @@ export function Sheet({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
+      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
       onPointerDown={(e) => {
         pressedBackdrop.current = e.target === e.currentTarget;
         releasedBackdrop.current = false;

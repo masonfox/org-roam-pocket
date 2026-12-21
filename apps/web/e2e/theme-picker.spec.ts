@@ -1,6 +1,6 @@
 /**
  * The two-axis theme picker in a real browser (theme-families slice 2, tasks
- * 2.2 to 2.5): the More picker at phone width in Pocket Light, Sepia and
+ * 2.2 to 2.5): the Settings picker at phone width in Pocket Light, Sepia and
  * Dark with axe clean; a reload test per legacy `orp-theme` value; no flash on
  * load with every app script blocked; System following the OS; and Sepia's
  * light-only fallback to pocket Dark.
@@ -22,21 +22,21 @@ test.afterAll(async () => {
 const html = (page: Page) => page.evaluate(() => document.documentElement.dataset.theme);
 const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
 
-async function openMore(page: Page, width = 390): Promise<void> {
+async function openSettings(page: Page, width = 390): Promise<void> {
   await page.setViewportSize({ width, height: HEIGHTS[width] ?? 800 });
-  await page.goto(`${h.base}/#/more`);
+  await page.goto(`${h.base}/#/settings`);
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
   await settle(page);
 }
 
 for (const theme of ['light', 'sepia', 'dark'] as const satisfies readonly Theme[]) {
-  test(`More picker at phone width in ${theme}: axe clean, tiles wrap, targets 44px`, async ({
+  test(`Settings picker at phone width in ${theme}: axe clean, tiles wrap, targets 44px`, async ({
     browser,
   }) => {
     const context = await browser.newContext({ reducedMotion: 'reduce' });
     await context.addInitScript(...themeInit(theme));
     const page = await context.newPage();
-    await openMore(page);
+    await openSettings(page);
     expect(await html(page)).toBe(theme);
     const { problems } = await axeProblems(page);
     expect(problems).toEqual([]);
@@ -71,7 +71,7 @@ for (const [legacy, theme, appearance, family] of LEGACY) {
     page,
   }) => {
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.goto(`${h.base}/#/more`);
+    await page.goto(`${h.base}/#/settings`);
     await page.evaluate(
       ([key, value]) => {
         localStorage.clear();
@@ -95,7 +95,7 @@ for (const [legacy, theme, appearance, family] of LEGACY) {
 
 test('a migrated Sepia user stays Sepia with a dark OS', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto(`${h.base}/#/more`);
+  await page.goto(`${h.base}/#/settings`);
   await page.evaluate(
     ([key, value]) => {
       localStorage.clear();
@@ -165,7 +165,7 @@ test('System follows the OS while Appearance is System, and an explicit choice i
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await openMore(page);
+  await openSettings(page);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
@@ -187,7 +187,7 @@ test('Sepia is light only: Dark (chosen or from the OS) shows pocket Dark, previ
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await openMore(page);
+  await openSettings(page);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();

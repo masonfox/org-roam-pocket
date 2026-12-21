@@ -8,9 +8,8 @@ import { RecentList } from './RecentList';
 import { focusFindField } from './find-field';
 import { NAV_ITEMS, type Route } from './nav';
 import { shortcutHint } from './quick-search';
+import { useSidebarTitle } from './sidebar-title';
 
-/** The sidebar's title (C37): the notes, not the app's name. */
-export const SIDEBAR_TITLE = 'Notes';
 /** The sidebar's search field's text (C37); it opens the quick search. */
 export const SIDEBAR_SEARCH = 'Search notes…';
 /** The footer's wording of the idle status, Saved (C37). */
@@ -30,12 +29,13 @@ interface SidebarProps {
 const SIDEBAR_ITEMS = NAV_ITEMS.filter((item) => item.route !== 'find');
 
 /**
- * Left sidebar at 1024px and above (C37): the title "Notes", a search field
+ * Left sidebar at 1024px and above (C37): the title ("Notes" unless the user
+ * set one on Settings; never the app's name by default), a search field
  * that opens the quick search, the top-level areas (Today, New note, Tasks,
- * More; the current one on a sunken pill), a Recent list of one-line titles and
- * the sync status ("All changes saved" when idle). Recent rows with an `href`
- * open their note in the read view. Areas come from NAV_ITEMS (the tab bar
- * keeps Find), so a new one is one more entry.
+ * Settings; the current one on a sunken pill), a Recent list of one-line
+ * titles and the sync status ("All changes saved" when idle). Recent rows with
+ * an `href` open their note in the read view. Areas come from NAV_ITEMS (the
+ * tab bar keeps Find), so a new one is one more entry.
  *
  * The search field is a button drawn as the pill field, with the shortcut
  * (⌘K, Ctrl K) at its right. Without `onOpenSearch` (a story) it goes to Find.
@@ -48,6 +48,8 @@ export function Sidebar({
   status,
   onOpenStatus,
 }: SidebarProps) {
+  // The device's own title; "Notes" until one is set on Settings.
+  const title = useSidebarTitle();
   return (
     <aside className="sticky top-0 hidden h-dvh w-68 shrink-0 flex-col border-0 border-r border-solid border-border bg-raised pt-safe pl-safe lg:flex">
       <div
@@ -55,7 +57,7 @@ export function Sidebar({
         className="flex items-center gap-3 px-5 pt-6 pb-4 font-reading fs-19 font-semibold text-ink"
       >
         <BrandMark />
-        {SIDEBAR_TITLE}
+        <span className="min-w-0 break-words">{title}</span>
       </div>
       <div className="px-3 pb-4">
         <button

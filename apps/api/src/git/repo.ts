@@ -501,6 +501,8 @@ export interface LinkWrite {
 export type LinkResult =
   | ({ status: 'linked'; rev: string; paths: string[] } & OtherConflicts)
   | ({ status: 'undone'; rev: string; paths: string[] } & OtherConflicts)
+  /** The note's file was removed by one pushed commit (`deleteNote`). */
+  | ({ status: 'deleted'; rev: string; paths: string[] } & OtherConflicts)
   /** The note already has this parent: nothing written. */
   | ({ status: 'already-linked' } & OtherConflicts)
   /**
@@ -513,6 +515,29 @@ export type LinkResult =
   | ({ status: 'not-a-link' } & OtherConflicts)
   | ({ status: 'not-utf8'; path: string } & OtherConflicts)
   | Exclude<CreateResult, { status: 'created' | 'source-changed' | 'exists' | 'ignored' }>;
+
+/**
+ * What a move came to (`moveNote`). `moved` is pushed, like `created`; every
+ * other answer wrote nothing, except `uncertain`.
+ */
+export type MoveResult =
+  | ({ status: 'moved'; rev: string; from: string; to: string } & OtherConflicts)
+  /** The note is already in that folder: nothing written, no commit. */
+  | ({ status: 'unchanged'; rev: string; path: string } & OtherConflicts)
+  /** The note's file is no longer at the path the index named (moved, renamed or deleted elsewhere). */
+  | ({ status: 'changed' } & OtherConflicts)
+  /** A conflict record names this file (open, or just made by the pull): it stays put. */
+  | ({ status: 'conflicted'; conflictIds: string[] } & OtherConflicts)
+  /** The destination folder is not in the notes at the latest commit (folders are never created). */
+  | ({ status: 'no-folder'; folder: string } & OtherConflicts)
+  /** A file with that name (ignoring case) is already in the destination: `path` is it. Never overwritten. */
+  | ({ status: 'exists'; path: string } & OtherConflicts)
+  /** The clone's ignore rules exclude the destination path: nothing written. */
+  | ({ status: 'ignored'; path: string } & OtherConflicts)
+  | Exclude<
+      CreateResult,
+      { status: 'created' | 'source-changed' | 'exists' | 'ignored' | 'not-utf8' }
+    >;
 
 export interface SaveOptions extends CommitTrailers {
   /** Commit the client edited from; a newer remote text is merged three-way (task 2.4). */
@@ -548,6 +573,15 @@ export interface NotesRepoOptions {
      */
     syncStep?: (step: 'rebuilt' | 'worktree' | 'moved') => Promise<void>;
   };
+}
+
+/** One file of a commit built beside the branch: written as `text`, or removed (`remove`). */
+interface CommitFile {
+  path: string;
+  text: string;
+  remove?: true;
+  /** The file is `renameFrom`'s blob (its exact bytes, no decoding) at a new path; `renameFrom` is removed. */
+  renameFrom?: string;
 }
 
 /** The conflicts a result carries, as a spreadable object. */
@@ -683,6 +717,30 @@ export function assertNotePath(path: string): void {
   ) {
     throw new PathError('not a note path inside the repository');
   }
+}
+
+/**
+ * The destination of a move: `folder` ('' is the notes root; one trailing
+ * slash is allowed) and the note's file name under it. Throws PathError for
+ * a folder that is not a plain relative directory of the notes: absolute,
+ * backslashes, empty, `.` or `..` segments, `.git` or any hidden directory
+ * (the indexer skips them), so a note is never moved out of sight.
+ */
+export function moveDestination(path: string, folder: string): { folder: string; path: string } {
+  const clean = folder.endsWith('/') ? folder.slice(0, -1) : folder;
+  if (
+    clean !== '' &&
+    (clean.includes('\\') ||
+      clean.includes('\0') ||
+      clean.startsWith('/') ||
+      clean.split('/').some((p) => p === '' || p === '.' || p === '..' || !isIndexableDirName(p)))
+  ) {
+    throw new PathError('not a folder inside the notes');
+  }
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const to = clean === '' ? name : `${clean}/${name}`;
+  assertNotePath(to);
+  return { folder: clean, path: to };
 }
 
 const NETWORK_COMMANDS = new Set(['fetch', 'push', 'clone']);
@@ -1042,6 +1100,23 @@ export class NotesRepo {
     return (await this.gitOk(['ls-tree', '--name-only', rev, '--', path])).trim() !== '';
   }
 
+  /**
+   * The folders of the notes at `rev` a note can be moved into: every
+   * directory that holds a committed file, with all its parents, outside
+   * hidden directories (`.git` and the like), sorted. The root is `''` and is
+   * not listed. An empty directory is not in git, so it is not here.
+   */
+  async foldersAt(rev: string): Promise<string[]> {
+    const dirs = new Set<string>();
+    for (const path of (await this.treeOf(rev)).keys()) {
+      const parts = path.split('/');
+      parts.pop();
+      if (!parts.every(isIndexableDirName)) continue;
+      for (let i = 1; i <= parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+    }
+    return [...dirs].sort();
+  }
+
   /** Text of `path` at `rev`, or null when it does not exist there. */
   async readAt(rev: string, path: string): Promise<string | null> {
     const r = await this.git(['cat-file', 'blob', `${rev}:${path}`]);
@@ -1381,6 +1456,112 @@ export class NotesRepo {
     return this.run(() => this.undoLinkLocked(rev, { ...opts, action: 'undo-link' }));
   }
 
+  /**
+   * Deletes the note file `path` as one pushed commit (`#pocket: DELETE`), by
+   * the create path's machinery. `baseRev` is the commit the user saw: the
+   * file must be byte for byte the same at HEAD after the pull, else the
+   * answer is `changed` and nothing is written (an edit nobody saw is never
+   * deleted). A file already gone is `changed` too.
+   */
+  deleteNote(path: string, opts: CommitTrailers & { baseRev: string }): Promise<LinkResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    assertNotePath(path);
+    return this.run(() => this.deleteNoteLocked(path, opts));
+  }
+
+  private async deleteNoteLocked(
+    path: string,
+    opts: CommitTrailers & { baseRev: string },
+  ): Promise<LinkResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+    const { baseRev, ...trailers } = opts;
+    await notSent(() => this.assertKnownCommit(baseRev));
+    const blobAt = async (rev: string): Promise<string | null> => {
+      const r = await this.git(['rev-parse', '--verify', '--quiet', `${rev}:${path}`]);
+      return r.code === 0 ? r.stdout.trim() : null;
+    };
+    const res = await this.commitBeside<LinkResult>(async (pulled, others) => {
+      const seen = await blobAt(baseRev);
+      const now = await blobAt('HEAD');
+      // An unpushed save of the file that conflicted upstream counts as a change.
+      if (seen === null || now === null || seen !== now || pulled.some((c) => c.path === path)) {
+        return { result: { status: 'changed', ...others() } };
+      }
+      return { files: [{ path, text: '', remove: true }] };
+    }, trailers);
+    if (res.status === 'created') {
+      return { status: 'deleted', rev: res.rev, paths: [path], ...othersOf(res) };
+    }
+    return res as LinkResult;
+  }
+
+  /**
+   * Moves the note file `path` into `folder` ('' is the notes root) as one
+   * pushed commit (`#pocket: MOVE <file>`), a git rename: the blob keeps its
+   * exact bytes, so content, `:ID:` and metadata are untouched and nothing
+   * unseen can be lost (an edit made since the client's revision moves along).
+   * Only the path changes. Refused, with nothing written, when the file is no
+   * longer at `path`, a conflict names it, the folder is not already in the
+   * notes (never created), or a file of that name (any capitals) is already
+   * there. Already in the folder: no commit.
+   */
+  moveNote(
+    path: string,
+    folder: string,
+    opts: CommitTrailers & { baseRev?: string | undefined },
+  ): Promise<MoveResult> {
+    if (!this.canPush) return Promise.reject(new SaveError('writes are disabled'));
+    assertNotePath(path);
+    const dest = moveDestination(path, folder);
+    return this.run(() => this.moveNoteLocked(path, dest, opts));
+  }
+
+  private async moveNoteLocked(
+    path: string,
+    dest: { folder: string; path: string },
+    opts: CommitTrailers & { baseRev?: string | undefined },
+  ): Promise<MoveResult> {
+    if (!this.cloned) throw new PathError('the notes clone is missing');
+    if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
+    const { baseRev, ...trailers } = opts;
+    if (baseRev !== undefined) await notSent(() => this.assertKnownCommit(baseRev));
+    const res = await this.commitBeside<MoveResult>(async (pulled, others) => {
+      const here = await this.git(['rev-parse', '--verify', '--quiet', `HEAD:${path}`]);
+      if (here.code !== 0) return { result: { status: 'changed', ...others() } };
+      if (dest.path === path) {
+        return { result: { status: 'unchanged', rev: await this.head(), path, ...others() } };
+      }
+      // A conflict kept for this file (an open record, or one the pull just made) is
+      // keyed by its path: moving the file would strand the record.
+      const held = pulled.filter((c) => c.path === path).map((c) => c.id);
+      for (const open of await this.conflicts.list()) {
+        if (held.includes(open)) continue;
+        if ((await this.conflicts.get(open))?.path === path) held.push(open);
+      }
+      if (held.length > 0) {
+        return { result: { status: 'conflicted', conflictIds: held, ...others() } };
+      }
+      if (dest.folder !== '') {
+        // `--`: a folder named like an option (`-archive`) is a path, not a switch.
+        const dir = await this.git(['ls-tree', '--name-only', 'HEAD', '--', `${dest.folder}/`]);
+        if (dir.code !== 0 || dir.stdout.trim() === '') {
+          return { result: { status: 'no-folder', folder: dest.folder, ...others() } };
+        }
+      }
+      const existing = await this.existingAtHead(dest.path);
+      if (existing !== null) return { result: { status: 'exists', path: existing, ...others() } };
+      if (await this.ignored(dest.path)) {
+        return { result: { status: 'ignored', path: dest.path, ...others() } };
+      }
+      return { files: [{ path: dest.path, text: '', renameFrom: path }] };
+    }, trailers);
+    if (res.status === 'created') {
+      return { status: 'moved', rev: res.rev, from: path, to: dest.path, ...othersOf(res) };
+    }
+    return res as MoveResult;
+  }
+
   private async linkLocked(write: LinkWrite, opts: CommitTrailers): Promise<LinkResult> {
     if (!this.cloned) throw new PathError('the notes clone is missing');
     if (this.blockedBy) throw new WorktreeBlockedError(this.blockedBy);
@@ -1593,7 +1774,7 @@ export class NotesRepo {
     prepare: (
       pulled: readonly PulledConflict[],
       others: () => OtherConflicts,
-    ) => Promise<{ result: R } | { files: { path: string; text: string }[] }>,
+    ) => Promise<{ result: R } | { files: CommitFile[] }>,
     trailers: CommitTrailers,
   ): Promise<R | CreateResult> {
     const otherIds: string[] = [];
@@ -1700,7 +1881,7 @@ export class NotesRepo {
    * the commit ID. Blobs are the exact bytes of each text (`exactBlob`).
    */
   private async createCommit(
-    files: readonly { path: string; text: string }[],
+    files: readonly CommitFile[],
     trailers: CommitTrailers,
   ): Promise<string> {
     for (const f of files) {
@@ -1716,7 +1897,26 @@ export class NotesRepo {
     const env = { GIT_INDEX_FILE: indexFile };
     try {
       await this.gitOk(['read-tree', 'HEAD'], undefined, env);
-      for (const f of files) await this.stageBlob(f.path, await this.exactBlob(f), env);
+      for (const f of files) {
+        if (f.remove) {
+          await this.gitOk(['rm', '--cached', '-q', '--', f.path], undefined, env);
+        } else if (f.renameFrom !== undefined) {
+          // The same blob under the new path: bytes (and mode) are never decoded or filtered.
+          const entry = (
+            await this.gitOk(['ls-tree', '-z', 'HEAD', '--', f.renameFrom], undefined, env)
+          ).split('\0')[0] as string;
+          const m = /^(100644|100755) blob ([0-9a-f]+)\t/.exec(entry);
+          if (!m) throw new PathError('the note is not a regular file');
+          await this.gitOk(['rm', '--cached', '-q', '--', f.renameFrom], undefined, env);
+          await this.gitOk(
+            ['update-index', '--add', '--cacheinfo', `${m[1]},${m[2]},${f.path}`],
+            undefined,
+            env,
+          );
+        } else {
+          await this.stageBlob(f.path, await this.exactBlob(f), env);
+        }
+      }
       const tree = (await this.gitOk(['write-tree'], undefined, env)).trim();
       const head = await this.head();
       return (
@@ -1726,6 +1926,11 @@ export class NotesRepo {
             head,
             files.map((f) => f.path),
             trailers,
+            files.some((f) => f.remove)
+              ? 'DELETE'
+              : files.some((f) => f.renameFrom !== undefined)
+                ? 'MOVE'
+                : undefined,
           ),
         )
       ).trim();
@@ -2545,8 +2750,10 @@ export class NotesRepo {
     parent: string,
     paths: readonly string[],
     trailers: CommitTrailers,
+    forced?: CommitVerb,
   ): Promise<string> {
-    return commitMessage(paths, this.now(), trailers, await this.verbFor(parent, paths));
+    const verb = forced ?? (await this.verbFor(parent, paths));
+    return commitMessage(paths, this.now(), trailers, verb);
   }
 
   /** Pushes `src` (the local branch, or a create commit's ID) to the remote branch. */
@@ -2706,6 +2913,26 @@ export class NotesRepo {
   }
 
   /**
+   * The text of `path` at `rev` for a save's three-way merge. A note moved
+   * since `rev` (`moveNote`, or a rename in Emacs) has no file at `path`
+   * there: its base is the text at the path git sees it renamed from between
+   * `rev` and HEAD. So a draft or queued save made before a move still merges
+   * into the moved file instead of reading as a new file (move-note, "Saves
+   * made before a move").
+   */
+  private async baseTextAt(rev: string, path: string): Promise<string | null> {
+    const direct = await this.readAt(rev, path);
+    if (direct !== null) return direct;
+    const r = await this.git(['diff', '--name-status', '-z', '-M', '--diff-filter=R', rev, 'HEAD']);
+    if (r.code !== 0) return null;
+    const f = r.stdout.split('\0');
+    for (let i = 0; i + 2 < f.length; i += 3) {
+      if (f[i + 2] === path) return this.readAt(rev, f[i + 1] as string);
+    }
+    return null;
+  }
+
+  /**
    * The text to commit for a save (task 2.4). Without `baseRev` the user's text
    * is taken as is. With it, a file that changed since `baseRev` is merged
    * three-way; overlapping changes are captured as a conflict and nothing is
@@ -2718,7 +2945,7 @@ export class NotesRepo {
     opts: SaveOptions,
   ): Promise<{ text: string | null } | { conflictId: string }> {
     if (opts.baseRev === undefined) return { text: mine };
-    const base = await this.readAt(opts.baseRev, path);
+    const base = await this.baseTextAt(opts.baseRev, path);
     if (current === null && base !== null) {
       // Deleted on the other side: an unchanged save keeps it deleted (text
       // null: nothing to commit); an edited one is a delete/modify conflict.

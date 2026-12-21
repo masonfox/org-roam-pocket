@@ -4,13 +4,19 @@
  * test backend.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer as createHttpServer, type Server } from 'node:http';
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, preview, type PreviewServer, type ViteDevServer } from 'vite';
+import { apiProxy } from '../scripts/api-proxy';
 
 const CONFIG = fileURLToPath(new URL('../vite.config.ts', import.meta.url));
 
@@ -134,8 +140,8 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
       expect(res.status, path).toBe(405);
       expect(res.headers.get('allow')).toBe('GET, HEAD');
     }
-    // And the link routes (batch 12).
-    for (const path of ['/api/link', '/api/link/undo']) {
+    // And the link routes (batch 12), and a note delete (delete-note).
+    for (const path of ['/api/link', '/api/link/undo', '/api/notes/sample/delete']) {
       const link = await fetch(`${base}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -145,5 +151,50 @@ describe.each(Object.keys(servers))('the %s server /api proxy', (kind) => {
       expect(link.headers.get('allow')).toBe('GET, HEAD');
     }
     expect(seen).toEqual([]);
+  });
+
+  it('answers a PUT to the settings route 405 here (only review mode lets the sidebar title through)', async () => {
+    seen.length = 0;
+    const res = await fetch(`${base}/api/settings`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sidebarTitle: 'x' }),
+    });
+    expect(res.status).toBe(405);
+    expect(seen).toEqual([]);
+  });
+});
+
+describe('the review proxy (allowSave): the settings PUT', () => {
+  const options = apiProxy('http://127.0.0.1:1', { allowSave: true });
+  const bypass = (method: string, url: string, headers: Record<string, string> = {}) => {
+    const ended: { status?: number; allow?: string } = {};
+    const req = { method, url, headers } as unknown as IncomingMessage;
+    const res = {
+      setHeader: (k: string, v: string) => {
+        if (k === 'allow') ended.allow = v;
+      },
+      end: () => undefined,
+      set statusCode(v: number) {
+        ended.status = v;
+      },
+    } as unknown as ServerResponse;
+    const out = (options.bypass as (a: IncomingMessage, b: ServerResponse) => unknown)(req, res);
+    return { forwarded: out === undefined, ...ended };
+  };
+  const json = { 'content-type': 'application/json' };
+
+  it('forwards PUT /api/settings with a JSON body, and nothing else that is a PUT', () => {
+    expect(bypass('PUT', '/api/settings', json).forwarded).toBe(true);
+    expect(bypass('PUT', '/api/settings', { 'content-type': 'text/plain' }).status).toBe(405);
+    expect(bypass('PUT', '/api/settings?x=1', json).status).toBe(405);
+    expect(bypass('PUT', '/api/notes/a/save', json).status).toBe(405);
+    expect(bypass('PUT', '/api/sync', json).status).toBe(405);
+    expect(
+      bypass('PUT', '/api/settings', { ...json, 'x-http-method-override': 'DELETE' }).status,
+    ).toBe(405);
+    expect(bypass('DELETE', '/api/settings', json).status).toBe(405);
+    expect(bypass('POST', '/api/settings', json).status).toBe(405);
+    expect(bypass('POST', '/api/settings', json).allow).toBe('GET, HEAD, PUT');
   });
 });

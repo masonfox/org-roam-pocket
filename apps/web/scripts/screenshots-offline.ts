@@ -135,7 +135,7 @@ const STATES: State[] = [
     slug: 'more-offline',
     task: '11.1, 11.4',
     shows:
-      'More offline with one entry queued: Queued 1 with Show, and the Offline section: the notes kept on this device, and Storage ("Kept: the browser will not clear it", asked with the first queued text)',
+      'Settings offline with one entry queued: Queued 1 with Show, and the Offline section: the notes kept on this device, and Storage ("Kept: the browser will not clear it", asked with the first queued text)',
     warm: () => '#/',
     run: async (page, ctx, h) => {
       await offlineAt(page, ctx, h, '#/');
@@ -144,7 +144,7 @@ const STATES: State[] = [
       await field.fill('Seed order');
       await page.getByRole('button', { name: 'Add to today' }).click();
       await page.locator('[data-queued]').first().waitFor();
-      await page.goto(`${h.base}/#/more`);
+      await page.goto(`${h.base}/#/settings`);
       await page.locator('[data-persistence]').waitFor();
     },
   },

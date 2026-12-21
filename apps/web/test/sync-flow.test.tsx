@@ -128,7 +128,7 @@ describe('push failure (task 10.3)', () => {
     ).toMatchObject({ kind: 'not-synced' });
     const syncsBefore = syncBodies().length;
 
-    await openLive('#/more');
+    await openLive('#/settings');
     await settled();
     expect(statusShown()).toBe('not-synced');
     const row = (term: string) =>

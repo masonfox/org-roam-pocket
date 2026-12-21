@@ -53,7 +53,7 @@ const TEXT_200 = new Set([
   'find-results',
   'edit',
   'new-title',
-  'more',
+  'settings',
   'today-queued',
   'flush-failed',
 ]);
@@ -94,7 +94,7 @@ function readme(): string {
     '',
     '- **390×844** (scale 2, touch), **820×1180** (scale 1, no touch), **1280×800** (scale 1).',
     "- The device clock is fixed to 14 December 2026, 09:30. Commit times (the conflict view's",
-    '  "pushed" label, More\'s last pull) are the harness machine\'s real time.',
+    '  "pushed" label, Settings\'s last pull) are the harness machine\'s real time.',
     '- The remote moves on in the order of the table: a conflict ("Emacs" and this device change one',
     '  line of Raised bed layout), then Not synced (a pre-receive hook refuses pushes, one save waits).',
     '  The blocked banner is shown with the browser answering `GET /api/sync` with a blocked checkout.',

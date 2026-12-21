@@ -45,7 +45,7 @@ The system SHALL render headings, paragraphs, lists, checkboxes, TODO and DONE k
 - **THEN** they are not shown in the read view (as org export hides them) and are still shown in edit mode
 
 ### Requirement: Links in the body
-The system SHALL show resolved id links as links, `roam:` links to missing notes as a distinct "missing" style, and external links as links that open in a new tab.
+The system SHALL show resolved id links as links, `roam:` links to missing notes as a distinct "missing" style, external links as links that open in a new tab, and `tel:` links as links that open the phone dialer (in the same tab, as `mailto:` links do).
 
 #### Scenario: Follow a resolved link
 - **WHEN** the user taps a resolved id link
@@ -54,6 +54,10 @@ The system SHALL show resolved id links as links, `roam:` links to missing notes
 #### Scenario: Id link with no matching node
 - **WHEN** an id link points at an ID that is not in the index
 - **THEN** it is styled as missing and tapping explains the note could not be found
+
+#### Scenario: Tel link
+- **WHEN** a note contains `[[tel:+15555550100][Call the farm]]`
+- **THEN** the read view shows "Call the farm" as a link to `tel:+15555550100`, and other link types render as before
 
 ### Requirement: Missing roam link
 The system SHALL, when a missing `roam:` link is tapped, open a sheet naming the missing title with the actions "Create as Note (permanent)", "Choose a template…" and "Cancel". The sheet SHALL show the eyebrow "Link to a missing note", the title in the display serif at about 24px, one sentence saying the `roam:` link becomes an `id:` link once the note exists (both as code), and the actions as full-width pill buttons about 48px tall. (C31; code in conformance batch B3.)
@@ -153,3 +157,69 @@ The system SHALL color the body of a `#+begin_src <lang>` block in the read view
 #### Scenario: Offline
 - **WHEN** the app is offline after install
 - **THEN** allow-listed blocks are still highlighted, because language support is lazy-loaded but precached
+
+### Requirement: Delete note
+The system SHALL offer "Delete note" as the last item of the note header's "…" menu, styled as destructive, for every note except the root note. Choosing it SHALL open a confirmation titled "Delete <title>?" that states how many notes link to it, with Cancel (focused) and Delete. Confirming SHALL delete the note's file, return to the previous screen and show the toast "Deleted <title>" with Undo for 4 seconds. Undo SHALL restore the file with the text shown. While the device is offline the item SHALL be disabled with the reason "Deleting needs a connection." Links to the deleted note SHALL be left as written and show as missing.
+
+#### Scenario: Delete from the menu
+- **WHEN** the user opens "…", chooses "Delete note" and confirms
+- **THEN** the note is removed, the previous screen shows, and the toast "Deleted <title>" with Undo appears
+
+#### Scenario: Confirmation names the damage
+- **WHEN** three notes link to the note and the user chooses "Delete note"
+- **THEN** the dialog reads "Delete <title>?" and says "3 notes link here and will show a missing link."
+
+#### Scenario: One or no linking note
+- **WHEN** one note links to the note, or none does, and the user chooses "Delete note"
+- **THEN** the dialog says "1 note links here and will show a missing link." or "No other notes link here."
+
+#### Scenario: Cancel
+- **WHEN** the user presses Cancel or Escape in the dialog
+- **THEN** nothing is deleted and focus returns to "…"
+
+#### Scenario: Undo
+- **WHEN** the user taps Undo within 4 seconds
+- **THEN** the note is back at its path with the text it had, and the toast closes
+
+#### Scenario: Offline
+- **WHEN** the device is offline
+- **THEN** "Delete note" is announced as disabled with "Deleting needs a connection."
+
+#### Scenario: Changed since opened
+- **WHEN** the note was changed on the server after the screen loaded and the user confirms
+- **THEN** nothing is deleted, the screen says the note changed and reloads it
+
+#### Scenario: Root note
+- **WHEN** the user opens the root note's "…" menu
+- **THEN** there is no "Delete note" item
+
+### Requirement: Move a note to another folder
+The system SHALL offer "Move to…" in the note header's "…" menu, after the MOC actions, for a file note that is not the root note, and SHALL open a sheet with the folders the server lists (the notes root first, as "Notes root"), a search field that has the focus, and for each folder its name with its parent path below it. Choosing a folder SHALL only select it; the primary button SHALL name the destination ("Move to <folder>", "Choose a folder" until one is chosen, "Moving…" while sent) and the destination file path SHALL be shown. The note's current folder SHALL be shown, disabled and marked "Current". When the destination's top-level folder gives the note another type than it has, the sheet SHALL say so before the button; the move is still allowed and no tags are rewritten. A move SHALL close the sheet and show a toast "Moved to <folder>" with Undo for 4 seconds, which moves the note back; the open note stays open and is read again so its path is current. A refusal SHALL keep the sheet open and show the server's message (a name collision adds "Pick another folder."; a folder that is gone clears the selection and refreshes the list). The item SHALL be disabled, focusable and announced with the reason, offline ("Moving needs a connection."), while this device holds unsynced text of the note ("Sync your changes before moving this note.") and while the note is in conflict.
+
+#### Scenario: Menu entry
+- **WHEN** a file note is open in Read mode and the "…" menu is opened
+- **THEN** it lists "Link to MOC" and then "Move to…"; for the root note there is no "Move to…"
+
+#### Scenario: Move with Undo
+- **WHEN** the user chooses `archive`, presses "Move to archive" and the server moves the note
+- **THEN** the sheet closes, the toast reads "Moved to archive" with Undo for 4 seconds, the note is read again, and Undo moves it back to its previous folder ("Moved back to <folder>")
+
+#### Scenario: Type changes
+- **WHEN** the user chooses `maps` for an untagged note under `permanent/`
+- **THEN** the sheet says moving into maps makes it a MOC in Pocket and that the file itself does not change, and the move is still allowed
+
+#### Scenario: Name taken
+- **WHEN** the server answers that the destination already holds a note file of that name
+- **THEN** the sheet stays open with the server's message and "Pick another folder.", the choice kept, and nothing is moved
+
+#### Scenario: Folder gone
+- **WHEN** the server answers that the chosen folder no longer exists
+- **THEN** the sheet shows the message and that the list was refreshed, clears the choice and reloads the folders
+
+#### Scenario: Unavailable
+- **WHEN** the device is offline, holds an unsynced draft of the note, or the note is in conflict
+- **THEN** "Move to…" is disabled with the reason under the menu items and nothing opens
+
+#### Scenario: Long and deep names
+- **WHEN** a folder has a long or deeply nested path
+- **THEN** its name wraps instead of being cut off, its parent path truncates from the left so the nearest parent shows, and the whole path is available as the row's title

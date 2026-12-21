@@ -1,7 +1,7 @@
 /**
  * Batch 11, task 11.4 (offline-queue "Queue durability and visibility",
  * "Delete a queued item"): the journal text queued on this device
- * (`#/queue`, from the N queued status, More and the Not synced detail).
+ * (`#/queue`, from the N queued status, Settings and the Not synced detail).
  * Each pending item shows its day, where it goes, its text, and why its last
  * replay failed, if it did. Delete asks once ("Delete" then "Delete this
  * text"), never while the item is being sent (QUEUE_SENDING), and the count

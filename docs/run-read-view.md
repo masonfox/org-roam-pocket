@@ -85,7 +85,7 @@ saves go to the temporary remote (section 6).
 2. **Wide layout (1024px and wider).** Make the window at least 1024px wide (or use the dev tools
    device toolbar with a width of 1280). The note body sits on the left; a sticky column on the
    right holds **Outline** (the note's headings, indented by level, click to jump) and **Linked
-   from**. The app sidebar (Today, Find, New note, More, Recent, Sync) replaces the bottom tab bar.
+   from**. The app sidebar (Today, Find, New note, Settings, Recent, Sync) replaces the bottom tab bar.
 3. **Narrow layout.** Below 1024px (for example 390px wide) the outline is hidden and "Linked from"
    moves below the body; the bottom tab bar returns.
 

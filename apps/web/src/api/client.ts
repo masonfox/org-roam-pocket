@@ -289,7 +289,7 @@ export type JournalResult = (
   | { kind: 'offline' }
 ) & { otherConflictIds?: string[] };
 
-/** What `GET /api/sync` reports (batch 10): the More tab and the Not synced detail. */
+/** What `GET /api/sync` reports (batch 10): the Settings tab and the Not synced detail. */
 export interface SyncDetails {
   lastPullAt: string | null;
   lastPushAt: string | null;
@@ -413,6 +413,62 @@ export type LinkResult = (
   | { kind: 'offline' }
 ) & { otherConflictIds?: string[] };
 
+/** The body of `POST /api/notes/:id/delete` (delete-note): the revision the user saw. */
+export interface DeleteRequest {
+  /** The commit the note was read at. */
+  baseRev: string;
+  device?: string;
+}
+
+/** The delete may or may not have been written (a 504, or an unreadable answer). */
+export const DELETE_UNCERTAIN =
+  'Could not confirm whether the note was deleted. If it was, it disappears after the next sync.';
+
+/**
+ * What a delete came back with: 200 `done` (the removal committed and pushed;
+ * `rev` is the deleting commit, which Undo is bound to); every 4xx and the
+ * no-write envelopes `refused` (a 409 `changed` carries the server's sentence);
+ * anything else `uncertain`; no answer `offline`.
+ */
+export type DeleteResult =
+  | { kind: 'done'; rev: string; paths: string[] }
+  | { kind: 'refused'; status: number; code: string | null; message: string }
+  | { kind: 'uncertain'; message: string }
+  | { kind: 'offline' };
+
+/** `GET /api/folders` (move-note): every folder holding notes, sorted, the root (`''`) not listed. */
+export interface FolderList {
+  rev: string;
+  folders: string[];
+}
+
+/** The body of `POST /api/notes/:id/move`. `folder` is `''` for the notes root. */
+export interface MoveRequest {
+  folder: string;
+  baseRev?: string;
+  device?: string;
+}
+
+/** What a move came to (move-note). */
+export type MoveResult =
+  | {
+      kind: 'moved';
+      rev: string;
+      from: string;
+      to: string;
+      /** The derived note type before and after (it follows the top-level folder). */
+      type: { from: NoteType; to: NoteType };
+    }
+  | { kind: 'unchanged'; rev: string; path: string }
+  /** The server said no and nothing was moved (4xx, unreachable, busy, blocked). */
+  | { kind: 'refused'; status: number; code: string | null; message: string }
+  | { kind: 'offline' }
+  /** The answer is unknown (a timeout, a 5xx without a code): the move may have happened. */
+  | { kind: 'uncertain'; message: string };
+
+export const MOVE_UNCERTAIN =
+  'Could not confirm whether the note was moved. If it was, it shows in the new folder after the next sync.';
+
 export interface NotesApi {
   getIndex(signal?: AbortSignal): Promise<IndexSnapshot>;
   /**
@@ -481,7 +537,32 @@ export interface NotesApi {
   linkToMoc?(body: LinkRequest): Promise<LinkResult>;
   /** Undoes the link commit `rev` (batch 12), as a new commit. */
   undoLink?(rev: string): Promise<LinkResult>;
+  /** Deletes a note's file (delete-note). Never throws for an HTTP or network failure. */
+  deleteNote?(id: string, body: DeleteRequest): Promise<DeleteResult>;
+  /** The server's app settings (`GET /api/settings`). Throws ApiError or a network error. */
+  getSettings?(signal?: AbortSignal): Promise<AppSettings>;
+  /**
+   * Saves the sidebar title (`PUT /api/settings`; null, blank or spaces mean the
+   * default). Never throws: a refusal or no network is a result.
+   */
+  saveSidebarTitle?(title: string | null): Promise<SettingsResult>;
+
+  /** The folders a note can be moved into (move-note, `GET /api/folders`). Throws ApiError or a network error. */
+  listFolders?(signal?: AbortSignal): Promise<FolderList>;
+  /** Moves a note's file into another folder (move-note). Never throws for an HTTP or network failure. */
+  moveNote?(id: string, body: MoveRequest): Promise<MoveResult>;
 }
+
+/** The server's app settings, shared by every device (app-shell "Sidebar title setting"). */
+export interface AppSettings {
+  /** The sidebar's title, or null for the default ("Notes"). */
+  sidebarTitle: string | null;
+}
+
+export type SettingsResult =
+  | { kind: 'saved'; settings: AppSettings }
+  | { kind: 'offline' }
+  | { kind: 'refused'; message: string };
 
 /** Reads a JSON object body, or null when there is none. */
 async function jsonOrNull(res: Response): Promise<Record<string, unknown> | null> {
@@ -684,6 +765,61 @@ export async function readLinkResponse(res: Response, undo = false): Promise<Lin
   return { kind: 'refused', status: res.status, code, message, ...withOthers };
 }
 
+/** Maps a delete response to a `DeleteResult`. */
+export async function readDeleteResponse(res: Response): Promise<DeleteResult> {
+  const body = await jsonOrNull(res);
+  const rev = str(body?.rev);
+  const paths = strings(body?.paths);
+  if (res.status === 200 && rev && paths) return { kind: 'done', rev, paths };
+  const code = str(body?.error) ?? null;
+  const noWrite =
+    (res.status >= 400 && res.status < 500) ||
+    (res.status === 502 && code === 'unreachable') ||
+    (res.status === 503 && (code === 'busy' || code === 'blocked' || code === 'restarting')) ||
+    (res.status === 500 && code === 'not-created');
+  if (!noWrite) return { kind: 'uncertain', message: DELETE_UNCERTAIN };
+  const message =
+    str(body?.message) ?? (code ? `${code}. Nothing was deleted.` : 'Nothing was deleted.');
+  return { kind: 'refused', status: res.status, code, message };
+}
+
+/** Maps a move response to a `MoveResult`. */
+export async function readMoveResponse(res: Response): Promise<MoveResult> {
+  const body = await jsonOrNull(res);
+  const rev = str(body?.rev);
+  if (res.status === 200 && rev) {
+    if (body?.status === 'unchanged') return { kind: 'unchanged', rev, path: str(body.path) ?? '' };
+    const from = str(body?.from);
+    const to = str(body?.to);
+    const type = body?.type as { from?: unknown; to?: unknown } | undefined;
+    const typeFrom = str(type?.from);
+    const typeTo = str(type?.to);
+    if (body?.status === 'moved' && from && to && typeFrom && typeTo) {
+      return {
+        kind: 'moved',
+        rev,
+        from,
+        to,
+        type: { from: typeFrom as NoteType, to: typeTo as NoteType },
+      };
+    }
+  }
+  const code = str(body?.error) ?? null;
+  const noWrite =
+    (res.status >= 400 && res.status < 500) ||
+    (res.status === 502 && code === 'unreachable') ||
+    (res.status === 503 && (code === 'busy' || code === 'blocked' || code === 'restarting')) ||
+    // An error before the push was sent: the server guarantees nothing was written.
+    (res.status === 500 && code === 'not-created');
+  if (!noWrite) return { kind: 'uncertain', message: str(body?.message) ?? MOVE_UNCERTAIN };
+  return {
+    kind: 'refused',
+    status: res.status,
+    code,
+    message: str(body?.message) ?? (code ? `${code}. Nothing was moved.` : 'Nothing was moved.'),
+  };
+}
+
 /**
  * The HTTP client: same-origin `/api`. Reads are GET; `saveNote` and
  * `createNote` are the POSTs. `fetchImpl` is injectable for tests.
@@ -713,6 +849,34 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
     }
   }
   return {
+    getSettings: async (signal) => {
+      const body = await get<Record<string, unknown>>('/api/settings', signal);
+      return { sidebarTitle: typeof body.sidebarTitle === 'string' ? body.sidebarTitle : null };
+    },
+    async saveSidebarTitle(title) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/settings`, {
+          method: 'PUT',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify({ sidebarTitle: title }),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      const body = await jsonOrNull(res);
+      if (res.ok) {
+        const saved = body?.sidebarTitle;
+        return {
+          kind: 'saved',
+          settings: { sidebarTitle: typeof saved === 'string' ? saved : null },
+        };
+      }
+      return {
+        kind: 'refused',
+        message: str(body?.message) ?? 'Could not save the title. Nothing changed.',
+      };
+    },
     syncDetails: (signal) => get<SyncDetails>('/api/sync', signal),
     async sync(opts) {
       const res = await post('/api/sync', { push: opts.push });
@@ -820,6 +984,25 @@ export function httpApi(base = '', fetchImpl: typeof fetch = (...a) => fetch(...
       }
       return readLinkResponse(res, true);
     },
+    async deleteNote(id, body) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${base}/api/notes/${encodeURIComponent(id)}/delete`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        return { kind: 'offline' };
+      }
+      return readDeleteResponse(res);
+    },
+
+    listFolders: (signal) => get<FolderList>('/api/folders', signal),
+    moveNote: (id, body) =>
+      post(`/api/notes/${encodeURIComponent(id)}/move`, body).then((res) =>
+        res ? readMoveResponse(res) : { kind: 'offline' },
+      ),
     async createNote(body) {
       let res: Response;
       try {
