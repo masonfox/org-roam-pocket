@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { NoteType } from '@org-roam-pocket/org';
 import type { MoveResult, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
@@ -18,22 +17,16 @@ import {
   typeName,
 } from './folders';
 
-export const MOVE_FOLDERS_FAILED = 'Could not load the folders.';
-export const MOVE_NEEDS_CONNECTION = 'Moving needs a connection.';
-export const MOVE_NO_MATCH = 'No folder matches.';
-export const MOVE_PICK_ANOTHER = 'Pick another folder.';
-export const MOVE_LIST_REFRESHED = 'The list has been refreshed.';
+import {
+  MOVE_FOLDERS_FAILED,
+  MOVE_LIST_REFRESHED,
+  MOVE_NEEDS_CONNECTION,
+  MOVE_NO_MATCH,
+  MOVE_PICK_ANOTHER,
+  type MovingNote,
+} from './messages';
 
-/** What the sheet needs to know about the note it moves. */
-export interface MovingNote {
-  title: string;
-  /** The file's path relative to the notes root. */
-  file: string;
-  tags: readonly string[];
-  type: NoteType;
-}
-
-interface MoveSheetProps {
+export interface MoveSheetProps {
   open: boolean;
   note: MovingNote | null;
   api: NotesApi;
@@ -52,7 +45,7 @@ interface MoveSheetProps {
  * primary button names the destination. The server stays the authority on
  * every refusal and its words are shown as they come.
  */
-export function MoveSheet({ open, note, api, onClose, submit }: MoveSheetProps) {
+export default function MoveSheet({ open, note, api, onClose, submit }: MoveSheetProps) {
   return (
     <Sheet open={open && note !== null} onClose={onClose} title="Move to…" adaptive ownScroll>
       {open && note && <MoveBody note={note} api={api} onClose={onClose} submit={submit} />}

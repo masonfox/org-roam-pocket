@@ -257,7 +257,9 @@ test('C26: the eyebrow parent is UI caps at the label size, accent, not underlin
   await page.context().close();
 });
 
-test('C28: the "…" menu works by keyboard only and holds the MOC actions', async ({ browser }) => {
+test('C28: the "…" menu works by keyboard only and holds the MOC actions and Move to…', async ({
+  browser,
+}) => {
   const page = await show(browser, 'read-person');
   // No MOC action buttons between the header and the body.
   await expect(page.getByRole('button', { name: 'Link to MOC' })).toHaveCount(0);
@@ -280,7 +282,7 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions', asy
   await expect(menu).toBeVisible();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitem');
-  await expect(items).toHaveText(['Link to MOC', 'Choose a different MOC']);
+  await expect(items).toHaveText(['Link to MOC', 'Choose a different MOC', 'Move to…']);
   await expect(items.first()).toBeFocused();
   // The focused item is visibly marked.
   expect(await style(items.first(), 'background-color')).toBe(
