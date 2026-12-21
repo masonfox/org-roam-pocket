@@ -6,6 +6,11 @@
  * the light, sepia and dark themes. Today may add only its controls and
  * composers (buttons, forms); everything else must look the same.
  *
+ * This guards DIVERGENCE: a rule that reaches only one of the two views (a `[data-today]`
+ * override, a Today-only wrapper) fails here. A change to a rule both views share moves both
+ * sides together and is not this test's job: `note-sections.spec.ts`, `today-rows.spec.ts`
+ * and the screenshots cover those.
+ *
  * Side-by-side captures are written only when `PARITY_SHOTS=<dir>` is set.
  */
 import { mkdirSync } from 'node:fs';
@@ -207,25 +212,30 @@ for (const size of SIZES) {
     test(`parity ${size.width}px ${theme}: every element of ${DAY} looks the same on Today and as a note`, async ({
       browser,
     }) => {
-      const today = await open(browser, 'today', size, theme);
-      const onToday = await seen(today, 'today');
-      const note = await open(browser, 'note', size, theme);
-      const onNote = await seen(note, 'note');
-      if (SHOTS) {
-        await today.screenshot({ path: join(SHOTS, `${size.width}-${theme}-today.png`) });
-        await note.screenshot({ path: join(SHOTS, `${size.width}-${theme}-note.png`) });
+      const opened: Page[] = [];
+      try {
+        const today = await open(browser, 'today', size, theme);
+        opened.push(today);
+        const onToday = await seen(today, 'today');
+        const note = await open(browser, 'note', size, theme);
+        opened.push(note);
+        const onNote = await seen(note, 'note');
+        if (SHOTS) {
+          await today.screenshot({ path: join(SHOTS, `${size.width}-${theme}-today.png`) });
+          await note.screenshot({ path: join(SHOTS, `${size.width}-${theme}-note.png`) });
+        }
+        const diffs = drift(onToday, onNote);
+        // Today adds no control a note lacks: the same two ghost buttons, the same boxes.
+        const [ct, cn] = [await controls(today, 'today'), await controls(note, 'note')];
+        if (JSON.stringify(ct) !== JSON.stringify(cn)) diffs.push('row controls differ');
+        if (SHOTS) console.log(`DRIFT ${size.width} ${theme}: ${diffs.join('; ') || 'none'}`);
+        expect(diffs).toEqual([]);
+        // One column on a phone. At 1280 the note view's outline rail narrows its column, so only
+        // the elements' own styles are compared there, not the column's width.
+        if (size.width < 600) expect(onToday[0]?.column).toBe(onNote[0]?.column);
+      } finally {
+        for (const page of opened) await page.context().close();
       }
-      const diffs = drift(onToday, onNote);
-      // Today adds no control a note lacks: the same two ghost buttons, the same boxes.
-      const [ct, cn] = [await controls(today, 'today'), await controls(note, 'note')];
-      if (JSON.stringify(ct) !== JSON.stringify(cn)) diffs.push('row controls differ');
-      if (SHOTS) console.log(`DRIFT ${size.width} ${theme}: ${diffs.join('; ') || 'none'}`);
-      expect(diffs).toEqual([]);
-      // One column on a phone. At 1280 the note view's outline rail narrows its column, so only
-      // the elements' own styles are compared there, not the column's width.
-      if (size.width < 600) expect(onToday[0]?.column).toBe(onNote[0]?.column);
-      await today.context().close();
-      await note.context().close();
     });
   }
 }

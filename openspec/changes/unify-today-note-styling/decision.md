@@ -17,7 +17,7 @@ Today and the note view render the same org blocks through `OrgBlocks`, but app.
 
 - AC1: For the same journal day, Today and the note view compute the same heading font, size, weight, colour, star styling, section spacing, indent and body offset, in light, sepia and dark (`e2e/today-rows.spec.ts`, parity test).
 - AC2: Today's row actions stay 44 by 44px, right-aligned and clear of the title.
-- AC3: `npm run test`, `lint`, `typecheck`, `build` and the contrast check pass; version bumped to 0.4.3.
+- AC3: `npm run test`, `lint`, `typecheck`, `build` and the contrast check pass; version bumped (0.4.3 in #93, 0.4.4 in the follow-up t_b8deb5ca).
 
 ## Test plan
 
