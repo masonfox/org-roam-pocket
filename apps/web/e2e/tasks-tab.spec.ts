@@ -10,7 +10,14 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { startAppHarness, WEB_ROOT, type AppHarness } from './app-harness.ts';
-import { HEIGHTS, layoutProblems, smallTargets, themeInit, type Theme } from './audit.ts';
+import {
+  HEIGHTS,
+  layoutProblems,
+  smallTargets,
+  textAt200,
+  themeInit,
+  type Theme,
+} from './audit.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
 
 /** The invented garden-theme tasks (tasks.md 4.1), kept out of the shared
@@ -187,6 +194,53 @@ test.describe('Tasks screen', () => {
     });
     expect(rectCount).toBe(1);
     await page.context().close();
+  });
+
+  test("no line of a row's second line ends with a dot (320, 390, 1280; 100% and 200% text)", async ({
+    browser,
+  }) => {
+    for (const width of [320, 390, 1280]) {
+      for (const big of [false, true]) {
+        const page = await tasksPage(browser, { width });
+        if (big) {
+          await textAt200(page);
+          await page.waitForTimeout(100);
+        }
+        const found = await page.evaluate(() => {
+          const problems: string[] = [];
+          let checked = 0;
+          for (const meta of document.querySelectorAll('[data-row-meta]')) {
+            // Every visible character of line 2 with the line (top) it sits on.
+            const chars: { c: string; top: number }[] = [];
+            const walker = document.createTreeWalker(meta, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              const text = n.textContent ?? '';
+              for (let i = 0; i < text.length; i++) {
+                const r = document.createRange();
+                r.setStart(n, i);
+                r.setEnd(n, i + 1);
+                const rect = r.getClientRects()[0];
+                if (rect) chars.push({ c: text[i] ?? '', top: Math.round(rect.top) });
+              }
+            }
+            const real = chars.filter((x) => x.c.trim() !== '');
+            real.forEach((x, i) => {
+              if (x.c !== '·') return;
+              checked++;
+              const next = real[i + 1];
+              if (!next || Math.abs(next.top - x.top) > 3) {
+                problems.push(meta.textContent ?? '');
+              }
+            });
+          }
+          return { problems, checked };
+        });
+        const where = `${width}px${big ? ', 200%' : ''}`;
+        expect(found.checked, `dots found at ${where}`).toBeGreaterThan(0);
+        expect(found.problems, `dangling dot at ${where}`).toEqual([]);
+        await page.context().close();
+      }
+    }
   });
 
   test('due today is heavier and not overdue-coloured', async ({ browser }) => {
