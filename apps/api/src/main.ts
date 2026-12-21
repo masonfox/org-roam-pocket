@@ -14,6 +14,7 @@
  * the image; static.ts) when it is there; without it the API runs alone.
  */
 import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, describeConfig, loadConfig } from './config';
 import { FileConflictStore } from './git/conflicts';
@@ -22,6 +23,7 @@ import { NotesRepo } from './git/repo';
 import { ServedIndex } from './notes';
 import { FtsStore } from './search/store';
 import { buildApp, startup } from './server';
+import { SettingsStore } from './settings';
 import { registerStatic } from './static';
 
 const log = (msg: string) => console.log(`org-roam-pocket: ${msg}`);
@@ -73,6 +75,7 @@ async function main(): Promise<void> {
     index,
     writes: config.writes,
     rootNotePath: config.rootNotePath,
+    settings: new SettingsStore(join(config.dataDir, 'settings.json')),
     logger: { level: 'warn' },
     onFatal: () => {
       // No path, title or note text: the restart policy starts the server again.
