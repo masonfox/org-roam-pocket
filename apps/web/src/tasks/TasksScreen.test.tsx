@@ -181,7 +181,9 @@ describe('row anatomy', () => {
     renderScreen([t]);
     await settled();
     const row = rowOf('Order seed potatoes');
-    expect(within(row).getByRole('button', { name: 'Complete: Order seed potatoes' })).toBeTruthy();
+    expect(
+      within(row).getByRole('button', { name: 'Mark done: Order seed potatoes' }),
+    ).toBeTruthy();
     expect(within(row).getByText('TODO')).toBeTruthy();
     expect(within(row).getByText('Order seed potatoes')).toBeTruthy();
     const meta = row.querySelector('[data-row-meta]')!;
@@ -221,7 +223,7 @@ describe('only the checkbox completes', () => {
     const row = rowOf('Mulch the beds');
     await user().click(row.querySelector('[data-row-open]')!);
     expect(row.querySelector('[data-checkbox]')?.getAttribute('data-checkbox')).toBe('open');
-    await user().click(within(row).getByRole('button', { name: 'Complete: Mulch the beds' }));
+    await user().click(within(row).getByRole('button', { name: 'Mark done: Mulch the beds' }));
     expect(row.querySelector('[data-checkbox]')?.getAttribute('data-checkbox')).toBe('done');
   });
 });
@@ -352,7 +354,7 @@ describe('lingering row drops relative wording', () => {
     const row = rowOf('Finish the trellis');
     const beforeWhen = row.querySelector('[data-when]')!;
     expect(beforeWhen.textContent).toContain('·');
-    await user().click(within(row).getByRole('button', { name: 'Complete: Finish the trellis' }));
+    await user().click(within(row).getByRole('button', { name: 'Mark done: Finish the trellis' }));
     const afterWhen = row.querySelector('[data-when]')!;
     expect(afterWhen.textContent).not.toContain('·');
     expect(afterWhen.className).not.toContain('text-status-conflict');

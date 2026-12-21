@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID:       2026-12-16
+:END:
+#+title: December, 16 2026 (Wed)
+#+filetags: :journal:daily:
+
+* TODO Pick up the seed order from the market :garden:
+A journal-note task: its row carries the journal TypeLabel badge in place of a note title.

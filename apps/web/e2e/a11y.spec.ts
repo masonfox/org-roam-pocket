@@ -164,7 +164,7 @@ test.describe('keyboard', () => {
     for (const [width, nav] of [
       [390, null],
       // The sidebar's search field (C37) comes before the areas.
-      [1280, ['Search notes…', 'Today', 'Find', 'New note', 'More']],
+      [1280, ['Search notes…', 'Today', 'Find', 'New note', 'Tasks', 'More']],
     ] as const) {
       const page = await show(browser, byId('more'), { width });
       const names: string[] = [];

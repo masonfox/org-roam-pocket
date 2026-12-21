@@ -229,7 +229,7 @@ describe('counts drop at once', () => {
     expect(document.querySelector('[data-group="today"] [data-count]')?.textContent).toBe('1');
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: 'Complete: Order seed potatoes' }));
+      .click(screen.getByRole('button', { name: 'Mark done: Order seed potatoes' }));
     await waitFor(() =>
       expect(document.querySelector('[data-group="today"] [data-count]')?.textContent).toBe('0'),
     );
@@ -435,7 +435,7 @@ describe('repeating task is disabled with a reason', () => {
       </QueryClientProvider>,
     );
     await screen.findByText('Water the beds');
-    const checkbox = screen.getByRole('button', { name: 'Complete: Water the beds' });
+    const checkbox = screen.getByRole('button', { name: 'Not available: Water the beds' });
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
     expect(document.querySelector('[data-checkbox="open"]')?.className).toContain('border-dashed');
     expect(screen.getByText('repeats +1w')).toBeTruthy();
@@ -470,7 +470,7 @@ describe('LOOP is repeating', () => {
       </QueryClientProvider>,
     );
     await screen.findByText('Water the beds');
-    const checkbox = screen.getByRole('button', { name: 'Complete: Water the beds' });
+    const checkbox = screen.getByRole('button', { name: 'Not available: Water the beds' });
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
     await userEvent.setup().click(checkbox);
     expect(screen.getByText('Repeating task. Complete it in Emacs.')).toBeTruthy();
@@ -499,7 +499,7 @@ describe('offline tap writes and queues nothing', () => {
       </QueryClientProvider>,
     );
     await screen.findByText('Order seed potatoes');
-    const checkbox = screen.getByRole('button', { name: 'Complete: Order seed potatoes' });
+    const checkbox = screen.getByRole('button', { name: 'Not available: Order seed potatoes' });
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
     await userEvent.setup().click(checkbox);
     expect(screen.getByText(OFFLINE_REASON)).toBeTruthy();
@@ -528,7 +528,7 @@ describe('read-only mode', () => {
       </QueryClientProvider>,
     );
     await screen.findByText('Order seed potatoes');
-    const checkbox = screen.getByRole('button', { name: 'Complete: Order seed potatoes' });
+    const checkbox = screen.getByRole('button', { name: 'Not available: Order seed potatoes' });
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
     await userEvent.setup().click(checkbox);
     expect(screen.getByText(READ_ONLY_REASON)).toBeTruthy();

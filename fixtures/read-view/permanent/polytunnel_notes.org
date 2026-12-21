@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID:       polytunnel-notes
+:END:
+#+title: Polytunnel maintenance notes
+#+created: [2026-12-02 Wed 10:00]
+#+filetags: :garden:
+
+An invented note whose only task sits a few headings deep, so the Backlog's
+expanded-note view shows a heading path rather than a bare note name.
+
+* Structure
+** Doors
+*** TODO Replace the north door zip :polytunnel:
+Undated, nested three headings deep under "Structure › Doors": the Backlog's
+expanded-note row shows the path "Structure › Doors" on line 2.
