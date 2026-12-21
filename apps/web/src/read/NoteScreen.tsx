@@ -53,7 +53,7 @@ import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
 import { useMocLinking } from '../moc/useMocLinking';
 import { deletedMessage, useDeleteNote, type DeletedNote } from './useDeleteNote';
-import { MOVE_DRAFT_WAITS, MOVE_IN_CONFLICT, useMoveNote } from '../move/useMoveNote';
+import { moveWaitReason, useMoveNote } from '../move/useMoveNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
@@ -510,12 +510,12 @@ export function NoteScreen({
   // Move to… (move-note): the file note's menu item and sheet. It waits while this
   // device holds unsynced text of the note (a draft, a kept section text, a save
   // out), and while the note is in conflict; the server refuses the rest.
-  const moveWait =
-    editorDraft?.kind === 'conflict'
-      ? MOVE_IN_CONFLICT
-      : editorDraft !== null || section.notice !== null || noteSaving || note?.fromCache
-        ? MOVE_DRAFT_WAITS
-        : null;
+  const moveWait = moveWaitReason({
+    draft: editorDraft?.kind ?? null,
+    sectionNotice: section.notice !== null,
+    saving: noteSaving,
+    fromCache: !!note?.fromCache,
+  });
   const moving = useMoveNote({
     api,
     note: linkFile

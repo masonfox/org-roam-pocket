@@ -21,6 +21,21 @@ export const MOVE_IN_CONFLICT = 'This note has an unresolved sync conflict. Reso
 export const MOVE_ONE_AT_A_TIME =
   'Another note is still being created, linked or moved. Nothing was sent. Try again when it is done.';
 export const MOVE_FAILED = 'Could not move the note. Nothing was moved.';
+/**
+ * Why moving waits on this device, or null: the note is in conflict, or this
+ * device holds text of it the server may not have (a draft the note's editor
+ * keeps, a section's kept text, a save out, or only the device's copy on screen).
+ */
+export function moveWaitReason(on: {
+  draft: 'conflict' | 'elsewhere' | 'unsaved' | null;
+  sectionNotice: boolean;
+  saving: boolean;
+  fromCache: boolean;
+}): string | null {
+  if (on.draft === 'conflict') return MOVE_IN_CONFLICT;
+  if (on.draft !== null || on.sectionNotice || on.saving || on.fromCache) return MOVE_DRAFT_WAITS;
+  return null;
+}
 export const movedTo = (folder: string) => `Moved to ${folderLabel(folder)}`;
 export const movedBack = (folder: string) => `Moved back to ${folderLabel(folder)}`;
 export const alreadyIn = (folder: string) => `Already in ${folderLabel(folder)}`;
@@ -76,14 +91,14 @@ export function useMoveNote(input: MoveNoteInput): {
       const send = api.moveNote;
       if (!send) return null;
       if (busy.current) return null;
+      // A save of this note out (the sheet may have been open while one started):
+      // checked before the status is claimed, so nothing is left claimed.
+      if (isSaving(id)) {
+        return { kind: 'refused', status: 0, code: 'saving', message: NOTE_STILL_SAVING };
+      }
       const claim = claimStatus?.({ kind: 'saving' });
       if (claim === null) {
-        setToast({ message: MOVE_ONE_AT_A_TIME });
-        return null;
-      }
-      if (isSaving(id)) {
-        setToast({ message: NOTE_STILL_SAVING });
-        return null;
+        return { kind: 'refused', status: 0, code: 'busy', message: MOVE_ONE_AT_A_TIME };
       }
       busy.current = true;
       let res: MoveResult;

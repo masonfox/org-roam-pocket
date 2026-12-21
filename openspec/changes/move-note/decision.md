@@ -64,7 +64,15 @@ Mason asked to move a note to another folder from the PWA without losing content
 
 ## Review
 
-Pending: independent proposal review of this revision (see PR).
+Multi Review (subagent lenses, pinned to the head SHA, over this card's own diff against its base `t_0ced9a9e/delete-note-api`). Round 1 at `a44f871` covered the web half (correctness+adversarial, test quality with mutants, a11y/UX, conventions+security). Fixed in the next commit, each with a test:
+
+- BLOCKING: `readMoveResponse` read a 500 `not-created` (nothing written) as "uncertain"; now `refused`, as for link and create. Test: `folders.test.ts` › "a refusal that wrote nothing".
+- BLOCKING: the move's `isSaving` guard ran after the status was claimed and left the claim open; it now runs before, and a refusal shows in the sheet. Test: "while a save of the note is out".
+- BLOCKING: the draft/conflict/cache/saving wait logic in `NoteScreen` was untested (mutant survived); extracted as `moveWaitReason` (unit-tested) and covered by four `NoteScreen.move.test.tsx` cases; the same mutant now fails 4 tests.
+- BLOCKING (a11y): folder rows ran their words together for screen readers ("q4archive/2026"); real spaces added, tests assert the accessible names.
+- NON-BLOCKING, done: Cancel is disabled while a move is out.
+- NON-BLOCKING, accepted: the menu's single note joins the reasons of every disabled item (existing C28 behaviour; Link to MOC and Move are rarely disabled for different reasons). `isRoot` is unknown until the index loads; the server refuses the root note with 400.
+- NIT: left-truncation of the parent path was checked in a real browser by the reviewer (nearest parent stays visible); jsdom cannot assert it.
 
 ## Design gate (2026-12-21)
 

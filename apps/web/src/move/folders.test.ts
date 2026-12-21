@@ -87,6 +87,7 @@ describe('readMoveResponse', () => {
       [404, 'folder-not-found'],
       [409, 'exists'],
       [403, 'writes disabled'],
+      [500, 'not-created'],
       [502, 'unreachable'],
       [503, 'busy'],
       [503, 'blocked'],
