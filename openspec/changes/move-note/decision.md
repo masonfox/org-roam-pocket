@@ -71,6 +71,14 @@ Multi Review (subagent lenses, pinned to the head SHA, over this card's own diff
 - BLOCKING: the draft/conflict/cache/saving wait logic in `NoteScreen` was untested (mutant survived); extracted as `moveWaitReason` (unit-tested) and covered by four `NoteScreen.move.test.tsx` cases; the same mutant now fails 4 tests.
 - BLOCKING (a11y): folder rows ran their words together for screen readers ("q4archive/2026"); real spaces added, tests assert the accessible names.
 - NON-BLOCKING, done: Cancel is disabled while a move is out.
+
+Round 2 at `ec68f1f`: API half (correctness, adversarial, security), delta re-review of the web fixes and the lazy chunk (clean), and an independent QA pass against the real API and app (`npm run dev`, 390 and 1280 px, light and dark). Findings and fixes:
+
+- BLOCKING (API): the folder-exists check ran `git ls-tree ... <folder>/` without `--`, so a folder named like an option (`-archive`) answered 404 although `GET /api/folders` listed it. Fixed; regression test "a folder whose name starts with "-"" fails without the fix.
+- BLOCKING (QA, harness): the review/dev proxy (`apps/web/scripts/api-proxy.ts`) never forwarded `POST /api/notes/<id>/move`, so no move could be done from the app in review mode and every click showed the generic refusal. Added `isMoveUrl` to the allow-list; `apps/web/test/api-proxy-move.test.ts`.
+- QA D1 (move not disabled with an unsynced draft): not reproduced as a defect. Leaving Edit saves the text, and the section pencils (which wait on the same conditions) were enabled too; the disabled states are covered by `NoteScreen.move.test.tsx` with real kept drafts. Re-checked live in the QA re-run (below).
+- NON-BLOCKING, done: tests for a destination the repository ignores (409 `ignored`) and for a note moved twice with a save from before both moves.
+- NON-BLOCKING, accepted: Undo does nothing if the screen's file note is briefly unresolved right after a heading-node move (the index refetch has not landed yet; pre-existing pattern of `linkFile`); the server still answers `PathError` with the folder message for repository-integrity errors (shared by every write route).
 - NON-BLOCKING, accepted: the menu's single note joins the reasons of every disabled item (existing C28 behaviour; Link to MOC and Move are rarely disabled for different reasons). `isRoot` is unknown until the index loads; the server refuses the root note with 400.
 - NIT: left-truncation of the parent path was checked in a real browser by the reviewer (nearest parent stays visible); jsdom cannot assert it.
 
