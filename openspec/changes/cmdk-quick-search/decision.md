@@ -24,6 +24,7 @@ Desktop users reach a note by leaving the page for Find. The sidebar's "Search n
 8. **Version 0.8.0.** The card says 0.7.0, but open PR #98 (settings tab, `0.7.0`) claims it as well as #92 (0.5.0), #94 (0.5.1) and #96 (0.6.0); main is 0.4.4. The next free minor is 0.8.0. Re-checked before handoff.
 9. **Screenshots**: new `docs/screenshots/cmdk-search/` (1440 and 1024, Light and Dark, the committed states; `CMDK_ALL=1` for the QA set) and `docs/screenshots/batch5/` Find 1280px captures regenerated (they show the sidebar, which lost Find). Older per-batch captures that show the old sidebar (batch 3 shell, other 1280px frames) are historical and not regenerated. The prototype's `orp-cmdk` gate, variants B and C and the before/after-only frames are dropped; its fixtures became `fixtures/quick-search/`.
 10. **Non-goals kept**: no type chips, no remembered query, no background-open chord, no second editor chord.
+11. **The box is a lazy chunk** (`QuickSearch-*.js`, about 6.7 KB raw), loaded the first time it opens and precached by the service worker, so it opens offline too. Its row logic lives in `quick-results.ts`; the shortcut rules (`quick-search.ts`) stay in the entry chunk. With the box in the entry the chunk grew 3,068 B gz; lazy, the entry grows 861 B gz (shortcut rules, Find's route, the sidebar button and the loader), and `e2e/bundle-size.spec.ts` gets a `QUICK_SEARCH_GZ = 900` allowance slot like the earlier features (main alone 178,774 B gz).
 
 ## Acceptance criteria
 
@@ -52,6 +53,12 @@ Desktop users reach a note by leaving the page for Find. The sidebar's "Search n
 | AC8 | `QuickSearch.test.tsx` › "768 to 1023px: Cmd-K and "/" go to Find…", "below 768px: nothing changes", "tapping the Find tab while on Find focuses the field"; `e2e/quick-search.spec.ts` › "at 800px Cmd-K and `/` go to Find…", "at 390px nothing happens, and the Find tab on Find focuses the field". |
 | AC9 | `QuickSearch.test.tsx` › "is a combobox over one listbox, pointing at the selected option", "keeps Tab inside the box", "announces the result count in a polite status region…", "draws the selected row so it survives forced colors…"; `e2e/quick-search.spec.ts` › "axe and 44px targets in the open box (light, 1280) and (dark, 1280)", "forced colors: the highlighted row is outlined…" (Chromium `forcedColors: 'active'`), "a polite status line announces the count; reduced motion is respected". Manual screen-reader pass: not run (no screen reader in this environment); see Open items. |
 | AC10 | CI jobs on the PR head (lint, typecheck, unit, e2e, contrast, hygiene); `openspec validate cmdk-quick-search --strict` (warnings only: long requirement text); the `package.json` version line (0.8.0). |
+
+## Review log
+
+- Round 1 (head a34005d; lenses: correctness, test quality, accessibility, conventions plus security; coordinator-moderated): correctness PASS; conventions and security PASS (all five security checks listed); test quality 4 findings; accessibility 4 findings. None contradicts a spec line, so none was BLOCKING; all eight were fixed in this branch: the highlighted row is no longer hidden by the pinned row (`scroll-pb-14`, WCAG 2.4.11); the first announcement waits 150 ms after the box opens (4.1.3); Escape belongs to an input method that is composing; `aria-keyshortcuts` names `/`; a test that focus is not handed back after opening a note; the Top 8 e2e asserts unconditionally; AC labels in the unit file and one test title in this plan corrected.
+- Full e2e on the first build found fallout the lenses could not: the sidebar link tests and the Tab-order test (the sidebar no longer has a Find link; its first stop is the search button), and the entry-chunk size test (decision 11). `e2e/smoke.spec.ts` "edit and save" fails on macOS on `main` as well (Control+End is not "end of document" there); it passes in CI on Linux and is not touched.
+- Round 2 and the attestation are recorded on the PR (report comment), pinned to the head SHA.
 
 ## Open items
 
