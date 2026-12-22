@@ -12,7 +12,7 @@
  * long-error and loading states. Harness captures with invented titles, not
  * device captures.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
@@ -65,7 +65,14 @@ test.beforeAll(async () => {
   mkdirSync(DIR, { recursive: true });
 });
 test.afterAll(async () => {
-  if (DIR) writeFileSync(join(DIR, 'heights.json'), `${JSON.stringify(heights, null, 2)}\n`);
+  if (DIR) {
+    // A failed test restarts the worker: keep what earlier ones measured.
+    const file = join(DIR, 'heights.json');
+    const before = existsSync(file)
+      ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, number>)
+      : {};
+    writeFileSync(file, `${JSON.stringify({ ...before, ...heights }, null, 2)}\n`);
+  }
   await h?.close();
 });
 
@@ -150,7 +157,7 @@ for (const appearance of ['light', 'dark'] as const) {
         await page.goto(`${h.base}/#/settings${view === 'root' ? '' : `/${view}`}`);
         await ready(page, view);
         if (state.title && view === 'root' && !BEFORE) {
-          await expect(page.getByText(state.title)).toBeVisible();
+          await expect(page.locator('a[data-settings-row="sidebar"]')).toContainText(state.title);
         }
         if (state.sync === 'long-error') {
           await expect(

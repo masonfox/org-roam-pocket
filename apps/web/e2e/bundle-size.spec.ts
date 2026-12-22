@@ -61,8 +61,9 @@ const MOVE_NOTE_GZ = 800;
 const STABLE_COMPOSER_GZ = 400;
 // The Settings phone root and sub-screens (settings-reorg L2): the status card, the grouped rows,
 // the sub-routes and focus on drill-in and Back. The Settings screen is in the entry chunk already.
-// Measured locally: the parent layer 183,947 B gz, with this change 185,351 B (+1,404 B).
-const SETTINGS_PHONE_GZ = 1_400;
+// Measured locally: the parent layer 183,947 B gz, with this change 185,494 B (+1,547 B). CI
+// measures ~290 B above local, so 1,700 B leaves ~310 B of headroom there.
+const SETTINGS_PHONE_GZ = 1_700;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));

@@ -321,3 +321,54 @@ describe('Settings sub-screens (settings-reorg)', () => {
     expect(queue.requestPersistence).toHaveBeenCalledOnce();
   });
 });
+
+describe('Settings: review follow-ups (settings-reorg)', () => {
+  it('a reason is announced, red for a fault and muted for being offline', () => {
+    const writes = {
+      enabled: false,
+      reason: 'no key',
+      message: 'Writes disabled: no deploy key',
+    } as const;
+    show('root', { online: false, details: { ...DETAILS, writes } });
+    const [disabled, offline] = Array.from(card().querySelectorAll('[data-status-reason]'));
+    expect(disabled!.className).toContain('text-status-error');
+    expect(offline!.className).not.toContain('text-status-error');
+    expect(offline!.closest('[aria-live="polite"]')).toBeTruthy();
+  });
+
+  it('a modified click on a row is left to the browser', () => {
+    const onOpenSection = vi.fn();
+    show('root', { onOpenSection });
+    const row = screen.getByRole('link', { name: /^Offline copy/u });
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    row.dispatchEvent(click);
+    expect(onOpenSection).not.toHaveBeenCalled();
+    expect(click.defaultPrevented).toBe(false);
+  });
+
+  it('the one page keeps Sync now as it was offline (L3 redraws it)', () => {
+    show('page', { online: false, onSyncNow: async () => null });
+    expect(syncNow().disabled).toBe(false);
+  });
+
+  it('text still being typed when the field goes away is saved, once', async () => {
+    window.localStorage.clear();
+    const save = vi.fn(() => Promise.resolve({ ok: true as const }));
+    const { unmount } = show('sidebar', { onSaveSidebarTitle: save });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Sidebar title' }), 'Garden');
+    expect(save).not.toHaveBeenCalled();
+    unmount();
+    expect(save).toHaveBeenCalledExactlyOnceWith('Garden');
+  });
+
+  it('nothing typed, or typed and already saved, saves nothing more on leaving', async () => {
+    window.localStorage.clear();
+    const save = vi.fn(() => Promise.resolve({ ok: true as const }));
+    show('sidebar', { onSaveSidebarTitle: save }).unmount();
+    expect(save).not.toHaveBeenCalled();
+    const { unmount } = show('sidebar', { onSaveSidebarTitle: save });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Sidebar title' }), 'Shed{Enter}');
+    unmount();
+    expect(save).toHaveBeenCalledExactlyOnceWith('Shed');
+  });
+});

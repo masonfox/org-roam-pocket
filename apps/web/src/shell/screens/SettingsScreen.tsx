@@ -75,7 +75,9 @@ function VersionText({ label }: { label: string }) {
  * puts the default back), Reset restores "Notes". Like the theme it applies
  * at once; unlike it, the server keeps it. The field shows what is saved, so a trimmed or cut
  * title reads as it will appear. Offline the field is locked (the title is the
- * server's, shared by every device; nothing is queued).
+ * server's, shared by every device; nothing is queued). Text still being typed
+ * when the field goes away (the browser's Back on a phone, which fires no blur)
+ * is saved as a blur would.
  */
 function SidebarTitleField({
   online,
@@ -92,7 +94,23 @@ function SidebarTitleField({
   const shown = draft ?? (saved === DEFAULT_SIDEBAR_TITLE ? '' : saved);
   // The title is the server's, so it cannot change offline and nothing is queued for later.
   const locked = !online;
+  const pending = useRef<{ draft: string | null; save: typeof save; locked: boolean }>({
+    draft: null,
+    save,
+    locked,
+  });
+  useEffect(() => {
+    pending.current = { draft, save, locked };
+  });
+  useEffect(
+    () => () => {
+      const last = pending.current;
+      if (last.draft !== null && !last.locked) void last.save(last.draft);
+    },
+    [],
+  );
   const send = (raw: string) => {
+    pending.current.draft = null;
     setDraft(null);
     setProblem(null);
     void save(raw).then((res) => setProblem(res.ok ? null : res.message));
@@ -341,10 +359,15 @@ export function copyLine(meta: CopyMeta | null): string {
 }
 
 /**
- * Settings: theme setting, sync status and details, app information (app-shell
- * spec, "Settings tab"; task 10.4): last pull, last push, branch head, unpushed
- * count, last error, and Sync now. "Writes disabled: <reason>" when the
- * server has no usable deploy key (the reason only; never the key or its path).
+ * Settings (app-shell spec, "Settings tab"; task 10.4), by `view`:
+ * - `page`: one page with the theme, sidebar title, sync details (last pull,
+ *   last push, branch head, unpushed count, last error, Sync now), offline copy
+ *   and About (1024px and above);
+ * - `root`: below that, the status card and grouped rows ("Settings on phones");
+ * - a section: that sub-screen alone ("Settings sub-screens").
+ * `shownRef` carries the view shown last, so focus follows drill-in and Back.
+ * "Writes disabled: <reason>" when the server has no usable deploy key (the
+ * reason only; never the key or its path).
  */
 export function SettingsScreen({
   view = 'page',
@@ -533,15 +556,18 @@ export function SettingsScreen({
           </div>
           <SyncNow onSyncNow={onSyncNow} syncing={syncing} offline={!online} />
         </div>
-        {statusReasons(status, details, online).map((r) => (
-          <p
-            key={r.text}
-            data-status-reason
-            className={`type-ui mt-2 mb-0 wrap-anywhere ${r.error ? 'text-status-error' : 'text-muted'}`}
-          >
-            {r.text}
-          </p>
-        ))}
+        {/* Always there, so a reason that appears is announced. */}
+        <div aria-live="polite">
+          {statusReasons(status, details, online).map((r) => (
+            <p
+              key={r.text}
+              data-status-reason
+              className={`type-ui mt-2 mb-0 wrap-anywhere ${r.error ? 'text-status-error' : 'text-muted'}`}
+            >
+              {r.text}
+            </p>
+          ))}
+        </div>
       </div>
       <Group title="Display">
         <NavRow section="appearance" onOpen={onOpenSection}>

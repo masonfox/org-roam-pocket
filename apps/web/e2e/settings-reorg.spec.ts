@@ -103,6 +103,24 @@ for (const engine of ['chromium', 'webkit'] as const) {
     await page.context().close();
   });
 
+  test(`a title still being typed is saved on leaving the sub-screen (${engine})`, async () => {
+    const saved = async () =>
+      ((await (await fetch(`${h.base}/api/settings`)).json()) as { sidebarTitle: string | null })
+        .sidebarTitle;
+    const page = await open(engine, '#/settings');
+    const field = page.getByRole('textbox', { name: 'Sidebar title' });
+    await row(page, 'sidebar').click();
+    await field.fill(`Back link ${engine}`);
+    await page.getByRole('button', { name: 'Back to Settings' }).click();
+    await expect.poll(saved).toBe(`Back link ${engine}`);
+    await row(page, 'sidebar').click();
+    await field.fill(`Browser Back ${engine}`);
+    await page.goBack();
+    await expect.poll(saved).toBe(`Browser Back ${engine}`);
+    await expect(row(page, 'sidebar')).toContainText(`Browser Back ${engine}`);
+    await page.context().close();
+  });
+
   test(`sub-screens deep-link and survive a reload; #/more is the root (${engine})`, async () => {
     const page = await open(engine, '#/today');
     for (const [section, name] of SUB_SCREENS) {
