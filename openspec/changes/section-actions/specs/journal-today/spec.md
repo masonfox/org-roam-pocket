@@ -33,6 +33,10 @@ When the subtree holds any heading with its own `:ID:` (an org-roam node), Delet
 - **WHEN** the user chooses Delete on a heading whose child has an `:ID:` that two notes link to
 - **THEN** a dialog lists those two notes and says their links will stop working, and nothing is deleted until the user confirms
 
+#### Scenario: No note links to it
+- **WHEN** the subtree holds an `:ID:` that no note links to
+- **THEN** the dialog still asks, and says no other notes link there
+
 #### Scenario: Cancel
 - **WHEN** the user cancels the dialog
 - **THEN** nothing is written
@@ -47,6 +51,10 @@ Move up and Move down SHALL reorder the heading's subtree only among its sibling
 #### Scenario: First sibling
 - **WHEN** `⋯` is opened on the first heading under `Frost`
 - **THEN** Move up is disabled and reads "First under “Frost”"
+
+#### Scenario: Last at the top level
+- **WHEN** `⋯` is opened on the last top-level heading
+- **THEN** Move down is disabled and reads "Last at the top level"
 
 ### Requirement: Move mode
 Choosing Move up or Move down SHALL move the heading one place and enter move mode: the heading's two buttons become up and down arrows, its subtree is highlighted, other rows' controls are disabled, and a docked bar shows Cancel and Done. Done SHALL write one save (one commit), however many steps were taken. Cancel, or leaving the screen, SHALL write nothing.
