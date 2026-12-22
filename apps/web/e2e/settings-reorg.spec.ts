@@ -83,6 +83,26 @@ for (const engine of ['chromium', 'webkit'] as const) {
     await page.context().close();
   });
 
+  test(`the focus ring follows drill-in and Back for the keyboard, not a tap (${engine})`, async () => {
+    const page = await open(engine, '#/settings');
+    const ring = (locator: ReturnType<Page['locator']>) =>
+      locator.evaluate((el) => el.matches(':focus-visible'));
+    await row(page, 'sync').click();
+    await expect(h1(page, 'Sync details')).toBeFocused();
+    expect(await ring(h1(page, 'Sync details'))).toBe(false);
+    await page.getByRole('button', { name: 'Back to Settings' }).click();
+    await expect(row(page, 'sync')).toBeFocused();
+    expect(await ring(row(page, 'sync'))).toBe(false);
+
+    await page.keyboard.press('Enter');
+    await expect(h1(page, 'Sync details')).toBeFocused();
+    expect(await ring(h1(page, 'Sync details'))).toBe(true);
+    await page.goBack();
+    await expect(row(page, 'sync')).toBeFocused();
+    expect(await ring(row(page, 'sync'))).toBe(true);
+    await page.context().close();
+  });
+
   test(`sub-screens deep-link and survive a reload; #/more is the root (${engine})`, async () => {
     const page = await open(engine, '#/today');
     for (const [section, name] of SUB_SCREENS) {
@@ -102,13 +122,17 @@ for (const engine of ['chromium', 'webkit'] as const) {
     await expect(row(page, 'sync')).toBeVisible();
     expect(hash(page)).toBe('#/settings');
 
-    await page.goto(`${h.base}/#/more`);
-    await expect(h1(page, 'Settings')).toBeVisible();
-    await expect(row(page, 'appearance')).toBeVisible();
-    expect(hash(page)).toBe('#/settings');
-    await page.goto(`${h.base}/#/settings/nothing`);
-    await expect(row(page, 'appearance')).toBeVisible();
-    await expect(h1(page, 'Settings')).toBeVisible();
     await page.context().close();
+
+    // An old More link is a bookmark or a PWA link: a fresh load.
+    const more = await open(engine, '#/more');
+    await expect(row(more, 'appearance')).toBeVisible();
+    await expect(h1(more, 'Settings')).toBeVisible();
+    expect(hash(more)).toBe('#/settings');
+    await more.context().close();
+    const unknown = await open(engine, '#/settings/nothing');
+    await expect(row(unknown, 'appearance')).toBeVisible();
+    await expect(h1(unknown, 'Settings')).toBeVisible();
+    await unknown.context().close();
   });
 }

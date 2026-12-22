@@ -12,6 +12,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { familyLabel, ThemeSwitcher } from '../../theme/ThemeSwitcher';
 import { ScreenRow, ShellBackLink, ShellStatus } from '../chrome';
 import { isPlainClick } from '../links';
+import { moveFocus } from '../move-focus';
 import { SETTINGS_SECTIONS, type SettingsSection } from '../nav';
 import {
   DEFAULT_SIDEBAR_TITLE,
@@ -385,8 +386,8 @@ export function SettingsScreen({
     const was = shownRef.current;
     shownRef.current = view;
     if (was === null || was === view || was === 'page' || view === 'page') return;
-    if (view !== 'root') heading.current?.focus();
-    else root.current?.querySelector<HTMLElement>(`[data-settings-row="${was}"]`)?.focus();
+    if (view !== 'root') moveFocus(heading.current);
+    else moveFocus(root.current?.querySelector<HTMLElement>(`[data-settings-row="${was}"]`));
   }, [view, shownRef]);
 
   const appearanceBlock = (

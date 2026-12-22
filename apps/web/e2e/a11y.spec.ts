@@ -159,6 +159,9 @@ test.describe('keyboard', () => {
           `${slug} at ${width}px: Tab reached ${[...seen].join(', ')}`,
         ).toBeGreaterThan(2);
         // A tap (pointer) focuses without the ring.
+        // Let go of the last Tab stop first: a tap on the control the keyboard
+        // already holds keeps its ring.
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         const first = page.locator('#main').getByRole('button').first();
         await first.click({ trial: false, force: true }).catch(() => undefined);
         const tapped = await page.evaluate(() => {
