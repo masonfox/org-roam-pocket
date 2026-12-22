@@ -5,9 +5,17 @@
  * load with every app script blocked; System following the OS; and Sepia's
  * light-only fallback to pocket Dark.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, webkit, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { HEIGHTS, axeProblems, layoutProblems, settle, themeInit, type Theme } from './audit.ts';
+import {
+  HEIGHTS,
+  axeProblems,
+  layoutProblems,
+  settle,
+  textAt200,
+  themeInit,
+  type Theme,
+} from './audit.ts';
 import { APPEARANCE_KEY, FAMILY_KEY, LEGACY_THEME_KEY } from '../src/theme/prepaint.ts';
 
 let h: AppHarness;
@@ -56,6 +64,158 @@ for (const theme of ['light', 'sepia', 'dark'] as const satisfies readonly Theme
     await context.close();
   });
 }
+
+/** Each tile's box, and how far its name's text runs past it. */
+async function tileBoxes(page: Page) {
+  return page.getByRole('radiogroup', { name: 'Theme' }).evaluate((group) =>
+    Array.from(group.querySelectorAll('label'), (label) => {
+      const r = label.getBoundingClientRect();
+      const preview = label.querySelector('[data-testid^="tile-preview-"]');
+      const overflow = Math.max(
+        0,
+        ...Array.from(
+          label.querySelectorAll(':scope > span'),
+          (s) => s.scrollWidth - s.clientWidth,
+        ),
+      );
+      // A word drawn on two lines was broken in the middle (`overflow` cannot see that).
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const word of (node.textContent ?? '').matchAll(/\S+/gu)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (range.getClientRects().length > 1) broken.push(word[0]);
+        }
+      }
+      return {
+        broken,
+        top: Math.round(r.top),
+        width: r.width,
+        height: Math.round(r.height),
+        previewTop: Math.round(preview?.getBoundingClientRect().top ?? -1),
+        overflow,
+      };
+    }),
+  );
+}
+
+/** How many tiles share the first row. */
+const across = (tiles: { top: number }[]) => tiles.filter((t) => t.top === tiles[0]?.top).length;
+
+// settings-reorg AC1: three across below lg (1024px), four from it.
+for (const [width, columns] of [
+  [320, 3],
+  [390, 3],
+  [820, 3],
+  [1023, 3],
+  [1024, 4],
+  [1280, 4],
+] as const) {
+  test(`tiles are three across on a phone and four on a desktop: ${width}px`, async ({ page }) => {
+    await openSettings(page, width);
+    expect(across(await tileBoxes(page))).toBe(columns);
+  });
+}
+
+// settings-reorg AC3: one height, aligned previews, whole labels, also at 200% text.
+for (const [width, big] of [
+  [320, false],
+  [390, false],
+  [1280, false],
+  [320, true],
+  [390, true],
+  [1280, true],
+] as const) {
+  const label = `${width}px${big ? ' at 200% text' : ''}`;
+  test(`tiles keep one height, whole labels and 44px targets: ${label}`, async ({ page }) => {
+    await openSettings(page, width);
+    if (big) {
+      await textAt200(page);
+      await settle(page);
+    }
+    const tiles = await tileBoxes(page);
+    expect(tiles.length).toBe(11);
+    expect(new Set(tiles.map((t) => t.height)).size).toBe(1);
+    for (const tile of tiles) {
+      // Every preview in a row starts at the same place (captions move nothing).
+      expect(tile.previewTop - tile.top).toBe((tiles[0]?.previewTop ?? 0) - (tiles[0]?.top ?? 0));
+      expect(tile.overflow).toBe(0);
+      expect(tile.broken).toEqual([]);
+      expect(tile.width).toBeGreaterThanOrEqual(44);
+      expect(tile.height).toBeGreaterThanOrEqual(44);
+    }
+    // Large text takes a column away rather than breaking the names.
+    if (big && width === 390) expect(across(tiles)).toBe(2);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+    // Selecting another tile changes no tile's size.
+    await page.getByRole('radio', { name: 'Catppuccin' }).check({ force: true });
+    await settle(page);
+    const after = await tileBoxes(page);
+    expect(after.map((t) => [t.width, t.height])).toEqual(tiles.map((t) => [t.width, t.height]));
+  });
+}
+
+// settings-reorg AC3: the mark is on the preview, never in the name's row, and it and
+// the outline survive forced colors.
+for (const forcedColors of ['none', 'active'] as const) {
+  test(`the checkmark sits on the selected tile's preview, forced colors ${forcedColors}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ forcedColors });
+    await openSettings(page);
+    await page.getByRole('radio', { name: 'Catppuccin' }).check({ force: true });
+    await settle(page);
+    const tile = page.locator('label', { has: page.getByRole('radio', { name: 'Catppuccin' }) });
+    const mark = tile.locator('svg[data-icon="check"]');
+    await expect(mark).toBeVisible();
+    const inner = await mark.boundingBox();
+    const outer = await page.getByTestId('tile-preview-catppuccin').boundingBox();
+    if (!inner || !outer) throw new Error('no box');
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+    expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+    const outline = (name: string) =>
+      page
+        .locator('label', { has: page.getByRole('radio', { name, exact: true }) })
+        .evaluate((el) => {
+          const s = getComputedStyle(el);
+          return s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth);
+        });
+    expect(await outline('Catppuccin')).toBe(2);
+    expect(await outline('Nord')).toBe(0);
+  });
+}
+
+// settings-reorg AC3 on the iPhone's engine: WebKit resized a row once a tile in it was
+// selected, when the mark was added to the tile only then.
+test('iPhone WebKit: selecting tiles changes no tile size', async () => {
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext({ ...devices['iPhone 15'], reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(`${h.base}/#/settings`);
+    await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+    await settle(page);
+    const sizes = async () => (await tileBoxes(page)).map((t) => [t.width, t.height]);
+    const before = await sizes();
+    expect(new Set(before.map(([, height]) => height)).size).toBe(1);
+    // One tile in each row, then back to the first.
+    for (const name of ['Catppuccin', 'Nord', 'Modus', 'Pocket']) {
+      await page.getByRole('radio', { name }).check({ force: true });
+      await settle(page);
+      expect(await sizes(), `after ${name}`).toEqual(before);
+    }
+  } finally {
+    await browser.close();
+  }
+});
 
 /** Every old `orp-theme` value: what the app shows after a reload, and what it saved. */
 const LEGACY: [string, string, string | null, string | null][] = [

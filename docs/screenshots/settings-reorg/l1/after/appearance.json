@@ -1,0 +1,226 @@
+{
+  "settings-390-light-default": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-light-sepia": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-light-modus": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-light-text200": {
+    "sectionHeight": 1389,
+    "tileRows": 6,
+    "tilesPerRow": 2,
+    "tileWidth": 172,
+    "tileHeights": [166]
+  },
+  "settings-390-light-long-values-writes-disabled": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-light-loading": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-light-offline": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-dark-default": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-dark-sepia": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-dark-modus": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-dark-text200": {
+    "sectionHeight": 1389,
+    "tileRows": 6,
+    "tilesPerRow": 2,
+    "tileWidth": 172,
+    "tileHeights": [166]
+  },
+  "settings-390-dark-long-values-writes-disabled": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-dark-loading": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-dark-offline": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-1280-light-default": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-light-sepia": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-light-modus": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-light-text200": {
+    "sectionHeight": 640,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 232,
+    "tileHeights": [132]
+  },
+  "settings-1280-light-long-values-writes-disabled": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-light-loading": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-light-offline": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-dark-default": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-dark-sepia": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-dark-modus": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-dark-text200": {
+    "sectionHeight": 640,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 232,
+    "tileHeights": [132]
+  },
+  "settings-1280-dark-long-values-writes-disabled": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-dark-loading": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-dark-offline": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-390-light-not-synced": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-390-dark-not-synced": {
+    "sectionHeight": 591,
+    "tileRows": 4,
+    "tilesPerRow": 3,
+    "tileWidth": 113,
+    "tileHeights": [102]
+  },
+  "settings-1280-light-not-synced": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  },
+  "settings-1280-dark-not-synced": {
+    "sectionHeight": 445,
+    "tileRows": 3,
+    "tilesPerRow": 4,
+    "tileWidth": 204,
+    "tileHeights": [97]
+  }
+}

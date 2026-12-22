@@ -16,7 +16,8 @@ const CAPTIONS: Record<string, string> = { modus: 'High contrast' };
  * `data-theme`, so it reads that theme's real tokens (no color literals). The
  * tiles are one native radio group: arrow keys, a name and a checked state come
  * from the platform; each tile is well over 44px, and the selected one carries a
- * checkmark and a 2px outline, not color alone.
+ * checkmark and a 2px outline, not color alone. The mark sits on the preview's
+ * corner so it never narrows the label (the grid is `.theme-tiles`, app.css).
  */
 export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
   const { appearance, family, previewTheme, setAppearance, setFamily } = useTheme();
@@ -34,11 +35,7 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
         <div id="theme-family-label" className="type-label mb-2 text-muted uppercase">
           Theme
         </div>
-        <div
-          role="radiogroup"
-          aria-labelledby="theme-family-label"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3"
-        >
+        <div role="radiogroup" aria-labelledby="theme-family-label" className="theme-tiles">
           {FAMILIES.map((f) => {
             const checked = f.id === family;
             // Only Sepia lacks a dark half, and says so.
@@ -46,7 +43,7 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
             return (
               <label
                 key={f.id}
-                className={`relative flex min-h-11 cursor-pointer flex-col gap-2 rounded-md border border-solid bg-raised p-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
+                className={`relative flex h-full min-h-11 min-w-0 cursor-pointer flex-col gap-1.5 rounded-md border border-solid bg-raised px-0.5 py-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
                   checked
                     ? 'border-accent outline outline-2 -outline-offset-1 outline-accent'
                     : 'border-border'
@@ -68,18 +65,26 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
                   aria-hidden="true"
                   data-theme={previewTheme(f.id)}
                   data-testid={`tile-preview-${f.id}`}
-                  className="flex flex-col gap-1.5 rounded-sm border border-solid border-border bg-surface p-2"
+                  className="mx-0.5 flex flex-col gap-1 rounded-sm border border-solid border-border bg-surface p-1.5"
                 >
-                  <span className="block h-2 w-3/4 rounded-sm bg-ink" />
-                  <span className="block h-2 w-1/2 rounded-sm bg-muted" />
-                  <span className="block h-2 w-1/3 rounded-sm bg-accent" />
+                  <span className="block h-1.5 w-3/5 rounded-sm bg-ink" />
+                  <span className="block h-1.5 w-2/5 rounded-sm bg-muted" />
+                  <span className="block h-1.5 w-1/4 rounded-sm bg-accent" />
                 </span>
-                <span className="type-ui flex min-h-6 items-center justify-between gap-2 text-ink">
-                  <span>{label}</span>
-                  {checked ? <Icon name="check" size={18} aria-hidden="true" /> : null}
-                </span>
+                {checked ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-2.5 right-2.5 flex rounded-pill border border-solid border-border bg-raised p-0.5 text-ink"
+                  >
+                    <Icon name="check" size={18} />
+                  </span>
+                ) : null}
+                <span className="type-ui text-center wrap-anywhere text-ink">{label}</span>
                 {CAPTIONS[f.id] === undefined ? null : (
-                  <span id={`theme-caption-${f.id}`} className="type-label -mt-1 text-muted">
+                  <span
+                    id={`theme-caption-${f.id}`}
+                    className="type-label -mt-1 text-center wrap-anywhere text-muted"
+                  >
                     {CAPTIONS[f.id]}
                   </span>
                 )}

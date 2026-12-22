@@ -53,6 +53,36 @@
   }
 }
 
+/* The theme family tiles (app-shell spec, "Compact theme tiles"): three across, four
+ * from lg, every row one height so a caption or a two-line label cannot misalign them.
+ * A column is never narrower than 5rem, which follows the user's text size, so at large
+ * text the grid drops a column instead of breaking the names. */
+.theme-tiles {
+  --theme-cols: 3;
+  --theme-gap: calc(var(--space-1) * 1.5);
+  display: grid;
+  gap: var(--theme-gap);
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      min(
+        100%,
+        max(
+          5rem,
+          calc((100% - (var(--theme-cols) - 1) * var(--theme-gap)) / var(--theme-cols) - 1px)
+        )
+      ),
+      1fr
+    )
+  );
+}
+@media (width >= 64rem) {
+  .theme-tiles {
+    --theme-cols: 4;
+  }
+}
+
 /* Safe-area helpers (app-shell spec, "Notch and home indicator"). */
 @utility pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
