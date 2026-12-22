@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Settings tab
-The system SHALL provide a Settings tab (at `#/settings`; `#/more`, the address it had as the More tab, SHALL open it) with the theme settings, the sidebar title setting, sync status and details, the offline copy, and app information, laid out as "Settings on phones" and "Settings on wide screens" state. The theme settings SHALL be an Appearance control (System, Light, Dark) and a Theme grid of family tiles. Each tile SHALL preview the half currently in effect, using that theme's real tokens, and the selected tile SHALL be marked by a checkmark and an outline, not by color alone. Sepia's tile SHALL be labelled "Sepia (light only)" and SHALL preview pocket Dark while Dark is in effect.
+The system SHALL provide a Settings tab (at `#/settings`; `#/more` SHALL open it) with the theme, sidebar title, sync, offline copy and app information. The theme settings SHALL be an Appearance control (System, Light, Dark) and a grid of family tiles, each previewing the half in effect with its real tokens; the selected tile SHALL have a checkmark and an outline, not color alone. Sepia's tile SHALL read "Sepia (light only)" and preview pocket Dark while Dark is in effect.
 
 #### Scenario: Sync details
 - **WHEN** the user opens sync details

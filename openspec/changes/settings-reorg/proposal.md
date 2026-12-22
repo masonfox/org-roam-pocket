@@ -27,4 +27,4 @@ Out of scope: sync behaviour, the settings API, theme tokens and palettes, the t
 - `apps/web/src/theme/ThemeSwitcher.tsx`, `apps/web/src/app.css` (L1); `shell/screens/SettingsScreen.tsx`, `router.tsx` (L2, L3).
 - Tests: `ThemeSwitcher.test.tsx`, `SettingsScreen.test.tsx`, router tests, `e2e/theme-picker.spec.ts`, a new `e2e/settings-reorg-shots.spec.ts`.
 - Screenshots: `docs/screenshots/settings-reorg/<layer>/`.
-- Ordering: `app-shell`'s "Settings tab" requirement reaches the main specs when `settings-tab-and-sidebar-title` is archived; that archive must land before this change is archived.
+- "Settings tab" reached the main specs when `settings-tab-and-sidebar-title` was archived (#102).
