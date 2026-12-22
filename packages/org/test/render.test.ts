@@ -164,6 +164,32 @@ describe('file header', () => {
     expect(doc.hidden).toMatchObject([{ reason: 'keyword', from: 1, to: 2 }]);
   });
 
+  it('keeps #+transclude lines in the body, in any case, while hiding the rest', () => {
+    const doc = parseOrgDocument(
+      [
+        '#+source: https://example.test/x',
+        '#+startup: overview',
+        '#+roam_tags: alpha',
+        '#+caption: Cap',
+        '#+name: ex',
+        '#+transclude: [[id:first-id][First]]',
+        '',
+        '* H',
+        '#+TRANSCLUDE: [[id:second-id][Second]]',
+      ].join('\n'),
+    );
+    const shown = ofType(doc, 'keyword');
+    expect(shown.map((b) => b.key)).toEqual(['transclude', 'TRANSCLUDE']);
+    expect(shown.map((b) => link(b.value[0]).target)).toEqual(['first-id', 'second-id']);
+    expect(doc.hidden.map((h) => doc.lines[h.from])).toEqual([
+      '#+source: https://example.test/x',
+      '#+startup: overview',
+      '#+roam_tags: alpha',
+      '#+caption: Cap',
+      '#+name: ex',
+    ]);
+  });
+
   it('keeps block delimiters and #+name/#+caption lines out of the keyword rule', () => {
     const doc = parseOrgDocument('#+name: ex\n#+caption: Cap\n#+begin_example\nx\n#+end_example\n');
     expect(doc.blocks.map((b) => b.t)).toEqual(['example']);
@@ -509,7 +535,8 @@ describe('nothing is dropped, over every fixture note', () => {
         expect(parseInline(inlineSource(run))).toEqual(run);
       }
       // Hidden lines are only property drawers, the header keywords and other
-      // single `#+key:` lines (never a `#+begin_`/`#+end_` delimiter).
+      // single `#+key:` lines (never a `#+begin_`/`#+end_` delimiter or a
+      // `#+transclude:` line).
       for (const h of doc.hidden) {
         const first = doc.lines[h.from]!;
         if (h.reason !== 'properties') expect(h.to).toBe(h.from + 1);
@@ -519,6 +546,7 @@ describe('nothing is dropped, over every fixture note', () => {
         } else {
           expect(first).toMatch(/^\s*#\+[^:\s]+:/u);
           expect(first).not.toMatch(/^\s*#\+(begin|end)_/iu);
+          expect(first).not.toMatch(/^\s*#\+transclude:/iu);
         }
       }
     },

@@ -172,7 +172,7 @@ describe('constructs', () => {
     ).toEqual(['a file', 'fuzzy']);
   });
 
-  it('drawers, rules and fixed-width lines are shown; comment lines and #+keywords are hidden (decision 5)', () => {
+  it('drawers, rules and fixed-width lines are shown; comment lines and #+keywords except transclude are hidden (decision 5)', () => {
     const { container } = view(
       ':LOGBOOK:\n- clocked\n:END:\n# a comment\n#+source: somewhere\n-----\n: fixed\n#+begin_comment\nblock\n#+end_comment\n',
     );
@@ -181,7 +181,7 @@ describe('constructs', () => {
     expect(container.textContent).not.toContain('a comment');
     // Comment blocks are not comment lines: still shown, muted (not part of decision 5).
     expect(container.querySelector('[data-org="comment-block"]')?.textContent).toBe('block');
-    // `#+key:` lines are file metadata: never shown in the body.
+    // `#+key:` lines are file metadata: not shown in the body.
     expect(container.querySelector('[data-org="keyword"]')).toBeNull();
     expect(container.textContent).not.toContain('#+source');
     expect(container.textContent).not.toContain('somewhere');

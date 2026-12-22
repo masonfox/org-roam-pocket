@@ -8,11 +8,12 @@
  * quote / center / verse / special blocks, src / example / export / comment
  * blocks, fixed-width lines, comment lines, drawers, horizontal rules, and
  * inline emphasis, verbatim, code, links (bracket, angle, plain) and
- * timestamps. `#+keyword:` lines are hidden, not rendered.
+ * timestamps. `#+keyword:` lines are hidden, not rendered,
+ * except those listed in `KEYWORDS_SHOWN_IN_BODY`.
  *
  * Nothing is dropped: every source line belongs to exactly one top-level block
  * (`from`/`to`), to a hidden range (property drawers, the header keywords
- * shown in the note header, and every other `#+key:` line), or is blank; and
+ * shown in the note header, and other `#+key:` lines), or is blank; and
  * every inline node keeps its source, so `inlineSource(parseInline(s)) === s`.
  * Anything the parser does not recognise stays as literal text.
  */
@@ -130,6 +131,13 @@ export const HEADER_KEYWORDS: ReadonlySet<string> = new Set([
 // Line patterns
 
 const HEADING_RE = /^(\*+) [ \t]*(.*?)[ \t]*$/u;
+/**
+ * `#+key:` lines that stay visible in the read view (upper-case keys). All
+ * other keywords are hidden as file metadata; these carry body content.
+ * `#+transclude:` shows the link to the note it pulls in.
+ */
+const KEYWORDS_SHOWN_IN_BODY: ReadonlySet<string> = new Set(['TRANSCLUDE']);
+
 const KEYWORD_RE = /^[ \t]*#\+([^:\s]+):[ \t]*(.*?)[ \t]*$/u;
 const BLOCK_BEGIN_RE = /^[ \t]*#\+begin_(\S+)(?:[ \t]+(.*?))?[ \t]*$/iu;
 const DBLOCK_BEGIN_RE = /^[ \t]*#\+begin:/iu;
@@ -867,6 +875,14 @@ function parseBlocks(
         else if (key === 'FILETAGS') pushAll(state.header.fileTags, parseTags(value));
         else if (key === 'PARENT') state.header.parent ??= parseInline(value);
         state.hidden.push({ reason: 'header', from: at(i), to: at(i + 1) });
+      } else if (KEYWORDS_SHOWN_IN_BODY.has(key)) {
+        out.push({
+          t: 'keyword',
+          key: k[1] as string,
+          value: parseInline(value),
+          from: at(i),
+          to: at(i + 1),
+        });
       } else {
         // Every other `#+key: value` line is file metadata, never body text
         // (`#+source:`, `#+startup:`, `#+roam_*`, ...): kept out of the read
