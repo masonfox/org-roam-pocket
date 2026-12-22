@@ -61,6 +61,7 @@ import { useSectionEdit } from './useSectionEdit';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useKeyboardOpen } from '../editor/keyboard';
+import { useAutoGrow } from './auto-grow';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
 import {
@@ -260,17 +261,13 @@ export function settleSend<D extends { gen: number; sending: Sending | null }>(
 }
 
 /**
- * The composers' field (C12): a raised surface with a 1px `--border`, the
- * typed text in the reading face and the placeholder in the UI face. One row
- * is a pill (`--radius-pill`); a field of more rows (focused, or holding a
- * new line) keeps the card radius (`--radius-lg`), since a pill's half-height
- * corners would cut into the lines of a taller field.
+ * The composers' text (C12): the reading face, the placeholder in the UI face.
+ * Its height follows its text (`.auto-grow`, `useAutoGrow`), never the focus.
  */
-function field(rows: number): string {
-  return `min-h-11 w-full resize-none border border-solid border-border bg-raised px-4 py-2.5 font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:text-muted ${
-    rows > 1 ? 'rounded-lg' : 'rounded-pill'
-  }`;
-}
+const FIELD_TEXT =
+  'auto-grow resize-none font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:text-muted';
+/** A subtopic composer's field: two rows to six. */
+const UNDER_FIELD = `${FIELD_TEXT} min-h-[calc(2lh+22px)] max-h-[calc(6lh+22px)] w-full rounded-lg border border-solid border-border bg-raised px-4 py-2.5`;
 
 /**
  * Enter sends, Shift+Enter is a new line, Escape leaves (not while composing
@@ -409,6 +406,8 @@ export function TodayScreen(props: TodayScreenProps) {
   const [topicFocused, onTopicFocus, onTopicBlur] = useFocusedAfterPress();
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
   const underRef = useRef<HTMLTextAreaElement | null>(null);
+  useAutoGrow(topicRef, topicText);
+  useAutoGrow(underRef, underText);
   // The toolbar (touch only) is loaded once Quick Add has had the focus; the
   // subtopic field loads it as it opens. Its bar sits on the keyboard, so
   // Quick Add's dock is lifted above it while the field has the focus.
@@ -651,7 +650,6 @@ export function TodayScreen(props: TodayScreenProps) {
     const label = subtopicLabel(under.name);
     const shown = problemText(underProblemNow);
     const stars = { '--org-line': '44px' } as CSSProperties;
-    const underRows = Math.min(Math.max(underText.split('\n').length, 2), 6);
     return (
       <>
         <form
@@ -673,7 +671,7 @@ export function TodayScreen(props: TodayScreenProps) {
               ref={(el) => {
                 underRef.current = el;
               }}
-              rows={underRows}
+              rows={2}
               aria-label={label}
               aria-describedby={`${whyId}-under`}
               placeholder={label}
@@ -683,7 +681,7 @@ export function TodayScreen(props: TodayScreenProps) {
               value={underText}
               onChange={(e) => setUnderText(e.target.value)}
               onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
-              className={field(underRows)}
+              className={UNDER_FIELD}
             />
           </div>
           <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
@@ -745,7 +743,7 @@ export function TodayScreen(props: TodayScreenProps) {
           rows={Math.min(Math.max(underText.split('\n').length, 2), 6)}
           aria-label={subtopicLabel(under.name)}
           value={underText}
-          className={field(2)}
+          className={UNDER_FIELD}
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="quiet" onClick={() => setUnder(null)}>
@@ -843,7 +841,6 @@ export function TodayScreen(props: TodayScreenProps) {
   const topicHint =
     topicDay !== null && (topicDay !== day || pinned) ? `Adds to ${journalTitle(topicDay)}.` : null;
   const topicShown = problemText(topicProblemNow);
-  const topicRows = topicFocused || topicText.includes('\n') ? 3 : 1;
   const composer = (
     // Phones and tablets (below 1024 px, with the tab bar): pinned just above
     // the tab bar, safe-area aware, under a 1px `--border` rule (C12). From 1024 px: under the day header, the
@@ -853,7 +850,10 @@ export function TodayScreen(props: TodayScreenProps) {
       // While the bar is on the keyboard the toolbar lifts this dock onto it
       // (styles written by ComposerToolbar), so the bar never covers the field.
       ref={dockRef}
-      className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0"
+      // While a section is edited on a phone, its bar has the bottom of the screen.
+      className={`fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0 ${
+        editing && touch ? 'max-lg:invisible' : ''
+      }`}
     >
       <form
         data-composer
@@ -864,16 +864,20 @@ export function TodayScreen(props: TodayScreenProps) {
         }}
         className="mx-auto flex max-w-2xl flex-col gap-1.5 lg:max-w-none"
       >
-        {(topicShown || topicHint || (topicFocused && topicText !== '')) && (
+        {(topicShown || topicHint || topicText !== '') && (
           <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint ?? hint}</p>
         )}
         {writeError('topic')}
-        <div className="flex items-end gap-2">
+        {/* One pill, the same box resting and focused: only its border's colour changes. */}
+        <div
+          data-composer-field
+          className="flex items-end rounded-[22px] border border-solid border-border bg-raised focus-within:border-accent has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-1 has-[textarea:focus-visible]:outline-accent has-[textarea:focus-visible]:outline-solid"
+        >
           <textarea
             ref={(el) => {
               topicRef.current = el;
             }}
-            rows={topicRows}
+            rows={1}
             aria-label={topicLabel}
             aria-describedby={online ? undefined : whyId}
             placeholder={topicPlaceholder}
@@ -894,26 +898,23 @@ export function TodayScreen(props: TodayScreenProps) {
               touch,
               topicSending,
             )}
-            className={field(topicRows)}
+            className={`${FIELD_TEXT} max-h-[calc(6lh+20px)] min-h-11 min-w-0 flex-1 border-0 bg-transparent py-2.5 pr-1 pl-4 focus-visible:outline-none`}
           />
-          {/* Add (Mason, Q119), styled like the field (C12): a raised round
-              button with a 1px border, its plus in the accent. */}
-          <Button
+          {/* Add (Mason, Q119): send, inside the field, lit once there is text.
+              A 44px target around a 32px disc. */}
+          <button
             type="submit"
-            variant="secondary"
             data-composer-add
             aria-label={
               topicSending ? 'Adding…' : isToday ? 'Add to today' : `Add to ${shortDay(day)}`
             }
-            icon={
-              <span className="inline-flex text-accent">
-                <Icon name="new" size={20} />
-              </span>
-            }
             disabled={!canSendTopic}
-            // A 44px circle: the plus alone, without the label's side padding.
-            className="size-11 shrink-0 px-0!"
-          />
+            className="group inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-pill border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+          >
+            <span className="inline-flex size-8 items-center justify-center rounded-pill bg-accent text-on-accent group-disabled:bg-sunken group-disabled:text-muted">
+              <Icon name="send" size={18} />
+            </span>
+          </button>
         </div>
       </form>
     </div>
@@ -971,7 +972,11 @@ export function TodayScreen(props: TodayScreenProps) {
           </p>
         )}
         {blockedBy && (
-          <p data-why className="type-ui -mt-2 mb-6 text-muted">
+          <p
+            data-why
+            // On a phone nothing may push the open section down, and the composer is out of sight.
+            className={`type-ui -mt-2 mb-6 text-muted ${editing && touch ? 'max-lg:hidden' : ''}`}
+          >
             {blockedBy}
           </p>
         )}
@@ -1004,11 +1009,11 @@ export function TodayScreen(props: TodayScreenProps) {
 }
 
 /**
- * The composer's focus, for its height (three rows while focused). When a
- * press (mouse, pen or touch) takes the focus away, the field shrinks only
- * once that press is over: shrinking at once moved whatever was pressed
- * below or beside it (Add, a plus) from under the pointer before its click,
- * so the click did nothing (found by the batch 11 browser tests).
+ * The composer's focus, for lifting its dock onto the toolbar. When a press
+ * (mouse, pen or touch) takes the focus away, the dock drops only once that
+ * press is over: dropping at once moved whatever was pressed (Add, a plus)
+ * from under the pointer before its click, so the click did nothing (found
+ * by the batch 11 browser tests).
  */
 function useFocusedAfterPress(): [boolean, () => void, () => void] {
   const [focused, setFocused] = useState(false);

@@ -54,6 +54,11 @@ const SETTINGS_TAB_GZ = 1_500;
 // `MoveSheet`). Measured locally: the entry chunk grows 958 B gz (178,780 to 179,738 B); a
 // first version with everything in the entry grew 1,683 B. CI measures ~290 B above local.
 const MOVE_NOTE_GZ = 800;
+// The stable composer (t_e4ff3067): `useAutoGrow` (for iOS before 26.2), the send button
+// inside the field and its icon. The section field and its bar are lazy chunks. Measured
+// locally: main alone 183,531 B gz, with this change 183,799 B (+268 B); CI measures ~320 B
+// above local (2,123 B against the 2,000 B limit before this allowance).
+const STABLE_COMPOSER_GZ = 400;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -86,7 +91,8 @@ test('the entry chunk grows by under 2 KB gz', () => {
       DELETE_NOTE_GZ -
       SETTINGS_TAB_GZ -
       MOVE_NOTE_GZ -
-      QUICK_SEARCH_GZ,
+      QUICK_SEARCH_GZ -
+      STABLE_COMPOSER_GZ,
   ).toBeLessThan(2_000);
 });
 

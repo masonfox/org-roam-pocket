@@ -19,27 +19,22 @@ every note (plain notes and maps).
   subtopic and its pill sits beside the title and count.
 - The field has the shared toolbar: **Insert link**, **List item**, **Toggle
   TODO**, **Add tag**. Heading promote, demote and new-sibling actions are left
-  out so a section edit cannot change the outline. On a phone the toolbar is docked inside the field's card, directly under
-  the text, in equal-width columns (offline the link button is left out and the
-  other three share the row); on iPad and desktop (no on-screen keyboard) it is
-  the inline toolbar above the field. Ctrl/Cmd-K opens the link picker.
-- **Save and Cancel** are on their own row below the toolbar, right-aligned,
-  with Save furthest right and Cancel just left of it (the same order in the
-  tab order: text, toolbar, Cancel, Save).
+  out so a section edit cannot change the outline. On a phone the toolbar is a
+  row of chips in a bar at the bottom of the screen (offline the link chip is
+  left out); on iPad and desktop (no on-screen keyboard) it is the inline
+  toolbar above the field. Ctrl/Cmd-K opens the link picker.
+- The field sits in the section's own place, at its indent and in its type,
+  with the stars in the margin and a rule at its left.
+- **Cancel and Save** are at the end of the phone's bar, Save furthest right;
+  on a wide screen they follow the text. The tab order is text, toolbar,
+  Cancel, Save.
 
 ## On a phone with the keyboard up
 
-While the on-screen keyboard is up, the card is fixed over a slot of its old
-height (so the page does not jump) and its height is the visual viewport's, so
-the text, the toolbar, Cancel and Save are all in view above the keyboard.
-Safari's own form bar (up/down/done and autofill) is outside the visual
-viewport as well, so the same layout holds with it (a Safari tab) and without
-it (an installed app); there is no browser-specific code. A long text scrolls
-inside the field while the toolbar and the buttons stay put. With the keyboard
-down the card is back in the page and the toolbar stays docked under the text.
-Held wide but short (landscape) the toolbar is on the left and Cancel and Save
-on the right of one footer row. The full-note editor keeps its accessory bar
-fixed on the keyboard.
+The field grows with its text and the page scrolls; the bar is fixed on the
+keyboard, so the toolbar, Cancel and Save stay in view and the cursor line stays
+above them. With the keyboard down the bar rests on the tab bar. Focus never
+changes the field's size. The full-note editor keeps its own accessory bar.
 
 ## When a control waits
 
@@ -61,13 +56,13 @@ nothing typed is queued.
 
 ## Tests
 
-| What                                                                                                         | Where                                  |
-| ------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| Splice and append round-trip, 6 injected regressions caught                                                  | `packages/org` round-trip harness (T5) |
-| Today field with toolbar, tag prompt does not save the field                                                 | `apps/web/e2e/section-toolbar.spec.ts` |
-| Note pill per heading, Add under, map Notes                                                                  | `apps/web/e2e/note-sections.spec.ts`   |
-| The whole feature: toolbar, axe and layout with the field open on 3 devices x 3 themes, cancel, save         | `apps/web/e2e/inline-edit.spec.ts`     |
-| Docked toolbar: card above the keyboard with and without the form bar, landscape, Save rightmost, Tab/Escape | `apps/web/e2e/section-toolbar.spec.ts` |
+| What                                                                                                 | Where                                  |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Splice and append round-trip, 6 injected regressions caught                                          | `packages/org` round-trip harness (T5) |
+| Today field with toolbar, tag prompt does not save the field                                         | `apps/web/e2e/section-toolbar.spec.ts` |
+| Note pill per heading, Add under, map Notes                                                          | `apps/web/e2e/note-sections.spec.ts`   |
+| The whole feature: toolbar, axe and layout with the field open on 3 devices x 3 themes, cancel, save | `apps/web/e2e/inline-edit.spec.ts`     |
+| Edited in place, the bar with the keyboard up and down, landscape, Save rightmost, Tab/Escape        | `apps/web/e2e/section-toolbar.spec.ts` |
 
 Run one: `npm run e2e -w @org-roam-pocket/web -- e2e/inline-edit.spec.ts`.
 

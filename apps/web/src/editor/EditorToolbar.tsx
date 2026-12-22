@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Toast } from '../components/Toast';
 import { ACCESSORY_BAR_HEIGHT, AccessoryBar } from './AccessoryBar';
-import { DockedToolbar } from './DockedToolbar';
 import { InlineToolbar } from './InlineToolbar';
 import { LinkPicker } from './LinkPicker';
 import { TagPrompt } from './TagPrompt';
@@ -14,17 +13,20 @@ export function editorBarPadding(toolbar: Pick<EditorToolbarState, 'showBar' | '
     : undefined;
 }
 
+const NO_ACTIONS: readonly never[] = [];
+
 interface EditorToolbarProps {
   /** From `useEditorToolbar`. */
   toolbar: EditorToolbarState;
   /** The editor host: the inline toolbar goes above it, the accessory bar right after it. */
   children: ReactNode;
   /**
-   * What follows the toolbar (a section field's Save and Cancel). A docked
-   * toolbar and this share one footer (one row in landscape); otherwise it
-   * just follows the field.
+   * A section field's Save and Cancel: at the end of the accessory bar on a
+   * phone (`showDocked`), else following the field.
    */
   footer?: ReactNode;
+  /** The accessory bar's actions as chips (the composers). */
+  chips?: boolean;
 }
 
 /**
@@ -33,7 +35,7 @@ interface EditorToolbarProps {
  * and the refused-link toast. It owns what the buttons do; the host only
  * passes the state from `useEditorToolbar`.
  */
-export function EditorToolbar({ toolbar, children, footer }: EditorToolbarProps) {
+export function EditorToolbar({ toolbar, children, footer, chips = false }: EditorToolbarProps) {
   const t = toolbar;
   return (
     <>
@@ -43,34 +45,24 @@ export function EditorToolbar({ toolbar, children, footer }: EditorToolbarProps)
           from the text reaches it next; Escape goes back to the text (C22). */}
       {t.showBar && (
         <div data-accessory-bar-host="" onBlur={t.onBarBlur} onKeyDown={t.onBarKeyDown}>
-          <AccessoryBar onAction={t.onAction} actions={t.actions} />
+          <AccessoryBar onAction={t.onAction} actions={t.actions} chips={chips} />
         </div>
       )}
-      {/* One wrapper whether or not the toolbar is docked (`contents` when it
-          is not), so the footer (Save, Cancel) is never re-parented: a
-          conflict hides the toolbar while focus is on Save or Close.
-          Phone: toolbar then actions, never overlapping. Wide but short
-          (landscape): one row, toolbar left and actions right. */}
-      <div
-        data-docked-footer=""
-        className={
-          t.showDocked
-            ? 'flex flex-none flex-col gap-3 [@media(min-width:600px)_and_(max-height:500px)]:flex-row [@media(min-width:600px)_and_(max-height:500px)]:items-center'
-            : 'contents'
-        }
-      >
-        {t.showDocked && (
-          <div
-            data-accessory-bar-host=""
-            onBlur={t.onBarBlur}
-            onKeyDown={t.onBarKeyDown}
-            className="min-w-0 [@media(min-width:600px)_and_(max-height:500px)]:max-w-80 [@media(min-width:600px)_and_(max-height:500px)]:flex-1"
-          >
-            <DockedToolbar onAction={t.onAction} actions={t.actions} />
-          </div>
-        )}
-        {footer}
-      </div>
+      {/* A phone's section field: its bar, with Save and Cancel, stays while
+          the field is open (not tied to focus: the picker and the tag prompt
+          blur the text). A conflict leaves the actions and no formatting. */}
+      {t.showDocked ? (
+        <div data-accessory-bar-host="" onBlur={t.onBarBlur} onKeyDown={t.onBarKeyDown}>
+          <AccessoryBar
+            onAction={t.onAction}
+            actions={t.conflict ? NO_ACTIONS : t.actions}
+            chips
+            end={footer}
+          />
+        </div>
+      ) : (
+        footer
+      )}
       {/* Both sheets close when the editor turns read-only (a conflict). */}
       <LinkPicker
         open={t.picker !== null && !t.readOnly}
