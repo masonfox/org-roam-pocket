@@ -112,7 +112,7 @@ describe('file header', () => {
         '#+created: [2026-12-13 Sun]',
         '#+filetags: :person:x:',
         '#+parent: [[id:moc-id][A Map]]',
-        '#+source: kept in the body',
+        '#+source: https://example.test/x',
         '',
         'Body.',
       ].join('\n'),
@@ -122,14 +122,78 @@ describe('file header', () => {
     expect(doc.fileTags).toEqual(['person', 'x']);
     expect(link(doc.parent?.[0]).target).toBe('moc-id');
     expect(doc.fileProps.get('ID')).toBe('sample-id');
-    expect(doc.blocks.map((b) => b.t)).toEqual(['keyword', 'paragraph']);
+    expect(doc.blocks.map((b) => b.t)).toEqual(['paragraph']);
     expect(JSON.stringify(doc.blocks)).not.toContain('sample-id');
+    expect(JSON.stringify(doc.blocks)).not.toContain('example.test');
   });
 
-  it('keeps a header keyword after the first heading in the body', () => {
+  it('hides every other #+keyword line from the body, empty or filled', () => {
+    const doc = parseOrgDocument(
+      [
+        '#+title: T',
+        '#+source:',
+        '#+source: https://example.test/x',
+        '#+startup: overview',
+        '#+roam_tags: alpha beta',
+        '',
+        'Body.',
+        '',
+        '* H',
+        '#+roam_key: late',
+        'More.',
+      ].join('\n'),
+    );
+    expect(doc.title).toBe('T');
+    expect(doc.blocks.map((b) => b.t)).toEqual(['paragraph', 'heading', 'paragraph']);
+    expect(JSON.stringify(doc.blocks)).not.toMatch(/source|startup|roam_|example\.test|alpha/u);
+    expect(doc.hidden.filter((h) => h.reason === 'keyword').map((h) => doc.lines[h.from])).toEqual([
+      '#+source:',
+      '#+source: https://example.test/x',
+      '#+startup: overview',
+      '#+roam_tags: alpha beta',
+      '#+roam_key: late',
+    ]);
+    // The source text is untouched, so the editor still shows every line.
+    expect(doc.lines).toContain('#+source:');
+  });
+
+  it('hides a header keyword after the first heading too, without lifting it', () => {
     const doc = parseOrgDocument('* H\n#+title: late\n');
     expect(doc.title).toBe('');
-    expect(ofType(doc, 'keyword')[0]).toMatchObject({ key: 'title' });
+    expect(ofType(doc, 'keyword')).toHaveLength(0);
+    expect(doc.hidden).toMatchObject([{ reason: 'keyword', from: 1, to: 2 }]);
+  });
+
+  it('keeps #+transclude lines in the body, in any case, while hiding the rest', () => {
+    const doc = parseOrgDocument(
+      [
+        '#+source: https://example.test/x',
+        '#+startup: overview',
+        '#+roam_tags: alpha',
+        '#+caption: Cap',
+        '#+name: ex',
+        '#+transclude: [[id:first-id][First]]',
+        '',
+        '* H',
+        '#+TRANSCLUDE: [[id:second-id][Second]]',
+      ].join('\n'),
+    );
+    const shown = ofType(doc, 'keyword');
+    expect(shown.map((b) => b.key)).toEqual(['transclude', 'TRANSCLUDE']);
+    expect(shown.map((b) => link(b.value[0]).target)).toEqual(['first-id', 'second-id']);
+    expect(doc.hidden.map((h) => doc.lines[h.from])).toEqual([
+      '#+source: https://example.test/x',
+      '#+startup: overview',
+      '#+roam_tags: alpha',
+      '#+caption: Cap',
+      '#+name: ex',
+    ]);
+  });
+
+  it('keeps block delimiters and #+name/#+caption lines out of the keyword rule', () => {
+    const doc = parseOrgDocument('#+name: ex\n#+caption: Cap\n#+begin_example\nx\n#+end_example\n');
+    expect(doc.blocks.map((b) => b.t)).toEqual(['example']);
+    expect(doc.hidden.map((h) => h.reason)).toEqual(['keyword', 'keyword']);
   });
 
   it('formats #+created as a short date and leaves other text alone', () => {
@@ -307,7 +371,7 @@ describe('tables, blocks, drawers and other elements', () => {
     const doc = parseOrgDocument(
       '# a comment\n: fixed\n: width\n:LOGBOOK:\n- State "DONE"\n:END:\n-----\n#+startup: overview\n',
     );
-    expect(doc.blocks.map((b) => b.t)).toEqual(['comment', 'fixed', 'drawer', 'rule', 'keyword']);
+    expect(doc.blocks.map((b) => b.t)).toEqual(['comment', 'fixed', 'drawer', 'rule']);
     expect(doc.blocks[1]).toMatchObject({ v: 'fixed\nwidth' });
     expect(doc.blocks[2]).toMatchObject({ name: 'LOGBOOK', v: '- State "DONE"' });
   });
@@ -470,11 +534,20 @@ describe('nothing is dropped, over every fixture note', () => {
       for (const run of inlineRuns(doc.blocks)) {
         expect(parseInline(inlineSource(run))).toEqual(run);
       }
-      // Hidden lines are only property drawers and the header keywords.
+      // Hidden lines are only property drawers, the header keywords and other
+      // single `#+key:` lines (never a `#+begin_`/`#+end_` delimiter or a
+      // `#+transclude:` line).
       for (const h of doc.hidden) {
         const first = doc.lines[h.from]!;
+        if (h.reason !== 'properties') expect(h.to).toBe(h.from + 1);
         if (h.reason === 'properties') expect(first).toMatch(/^\s*:PROPERTIES:\s*$/iu);
-        else expect(first).toMatch(/^\s*#\+(title|created|filetags|parent):/iu);
+        else if (h.reason === 'header') {
+          expect(first).toMatch(/^\s*#\+(title|created|filetags|parent):/iu);
+        } else {
+          expect(first).toMatch(/^\s*#\+[^:\s]+:/u);
+          expect(first).not.toMatch(/^\s*#\+(begin|end)_/iu);
+          expect(first).not.toMatch(/^\s*#\+transclude:/iu);
+        }
       }
     },
   );
