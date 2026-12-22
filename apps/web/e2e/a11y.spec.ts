@@ -96,7 +96,16 @@ const byId = (slug: string) => {
 
 test.describe('keyboard', () => {
   test('spec: Focus ring by keyboard only', async ({ browser }) => {
-    for (const slug of ['today', 'read-note', 'find-results', 'edit', 'new-title', 'settings']) {
+    for (const slug of [
+      'today',
+      'read-note',
+      'find-results',
+      'edit',
+      'new-title',
+      'settings',
+      'settings-appearance',
+      'settings-sync',
+    ]) {
       for (const width of [390, 1280]) {
         const page = await show(browser, byId(slug), { width });
         // From the top of the page: every stop Tab reaches draws the 2px accent ring.

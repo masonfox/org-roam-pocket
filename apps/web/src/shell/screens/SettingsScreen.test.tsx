@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import rootPackage from '../../../../../package.json';
 import { installMatchMedia, renderWithQuery } from '../../test-utils';
 import { ThemeProvider } from '../../theme/ThemeProvider';
-import { SettingsScreen } from './SettingsScreen';
+import { SettingsScreen, type SettingsScreenProps, type SettingsView } from './SettingsScreen';
+import { APPEARANCE_KEY, FAMILY_KEY } from '../../theme/prepaint';
 import { writeSidebarTitle } from '../sidebar-title';
 
 afterEach(cleanup);
@@ -73,7 +74,7 @@ describe('Settings > Appearance (settings-reorg)', () => {
   });
 });
 
-describe('Settings > Sidebar title (shared with the server)', () => {
+describe.each(['page', 'sidebar'] as const)('Settings > Sidebar title (%s view)', (view) => {
   const noop = () => Promise.resolve({ ok: true as const });
 
   it('offline the field and Reset are locked, with a hint and nothing queued', () => {
@@ -81,7 +82,12 @@ describe('Settings > Sidebar title (shared with the server)', () => {
     const save = vi.fn(noop);
     renderWithQuery(
       <ThemeProvider>
-        <SettingsScreen status={{ kind: 'saved' }} online={false} onSaveSidebarTitle={save} />
+        <SettingsScreen
+          view={view}
+          status={{ kind: 'saved' }}
+          online={false}
+          onSaveSidebarTitle={save}
+        />
       </ThemeProvider>,
     );
     const field = screen.getByRole('textbox', { name: 'Sidebar title' }) as HTMLInputElement;
@@ -99,7 +105,7 @@ describe('Settings > Sidebar title (shared with the server)', () => {
     const save = vi.fn(noop);
     renderWithQuery(
       <ThemeProvider>
-        <SettingsScreen status={{ kind: 'saved' }} onSaveSidebarTitle={save} />
+        <SettingsScreen view={view} status={{ kind: 'saved' }} onSaveSidebarTitle={save} />
       </ThemeProvider>,
     );
     const user = userEvent.setup();
@@ -122,6 +128,7 @@ describe('Settings > Sidebar title (shared with the server)', () => {
     renderWithQuery(
       <ThemeProvider>
         <SettingsScreen
+          view={view}
           status={{ kind: 'saved' }}
           onSaveSidebarTitle={() =>
             Promise.resolve({ ok: false as const, message: 'Could not save.' })
@@ -134,5 +141,183 @@ describe('Settings > Sidebar title (shared with the server)', () => {
     await user.type(field, 'Nope{Enter}');
     expect((await screen.findByRole('alert')).textContent).toBe('Could not save.');
     expect(field.value).toBe('');
+  });
+});
+
+const DETAILS = {
+  lastPullAt: '2026-12-20T08:00:00.000Z',
+  lastPushAt: '2026-12-21T13:35:00.000Z',
+  head: 'abcdef0123456789',
+  remoteHead: '0123456789abcdef',
+  unpushed: 0,
+  lastError: null,
+  writes: { enabled: true },
+  blocked: null,
+} as unknown as NonNullable<SettingsScreenProps['details']>;
+
+function show(view: SettingsView, props: Partial<SettingsScreenProps> = {}) {
+  installMatchMedia(false);
+  return renderWithQuery(
+    <ThemeProvider>
+      <SettingsScreen view={view} status={{ kind: 'saved' }} details={DETAILS} {...props} />
+    </ThemeProvider>,
+  );
+}
+
+const card = () => document.querySelector('[data-status-card]') as HTMLElement;
+const reasons = () =>
+  Array.from(card().querySelectorAll('[data-status-reason]')).map((r) => r.textContent);
+const syncNow = () => screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement;
+
+describe('Settings phone root (settings-reorg)', () => {
+  afterEach(() => window.localStorage.clear());
+
+  it('phone root lists the card and groups in order', () => {
+    window.localStorage.setItem('orp-sidebar-title', 'Garden Notes');
+    const { container } = show('root');
+    expect(screen.getAllByRole('heading', { level: 2 }).map((x) => x.textContent)).toEqual([
+      'Display',
+      'Data',
+      'About',
+    ]);
+    const first = screen.getAllByRole('heading', { level: 2 })[0]!;
+    expect(card().compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rows = Array.from(container.querySelectorAll('a[data-settings-row]'));
+    expect(rows.map((r) => [r.getAttribute('href'), r.textContent])).toEqual([
+      ['#/settings/appearance', 'AppearancePocket · System'],
+      ['#/settings/sidebar', 'Sidebar titleGarden Notes'],
+      ['#/settings/sync', 'Sync detailsSaved'],
+      ['#/settings/offline', 'Offline copyNot on this device yet'],
+    ]);
+    // Version is no link.
+    expect(screen.getByText('Version', { selector: 'dt' }).closest('a')).toBeNull();
+    // Nothing of the sub-screens is on the root.
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('Last pull')).toBeNull();
+  });
+
+  it('the card shows the later of the last pull and push, and dashes before they load', () => {
+    const later = new Date(DETAILS.lastPushAt!).toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+    show('root');
+    expect(within(card()).getByText(`Last synced ${later}`)).toBeTruthy();
+    cleanup();
+    // A pull after the last push wins too.
+    show('root', { details: { ...DETAILS, lastPullAt: DETAILS.lastPushAt!, lastPushAt: null } });
+    expect(within(card()).getByText(`Last synced ${later}`)).toBeTruthy();
+    cleanup();
+    show('root', { details: null });
+    expect(within(card()).getByText('Last synced —')).toBeTruthy();
+  });
+
+  it('the Appearance row names Sepia and Dark, with swatches of the half in effect', () => {
+    window.localStorage.setItem(FAMILY_KEY, 'sepia');
+    window.localStorage.setItem(APPEARANCE_KEY, 'dark');
+    const { container } = show('root');
+    expect(container.querySelector('a[data-settings-row="appearance"]')!.textContent).toBe(
+      'AppearanceSepia (light only) · Dark',
+    );
+    // Sepia has no dark half: pocket Dark is in effect.
+    expect(screen.getByTestId('appearance-swatches').getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('Saved with nothing wrong says no reason and Sync now works', async () => {
+    const onSyncNow = vi.fn(async () => ({ kind: 'offline' }) as const);
+    show('root', { onSyncNow });
+    expect(within(card()).getByText('Saved')).toBeTruthy();
+    expect(reasons()).toEqual([]);
+    await userEvent.click(syncNow());
+    expect(onSyncNow).toHaveBeenCalledOnce();
+    expect((await screen.findByRole('status')).textContent).toBe('Could not reach the server.');
+  });
+
+  it('the status card says why it is not Saved', () => {
+    const writes = {
+      enabled: false,
+      reason: 'no key',
+      message: 'Writes disabled: no deploy key',
+    } as const;
+    show('root', { details: { ...DETAILS, writes } });
+    expect(reasons()).toEqual(['Writes disabled: no deploy key']);
+    cleanup();
+    const lastError = { cause: 'rejected', message: 'The repository rejected the push.', at: '' };
+    show('root', {
+      status: { kind: 'not-synced' },
+      details: { ...DETAILS, lastError } as typeof DETAILS,
+    });
+    expect(reasons()).toEqual(['The repository rejected the push.']);
+    cleanup();
+    show('root', { status: { kind: 'not-synced' } });
+    expect(reasons()).toEqual(['Changes are kept but not pushed.']);
+    cleanup();
+    show('root', { status: { kind: 'conflict' } });
+    expect(reasons()).toEqual(['A note changed in two places. Open the status to choose.']);
+    cleanup();
+    show('root', { status: { kind: 'queued', count: 2 } });
+    expect(reasons()).toEqual(['2 waiting to be sent from this device.']);
+  });
+
+  it('the status on the card opens what it names', async () => {
+    const onOpenStatus = vi.fn();
+    show('root', { status: { kind: 'conflict' }, onOpenStatus });
+    await userEvent.click(screen.getByRole('button', { name: /^Sync status: Conflict/u }));
+    expect(onOpenStatus).toHaveBeenCalledWith({ kind: 'conflict' });
+  });
+
+  it.each(['root', 'sync'] as const)('offline disables Sync now (%s view)', (view) => {
+    const onSyncNow = vi.fn(async () => null);
+    show(view, { onSyncNow, online: false });
+    expect(syncNow().disabled).toBe(true);
+    if (view === 'root') expect(reasons()).toEqual(['Offline. Sync needs a connection.']);
+  });
+
+  it('a row opens its sub-screen through the shell', async () => {
+    const onOpenSection = vi.fn();
+    show('root', { onOpenSection });
+    await userEvent.click(screen.getByRole('link', { name: /^Offline copy/u }));
+    expect(onOpenSection).toHaveBeenCalledWith('offline');
+  });
+});
+
+describe('Settings sub-screens (settings-reorg)', () => {
+  it.each([
+    ['appearance', 'Appearance'],
+    ['sidebar', 'Sidebar title'],
+    ['sync', 'Sync details'],
+    ['offline', 'Offline copy'],
+  ] as const)('%s has its own heading and none of the others', (view, name) => {
+    show(view);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(name);
+    expect(screen.queryAllByRole('radiogroup')).toHaveLength(view === 'appearance' ? 1 : 0);
+    expect(screen.queryAllByRole('textbox')).toHaveLength(view === 'sidebar' ? 1 : 0);
+    expect(screen.queryAllByText('Last pull')).toHaveLength(view === 'sync' ? 1 : 0);
+    expect(screen.queryAllByText('Notes on this device')).toHaveLength(view === 'offline' ? 1 : 0);
+    expect(screen.queryByText('Version')).toBeNull();
+  });
+
+  it('Sync details shows dashes while loading and wraps a long error', () => {
+    show('sync', { details: null });
+    const row = (term: string) => screen.getByText(term, { selector: 'dt' }).nextElementSibling!;
+    expect(row('Last pull').textContent).toBe('—');
+    expect(row('Not pushed').textContent).toBe('—');
+    cleanup();
+    const message = 'The remote refused the push: '.repeat(8);
+    const lastError = { cause: 'rejected', message, at: '' };
+    show('sync', { details: { ...DETAILS, lastError } as typeof DETAILS });
+    expect(row('Last error').textContent).toBe(message);
+    expect(row('Last error').className).toContain('wrap-anywhere');
+  });
+
+  it('the Offline sub-screen asks the browser to keep the copy', async () => {
+    const queue = {
+      checkPersistence: vi.fn(async () => 'unknown' as const),
+      requestPersistence: vi.fn(async () => 'granted' as const),
+    };
+    show('offline', { queue: queue as unknown as NonNullable<SettingsScreenProps['queue']> });
+    await userEvent.click(screen.getByRole('button', { name: 'Ask the browser to keep it' }));
+    expect(queue.requestPersistence).toHaveBeenCalledOnce();
   });
 });

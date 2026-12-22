@@ -309,9 +309,37 @@ export const SCREENS: Screen[] = [
   },
   {
     slug: 'settings',
-    shows: 'Settings: theme, sidebar title, sync details, app information',
+    shows: 'Settings: on a phone the status card and grouped rows; on a desktop the one page',
     state: 'clean',
     hash: () => '#/settings',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Sync now' }).waitFor();
+      await page.getByText('Version', { exact: true }).waitFor();
+    },
+  },
+  {
+    slug: 'settings-appearance',
+    shows: 'Settings > Appearance: the control, the theme tiles and the note',
+    state: 'clean',
+    hash: () => '#/settings/appearance',
+    open: async (page) => {
+      await page.getByRole('radiogroup', { name: 'Theme' }).waitFor();
+    },
+  },
+  {
+    slug: 'settings-sidebar',
+    shows: 'Settings > Sidebar title: the field and Reset',
+    state: 'clean',
+    hash: () => '#/settings/sidebar',
+    open: async (page) => {
+      await page.getByRole('textbox', { name: 'Sidebar title' }).waitFor();
+    },
+  },
+  {
+    slug: 'settings-sync',
+    shows: 'Settings > Sync details: the rows and Sync now',
+    state: 'clean',
+    hash: () => '#/settings/sync',
     open: async (page) => {
       await page.getByText('Last pull', { exact: true }).waitFor();
     },
@@ -511,7 +539,7 @@ export const SCREENS: Screen[] = [
     open: async (page, ctx) => {
       await queueOne(page);
       // A hash change: no reload, the page stays offline on the worker's shell.
-      await page.goto(`${ctx.h.base}/#/settings`);
+      await page.goto(`${ctx.h.base}/#/settings/offline`);
       await page.locator('[data-persistence]').waitFor();
     },
   },

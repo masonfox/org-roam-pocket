@@ -155,7 +155,7 @@ for (const half of HALVES) {
     });
 
     test('Settings with the picker', async ({ page }) => {
-      await open(page, half, '#/settings');
+      await open(page, half, '#/settings/appearance');
       const group = page.getByRole('radiogroup', { name: 'Theme' });
       await expect(group).toBeVisible();
       const family = FAMILIES.find((f) => f.id === half.family);

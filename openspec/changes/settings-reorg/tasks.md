@@ -9,10 +9,10 @@
 
 ## 2. L2: phone root and sub-screens
 
-- [ ] 2.1 Sub-routes under `#/settings`, unknown ones showing the root
-- [ ] 2.2 Status card and grouped root below 1024px
-- [ ] 2.3 Appearance, Sidebar title, Sync details and Offline copy sub-screens with back links
-- [ ] 2.4 Tests and captures (`l2/`), version bump
+- [x] 2.1 Sub-routes under `#/settings`, unknown ones showing the root
+- [x] 2.2 Status card and grouped root below 1024px
+- [x] 2.3 Appearance, Sidebar title, Sync details and Offline copy sub-screens with back links
+- [x] 2.4 Tests and captures (`l2/`), version bump
 
 ## 3. L3: desktop single page
 

@@ -1,0 +1,114 @@
+/**
+ * Settings on phones (OpenSpec `settings-reorg`, L2): the grouped root fits an
+ * iPhone screen with Sync now in view, and every sub-screen deep-links,
+ * survives a reload and is left with its back link or the browser's Back.
+ * Chromium and WebKit (the iPhone's engine) against the built app.
+ */
+import { chromium, expect, test, webkit, type Browser, type Page } from '@playwright/test';
+import { startAppHarness, type AppHarness } from './app-harness.ts';
+
+let h: AppHarness;
+const browsers = new Map<string, Browser>();
+
+test.beforeAll(async () => {
+  h = await startAppHarness();
+  browsers.set('chromium', await chromium.launch());
+  browsers.set('webkit', await webkit.launch());
+});
+test.afterAll(async () => {
+  for (const b of browsers.values()) await b.close();
+  await h?.close();
+});
+
+async function open(engine: 'chromium' | 'webkit', hash: string): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  const page = await context.newPage();
+  await page.goto(`${h.base}/${hash}`);
+  return page;
+}
+
+const SUB_SCREENS = [
+  ['appearance', 'Appearance'],
+  ['sidebar', 'Sidebar title'],
+  ['sync', 'Sync details'],
+  ['offline', 'Offline copy'],
+] as const;
+
+const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+const row = (page: Page, section: string) => page.locator(`a[data-settings-row="${section}"]`);
+const hash = (page: Page) => new URL(page.url()).hash;
+
+for (const engine of ['chromium', 'webkit'] as const) {
+  test(`phone root fits 390x844 with Sync now in view (${engine})`, async () => {
+    const page = await open(engine, '#/settings');
+    await expect(page.getByText(/^Last synced (?!—)/u)).toBeVisible();
+    await expect(page.getByText('Version', { exact: true })).toBeVisible();
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    console.log(`settings root scrollHeight (${engine}): ${height}`);
+    expect(height).toBeLessThanOrEqual(844);
+    await expect(page.getByRole('button', { name: 'Sync now' })).toBeInViewport({ ratio: 1 });
+    for (const [section] of SUB_SCREENS) {
+      const box = await row(page, section).boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.context().close();
+  });
+
+  test(`drill in, back link and browser Back (${engine})`, async () => {
+    const page = await open(engine, '#/settings');
+    const tab = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', {
+      name: 'Settings',
+    });
+    for (const [section, name] of SUB_SCREENS) {
+      await row(page, section).click();
+      await expect(h1(page, name)).toBeFocused();
+      expect(hash(page)).toBe(`#/settings/${section}`);
+      await expect(tab).toHaveAttribute('aria-current', 'page');
+      await page.getByRole('button', { name: 'Back to Settings' }).click();
+      await expect(row(page, section)).toBeFocused();
+      expect(hash(page)).toBe('#/settings');
+
+      await row(page, section).click();
+      await expect(h1(page, name)).toBeVisible();
+      await page.goBack();
+      await expect(row(page, section)).toBeFocused();
+      expect(hash(page)).toBe('#/settings');
+    }
+    await page.context().close();
+  });
+
+  test(`sub-screens deep-link and survive a reload; #/more is the root (${engine})`, async () => {
+    const page = await open(engine, '#/today');
+    for (const [section, name] of SUB_SCREENS) {
+      await page.goto(`${h.base}/#/settings/${section}`);
+      await expect(h1(page, name)).toBeVisible();
+      await page.reload();
+      await expect(h1(page, name)).toBeVisible();
+      expect(hash(page)).toBe(`#/settings/${section}`);
+    }
+    // A reload after a drill-in still goes Back to the root it came from.
+    await page.goto(`${h.base}/#/settings`);
+    await row(page, 'sync').click();
+    await expect(h1(page, 'Sync details')).toBeVisible();
+    await page.reload();
+    await expect(h1(page, 'Sync details')).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Settings' }).click();
+    await expect(row(page, 'sync')).toBeVisible();
+    expect(hash(page)).toBe('#/settings');
+
+    await page.goto(`${h.base}/#/more`);
+    await expect(h1(page, 'Settings')).toBeVisible();
+    await expect(row(page, 'appearance')).toBeVisible();
+    expect(hash(page)).toBe('#/settings');
+    await page.goto(`${h.base}/#/settings/nothing`);
+    await expect(row(page, 'appearance')).toBeVisible();
+    await expect(h1(page, 'Settings')).toBeVisible();
+    await page.context().close();
+  });
+}

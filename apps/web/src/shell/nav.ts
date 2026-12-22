@@ -57,6 +57,25 @@ export function parseRoute(hash: string): Route {
   return (ROUTES as readonly string[]).includes(name ?? '') ? (name as Route) : 'today';
 }
 
+/**
+ * The Settings sub-screens below 1024px (`#/settings/<section>`; app-shell
+ * "Settings sub-screens"), with each one's heading.
+ */
+export const SETTINGS_SECTIONS = {
+  appearance: 'Appearance',
+  sidebar: 'Sidebar title',
+  sync: 'Sync details',
+  offline: 'Offline copy',
+} as const;
+export type SettingsSection = keyof typeof SETTINGS_SECTIONS;
+
+/** The sub-screen an address segment names, or null (the Settings root). */
+export function settingsSection(name: unknown): SettingsSection | null {
+  return typeof name === 'string' && Object.hasOwn(SETTINGS_SECTIONS, name)
+    ? (name as SettingsSection)
+    : null;
+}
+
 /** Where the hash points: a top-level area, or a note (`#/note/<id>`), which is no area. */
 export interface AppLocation {
   route: Route | null;
@@ -197,6 +216,10 @@ export function routerPath(hash: string): string {
       step[2] === undefined ? '' : stringifySearch(validateNewSearch(parseSearch(step[2])));
     return `/new/${step[1]}${search}`;
   }
+  // `#/settings/<section>`: a Settings sub-screen. The old parser reads it as
+  // Settings, which is also what an unknown section stays.
+  const settings = /^#\/settings\/([^/?#]+)(\?[^#]*)?$/u.exec(hash);
+  if (settings && settingsSection(settings[1])) return `/settings/${settings[1]}`;
   const at = parseLocation(hash);
   const typed = /^#(\/[^?#]*)(\?[^#]*)?$/u.exec(hash);
   let path: string;

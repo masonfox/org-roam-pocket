@@ -384,6 +384,17 @@ describe('the history adapter (routerPath)', () => {
     ['#/conflict/c1/x', '/today'],
     ['#/not-synced', '/not-synced'],
     ['#/settings?x=1&x=2', '/settings'],
+    // settings-reorg: the four sub-screens; any other name is the root.
+    ['#/settings/appearance', '/settings/appearance'],
+    ['#/settings/sidebar', '/settings/sidebar'],
+    ['#/settings/sync', '/settings/sync'],
+    ['#/settings/offline', '/settings/offline'],
+    ['#/settings/sync?x=1', '/settings/sync'],
+    ['#/settings/about', '/settings'],
+    ['#/settings/nothing', '/settings'],
+    ['#/settings/toString', '/settings'],
+    ['#/settings/sync/x', '/settings'],
+    ['#/more/sync', '/settings'],
     ['#/more?x=1&x=2', '/settings'],
     ['#/find?q=a b', '/find'],
     ['#/find?', '/find'],
@@ -584,5 +595,100 @@ describe('the history adapter (routerPath)', () => {
     await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
     await waitFor(() => expect(currentTab()).toBe('Today'));
     expect(app.router.state.location.pathname).toBe('/');
+  });
+});
+
+describe('Settings sub-routes (settings-reorg)', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
+  const row = (name: string) =>
+    document.querySelector<HTMLAnchorElement>(`a[data-settings-row="${name}"]`)!;
+  const onRoot = () => waitFor(() => expect(row('appearance')).toBeTruthy());
+  const at = (name: string) => waitFor(() => expect(heading()).toBe(name));
+
+  it.each([
+    ['appearance', 'Appearance'],
+    ['sidebar', 'Sidebar title'],
+    ['sync', 'Sync details'],
+    ['offline', 'Offline copy'],
+  ])('#/settings/%s opens on load, keeps the tab and leaves the address', async (to, name) => {
+    await openAt(`#/settings/${to}`);
+    await at(name);
+    expect(currentTab()).toBe('Settings');
+    expect(window.location.hash).toBe(`#/settings/${to}`);
+    expect(screen.getByRole('button', { name: 'Back to Settings' })).toBeTruthy();
+    // Opened by its address: focus is left alone.
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('an unknown sub-route shows the root', async () => {
+    await openAt('#/settings/nothing');
+    await onRoot();
+    expect(heading()).toBe('Settings');
+    expect(currentTab()).toBe('Settings');
+    expect(screen.queryByRole('button', { name: 'Back to Settings' })).toBeNull();
+  });
+
+  it('drill-in focuses the heading; the back link and browser Back focus the row', async () => {
+    const user = userEvent.setup();
+    await openAt('#/settings');
+    await user.click(row('sync'));
+    await at('Sync details');
+    expect(window.location.hash).toBe('#/settings/sync');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })),
+    );
+    const back = vi.spyOn(window.history, 'back');
+    await user.click(screen.getByRole('button', { name: 'Back to Settings' }));
+    expect(back).toHaveBeenCalledOnce();
+    back.mockRestore();
+    await onRoot();
+    expect(window.location.hash).toBe('#/settings');
+    await waitFor(() => expect(document.activeElement).toBe(row('sync')));
+
+    await user.click(row('sidebar'));
+    await at('Sidebar title');
+    act(() => window.history.back());
+    await onRoot();
+    await waitFor(() => expect(document.activeElement).toBe(row('sidebar')));
+  });
+
+  it('the back link of a sub-screen opened by its address replaces it with the root', async () => {
+    const user = userEvent.setup();
+    await openAt('#/settings/offline');
+    const length = window.history.length;
+    const back = vi.spyOn(window.history, 'back');
+    await user.click(screen.getByRole('button', { name: 'Back to Settings' }));
+    await onRoot();
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+    expect(window.location.hash).toBe('#/settings');
+    expect(window.history.length).toBe(length);
+  });
+
+  it('the Settings tab returns to the root, and leaving Settings forgets the row', async () => {
+    const user = userEvent.setup();
+    await openAt('#/settings');
+    await user.click(row('appearance'));
+    await at('Appearance');
+    await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
+    await waitFor(() => expect(currentTab()).toBe('Find'));
+    await user.click(within(tabBar()).getByRole('link', { name: 'Settings' }));
+    await onRoot();
+    expect(window.location.hash).toBe('#/settings');
+    expect(document.activeElement).not.toBe(row('appearance'));
+  });
+
+  it('at 1024px and above a sub-route shows the one page, with no back link', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...original(query),
+      matches: query === '(min-width: 64rem)',
+    })) as typeof window.matchMedia;
+    await openAt('#/settings/sidebar');
+    expect(heading()).toBe('Settings');
+    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Sidebar title' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Back/u })).toBeNull();
+    window.matchMedia = original;
   });
 });

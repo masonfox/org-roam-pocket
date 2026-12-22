@@ -117,7 +117,7 @@ describe('navigation shell', () => {
     const { unmount } = await renderApp();
     const title = () => document.querySelector('aside [data-sidebar-title]')!.textContent;
     expect(title()).toBe('Notes');
-    window.location.hash = '#/settings';
+    window.location.hash = '#/settings/sidebar';
     const field = await screen.findByRole('textbox', { name: 'Sidebar title' });
     await user.type(field, '  Field Notes  {Enter}');
     expect(title()).toBe('Field Notes');
@@ -129,7 +129,7 @@ describe('navigation shell', () => {
     await renderApp();
     expect(title()).toBe('Field Notes');
     // Blank (only spaces) puts the default back, and so does Reset.
-    window.location.hash = '#/settings';
+    window.location.hash = '#/settings/sidebar';
     const again = await screen.findByRole('textbox', { name: 'Sidebar title' });
     await user.clear(again);
     await user.type(again, '   ');
@@ -335,7 +335,13 @@ describe('navigation shell', () => {
     expect(
       within(tabBar).getByRole('link', { name: 'Today' }).getAttribute('aria-current'),
     ).toBeNull();
-    // The theme setting lives on Settings and applies immediately.
+    // The theme setting lives on Settings (its Appearance sub-screen on a
+    // phone) and applies immediately; the Settings tab stays current there.
+    await user.click(screen.getByRole('link', { name: /^Appearance/u }));
+    await screen.findByRole('heading', { level: 1, name: 'Appearance' });
+    expect(
+      within(tabBar).getByRole('link', { name: 'Settings' }).getAttribute('aria-current'),
+    ).toBe('page');
     await user.click(screen.getByRole('radio', { name: 'Dark' }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
