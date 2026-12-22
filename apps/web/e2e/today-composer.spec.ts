@@ -251,7 +251,14 @@ test('no composer hint: typing moves neither the composer nor the day under it, 
     // The subtopic composer has none either, and points at no missing description.
     await page.getByRole('button', { name: /^Add under Beds/u }).click();
     const under = page.getByRole('textbox', { name: 'New subtopic under Beds' });
+    await expect(under).toBeFocused();
+    if (touch) await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+    await settle(page);
+    const form = page.locator('[data-journal-form="under"]');
+    const empty = [await box(form), await box(under)];
     await under.fill('Netting');
+    await settle(page);
+    expect([await box(form), await box(under)], `${what} subtopic`).toEqual(empty);
     await expect(hint).toHaveCount(0);
     await expect(under).not.toHaveAttribute('aria-describedby');
     await context.close();
