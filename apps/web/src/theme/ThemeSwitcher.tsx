@@ -74,7 +74,7 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
                 {checked ? (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-2.5 right-2.5 flex rounded-pill bg-raised p-0.5 text-ink"
+                    className="pointer-events-none absolute top-2.5 right-2.5 flex rounded-pill border border-solid border-border bg-raised p-0.5 text-ink"
                   >
                     <Icon name="check" size={18} />
                   </span>

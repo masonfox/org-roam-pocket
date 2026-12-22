@@ -76,7 +76,7 @@ Below 1024px, Appearance, Sidebar title, Sync details and Offline copy SHALL be 
 - **THEN** the Settings root is shown
 
 ### Requirement: Settings on wide screens
-At 1024px and above the system SHALL show Settings as one page with no drill-in, with a sticky section nav (Sync, Appearance, Sidebar, Offline, About) that scrolls to sections. `#/settings/<section>` SHALL scroll to and focus that section. Scrolling SHALL NOT animate under reduced motion, and keyboard order SHALL follow visual order.
+At 1024px and above the system SHALL show Settings as one page with no drill-in, with a sticky section nav (Sync, Appearance, Sidebar, Offline, About) that scrolls to sections. `#/settings/<section>` (the four sub-screen names and `about`) SHALL scroll to and focus that section. Scrolling SHALL NOT animate under reduced motion, and keyboard order SHALL follow visual order.
 
 #### Scenario: Section nav
 - **WHEN** the user chooses a section in the nav

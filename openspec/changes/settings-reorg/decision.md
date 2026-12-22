@@ -14,7 +14,7 @@ Fixed by the card (approved design). The dev bot checked them against the code a
 2. Phone root order: status card, then Display (Appearance, Sidebar title), Data (Sync details, Offline copy), About (Version). Appearance's row reads "<Family> · <System|Light|Dark>".
 3. Phone sub-screens are routes `#/settings/{appearance,sidebar,sync,offline}`; `#/settings` and `#/more` behave as before; unknown sub-routes show the root.
 4. Sidebar title and Offline sub-screens reuse today's controls with unchanged behaviour.
-5. Wide breakpoint is 1024px (`lg`), where the sidebar rail shows. There Settings is one page with a sticky section nav.
+5. Wide breakpoint is 1024px (`lg`), where the sidebar rail shows. There Settings is one page with a sticky section nav. `#/settings/about` is a section address only there; below 1024px it is an unknown sub-route and shows the root.
 6. The mockup is a layout reference only. Components, tokens and copy come from the app ("Sepia (light only)" stays; no invented "Light only" caption).
 7. L1 departure from the mockup: the checkmark sits on the preview's corner, not beside the label. At three columns a tile is about 111px wide, and a mark in the label row would wrap "Catppuccin" or "Tokyo Night" only while selected.
 8. L1: `grid-auto-rows: 1fr` gives every tile one height, so captions and two-line labels cannot misalign rows. A column is never narrower than 5rem, so at 200% text the grid drops to two columns at 390px.
@@ -42,7 +42,7 @@ Fixed by the card (approved design). The dev bot checked them against the code a
 |---|---|
 | AC1 | `e2e/theme-picker.spec.ts` "tiles are three across on a phone and four on a desktop" (320, 390, 820, 1023, 1024, 1280). |
 | AC2 | `ThemeSwitcher.test.tsx` "theme family tiles" group (unchanged); `e2e/theme-picker.spec.ts`, `theme-families.spec.ts` "Settings with the picker". |
-| AC3 | `e2e/theme-picker.spec.ts` "tiles keep one height, whole labels and 44px targets" (100% and 200% text, 320 and 390); `ThemeSwitcher.test.tsx` "marks the selected tile with a checkmark"; captures `docs/screenshots/settings-reorg/l1/`. |
+| AC3 | `e2e/theme-picker.spec.ts` "tiles keep one height, whole labels and 44px targets" (100% and 200% text, 320 and 390) and "the checkmark sits on the selected tile's preview"; `ThemeSwitcher.test.tsx` "marks the selected tile with a checkmark"; captures `docs/screenshots/settings-reorg/l1/`. |
 | AC4 | `SettingsScreen.test.tsx` "Appearance reads control, tiles, then the note". |
 | AC5 | L2: `SettingsScreen.test.tsx` "phone root lists the card and groups in order"; capture `l2/`. |
 | AC6 | L2: `SettingsScreen.test.tsx` "the status card says why it is not Saved" and "offline disables Sync now"; captures `l2/`. |

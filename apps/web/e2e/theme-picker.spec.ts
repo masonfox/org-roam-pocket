@@ -161,6 +161,38 @@ for (const [width, big] of [
   });
 }
 
+// settings-reorg AC3: the mark is on the preview, never in the name's row, and it and
+// the outline survive forced colors.
+for (const forcedColors of ['none', 'active'] as const) {
+  test(`the checkmark sits on the selected tile's preview, forced colors ${forcedColors}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ forcedColors });
+    await openSettings(page);
+    await page.getByRole('radio', { name: 'Catppuccin' }).check({ force: true });
+    await settle(page);
+    const tile = page.locator('label', { has: page.getByRole('radio', { name: 'Catppuccin' }) });
+    const mark = tile.locator('svg[data-icon="check"]');
+    await expect(mark).toBeVisible();
+    const inner = await mark.boundingBox();
+    const outer = await page.getByTestId('tile-preview-catppuccin').boundingBox();
+    if (!inner || !outer) throw new Error('no box');
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+    expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+    const outline = (name: string) =>
+      page
+        .locator('label', { has: page.getByRole('radio', { name, exact: true }) })
+        .evaluate((el) => {
+          const s = getComputedStyle(el);
+          return s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth);
+        });
+    expect(await outline('Catppuccin')).toBe(2);
+    expect(await outline('Nord')).toBe(0);
+  });
+}
+
 /** Every old `orp-theme` value: what the app shows after a reload, and what it saved. */
 const LEGACY: [string, string, string | null, string | null][] = [
   ['light', 'light', 'light', 'pocket'],
