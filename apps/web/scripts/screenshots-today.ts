@@ -106,7 +106,7 @@ const STATES: State[] = [
   {
     slug: 'add-focused',
     shows:
-      'The "Add to today…" composer tapped: focused and expanded, a first line typed and its text on the next line (Shift+Enter), the hint "Enter adds. Shift+Enter starts its text on a new line." (the on-screen keyboard is not emulated)',
+      'The "Add to today…" composer tapped: focused and expanded, a first line typed and its text on the next line (Shift+Enter) (the on-screen keyboard is not emulated)',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
