@@ -6,6 +6,10 @@ Disposition: proceed. Card t_b1cfee0a.
 
 Containerize, not cache. A `~/.cache/ms-playwright` cache saves the browser download only; the slow part is apt (`--with-deps`), which a browser cache does not cover, and caching apt state is fragile. The image needs no apt at all.
 
+The runner's Node (`.nvmrc`) is mounted into the container and put first on `PATH`, so the suite runs on the same Node major as before and as production; the image ships a newer one.
+
+The container uses the runner's network, as the suite did before: in a bridge network `localhost` resolved differently for the preview server and Node's `fetch`, and three `sidebar-rail` tests failed (run 51175049123).
+
 `docker run` in steps, not a job-level `container:`, because the runner's container start takes no step time limit and no retry policy of ours.
 
 Cache key: none. The equivalent is the image reference: tag = locked `@playwright/test` version (checked by `unit`), digest = exact bytes. Hosted runners keep no images, so every run is a cold pull from MCR; there is no separate warm case.

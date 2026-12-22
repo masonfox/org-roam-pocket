@@ -54,7 +54,10 @@ it('spec: the image tag is the locked @playwright/test version, pinned by digest
 
 it('spec: browser jobs pull the image under a step time limit and install nothing', () => {
   const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
-  expect(ci).not.toMatch(/playwright install|install-deps|apt-get/u);
+  // Comments may name what the steps must not do.
+  expect(ci.replace(/^\s*#.*$/gmu, '')).not.toMatch(
+    /playwright install|install-deps|\bapt(-get)?\b/u,
+  );
   for (const name of ['e2e', 'web-shell']) {
     const job =
       new RegExp(`^ {2}${name}:\\n([\\s\\S]*?)(?=^ {2}[a-z0-9-]+:\\n|(?![\\s\\S]))`, 'mu').exec(
@@ -64,6 +67,8 @@ it('spec: browser jobs pull the image under a step time limit and install nothin
       '        timeout-minutes: 8\n        run: bash scripts/playwright-container.sh pull\n',
     );
     expect(job).toContain('run: bash scripts/playwright-container.sh run npm run ');
+    // Room for a worst-case pull plus the run itself.
+    expect(job).toContain('\n    timeout-minutes: 20\n');
   }
 });
 

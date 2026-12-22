@@ -10,9 +10,9 @@ set -euo pipefail
 
 case "${1:-}" in
   pull)
-    # Three attempts of at most 150 s fit inside the step's 8-minute limit.
+    # Worst case 3 x (140 + 5) s + 2 x 10 s = 455 s, inside the step's 8 minutes.
     for attempt in 1 2 3; do
-      if timeout --kill-after=5 150 docker pull "$PLAYWRIGHT_IMAGE"; then
+      if timeout --kill-after=5 140 docker pull "$PLAYWRIGHT_IMAGE"; then
         exit 0
       fi
       echo "::warning::pull attempt $attempt of 3 failed or timed out"
@@ -23,10 +23,17 @@ case "${1:-}" in
     ;;
   run)
     shift
+    # The runner's Node (setup-node, .nvmrc) goes first on PATH: the image ships a
+    # newer major than the app's.
+    node_home="$(dirname "$(dirname "$(command -v node)")")"
     # The runner's user, so files written to the checkout stay the runner's.
     # --pull=never: only the `pull` step, which has a time limit, downloads.
-    exec docker run --rm --init --ipc=host --pull=never \
+    # Host network: in a bridge network `localhost` can bind ::1 while Node's
+    # fetch resolves only 127.0.0.1 (sidebar-rail.spec.ts failed that way).
+    exec docker run --rm --init --ipc=host --network=host --pull=never \
       --user "$(id -u):$(id -g)" -e CI -e HOME=/tmp \
+      -v "$node_home:/opt/node:ro" \
+      -e PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
       -v "$PWD:$PWD" -w "$PWD" "$PLAYWRIGHT_IMAGE" "$@"
     ;;
   *)
