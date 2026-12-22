@@ -43,7 +43,7 @@ Fixed by the card (approved design). The dev bot checked them against the code a
 |---|---|
 | AC1 | `e2e/theme-picker.spec.ts` "tiles are three across on a phone and four on a desktop" (320, 390, 820, 1023, 1024, 1280). |
 | AC2 | `ThemeSwitcher.test.tsx` "theme family tiles" group (unchanged); `e2e/theme-picker.spec.ts`, `theme-families.spec.ts` "Settings with the picker". |
-| AC3 | `e2e/theme-picker.spec.ts` "tiles keep one height, whole labels and 44px targets" (100% and 200% text, 320 and 390) , "the checkmark sits on the selected tile's preview" and "iPhone WebKit: selecting tiles changes no tile size"; `ThemeSwitcher.test.tsx` "marks the selected tile with a checkmark"; captures `docs/screenshots/settings-reorg/l1/`. |
+| AC3 | `e2e/theme-picker.spec.ts` "tiles keep one height, whole labels and 44px targets" (100% and 200% text, 320 and 390), "the checkmark sits on the selected tile's preview" and "iPhone WebKit: selecting tiles changes no tile size"; `ThemeSwitcher.test.tsx` "marks the selected tile with a checkmark"; captures `docs/screenshots/settings-reorg/l1/`. |
 | AC4 | `SettingsScreen.test.tsx` "Appearance reads control, tiles, then the note". |
 | AC5 | L2: `SettingsScreen.test.tsx` "phone root lists the card and groups in order"; capture `l2/`. |
 | AC6 | L2: `SettingsScreen.test.tsx` "the status card says why it is not Saved" and "offline disables Sync now"; captures `l2/`. |
