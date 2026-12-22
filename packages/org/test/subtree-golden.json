@@ -1,0 +1,1062 @@
+{
+  "emacs": "30.2",
+  "org": "9.7.11",
+  "cases": [
+    {
+      "name": "journal day",
+      "text": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n",
+      "headings": [
+        {
+          "line": "* Frost :garden:",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n",
+          "moves": {
+            "1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.\n",
+            "2": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Beds",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n",
+          "moves": {
+            "1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "*** North bed",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Greenhouse",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n"
+          }
+        },
+        {
+          "line": "* Kitchen",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.\n",
+          "moves": {
+            "1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.\n"
+          }
+        },
+        {
+          "line": "* Sowing",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Sowing\nTwo modules.\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n",
+            "-1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "journal day, CRLF",
+      "text": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+      "headings": [
+        {
+          "line": "* Frost :garden:",
+          "deleted": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+          "moves": {
+            "1": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+            "2": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Beds",
+          "deleted": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+          "moves": {
+            "1": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "*** North bed",
+          "deleted": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Greenhouse",
+          "deleted": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Sowing\r\nTwo modules.\r\n"
+          }
+        },
+        {
+          "line": "* Kitchen",
+          "deleted": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Sowing\r\nTwo modules.\r\n",
+          "moves": {
+            "1": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Sowing\r\nTwo modules.\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Sowing\r\nTwo modules.\r\n"
+          }
+        },
+        {
+          "line": "* Sowing",
+          "deleted": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Sowing\r\nTwo modules.\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n",
+            "-1": ":PROPERTIES:\r\n:ID:       2026-12-14\r\n:END:\r\n#+title: December, 14 2026 (Mon)\r\n#+filetags: :journal:daily:\r\n\r\n* Frost :garden:\r\nHard frost overnight.\r\n\r\n** Beds\r\n- [X] cover the chard\r\n\r\n*** North bed\r\nFleece pegged down.\r\n** Greenhouse\r\n:PROPERTIES:\r\n:ID:       node-greenhouse\r\n:END:\r\nHeater held.\r\n\r\n\r\n* Sowing\r\nTwo modules.\r\n* Kitchen\r\nSCHEDULED: <2026-12-15 Tue>\r\n:PROPERTIES:\r\n:ID:       node-kitchen\r\n:END:\r\nSoup.\r\n\r\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "journal day, no final line break",
+      "text": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.",
+      "headings": [
+        {
+          "line": "* Frost :garden:",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.",
+          "moves": {
+            "1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.",
+            "2": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Beds",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.",
+          "moves": {
+            "1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "*** North bed",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Greenhouse",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules.",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Sowing\nTwo modules."
+          }
+        },
+        {
+          "line": "* Kitchen",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.",
+          "moves": {
+            "1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules."
+          }
+        },
+        {
+          "line": "* Sowing",
+          "deleted": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Sowing\nTwo modules.\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n",
+            "-1": ":PROPERTIES:\n:ID:       2026-12-14\n:END:\n#+title: December, 14 2026 (Mon)\n#+filetags: :journal:daily:\n\n* Frost :garden:\nHard frost overnight.\n\n** Beds\n- [X] cover the chard\n\n*** North bed\nFleece pegged down.\n** Greenhouse\n:PROPERTIES:\n:ID:       node-greenhouse\n:END:\nHeater held.\n\n\n* Sowing\nTwo modules.\n* Kitchen\nSCHEDULED: <2026-12-15 Tue>\n:PROPERTIES:\n:ID:       node-kitchen\n:END:\nSoup.\n\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "plain note, no final line break",
+      "text": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+      "headings": [
+        {
+          "line": "* Bins",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.",
+            "2": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Wire bin",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "**** Lid",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "**** Base",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns."
+          }
+        },
+        {
+          "line": "*** Leaves",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "*** Twigs",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns."
+          }
+        },
+        {
+          "line": "** Pallet bin",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns."
+          }
+        },
+        {
+          "line": "* Ratios",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns."
+          }
+        },
+        {
+          "line": "* Troubleshooting",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Troubleshooting\nSmells sour: add browns.\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "plain note, final line break",
+      "text": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+      "headings": [
+        {
+          "line": "* Bins",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n",
+            "2": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Wire bin",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "**** Lid",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "**** Base",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n"
+          }
+        },
+        {
+          "line": "*** Leaves",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "*** Twigs",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n"
+          }
+        },
+        {
+          "line": "** Pallet bin",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n"
+          }
+        },
+        {
+          "line": "* Ratios",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n"
+          }
+        },
+        {
+          "line": "* Troubleshooting",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Troubleshooting\nSmells sour: add browns.\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "plain note, trailing blank lines",
+      "text": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+      "headings": [
+        {
+          "line": "* Bins",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+            "2": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** Wire bin",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "**** Lid",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "**** Base",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Base\n**** Lid\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n"
+          }
+        },
+        {
+          "line": "*** Leaves",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "*** Twigs",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Twigs\n*** Leaves\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n"
+          }
+        },
+        {
+          "line": "** Pallet bin",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Pallet bin\n\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Troubleshooting\nSmells sour: add browns.\n\n\n"
+          }
+        },
+        {
+          "line": "* Ratios",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n\n\n",
+          "moves": {
+            "1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n\n\n"
+          }
+        },
+        {
+          "line": "* Troubleshooting",
+          "deleted": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Troubleshooting\nSmells sour: add browns.\n\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n",
+            "-1": "#+title: Compost basics\n\nIntro text before any heading.\n\n* Bins\n** Wire bin\n**** Lid\n**** Base\n*** Leaves\n*** Twigs\n** Pallet bin\n\n* Troubleshooting\nSmells sour: add browns.\n\n\n* Ratios\nThirty to one.\n#+begin_example\n  30:1\n#+end_example\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "heading first, blank lines between",
+      "text": "* a\n\n* b\n\n\n* c",
+      "headings": [
+        {
+          "line": "* a",
+          "deleted": "* b\n\n\n* c",
+          "moves": {
+            "1": "* b\n\n\n* a\n\n* c",
+            "2": "* b\n\n\n* c\n* a\n\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "* b",
+          "deleted": "* a\n\n* c",
+          "moves": {
+            "1": "* a\n\n* c\n* b\n\n\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "* b\n\n\n* a\n\n* c"
+          }
+        },
+        {
+          "line": "* c",
+          "deleted": "* a\n\n* b\n\n\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": "* c\n* a\n\n* b\n\n\n",
+            "-1": "* a\n\n* c\n* b\n\n\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "no blank lines, no final line break",
+      "text": "* a\n* b\n* c",
+      "headings": [
+        {
+          "line": "* a",
+          "deleted": "* b\n* c",
+          "moves": {
+            "1": "* b\n* a\n* c",
+            "2": "* b\n* c\n* a\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "* b",
+          "deleted": "* a\n* c",
+          "moves": {
+            "1": "* a\n* c\n* b\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "* b\n* a\n* c"
+          }
+        },
+        {
+          "line": "* c",
+          "deleted": "* a\n* b\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": "* c\n* a\n* b\n",
+            "-1": "* a\n* c\n* b\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "CRLF, no final line break",
+      "text": "#+title: x\r\n\r\n* a\r\nA\r\n\r\n* b\r\nB",
+      "headings": [
+        {
+          "line": "* a",
+          "deleted": "#+title: x\r\n\r\n* b\r\nB",
+          "moves": {
+            "1": "#+title: x\r\n\r\n* b\r\nB\r\n* a\r\nA\r\n\r\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "* b",
+          "deleted": "#+title: x\r\n\r\n* a\r\nA\r\n\r\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "#+title: x\r\n\r\n* b\r\nB\r\n* a\r\nA\r\n\r\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "first heading deeper than the next",
+      "text": "** a\n** b\n* c\n** d\n",
+      "headings": [
+        {
+          "line": "** a",
+          "deleted": "** b\n* c\n** d\n",
+          "moves": {
+            "1": "** b\n** a\n* c\n** d\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** b",
+          "deleted": "** a\n* c\n** d\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "** b\n** a\n* c\n** d\n"
+          }
+        },
+        {
+          "line": "* c",
+          "deleted": "** a\n** b\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "* c\n** d\n** a\n** b\n"
+          }
+        },
+        {
+          "line": "** d",
+          "deleted": "** a\n** b\n* c\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "level falls under no parent",
+      "text": "*** a\n** b\n** c\n**** d\n** e\n",
+      "headings": [
+        {
+          "line": "*** a",
+          "deleted": "** b\n** c\n**** d\n** e\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** b",
+          "deleted": "*** a\n** c\n**** d\n** e\n",
+          "moves": {
+            "1": "*** a\n** c\n**** d\n** b\n** e\n",
+            "2": "*** a\n** c\n**** d\n** e\n** b\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "** b\n*** a\n** c\n**** d\n** e\n"
+          }
+        },
+        {
+          "line": "** c",
+          "deleted": "*** a\n** b\n** e\n",
+          "moves": {
+            "1": "*** a\n** b\n** e\n** c\n**** d\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": "** c\n**** d\n*** a\n** b\n** e\n",
+            "-1": "*** a\n** c\n**** d\n** b\n** e\n"
+          }
+        },
+        {
+          "line": "**** d",
+          "deleted": "*** a\n** b\n** c\n** e\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** e",
+          "deleted": "*** a\n** b\n** c\n**** d\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": "** e\n*** a\n** b\n** c\n**** d\n",
+            "-2": "*** a\n** e\n** b\n** c\n**** d\n",
+            "-1": "*** a\n** b\n** e\n** c\n**** d\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "first heading deeper, after a preamble",
+      "text": "x\n** a\n** b\n* c\n** d\n",
+      "headings": [
+        {
+          "line": "** a",
+          "deleted": "x\n** b\n* c\n** d\n",
+          "moves": {
+            "1": "x\n** b\n** a\n* c\n** d\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** b",
+          "deleted": "x\n** a\n* c\n** d\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "x\n** b\n** a\n* c\n** d\n"
+          }
+        },
+        {
+          "line": "* c",
+          "deleted": "x\n** a\n** b\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** d",
+          "deleted": "x\n** a\n** b\n* c\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "level falls, after a preamble",
+      "text": "x\n*** a\n** b\n** c\n**** d\n** e\n",
+      "headings": [
+        {
+          "line": "*** a",
+          "deleted": "x\n** b\n** c\n**** d\n** e\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** b",
+          "deleted": "x\n*** a\n** c\n**** d\n** e\n",
+          "moves": {
+            "1": "x\n*** a\n** c\n**** d\n** b\n** e\n",
+            "2": "x\n*** a\n** c\n**** d\n** e\n** b\n",
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** c",
+          "deleted": "x\n*** a\n** b\n** e\n",
+          "moves": {
+            "1": "x\n*** a\n** b\n** e\n** c\n**** d\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "x\n*** a\n** c\n**** d\n** b\n** e\n"
+          }
+        },
+        {
+          "line": "**** d",
+          "deleted": "x\n*** a\n** b\n** c\n** e\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** e",
+          "deleted": "x\n*** a\n** b\n** c\n**** d\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": "x\n*** a\n** e\n** b\n** c\n**** d\n",
+            "-1": "x\n*** a\n** b\n** e\n** c\n**** d\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "empty titles and drawers",
+      "text": "* \n:PROPERTIES:\n:ID: x\n:END:\n* b\n** \n** d",
+      "headings": [
+        {
+          "line": "* ",
+          "deleted": "* b\n** \n** d",
+          "moves": {
+            "1": "* b\n** \n** d\n* \n:PROPERTIES:\n:ID: x\n:END:\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "* b",
+          "deleted": "* \n:PROPERTIES:\n:ID: x\n:END:\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "* b\n** \n** d\n* \n:PROPERTIES:\n:ID: x\n:END:\n"
+          }
+        },
+        {
+          "line": "** ",
+          "deleted": "* \n:PROPERTIES:\n:ID: x\n:END:\n* b\n** d",
+          "moves": {
+            "1": "* \n:PROPERTIES:\n:ID: x\n:END:\n* b\n** d\n** \n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "** d",
+          "deleted": "* \n:PROPERTIES:\n:ID: x\n:END:\n* b\n** \n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "* \n:PROPERTIES:\n:ID: x\n:END:\n* b\n** d\n** \n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ends in a line of spaces, no line break",
+      "text": "* a\nA\n* b\n   ",
+      "headings": [
+        {
+          "line": "* a",
+          "deleted": "* b\n   ",
+          "moves": {
+            "1": "* b\n   * a\nA\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "* b",
+          "deleted": "* a\nA\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "* b\n   \n* a\nA\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "non-ASCII",
+      "text": "* Émile 🌱\ntext ✓\n* 東京\n** ñ\n",
+      "headings": [
+        {
+          "line": "* Émile 🌱",
+          "deleted": "* 東京\n** ñ\n",
+          "moves": {
+            "1": "* 東京\n** ñ\n* Émile 🌱\ntext ✓\n",
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        },
+        {
+          "line": "* 東京",
+          "deleted": "* Émile 🌱\ntext ✓\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": "* 東京\n** ñ\n* Émile 🌱\ntext ✓\n"
+          }
+        },
+        {
+          "line": "** ñ",
+          "deleted": "* Émile 🌱\ntext ✓\n* 東京\n",
+          "moves": {
+            "1": null,
+            "2": null,
+            "3": null,
+            "-3": null,
+            "-2": null,
+            "-1": null
+          }
+        }
+      ]
+    }
+  ]
+}

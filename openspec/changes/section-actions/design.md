@@ -17,7 +17,7 @@ Every function takes the file's text and a `TopicTarget` (heading ordinal and li
 
 ## Decisions
 
-1. **Follow org exactly** (`org-move-subtree-down`, `org-cut-subtree`, org 9.7.11). A subtree includes the blank lines after it. A moved subtree that ended the file without a line break gets one, so after such a move the file ends with a line break.
+1. **Follow org** (`org-move-subtree-down`, `org-cut-subtree`, org 9.7.11). A subtree includes the blank lines after it. A moved subtree that ended the file without a line break gets one, so after such a move the file ends with a line break.
 2. **Siblings are what org calls siblings**: walking from the heading, deeper headings are skipped, a heading of the same level is a sibling and a higher one stops the walk. With uneven jumps (`** a`, `**** b`, `*** c`), `b` and `c` sit under `a` at different levels and are not siblings.
 3. **A move is computed once from the loaded text** with the net number of steps, so Done writes one save and a net move of zero is the unchanged text.
 4. **Undo compares the whole file.** The design refuses Undo when the file changed at all, so there is no partial re-application.
@@ -27,6 +27,13 @@ Every function takes the file's text and a `TopicTarget` (heading ordinal and li
 ## Oracle
 
 `packages/org/test/subtree-golden.json` holds what Emacs did for every heading of every case in `subtree-cases.ts` (delete, and every move from 3 places up to 3 down, refusals included), written by `write-subtree-golden.ts`. CI has no Emacs, so the test compares against the committed results and fails when the cases and results drift apart.
+
+Two places where we deliberately differ from org, both pinned in `subtree-golden.test.ts`:
+
+1. **A file whose first line is a heading deeper than the one moving up.** `org-get-previous-sibling` stops at the start of the buffer and takes it for a sibling, so the move gives it another parent. With any line before it, org refuses. We always refuse, as "a move never crosses into another parent" requires.
+2. **A file ending in a line of only spaces or tabs, with no line break.** Moving a subtree down to the end, org appends it to that line, so it stops being a heading. We start it on its own line.
+
+A further randomized comparison (2,400 generated files, 99,450 operations, run once and not committed) found no other difference.
 
 ## Notes for the UI pull request
 
