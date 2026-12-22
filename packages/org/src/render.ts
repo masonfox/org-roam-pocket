@@ -6,15 +6,15 @@
  * Supported: headings (TODO keyword, priority, tags), planning lines,
  * paragraphs, plain / ordered / description lists with checkboxes, tables,
  * quote / center / verse / special blocks, src / example / export / comment
- * blocks, fixed-width lines, comment lines, drawers, horizontal rules,
- * `#+keyword:` lines, and inline emphasis, verbatim, code, links (bracket,
- * angle, plain) and timestamps.
+ * blocks, fixed-width lines, comment lines, drawers, horizontal rules, and
+ * inline emphasis, verbatim, code, links (bracket, angle, plain) and
+ * timestamps. `#+keyword:` lines are hidden, not rendered.
  *
  * Nothing is dropped: every source line belongs to exactly one top-level block
  * (`from`/`to`), to a hidden range (property drawers, the header keywords
- * shown in the note header, and every other `#+key:` line), or is blank; and every inline node keeps its
- * source, so `inlineSource(parseInline(s)) === s`. Anything the parser does not
- * recognise stays as literal text.
+ * shown in the note header, and every other `#+key:` line), or is blank; and
+ * every inline node keeps its source, so `inlineSource(parseInline(s)) === s`.
+ * Anything the parser does not recognise stays as literal text.
  */
 import { ANGLE_SRC, BRACKET_SRC, PLAIN_SRC, classifyLink, unescapeBracketPath } from './links';
 import { TODO_KEYWORDS, parseTags } from './indexer';
