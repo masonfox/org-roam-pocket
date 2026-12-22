@@ -287,7 +287,7 @@ h4.org-heading {
 
 /* Editing a section in place (SectionEditor): the raw text takes the place,
  * indent and type of the section it replaces. The rule at its left, outside
- * the stars, is the only chrome. */
+ * the stars, is the only chrome. Today's subtopic composer wears the same. */
 .section-edit {
   position: relative;
   /* One star of the margin stars' face, and their width plus the 10px gap. */
@@ -303,7 +303,8 @@ h4.org-heading {
   border-left: 2px solid var(--accent);
 }
 /* The text has the focus: the rule thickens (the field has no ring of its own). */
-.section-edit:has(.cm-content:focus-visible)::before {
+.section-edit:has(.cm-content:focus-visible)::before,
+.section-edit:has(textarea:focus-visible)::before {
   border-left-width: 4px;
 }
 .section-edit[data-section-editor-kind='under']::before {

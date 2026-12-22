@@ -10,12 +10,21 @@
  * sibling heading. Offline the link button is left out (the picker needs the
  * index), as in the section field.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import type { IndexSnapshot } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { SECTION_ACTIONS, type ActionId } from '../editor/commands';
 import type { CreateNoteHandler } from '../editor/create-note';
 import { EditorToolbar } from '../editor/EditorToolbar';
+import { ACCESSORY_BAR_HEIGHT } from '../editor/keyboard';
 import { TextareaView } from '../editor/textarea-view';
 import { useEditorToolbar } from '../editor/useEditorToolbar';
 import type { Viewed } from '../read/recent';
@@ -52,6 +61,12 @@ export interface ComposerToolbarProps {
    */
   dock?: RefObject<HTMLElement | null> | undefined;
   liftDock?: boolean | undefined;
+  /**
+   * The subtopic composer's Cancel and Add, at the end of the bar (as a section
+   * field's). The bar is then up for as long as the composer is open, and the
+   * page keeps the field above it.
+   */
+  footer?: ReactNode;
 }
 
 export default function ComposerToolbar({
@@ -67,6 +82,7 @@ export default function ComposerToolbar({
   viewed,
   dock,
   liftDock = false,
+  footer,
 }: ComposerToolbarProps) {
   const online = useOnline();
   const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
@@ -99,8 +115,9 @@ export default function ComposerToolbar({
     ...(viewed ? { viewed } : {}),
     createNote: noCreate,
     actions,
+    docked: footer !== undefined,
   });
-  const { trackFocus, closePicker } = toolbar;
+  const { trackFocus, closePicker, showDocked, keyboardHeight } = toolbar;
   const pickerOpen = toolbar.picker !== null;
   useEffect(() => {
     if (!online && pickerOpen) closePicker();
@@ -137,8 +154,27 @@ export default function ComposerToolbar({
     adapter.current?.settle();
   });
 
+  // The bar is fixed over the bottom of the page: room under it, so the field
+  // scrolls clear of the bar and the keyboard (as a section field does).
+  useEffect(() => {
+    if (!showDocked) return;
+    document.body.style.paddingBottom = `${keyboardHeight + ACCESSORY_BAR_HEIGHT + 16}px`;
+    return () => {
+      document.body.style.paddingBottom = '';
+    };
+  }, [showDocked, keyboardHeight]);
+  // As the typed text grows (or the keyboard opens), the field's end stays above the bar.
+  useEffect(() => {
+    const el = field.current;
+    const vv = window.visualViewport;
+    if (!showDocked || !vv || !el || document.activeElement !== el) return;
+    const over =
+      el.getBoundingClientRect().bottom - (vv.offsetTop + vv.height - ACCESSORY_BAR_HEIGHT - 8);
+    if (over > 0) window.scrollBy(0, over);
+  }, [showDocked, keyboardHeight, text, field]);
+
   return (
-    <EditorToolbar toolbar={toolbar} chips>
+    <EditorToolbar toolbar={toolbar} chips footer={footer}>
       {null}
     </EditorToolbar>
   );

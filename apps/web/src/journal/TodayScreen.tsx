@@ -91,10 +91,13 @@ import { queuedMarker } from '../offline/QueueScreen';
  */
 const ComposerToolbar = lazy(() => import('./ComposerToolbar'));
 
-/** A composer's toolbar, shown nothing while its chunk loads. */
+/**
+ * A composer's toolbar. While its chunk loads, only the actions it was given
+ * show (so a subtopic composer is never without Add and Cancel).
+ */
 function ComposerToolbarSlot(props: ComponentProps<typeof ComposerToolbar>) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={props.footer ?? null}>
       <ComposerToolbar {...props} />
     </Suspense>
   );
@@ -124,11 +127,6 @@ export const DAY_DRAFT_CONFLICT =
 /** While a section is open, adding waits (one edit of a note at a time). */
 export const finishEditingFirst = (name: string) => `Finish editing “${name}” first.`;
 export const EMPTY_DAY = 'Nothing written on this day yet';
-/** The composers' hint: what the typed lines become, and how to type them. */
-export const COMPOSER_HINT = 'Enter adds. Shift+Enter starts its text on a new line.';
-/** On touch (Mason, Q119): Return is a new line, the Add button adds. */
-export const TOUCH_COMPOSER_HINT =
-  'The first line is the heading; Return starts its text. Tap Add to add.';
 /** The subtopic composer's name and placeholder. */
 export const subtopicLabel = (name: string) => `New subtopic under ${name}`;
 /** While a subtopic composer holds text, other edits of its day wait (one at a time). */
@@ -266,7 +264,12 @@ export function settleSend<D extends { gen: number; sending: Sending | null }>(
  */
 const FIELD_TEXT =
   'auto-grow resize-none font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:text-muted';
-/** A subtopic composer's field: two rows to six. */
+/**
+ * The subtopic composer's field: bare text where the new heading will land (its
+ * wrapper's left rule is the only chrome, as a section field), one row to six.
+ */
+const UNDER_TEXT = `${FIELD_TEXT} block min-h-11 max-h-[calc(6lh+16px)] w-full border-0 bg-transparent px-0 py-2 focus-visible:outline-none`;
+/** The stranded subtopic's read-only field: two rows to six, boxed in its card. */
 const UNDER_FIELD = `${FIELD_TEXT} min-h-[calc(2lh+22px)] max-h-[calc(6lh+22px)] w-full rounded-lg border border-solid border-border bg-raised px-4 py-2.5`;
 
 /**
@@ -355,7 +358,6 @@ export function TodayScreen(props: TodayScreenProps) {
   /** The day an entry is captured on: the day shown when pinned, else D12's. */
   const captureTarget = () => (pinned ? day : captureDay(clock, date));
   const touch = useKeyboardOpen();
-  const hint = touch ? TOUCH_COMPOSER_HINT : COMPOSER_HINT;
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
   // Back online while the day shows from the device: read the server's (PE).
@@ -532,9 +534,18 @@ export function TodayScreen(props: TodayScreenProps) {
     props.onAddOpened?.();
   }
   // Focused once rendered (after a navigation, iOS may keep the keyboard closed).
+  // An open subtopic composer has the bottom of a phone's screen: an empty one
+  // closes first, one holding text is what gets the focus.
+  const arrived = useRef(false);
   useEffect(() => {
-    if (autoOpened) topicRef.current?.focus();
-  }, [autoOpened]);
+    if (!autoOpened || arrived.current) return;
+    if (under && underText.trim() === '' && !under.sending) {
+      setUnderOn(day, () => null);
+      return;
+    }
+    arrived.current = true;
+    (under ? underRef : topicRef).current?.focus();
+  });
 
   // The subtopic composer.
   const closeUnder = () => {
@@ -638,7 +649,11 @@ export function TodayScreen(props: TodayScreenProps) {
     viewed: props.viewed,
   };
 
-  /** The subtopic composer, where the new heading will land: indented one level deeper, its stars in the margin. */
+  /**
+   * The subtopic composer, where the new heading will land: one level deeper,
+   * its stars in the margin. Add and Cancel are in the keyboard's bar on a
+   * touch device, else under the field.
+   */
   const underComposer = (site: TopicSite) => {
     if (
       !under ||
@@ -649,55 +664,76 @@ export function TodayScreen(props: TodayScreenProps) {
       return null;
     const label = subtopicLabel(under.name);
     const shown = problemText(underProblemNow);
-    const stars = { '--org-line': '44px' } as CSSProperties;
+    const formId = `${whyId}-under-form`;
+    const actions = (
+      <div data-composer-actions className="flex flex-wrap items-center justify-end gap-1">
+        <Button variant="quiet" onClick={closeUnder} disabled={pending}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          disabled={pending || underProblemNow !== null}
+        >
+          {underSending ? 'Adding…' : 'Add'}
+        </Button>
+      </div>
+    );
     return (
       <>
         <form
+          id={formId}
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             void submitUnder();
           }}
-          // 149px: the 96px under the form and the toolbar's bar on the keyboard.
-          className="mt-2 flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+149px)] flex-col gap-2 pl-(--org-indent)"
+          // 69px: the keyboard's bar (53px) and air under it.
+          className="mt-2 scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+69px)] pl-(--org-indent)"
           data-journal-form="under"
           data-level={site.level + 1}
           aria-label={label}
         >
-          <div className="relative">
-            <span aria-hidden="true" className="org-stars" data-org="stars" style={stars}>
-              {'*'.repeat(site.level + 1)}
-            </span>
-            <textarea
-              ref={(el) => {
-                underRef.current = el;
-              }}
-              rows={2}
-              aria-label={label}
-              aria-describedby={`${whyId}-under`}
-              placeholder={label}
-              enterKeyHint={touch ? 'enter' : 'send'}
-              readOnly={underSending}
-              aria-busy={underSending}
-              value={underText}
-              onChange={(e) => setUnderText(e.target.value)}
-              onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
-              className={UNDER_FIELD}
-            />
+          <div
+            className="section-edit flex flex-col gap-2"
+            style={{ '--section-level': site.level + 1 } as CSSProperties}
+          >
+            <div className="relative">
+              <span
+                aria-hidden="true"
+                className="org-stars top-2"
+                data-org="stars"
+                style={{ '--org-line': 'calc(17 * var(--type-unit) * 1.4)' } as CSSProperties}
+              >
+                {'*'.repeat(site.level + 1)}
+              </span>
+              <textarea
+                ref={(el) => {
+                  underRef.current = el;
+                }}
+                rows={1}
+                aria-label={label}
+                aria-describedby={pinned ? `${whyId}-under` : undefined}
+                placeholder={label}
+                enterKeyHint={touch ? 'enter' : 'send'}
+                readOnly={underSending}
+                aria-busy={underSending}
+                value={underText}
+                onChange={(e) => setUnderText(e.target.value)}
+                onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
+                className={UNDER_TEXT}
+              />
+            </div>
+            {pinned && (
+              <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
+                Adds to {journalTitle(under.day)}.
+              </p>
+            )}
+            {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
+            {!online && <p className="type-ui m-0 text-muted">{QUEUE_HINT}</p>}
+            {writeError('under')}
+            {!touch && actions}
           </div>
-          <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
-            {pinned ? `Adds to ${journalTitle(under.day)}.` : hint}
-          </p>
-          {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant="primary" disabled={pending || underProblemNow !== null}>
-              {underSending ? 'Adding…' : 'Add'}
-            </Button>
-            <Button variant="quiet" onClick={closeUnder} disabled={pending}>
-              Cancel
-            </Button>
-          </div>
-          {!online && <p className="type-ui m-0 text-muted">{QUEUE_HINT}</p>}
-          {writeError('under')}
         </form>
         {/* Outside the form: the tag prompt's own form must not submit this one. */}
         {touch && (
@@ -706,6 +742,7 @@ export function TodayScreen(props: TodayScreenProps) {
             text={underText}
             onText={setUnderText}
             readOnly={underSending}
+            footer={actions}
             {...toolbarProps}
           />
         )}
@@ -838,6 +875,10 @@ export function TodayScreen(props: TodayScreenProps) {
     );
   }
 
+  /** The subtopic composer is on screen: on a phone its bar has the bottom of it. */
+  const underShown = placedUnder && node !== null && note.data?.id === node.id;
+  /** A section field or a subtopic composer, on a touch device. */
+  const barOpen = touch && (editing !== null || underShown);
   const topicHint =
     topicDay !== null && (topicDay !== day || pinned) ? `Adds to ${journalTitle(topicDay)}.` : null;
   const topicShown = problemText(topicProblemNow);
@@ -850,9 +891,10 @@ export function TodayScreen(props: TodayScreenProps) {
       // While the bar is on the keyboard the toolbar lifts this dock onto it
       // (styles written by ComposerToolbar), so the bar never covers the field.
       ref={dockRef}
-      // While a section is edited on a phone, its bar has the bottom of the screen.
+      // While a section is edited or a subtopic typed on a phone, that bar has the
+      // bottom of the screen.
       className={`fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0 ${
-        editing && touch ? 'max-lg:invisible' : ''
+        barOpen ? 'max-lg:invisible' : ''
       }`}
     >
       <form
@@ -864,8 +906,8 @@ export function TodayScreen(props: TodayScreenProps) {
         }}
         className="mx-auto flex max-w-2xl flex-col gap-1.5 lg:max-w-none"
       >
-        {(topicShown || topicHint || topicText !== '') && (
-          <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint ?? hint}</p>
+        {(topicShown || topicHint) && (
+          <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint}</p>
         )}
         {writeError('topic')}
         {/* One pill, the same box resting and focused: only its border's colour changes. */}
@@ -974,8 +1016,8 @@ export function TodayScreen(props: TodayScreenProps) {
         {blockedBy && (
           <p
             data-why
-            // On a phone nothing may push the open section down, and the composer is out of sight.
-            className={`type-ui -mt-2 mb-6 text-muted ${editing && touch ? 'max-lg:hidden' : ''}`}
+            // On a phone nothing may push the open field down, and the composer is out of sight.
+            className={`type-ui -mt-2 mb-6 text-muted ${barOpen ? 'max-lg:hidden' : ''}`}
           >
             {blockedBy}
           </p>
