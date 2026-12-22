@@ -12,6 +12,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # The browser jobs' image (browsers and their system packages baked in). The tag
+  # is the @playwright/test version in package-lock.json (`unit` fails when they
+  # differ); the digest pins the bytes. Bump both together:
+  #   docker buildx imagetools inspect mcr.microsoft.com/playwright:v<version>-noble
+  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+
 # Pull requests: one run per branch, a newer push cancels the older run. Pushes
 # to main: one group per commit, so no push is ever dropped from a queue (a shared
 # group keeps only the newest pending run) and every commit reaches `publish`.
@@ -188,8 +195,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit # WebKit: the iPhone date-picker test (#26)
-      - run: npm run e2e
+      # Cold on every run (hosted runners keep no images), and never from apt.
+      - name: Pull the Playwright image
+        timeout-minutes: 8
+        run: bash scripts/playwright-container.sh pull
+      - run: bash scripts/playwright-container.sh run npm run e2e
 
   # Not a required check. Builds the PWA and runs the screenshot harness against
   # the built app: it fails when the first paint lacks the saved theme (no-flash
@@ -197,7 +207,7 @@ jobs:
   web-shell:
     name: web-shell
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -205,8 +215,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run screenshots
+      # Cold on every run (hosted runners keep no images), and never from apt.
+      - name: Pull the Playwright image
+        timeout-minutes: 8
+        run: bash scripts/playwright-container.sh pull
+      - run: bash scripts/playwright-container.sh run npm run screenshots
 
   # Task 14.2 (deployment spec "Image build and publication"): on every push to main,
   # once every other job in this run has passed, build the production image,
