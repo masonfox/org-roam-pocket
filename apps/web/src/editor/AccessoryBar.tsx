@@ -1,10 +1,10 @@
-import { useRef, type PointerEvent, type MouseEvent } from 'react';
+import { useRef, type PointerEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
 import { actionsFor, shortcutText, type ActionId, type ActionMeta } from './commands';
 import { useKeyboardAnchor } from './bar-anchor';
-import { ACCESSORY_BAR_HEIGHT, keyboardInset } from './keyboard';
+import { ACCESSORY_BAR_HEIGHT, keyboardInset, useKeyboardUp } from './keyboard';
 
 // The keyboard and viewport readings live in ./keyboard (no CodeMirror), so
 // Today can use them without the editor's chunk.
@@ -15,7 +15,6 @@ export {
   useBarBottom,
   useKeyboardOpen,
   useKeyboardUp,
-  useVisualViewportBox,
 } from './keyboard';
 
 /**
@@ -59,8 +58,8 @@ interface ActionButtonProps {
   onAction: (id: ActionId) => void;
   /** Show the shortcut as a tooltip (inline toolbar). */
   tooltip?: boolean;
-  /** Share a row's width equally with its siblings (the docked toolbar). */
-  fill?: boolean;
+  /** A bordered chip inside the 44px target (composers and section fields). */
+  chip?: boolean;
 }
 
 /** One action button: at least 44 × 44 px, accessible name, never takes focus from the editor. */
@@ -68,8 +67,9 @@ export function ActionButton({
   action,
   onAction,
   tooltip = false,
-  fill = false,
+  chip = false,
 }: ActionButtonProps) {
+  const label = action.id === 'link' ? <Icon name="link" size={chip ? 18 : 22} /> : action.label;
   const shortcut = action.key ? shortcutText(action.key) : undefined;
   return (
     <button
@@ -81,9 +81,15 @@ export function ActionButton({
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
       onClick={() => onAction(action.id)}
-      className={`inline-flex min-h-11 min-w-11 ${fill ? 'min-w-0 flex-1' : 'shrink-0'} cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-2 font-code fs-15 text-ink hover:bg-sunken`}
+      className={`inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent font-code text-ink ${chip ? 'px-0 fs-13' : 'px-2 fs-15 hover:bg-sunken'}`}
     >
-      {action.id === 'link' ? <Icon name="link" size={22} /> : action.label}
+      {chip ? (
+        <span className="inline-flex h-8 min-w-9 items-center justify-center rounded-md border border-solid border-border bg-sunken px-2">
+          {label}
+        </span>
+      ) : (
+        label
+      )}
     </button>
   );
 }
@@ -101,32 +107,64 @@ interface AccessoryBarProps {
   onAction: (id: ActionId) => void;
   /** The actions to show (all seven when omitted). */
   actions?: readonly ActionId[] | undefined;
+  /** Chips at the start of the row (composers and section fields). */
+  chips?: boolean;
+  /**
+   * A section field's Cancel and Save, at the row's end. The bar is then up
+   * for as long as the field is open, keyboard or not.
+   */
+  end?: ReactNode;
 }
 
 /**
- * The keyboard accessory bar (decision record 6.3): the seven actions in a row
- * fixed directly above the on-screen keyboard, following `visualViewport` by a
+ * The keyboard accessory bar (decision record 6.3): a row of actions fixed
+ * directly above the on-screen keyboard, following `visualViewport` by a
  * compositor-side transform (`anchorToKeyboard`), not by re-rendering.
- * The editor screen renders it while the editor has focus and
- * `useKeyboardOpen()` is true.
+ * The editor screen and the composers render it while the text has focus and
+ * `useKeyboardOpen()` is true. With `end` (a section field) it stays while
+ * the field is open: with the keyboard down it rests on the tab bar.
  */
-export function AccessoryBar({ onAction, actions }: AccessoryBarProps) {
+export function AccessoryBar({ onAction, actions, chips = false, end }: AccessoryBarProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const keyboardUp = useKeyboardUp();
+  const resting = end !== undefined && !keyboardUp;
   // Position and safe-area padding are written to the element, not rendered
   // from state (see `anchorToKeyboard`), so a pan never re-renders the bar.
-  useKeyboardAnchor(ref);
+  useKeyboardAnchor(ref, !resting);
+  const buttons = actionsFor(actions).map((a) => (
+    <ActionButton key={a.id} action={a} onAction={onAction} chip={chips} />
+  ));
+  const named = { role: 'toolbar', 'aria-label': 'Formatting' };
   return (
     <div
       ref={ref}
-      role="toolbar"
-      aria-label="Formatting"
+      {...(end === undefined ? named : {})}
       data-accessory-bar
-      className="fixed inset-x-0 bottom-0 z-30 border-0 border-t border-solid border-border bg-raised pr-safe pl-safe will-change-transform"
+      className={`fixed inset-x-0 z-30 border-0 border-t border-solid border-border bg-raised pr-safe pl-safe will-change-transform ${
+        resting
+          ? 'bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] lg:bottom-0'
+          : 'bottom-0'
+      }`}
     >
-      <div className="mx-auto flex max-w-xl items-center justify-between gap-1 overflow-x-auto px-2 py-1">
-        {actionsFor(actions).map((a) => (
-          <ActionButton key={a.id} action={a} onAction={onAction} />
-        ))}
+      <div
+        className={`mx-auto flex max-w-xl items-center gap-1 px-2 py-1 ${
+          end === undefined ? `overflow-x-auto ${chips ? '' : 'justify-between'}` : ''
+        }`}
+      >
+        {end === undefined ? (
+          buttons
+        ) : (
+          <>
+            <div {...named} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {buttons}
+            </div>
+            {/* Pressing them must not blur the text: iOS would drop the
+                keyboard and move the bar before the click lands. */}
+            <div className="flex-none" onPointerDown={keepFocus} onMouseDown={keepFocus}>
+              {end}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -19,6 +19,8 @@ const PATHS = {
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   note: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM14 3v5h5',
   edit: 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4',
+  /** Send what was typed: an arrow up. */
+  send: 'M12 19V5M6 11l6-6 6 6',
   /** Add a child entry: an indent arrow (down, then right), so it is not another "+". */
   addChild: 'M5 5v8h9M10 9l4 4-4 4',
   /** A folder (the move sheet's rows). */

@@ -248,3 +248,88 @@ h4.org-heading {
     padding-left: 20px;
   }
 }
+
+/* Composer fields: as tall as their text (useAutoGrow where unsupported). */
+.auto-grow {
+  field-sizing: content;
+  overflow-y: auto;
+}
+
+/* Editing a section in place (SectionEditor): the raw text takes the place,
+ * indent and type of the section it replaces. The rule at its left, outside
+ * the stars, is the only chrome. */
+.section-edit {
+  position: relative;
+  /* One star of the margin stars' face, and their width plus the 10px gap. */
+  --star: calc(13 * var(--type-unit) * 0.6);
+  --hang: calc(var(--section-level, 1) * var(--star) + 10px);
+}
+.section-edit::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: calc(-1 * var(--hang) - 8px);
+  border-left: 2px solid var(--accent);
+}
+.section-edit[data-section-editor-kind='under']::before {
+  left: -10px;
+}
+.section-edit .cm-editor {
+  font: var(--text-body);
+}
+.section-edit .cm-scroller {
+  font: inherit;
+  /* The stars hang outside the text's box. */
+  overflow: visible;
+}
+.section-edit .cm-content {
+  padding: 0;
+  font: inherit;
+}
+.section-edit .cm-content:focus-visible {
+  outline: none;
+}
+.section-edit .cm-line {
+  padding: 0;
+}
+.section-edit[data-section-editor-kind='under'] .cm-content {
+  min-height: calc(2lh + 16px);
+  padding: 8px 0;
+}
+.section-edit .cm-section-heading {
+  --org-line: calc(var(--org-h3-size) * 1.5);
+  font-size: var(--org-h3-size);
+  font-style: italic;
+  font-weight: 400;
+  line-height: var(--org-line);
+  /* As the heading row: 44px tall, the line centred, 4px under it. */
+  padding-block: calc((44px - var(--org-line)) / 2) calc((44px - var(--org-line)) / 2 + 4px);
+}
+.section-edit[style*='--section-level: 1;'] .cm-section-heading {
+  --org-line: calc(var(--org-h1-size) * 1.3);
+  font-size: var(--org-h1-size);
+  font-style: normal;
+  font-weight: 600;
+}
+.section-edit[style*='--section-level: 2;'] .cm-section-heading {
+  --org-line: calc(var(--org-h2-size) * 1.35);
+  font-size: var(--org-h2-size);
+  font-style: normal;
+  font-weight: 600;
+}
+.section-edit .cm-section-stars {
+  display: inline-block;
+  width: var(--hang);
+  margin-left: calc(-1 * var(--hang));
+  white-space: pre;
+  font: 400 calc(13 * var(--type-unit)) / var(--org-line) var(--font-code);
+  font-style: normal;
+  /* Centred on the first line, as the read view centres them. */
+  vertical-align: top;
+}
+.section-edit .cm-section-stars,
+.section-edit .cm-section-stars * {
+  color: var(--org-star);
+  font-weight: 400;
+}

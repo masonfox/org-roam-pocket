@@ -137,5 +137,9 @@ export default function ComposerToolbar({
     adapter.current?.settle();
   });
 
-  return <EditorToolbar toolbar={toolbar}>{null}</EditorToolbar>;
+  return (
+    <EditorToolbar toolbar={toolbar} chips>
+      {null}
+    </EditorToolbar>
+  );
 }

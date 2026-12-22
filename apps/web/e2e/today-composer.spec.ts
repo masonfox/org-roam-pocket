@@ -131,55 +131,41 @@ test('C08: tag chips are the bare word, Inter 11-12px, a 1px --border outline, r
   await edit.context().close();
 });
 
-test('C12: the composer is a raised pill with a 1px border and an Inter placeholder under a rule; Add stays and works; Enter adds', async ({
+test('C12: one raised pill holding the text and send, under a rule; the same box resting and focused; Enter adds', async ({
   browser,
 }) => {
   for (const theme of ['light', 'dark', 'sepia'] as const) {
     const page = await show(browser, 'today', 390, theme);
     const dock = page.locator('[data-composer-dock]');
+    const pill = page.locator('[data-composer-field]');
     const field = page.getByRole('textbox', { name: 'New topic for today' });
     // The separator rule above the dock.
     expect(await style(dock, 'border-top-width')).toBe('1px');
     expect(await style(dock, 'border-top-style')).toBe('solid');
     expect(await style(dock, 'border-top-color')).toBe(await token(page, '--border', 'color'));
-    // The field: raised (not sunken), a 1px --border outline, a pill while one row.
-    const raised = await token(page, '--raised', 'color');
-    expect(await style(field, 'background-color'), theme).toBe(raised);
-    expect(await style(field, 'background-color'), theme).not.toBe(
-      await token(page, '--sunken', 'color'),
+    expect(await style(pill, 'background-color'), theme).toBe(
+      await token(page, '--raised', 'color'),
     );
-    for (const side of ['top', 'right', 'bottom', 'left']) {
-      expect(await style(field, `border-${side}-width`)).toBe('1px');
-      expect(await style(field, `border-${side}-color`)).toBe(
-        await token(page, '--border', 'color'),
-      );
-    }
-    expect(await style(field, 'border-top-left-radius')).toBe(
-      await token(page, '--radius-pill', 'radius'),
-    );
-    const { height } = await box(field);
-    expect(height).toBeLessThan(50);
+    expect(await style(pill, 'border-top-width')).toBe('1px');
+    expect(await style(pill, 'border-top-color')).toBe(await token(page, '--border', 'color'));
+    expect(await style(pill, 'border-top-left-radius')).toBe('22px');
+    expect((await box(pill)).height).toBeLessThan(50);
     // The placeholder is in the UI face; typed text stays in the reading face.
     expect(await style(field, 'font-family', '::placeholder')).toMatch(/^"?Inter/u);
-    expect(await style(field, 'color', '::placeholder')).toBe(
-      await token(page, '--muted', 'color'),
-    );
     expect(await style(field, 'font-family')).toMatch(/^"?Literata/u);
-    // Add: a separate raised 44px circle with a 1px border, beside the field.
+    // Send: a 44px target inside the pill.
     const add = page.getByRole('button', { name: 'Add to today' });
-    await expect(add).toBeVisible();
-    expect(await style(add, 'background-color')).toBe(raised);
-    expect(await style(add, 'border-top-width')).toBe('1px');
-    expect(await style(add, 'border-top-color')).toBe(await token(page, '--border', 'color'));
-    const ab = await box(add);
+    const [ab, pb] = [await box(add), await box(pill)];
     expect(Math.round(ab.width)).toBe(44);
     expect(Math.round(ab.height)).toBe(44);
-    expect(await style(add, 'border-top-left-radius')).toBe(
-      await token(page, '--radius-pill', 'radius'),
-    );
-    expect(await style(add.locator('svg'), 'color')).toBe(await token(page, '--accent', 'color'));
-    const fb = await box(field);
-    expect(ab.x).toBeGreaterThanOrEqual(fb.x + fb.width);
+    expect(ab.x + ab.width).toBeLessThanOrEqual(pb.x + pb.width);
+    // Focus moves nothing; only the border's colour changes.
+    const resting = [await box(field), pb, ab];
+    await field.focus();
+    expect([await box(field), await box(pill), await box(add)]).toEqual(resting);
+    await expect
+      .poll(() => style(pill, 'border-top-color'))
+      .toBe(await token(page, '--accent', 'color'));
     await page.context().close();
   }
 
@@ -187,12 +173,19 @@ test('C12: the composer is a raised pill with a 1px border and an Inter placehol
   const field = page.getByRole('textbox', { name: 'New topic for today' });
   const add = page.getByRole('button', { name: 'Add to today' });
   await expect(add).toBeDisabled();
-  // Focused, it grows to three rows and takes the card radius instead of the pill.
-  await field.focus();
-  await expect(field).toHaveAttribute('rows', '3');
-  expect(await style(field, 'border-top-left-radius')).toBe(
-    await token(page, '--radius-lg', 'radius'),
-  );
+  // The height follows the text: one row to six, then it scrolls.
+  const height = async () => (await box(field)).height;
+  const one = await height();
+  await field.fill('a\nb\nc');
+  const three = await height();
+  expect(three).toBeGreaterThan(one + 40);
+  await field.fill('a\nb\nc\nd\ne\nf\ng\nh\ni\nj');
+  const capped = await height();
+  expect(capped).toBeGreaterThan(three + 60);
+  expect(capped).toBeLessThanOrEqual(6 * 23.8 + 21);
+  expect(await field.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await field.fill('');
+  expect(await height()).toBe(one);
   // Add is operable: a click adds the typed topic.
   await field.fill('Pill composer topic');
   await expect(add).toBeEnabled();

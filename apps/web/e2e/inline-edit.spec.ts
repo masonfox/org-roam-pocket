@@ -109,30 +109,26 @@ for (const theme of THEMES) {
     };
     const check = async (below: number) => {
       const viewport = page.viewportSize() as { width: number; height: number };
-      const card = await part('[data-section-editor]');
-      const field = await part('[data-section-editor] [data-editor]');
-      const toolbar = await part('[data-docked-toolbar]');
+      const bar = await part('[data-accessory-bar]');
       const cancel = await part('[data-section-actions] button:has-text("Cancel")');
       const save = await part('[data-section-actions] button:has-text("Save")');
-      for (const b of [card, field, toolbar, cancel, save]) {
-        expect(insideAbove(b, viewport, below)).toBe(true);
-      }
-      expect(toolbar.y).toBeGreaterThanOrEqual(field.y + field.height - 1);
-      expect(save.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
+      for (const b of [bar, cancel, save]) expect(insideAbove(b, viewport, below)).toBe(true);
+      // The bar sits on whatever is over the page's bottom.
+      expect(Math.abs(bar.y + bar.height - (viewport.height - below))).toBeLessThanOrEqual(1);
       expect(cancel.x + cancel.width).toBeLessThanOrEqual(save.x);
-      expect(Math.abs(save.x + save.width - (card.x + card.width - 13))).toBeLessThanOrEqual(2);
-      // 44px targets.
-      expect(Math.min(save.height, cancel.height, toolbar.height - 10)).toBeGreaterThanOrEqual(44);
+      expect(Math.min(save.height, cancel.height)).toBeGreaterThanOrEqual(44);
     };
     await check(KEYBOARD);
     if (SHOTS) {
       await page.screenshot({ path: join(OUT, `${theme}-phone-keyboard.png`) });
     }
     await setKeyboard(page, KEYBOARD, FORM_BAR);
-    // The card is the visual viewport (layout height - keyboard - form bar) minus 16px.
     await expect
-      .poll(async () => Math.round((await part('[data-section-editor]')).height))
-      .toBe(844 - KEYBOARD - FORM_BAR - 16);
+      .poll(async () => {
+        const b = await part('[data-accessory-bar]');
+        return Math.round(b.y + b.height);
+      })
+      .toBe(844 - KEYBOARD - FORM_BAR);
     await check(KEYBOARD + FORM_BAR);
     expect(await layoutProblems(page)).toEqual([]);
     if (SHOTS) {
