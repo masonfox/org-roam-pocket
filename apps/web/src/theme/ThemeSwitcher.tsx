@@ -43,7 +43,7 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
             return (
               <label
                 key={f.id}
-                className={`relative flex min-h-11 min-w-0 cursor-pointer flex-col gap-1.5 rounded-md border border-solid bg-raised px-0.5 py-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
+                className={`relative flex h-full min-h-11 min-w-0 cursor-pointer flex-col gap-1.5 rounded-md border border-solid bg-raised px-0.5 py-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
                   checked
                     ? 'border-accent outline outline-2 -outline-offset-1 outline-accent'
                     : 'border-border'

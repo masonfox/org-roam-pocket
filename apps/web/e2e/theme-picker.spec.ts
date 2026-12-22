@@ -5,7 +5,7 @@
  * load with every app script blocked; System following the OS; and Sepia's
  * light-only fallback to pocket Dark.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, webkit, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import {
   HEIGHTS,
@@ -192,6 +192,30 @@ for (const forcedColors of ['none', 'active'] as const) {
     expect(await outline('Nord')).toBe(0);
   });
 }
+
+// settings-reorg AC3 on the iPhone's engine: WebKit resized a row once a tile in it was
+// selected, when the mark was added to the tile only then.
+test('iPhone WebKit: selecting tiles changes no tile size', async () => {
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext({ ...devices['iPhone 15'], reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(`${h.base}/#/settings`);
+    await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+    await settle(page);
+    const sizes = async () => (await tileBoxes(page)).map((t) => [t.width, t.height]);
+    const before = await sizes();
+    expect(new Set(before.map(([, height]) => height)).size).toBe(1);
+    // One tile in each row, then back to the first.
+    for (const name of ['Catppuccin', 'Nord', 'Modus', 'Pocket']) {
+      await page.getByRole('radio', { name }).check({ force: true });
+      await settle(page);
+      expect(await sizes(), `after ${name}`).toEqual(before);
+    }
+  } finally {
+    await browser.close();
+  }
+});
 
 /** Every old `orp-theme` value: what the app shows after a reload, and what it saved. */
 const LEGACY: [string, string, string | null, string | null][] = [
