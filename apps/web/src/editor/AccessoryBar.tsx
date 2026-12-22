@@ -148,19 +148,24 @@ export function AccessoryBar({ onAction, actions, chips = false, end }: Accessor
     >
       <div
         className={`mx-auto flex max-w-xl items-center gap-1 px-2 py-1 ${
-          end === undefined ? `overflow-x-auto ${chips ? '' : 'justify-between'}` : ''
+          end === undefined ? `overflow-x-auto ${chips ? '' : 'justify-between'}` : 'flex-wrap'
         }`}
       >
         {end === undefined ? (
           buttons
         ) : (
           <>
-            <div {...named} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-              {buttons}
-            </div>
+            {buttons.length > 0 && (
+              <div
+                {...named}
+                className="flex min-w-11 flex-1 basis-0 items-center gap-1 overflow-x-auto"
+              >
+                {buttons}
+              </div>
+            )}
             {/* Pressing them must not blur the text: iOS would drop the
                 keyboard and move the bar before the click lands. */}
-            <div className="flex-none" onPointerDown={keepFocus} onMouseDown={keepFocus}>
+            <div className="ml-auto max-w-full" onPointerDown={keepFocus} onMouseDown={keepFocus}>
               {end}
             </div>
           </>

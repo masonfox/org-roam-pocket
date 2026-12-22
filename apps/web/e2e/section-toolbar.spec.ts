@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { settle, themeInit, type Theme } from './audit.ts';
+import { settle, textAt200, themeInit, type Theme } from './audit.ts';
 import { emulateKeyboard, insideAbove, setKeyboard } from './keyboard-emulation.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
 
@@ -304,5 +304,20 @@ test('phone landscape: one row above the keyboard, toolbar left, Cancel and Save
   for (const b of [g.bar, g.cancel, g.save]) expect(insideAbove(b, g.viewport, 200)).toBe(true);
   expect(g.cancel.x + g.cancel.width).toBeLessThanOrEqual(g.save.x);
   if (SHOTS) await page.screenshot({ path: join(OUT, 'phone-landscape-light.png') });
+  await page.context().close();
+});
+
+test('phone at 320px and 200% text: Cancel and Save stay inside the screen, above the keyboard', async ({
+  browser,
+}) => {
+  const page = await openSection(browser, { phone: true, theme: 'light' });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await textAt200(page);
+  await page.getByRole('textbox', { name: 'Edit “Garden”' }).focus();
+  const viewport = { width: 320, height: 700 };
+  for (const name of ['Cancel', 'Save']) {
+    const b = await page.getByRole('button', { name, exact: true }).boundingBox();
+    expect(insideAbove(b, viewport, KEYBOARD), name).toBe(true);
+  }
   await page.context().close();
 });

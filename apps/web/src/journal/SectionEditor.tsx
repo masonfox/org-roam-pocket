@@ -121,7 +121,9 @@ export type SectionClose =
   { kind: 'saved'; text: string } | { kind: 'discarded' } | { kind: 'kept'; conflict: boolean };
 
 /** Save and Cancel: right-aligned, the primary action furthest right (DOM order = visual order). */
-const ACTIONS_ROW = 'flex flex-none items-center justify-end gap-1';
+const ACTIONS_ROW = 'flex flex-wrap items-center justify-end gap-1';
+
+const levelOf = (text: string) => /^\*+/.exec(text)?.[0].length ?? 1;
 
 const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -157,6 +159,9 @@ export default function SectionEditor({
   const field = () => view.current?.state.doc.toString() ?? lastField.current;
   // Add-under mode: the heading in the text the flow holds (null once it is gone).
   const where = useRef<TopicTarget | null>(under && target ? target : null);
+  // The heading's level as the field has it (typed stars, a restored draft): it
+  // sets the heading's type and how far the stars and the rule hang.
+  const [level, setLevel] = useState(() => levelOf(initial));
   const [gone, setGone] = useState(false);
   const [problem, setProblem] = useState(under ? 'empty-text' : null);
   const getText = useCallback(() => {
@@ -369,6 +374,7 @@ export default function SectionEditor({
         lastField.current = ed.state.doc.toString();
         // Server text folded in while the picker is open moves the typed `[[`.
         if (trs.some((t) => t.docChanged)) mapTrigger(trs);
+        if (trs.some((t) => t.docChanged)) setLevel(levelOf(ed.state.doc.line(1).text));
         if (under && trs.some((t) => t.docChanged))
           setProblem(underProblem(ed.state.doc.toString()));
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) flowRef.current.onChange();
@@ -443,7 +449,6 @@ export default function SectionEditor({
       )}
     </div>
   );
-  const level = /^\*+/.exec(target?.line ?? initial)?.[0].length ?? 1;
   return (
     // In the section's own place and at its indent: the text is the only thing
     // that changes, and a rule at its left is the only chrome.

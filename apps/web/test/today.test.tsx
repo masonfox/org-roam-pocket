@@ -2176,6 +2176,58 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
   });
 });
 
+describe('the composer without field-sizing, and beside an open section', () => {
+  it('writes its height from the text (useAutoGrow is wired to both composers)', async () => {
+    vi.stubGlobal('CSS', { ...globalThis.CSS, supports: () => false });
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return 44 + 24 * ((this as HTMLTextAreaElement).value?.split('\n').length - 1 || 0);
+      });
+    try {
+      await openApp('#/');
+      await screen.findByText(/Hard frost overnight/u);
+      const user = userEvent.setup();
+      const topic = screen.getByRole('textbox', { name: 'New topic for today' });
+      expect(topic.style.height).toBe('44px');
+      await user.type(topic, 'a{Shift>}{Enter}{/Shift}b');
+      expect(topic.style.height).toBe('68px');
+      await user.clear(topic);
+      await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+      const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
+      await user.type(under, 'a{Shift>}{Enter}{/Shift}b');
+      expect(under.style.height).toBe('68px');
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('on touch, an open section puts the composer out of sight and nothing above the section', async () => {
+    const restore = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('coarse'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await openApp('#/');
+      await screen.findByText(/Hard frost overnight/u);
+      const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
+      expect(dock.className).not.toContain('invisible');
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Edit “Kitchen”' }));
+      expect(dock.className).toContain('max-lg:invisible');
+      expect(screen.getByText('Finish editing “Kitchen” first.').className).toContain(
+        'max-lg:hidden',
+      );
+    } finally {
+      window.matchMedia = restore;
+    }
+  });
+});
+
 describe('the composer and a press elsewhere (found by the batch 11 browser tests)', () => {
   it('focus, blur and a press never change the field: its height is its text', async () => {
     await openApp('#/');

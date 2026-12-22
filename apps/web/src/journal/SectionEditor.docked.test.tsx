@@ -139,6 +139,16 @@ describe('the section field on a phone', () => {
     expect(view.state.doc.line(1).text.startsWith(stars.textContent ?? '?')).toBe(true);
   });
 
+  it('the heading level follows the first line as it is typed', async () => {
+    const { content, form } = await openField();
+    const level = () => form.style.getPropertyValue('--section-level');
+    const view = EditorView.findFromDOM(content as HTMLElement) as EditorView;
+    const before = Number(level());
+    expect(before).toBe(view.state.doc.line(1).text.indexOf(' '));
+    act(() => view.dispatch({ changes: { from: 0, insert: '**' } }));
+    expect(Number(level())).toBe(before + 2);
+  });
+
   it('room under the page for the bar and the keyboard, given back on close', async () => {
     const { user } = await openField();
     act(() => vv.set(464));
