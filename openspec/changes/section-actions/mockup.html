@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Section actions: delete and move (mockup)</title>
+<style>
+  :root {
+    --surface: #F8F7F4; --raised: #FFFFFF; --sunken: #ECEAE5; --ink: #1C1B19;
+    --muted: #6B6862; --border: #E3E0DA; --accent: #2B59C3; --on-accent: #fff;
+    --danger: #B3261E; --org-star: #B4501C; --org-tag: #6B6862; --org-done: #6B6862;
+    --toast-surface: #1F1F1E; --toast-ink: #F4F2ED; --toast-accent: #8DA9F0;
+    --serif: "Iowan Old Style", "Palatino", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #DAD7D0; font-family: var(--sans); color: var(--ink); }
+  header.page { padding: 24px 28px 8px; max-width: 1400px; }
+  header.page h1 { font: 600 22px/1.2 var(--serif); margin: 0 0 6px; }
+  header.page p { margin: 0 0 4px; color: #44423e; font-size: 14px; max-width: 80ch; line-height: 1.45; }
+  .frames { display: flex; flex-wrap: wrap; gap: 28px; padding: 16px 28px 40px; align-items: flex-start; }
+  .frame { width: 390px; }
+  .cap { font-size: 13px; font-weight: 650; margin: 0 0 4px; display: flex; justify-content: space-between; }
+  .cap button { font: inherit; font-weight: 500; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 0; }
+  .note { font-size: 12.5px; color: #4a4843; line-height: 1.45; margin: 10px 2px 0; }
+  .note b { color: var(--ink); }
+
+  /* phone */
+  .phone { position: relative; width: 390px; height: 780px; background: var(--surface); border-radius: 38px;
+    overflow: hidden; box-shadow: 0 0 0 9px #1c1b19, 0 18px 40px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+  .status { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; font-size: 14px; font-weight: 600; }
+  .scroll { flex: 1; overflow-y: auto; padding: 4px 16px 24px; }
+  .eyebrow { display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+  .eyebrow .saved { color: #37704A; letter-spacing: 0; font-weight: 500; font-size: 12px; }
+  .title { font: 700 26px/1.2 var(--serif); margin: 6px 0 10px; }
+  .daynav { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .seg { display: flex; background: var(--sunken); border-radius: 999px; padding: 3px; font-size: 13px; }
+  .seg span { padding: 8px 10px; border-radius: 999px; color: var(--muted); }
+  .seg span.on { background: var(--raised); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .ico-btn { width: 36px; height: 36px; display: grid; place-items: center; color: var(--muted); }
+  .type { font-size: 11px; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+
+  /* outline */
+  .sec { position: relative; border-radius: 10px; transition: background .15s; }
+  .row { display: flex; align-items: flex-start; gap: 4px; position: relative; }
+  .htext { flex: 1; min-width: 0; position: relative; padding-top: 10px; }
+  .star { position: absolute; left: -16px; top: 10px; color: var(--org-star); font-weight: 700; font-family: var(--serif); }
+  .h1 { font: 700 20px/1.3 var(--serif); }
+  .h2 { font: 650 17px/1.35 var(--serif); }
+  .h3 { font: italic 600 15.5px/1.45 var(--serif); }
+  .tag { display: inline-block; font: 500 11px/1 var(--sans); color: var(--org-tag); border: 1px solid var(--border); border-radius: 999px; padding: 3px 7px; margin-left: 6px; vertical-align: 3px; }
+  .body { font-size: 15px; line-height: 1.5; margin: 2px 0 6px; }
+  .body .done { text-decoration: line-through; color: var(--org-done); }
+  .body .cb { display: inline-block; width: 15px; height: 15px; border: 1.5px solid var(--muted); border-radius: 4px; vertical-align: -2px; margin-right: 8px; }
+  .body .cb.x { background: var(--muted); }
+  .children { padding-left: 16px; }
+  .acts { display: inline-flex; gap: 4px; flex: none; margin-right: -8px; }
+  .act { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; border-radius: 8px;
+    color: var(--muted); opacity: .55; cursor: pointer; padding: 0; }
+  .act:hover { opacity: 1; color: var(--ink); }
+  .act:disabled { opacity: .2; cursor: default; }
+  .dim .act { opacity: .2; pointer-events: none; }
+
+  /* move mode */
+  .sec.moving { margin-left: -28px; padding: 0 0 4px 28px; background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+  .sec.moving > .row .act { opacity: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .sec.moving > .row .act:disabled { opacity: .3; color: var(--muted); background: none; }
+  .sec.flash { animation: flash .5s; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } }
+
+  /* bottom: composer, move bar, tab bar */
+  .bottom { flex: none; background: var(--surface); }
+  .composer { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); }
+  .composer .field { flex: 1; border: 1px solid var(--border); background: var(--raised); border-radius: 22px; padding: 11px 16px; color: var(--muted); font-size: 15px; }
+  .composer .plus { width: 44px; height: 44px; border-radius: 50%; background: var(--sunken); display: grid; place-items: center; color: var(--muted); }
+  .movebar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--raised); }
+  .movebar .what { flex: 1; min-width: 0; font-size: 14px; }
+  .movebar .what small { display: block; color: var(--muted); font-size: 12px; }
+  .btn { font: 600 15px/1 var(--sans); border-radius: 10px; padding: 0 16px; height: 44px; border: 0; cursor: pointer; }
+  .btn.ghost { background: none; color: var(--ink); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .tabs { display: flex; justify-content: space-around; border-top: 1px solid var(--border); padding: 6px 0 22px; font-size: 10.5px; color: var(--muted); }
+  .tabs div { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 64px; }
+  .tabs .on { color: var(--accent); font-weight: 600; }
+
+  /* sheet */
+  .scrim { position: absolute; inset: 0; background: rgba(28,27,25,.32); display: flex; align-items: flex-end; z-index: 10; }
+  .sheet { width: 100%; background: var(--raised); border-radius: 16px 16px 0 0; padding: 8px 8px 30px; box-shadow: 0 -8px 24px rgba(0,0,0,.12); }
+  .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--border); margin: 0 auto 10px; }
+  .sh-head { padding: 2px 12px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+  .sh-head .t { font: 650 17px/1.3 var(--serif); }
+  .sh-head .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 50px; padding: 0 12px; border: 0; background: none;
+    font: 500 16px var(--sans); color: var(--ink); text-align: left; border-radius: 10px; cursor: pointer; }
+  .item:hover { background: var(--sunken); }
+  .item svg { color: var(--muted); flex: none; }
+  .item .why { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .item:disabled { color: color-mix(in srgb, var(--ink) 35%, transparent); cursor: default; background: none; }
+  .item:disabled svg { opacity: .4; }
+  .item.red, .item.red svg { color: var(--danger); }
+  .sep { height: 1px; background: var(--border); margin: 4px 12px; }
+  .cancel { margin-top: 6px; width: 100%; }
+
+  /* dialog */
+  .dialog { margin: auto; width: 320px; background: var(--raised); border-radius: 16px; padding: 20px; box-shadow: 0 12px 32px rgba(0,0,0,.2); }
+  .scrim.center { align-items: center; }
+  .dialog h3 { font: 650 18px/1.3 var(--serif); margin: 0 0 8px; }
+  .dialog p { font-size: 14.5px; line-height: 1.45; margin: 0 0 8px; color: #3a3935; }
+  .dialog ul { margin: 0 0 14px; padding-left: 18px; font-size: 14px; color: var(--accent); line-height: 1.6; }
+  .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* toast */
+  .toast { position: absolute; left: 12px; right: 12px; bottom: 150px; background: var(--toast-surface); color: var(--toast-ink);
+    border-radius: 12px; padding: 0 6px 0 16px; display: flex; align-items: center; gap: 8px; min-height: 48px; font-size: 14px; z-index: 5; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+  .toast span { flex: 1; }
+  .toast button { background: none; border: 0; color: var(--toast-accent); font: 650 14px var(--sans); padding: 0 12px; height: 44px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Section actions: delete and move (mockup)</h1>
+  <p>Each phone is interactive: tap <b>⋯</b> on any heading, use Move up / Move down, Delete and Undo. <b>Reset</b> puts a frame back in its starting state. Width is 390px, light palette.</p>
+  <p>The row keeps its two 44px buttons: the pencil stays, and the add-under arrow becomes <b>⋯</b>, which holds Add under, Move up, Move down and Delete.</p>
+</header>
+<div class="frames" id="frames"></div>
+
+<script>
+const I = {
+  edit: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
+  more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>',
+  addChild: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v8a4 4 0 0 0 4 4h9"/><path d="M15 12l4 4-4 4"/></svg>',
+  up: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>',
+  down: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></svg>',
+  trash: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg>',
+  cal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  page: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>',
+  plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+};
+const tab = (n, ic, on) => `<div class="${on ? 'on' : ''}">${ic}<span>${n}</span></div>`;
+const TABS = (on) => `<div class="tabs">${tab('Today', I.cal, on === 'today')}${tab('Find', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>')}${tab('New', I.plus)}${tab('Tasks', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/></svg>')}${tab('More', I.more, on === 'more')}</div>`;
+
+let uid = 0;
+const H = (title, opts = {}, children = []) => ({ id: 'h' + (++uid), title, tags: opts.tags || [], body: opts.body || '', noteId: !!opts.noteId, links: opts.links || [], children });
+
+function todayTree() {
+  return [
+    H('Frost', { tags: ['garden', 'weather'], body: 'Hard frost overnight; the water butt froze over.' }, [
+      H('Beds', { body: '<div><span class="cb x"></span><span class="done">cover the chard</span></div><div><span class="cb"></span>check the garlic</div>' }, [
+        H('North bed', { body: 'Fleece pegged down on both sides.' }),
+      ]),
+      H('Greenhouse', { body: 'Min 3°C. Heater held.' }),
+    ]),
+    H('Kitchen', { body: 'Leek and potato soup, enough for three days.' }),
+    H('Sowing the broad beans and peas under cover before the first thaw', { body: 'Two modules of Aquadulce.' }),
+  ];
+}
+function noteTree() {
+  return [
+    H('Ratios', { body: 'Roughly 30:1 carbon to nitrogen by weight.' }),
+    H('Bins', { noteId: true, links: ['Garden plan 2027', 'Leaf mould', 'Daily 2026-11-03'], body: 'Three-bay pallet system by the shed.' }, [
+      H('Wire bin', { body: 'For leaves only; two years to mould.' }),
+    ]),
+    H('Troubleshooting', { body: 'Smells sour: add browns, turn it.' }),
+  ];
+}
+
+// tree helpers
+function find(tree, id, parent = null) {
+  for (let i = 0; i < tree.length; i++) {
+    const n = tree[i];
+    if (n.id === id) return { node: n, list: tree, i, parent };
+    const r = find(n.children, id, n);
+    if (r) return r;
+  }
+  return null;
+}
+const count = (n) => n.children.reduce((a, c) => a + 1 + count(c), 0);
+const clone = (t) => JSON.parse(JSON.stringify(t));
+const subs = (k) => (k === 0 ? 'no subtopics' : k === 1 ? '1 subtopic' : k + ' subtopics');
+
+function Phone(cfg) {
+  const st = { tree: cfg.tree(), sheet: null, moving: null, toast: null, confirm: null, flash: null };
+  cfg.setup?.(st);
+  const root = document.createElement('div');
+  root.className = 'frame';
+  document.getElementById('frames').appendChild(root);
+
+  function sec(n, level) {
+    const moving = st.moving && st.moving.id === n.id;
+    const loc = find(st.tree, n.id);
+    let acts;
+    if (moving) {
+      acts = `<button class="act" data-a="up" data-id="${n.id}" aria-label="Move up" ${loc.i === 0 ? 'disabled' : ''}>${I.up}</button>
+              <button class="act" data-a="down" data-id="${n.id}" aria-label="Move down" ${loc.i === loc.list.length - 1 ? 'disabled' : ''}>${I.down}</button>`;
+    } else {
+      acts = `<button class="act" aria-label="Edit">${I.edit}</button>
+              <button class="act" data-a="more" data-id="${n.id}" aria-label="More actions for ${n.title}">${I.more}</button>`;
+    }
+    const cls = ['sec', moving ? 'moving' : '', st.flash === n.id ? 'flash' : ''].join(' ');
+    return `<div class="${cls}">
+      <div class="row ${st.moving && !moving ? 'dim' : ''}">
+        <div class="htext"><span class="star">${'*'.repeat(level)}</span><span class="h${Math.min(level, 3)}">${n.title}</span>${n.tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>
+        <span class="acts">${acts}</span>
+      </div>
+      ${n.body ? `<div class="body">${n.body}</div>` : ''}
+      ${n.children.length ? `<div class="children">${n.children.map((c) => sec(c, level + 1)).join('')}</div>` : ''}
+    </div>`;
+  }
+
+  function sheet() {
+    const loc = find(st.tree, st.sheet);
+    const n = loc.node;
+    const first = loc.i === 0, last = loc.i === loc.list.length - 1;
+    const under = loc.parent ? `under “${loc.parent.title}”` : 'at the top level';
+    return `<div class="scrim" data-a="close"><div class="sheet">
+      <div class="grab"></div>
+      <div class="sh-head"><div class="t">${n.title}</div><div class="s">${subs(count(n))}${n.noteId ? ' · its own note' : ''}</div></div>
+      <button class="item">${I.addChild}Add under</button>
+      <div class="sep"></div>
+      <button class="item" data-a="startUp" data-id="${n.id}" ${first ? 'disabled' : ''}>${I.up}Move up${first ? `<span class="why">First ${under}</span>` : ''}</button>
+      <button class="item" data-a="startDown" data-id="${n.id}" ${last ? 'disabled' : ''}>${I.down}Move down${last ? `<span class="why">Last ${under}</span>` : ''}</button>
+      <div class="sep"></div>
+      <button class="item red" data-a="delete" data-id="${n.id}">${I.trash}Delete${count(n) ? ` with ${subs(count(n))}` : ''}</button>
+      <button class="btn ghost cancel" data-a="close">Cancel</button>
+    </div></div>`;
+  }
+
+  function confirmDlg() {
+    const n = find(st.tree, st.confirm).node;
+    return `<div class="scrim center"><div class="dialog">
+      <h3>Delete “${n.title}”?</h3>
+      <p>This heading is a note of its own. ${n.links.length} notes link to it, and those links will stop working:</p>
+      <ul>${n.links.map((l) => `<li>${l}</li>`).join('')}</ul>
+      ${count(n) ? `<p>Its ${subs(count(n))} will be deleted too.</p>` : ''}
+      <div class="btns"><button class="btn ghost" data-a="noConfirm">Cancel</button><button class="btn danger" data-a="doDelete" data-id="${n.id}">Delete</button></div>
+    </div></div>`;
+  }
+
+  function render() {
+    const m = st.moving && find(st.tree, st.moving.id);
+    const head = cfg.kind === 'today'
+      ? `<div class="eyebrow"><span>TODAY</span><span class="saved">Saved</span></div>
+         <div class="title">December 14, 2026 (Mon)</div>
+         <div class="daynav"><div class="seg"><span>‹ Sun 13</span><span class="on">Today</span><span>Tue 15 ›</span></div><span class="ico-btn">${I.cal}</span><span class="ico-btn">${I.page}</span></div>`
+      : `<div class="eyebrow"><span>PERMANENT</span><span class="saved">Saved</span></div>
+         <div class="title">Compost basics</div>
+         <div class="body" style="color:var(--muted);margin-bottom:10px">in Garden MOC</div>`;
+    const bottom = st.moving
+      ? `<div class="movebar"><div class="what">Moving “${m.node.title}”<small>${st.moving.steps === 0 ? 'Use ↑ ↓ on the row' : `${Math.abs(st.moving.steps)} place${Math.abs(st.moving.steps) === 1 ? '' : 's'} ${st.moving.steps < 0 ? 'up' : 'down'} · saved on Done`}</small></div>
+           <button class="btn ghost" data-a="cancelMove">Cancel</button><button class="btn primary" data-a="done">Done</button></div>`
+      : cfg.kind === 'today' ? `<div class="composer"><div class="field">Add to today…</div><div class="plus">${I.plus}</div></div>` : '';
+    root.innerHTML = `
+      <div class="cap"><span>${cfg.title}</span><button data-a="reset">Reset</button></div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+        <div class="scroll">${head}<div style="padding-left:16px">${st.tree.map((n) => sec(n, 1)).join('')}</div></div>
+        <div class="bottom">${bottom}${TABS(cfg.kind === 'today' ? 'today' : 'more')}</div>
+        ${st.toast ? `<div class="toast"><span>${st.toast.msg}</span><button data-a="undo">Undo</button></div>` : ''}
+        ${st.sheet ? sheet() : ''}
+        ${st.confirm ? confirmDlg() : ''}
+      </div>
+      <p class="note">${cfg.note}</p>`;
+    st.flash = null;
+  }
+
+  function step(id, dir) {
+    const loc = find(st.tree, id);
+    const j = loc.i + dir;
+    if (j < 0 || j >= loc.list.length) return;
+    [loc.list[loc.i], loc.list[j]] = [loc.list[j], loc.list[loc.i]];
+    st.moving.steps += dir;
+    st.flash = id;
+  }
+  function del(id) {
+    const before = clone(st.tree);
+    const loc = find(st.tree, id);
+    const k = count(loc.node);
+    loc.list.splice(loc.i, 1);
+    st.toast = { msg: `Deleted “${loc.node.title}”${k ? ` and ${subs(k)}` : ''}`, undo: before };
+  }
+
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a]');
+    if (!b) return;
+    const a = b.dataset.a, id = b.dataset.id;
+    if (a === 'close' && e.target !== b && b.classList.contains('scrim')) return;
+    switch (a) {
+      case 'reset': uid = 1000 + Math.floor(Math.random() * 1e6); Object.assign(st, { tree: cfg.tree(), sheet: null, moving: null, toast: null, confirm: null }); cfg.setup?.(st); break;
+      case 'more': st.sheet = id; st.toast = null; break;
+      case 'close': st.sheet = null; break;
+      case 'startUp': case 'startDown':
+        st.sheet = null; st.toast = null;
+        st.moving = { id, steps: 0, snapshot: clone(st.tree) };
+        step(id, a === 'startUp' ? -1 : 1); break;
+      case 'up': step(id, -1); break;
+      case 'down': step(id, 1); break;
+      case 'cancelMove': st.tree = st.moving.snapshot; st.moving = null; break;
+      case 'done': { const t = find(st.tree, st.moving.id).node.title; st.flash = st.moving.id; st.moving = null; st.toast = null; void t; break; }
+      case 'delete': {
+        st.sheet = null;
+        if (find(st.tree, id).node.noteId) st.confirm = id; else del(id);
+        break;
+      }
+      case 'noConfirm': st.confirm = null; break;
+      case 'doDelete': st.confirm = null; del(id); break;
+      case 'undo': st.tree = st.toast.undo; st.toast = null; break;
+    }
+    render();
+  });
+  render();
+}
+
+const idOf = (st, title) => {
+  const walk = (l) => { for (const n of l) { if (n.title === title) return n.id; const r = walk(n.children); if (r) return r; } };
+  return walk(st.tree);
+};
+
+Phone({ kind: 'today', title: '1 · Today at rest', tree: todayTree,
+  note: 'Each row keeps <b>two 44px buttons</b>, so titles get the same width as today. The pencil (edit, the most common action) stays one tap. <b>⋯</b> takes the place of the add-under arrow.' });
+
+Phone({ kind: 'today', title: '2 · ⋯ tapped on “Beds”', tree: todayTree,
+  setup: (st) => { st.sheet = idOf(st, 'Beds'); },
+  note: 'A bottom sheet within thumb reach. The header names the heading and says how much a delete would remove. Moves that can’t happen are <b>disabled, with the reason given</b>. On desktop the same items open as a small menu under ⋯.' });
+
+Phone({ kind: 'today', title: '3 · Move mode', tree: todayTree,
+  setup: (st) => { const id = idOf(st, 'Beds'); st.moving = { id, steps: 1, snapshot: todayTree() }; const loc = find(st.tree, id); [loc.list[0], loc.list[1]] = [loc.list[1], loc.list[0]]; },
+  note: 'Picking Move down moves it one place and <b>keeps you in move mode</b>. The heading’s two buttons become ↑ ↓, the whole subtree is highlighted, and every other row is disabled. The bar that docks for the section editor holds Cancel / Done. Done saves <b>one commit</b>, however many steps you took. It only reorders among headings at the same level under the same parent, like org’s M-↑/M-↓.' });
+
+Phone({ kind: 'today', title: '4 · Deleted, with Undo', tree: todayTree,
+  setup: (st) => { const id = idOf(st, 'Beds'); const before = clone(st.tree); const loc = find(st.tree, id); loc.list.splice(loc.i, 1); st.toast = { msg: 'Deleted “Beds” and 1 subtopic', undo: before }; },
+  note: 'There’s no confirm step for an ordinary heading. It deletes straight away, with an <b>Undo toast</b> like the one Tasks uses. Delete always takes the heading’s <b>whole subtree</b>, which fixes the clear-and-save trick that leaves subheadings stranded.' });
+
+Phone({ kind: 'note', title: '5 · Note view: a heading that is its own note', tree: noteTree,
+  setup: (st) => { st.confirm = idOf(st, 'Bins'); },
+  note: 'The same controls in the Note view. The one exception: a heading with its own <b>:ID:</b> is a separate note in org-roam, so deleting it <b>asks first</b> and lists the notes whose links would stop working. Moving it is always safe, because the ID goes with it.' });
+</script>
+</body>
+</html>
