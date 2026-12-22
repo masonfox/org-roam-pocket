@@ -938,10 +938,19 @@ describe('the "Add to today…" composer', () => {
     // The subtopic composer's field follows its content too.
     await user.clear(field);
     await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
-    const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
-    for (const c of ['bg-raised', 'border-border', 'rounded-lg', 'auto-grow']) {
+    const under = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: subtopicLabel('Kitchen'),
+    });
+    // One container, the section field's: no box of its own.
+    for (const c of ['bg-transparent', 'border-0', 'auto-grow']) {
       expect(under.className.split(/\s+/u), c).toContain(c);
     }
+    expect(under.closest('.section-edit')).not.toBeNull();
+    expect(under.rows).toBe(1);
+    const bare = [under.rows, under.className];
+    await user.click(under);
+    await user.keyboard('a{Shift>}{Enter}{/Shift}b');
+    expect([under.rows, under.className]).toEqual(bare);
   });
 });
 
