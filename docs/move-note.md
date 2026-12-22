@@ -1,6 +1,6 @@
 # Moving a note to another folder
 
-Spec: `openspec/specs/sync-and-conflict` ("Note move", "Saves made before a move") and `openspec/specs/note-index` ("Moved notes keep their identity", "Folder list"). Design: `openspec/changes/move-note/design.md`.
+Spec: `openspec/specs/sync-and-conflict` ("Note move", "Saves made before a move") and `openspec/specs/note-index` ("Moved notes keep their identity", "Folder list"). Design: `openspec/changes/archive/2026-12-22-move-note/design.md`.
 
 ## What a move is
 

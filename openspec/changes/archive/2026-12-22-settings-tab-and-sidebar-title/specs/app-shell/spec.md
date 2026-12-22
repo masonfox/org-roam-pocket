@@ -91,27 +91,6 @@ The system SHALL show a bottom tab bar of Today, Find, New, Tasks and Settings o
 - **WHEN** the app is opened at `#/more` (a bookmark or an installed app's link from when the tab was called More)
 - **THEN** Settings opens and the address becomes `#/settings`, without a new history entry
 
-### Requirement: Wide navigation
-The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding Today, Find, New note, Tasks, Settings, a Recent list and the sync status, and SHALL leave room for additional sidebar entries. The sidebar SHALL NOT list a Recent area link, because it shows the Recent list itself; the list SHALL stay as it is.
-
-#### Scenario: Add an area later
-- **WHEN** a new top-level area is added in a later change
-- **THEN** it appears as one more tab or sidebar entry without altering existing screens
-
-#### Scenario: Sidebar (C37)
-- **WHEN** the app is open at 1024px or wider
-- **THEN** the sidebar is titled with the user's sidebar title ("Notes" until one is set, never the app's name by default; see "Sidebar title setting"), then a pill search field ("Search notes…") that opens Find with its field focused (on Find it focuses that field), then the areas with the current one on a sunken pill (Settings stays, `decision.md:96`; a note screen marks no area, `decision.md:119`), then Recent as one-line titles in the muted UI face with no type label, and at the bottom the sync status, reading "● All changes saved" when idle and the status vocabulary's labels otherwise (Saving, N queued, Conflict, Not synced), with Conflict, Not synced and N queued still opening their views
-- **AND** a note screen has no top bar (no "‹ Back" bar with a rule): the sidebar and the browser's Back lead away from it; other screens keep their header with the screen title, and a detail screen its Back. Below 1024px nothing changes
-
-#### Scenario: Sidebar unchanged by the Recent tab
-- **WHEN** the app is open at 1024px or wider
-- **THEN** the sidebar has no Recent area link and its Recent list is as before; removing the phone's Recent tab changes nothing here
-
-#### Scenario: Sidebar gains Tasks
-- **WHEN** the app is open at 1024px or wider
-- **THEN** the sidebar's area links are Today, Find, New note, Tasks and Settings, in that order, and its Recent list is as before
-
-
 ### Requirement: Settings tab
 The system SHALL provide a Settings tab (at `#/settings`; `#/more`, the address it had as the More tab, SHALL open it) with the theme settings, the sidebar title setting, sync status and details, and app information. The theme settings SHALL be an Appearance control (System, Light, Dark) and a Theme grid of family tiles. Each tile SHALL preview the half currently in effect, using that theme's real tokens, and the selected tile SHALL be marked by a checkmark and an outline, not by color alone. Sepia's tile SHALL be labelled "Sepia (light only)" and SHALL preview pocket Dark while Dark is in effect.
 
