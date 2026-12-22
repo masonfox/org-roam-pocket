@@ -204,6 +204,73 @@ test('C12: one raised pill holding the text and send, under a rule; the same box
   await page.context().close();
 });
 
+test('no composer hint: typing moves neither the composer nor the day under it, on phone and desktop', async ({
+  browser,
+}) => {
+  for (const { width, touch } of [
+    { width: 390, touch: true },
+    { width: 390, touch: false },
+    { width: 1280, touch: false },
+  ]) {
+    const context = await browser.newContext({
+      viewport: { width, height: HEIGHTS[width] ?? 800 },
+      hasTouch: touch,
+      isMobile: touch,
+      reducedMotion: 'reduce',
+    });
+    await context.clock.setFixedTime(CLOCK);
+    await context.addInitScript(...themeInit('light'));
+    const page = await context.newPage();
+    const screen = SCREENS.find((s) => s.slug === 'today');
+    if (!screen) throw new Error('no screen today');
+    await load(page, screen, ctx);
+    await screen.open(page, ctx);
+    await settle(page);
+    const what = `${width}px${touch ? ' touch' : ''}`;
+    const field = page.getByRole('textbox', { name: 'New topic for today' });
+    const hint = page.getByText(/Enter adds|starts its text/u);
+    const day = page.getByRole('heading', { name: /^Frost/u });
+    const boxes = async () => [
+      await box(page.locator('[data-composer-dock]')),
+      await box(page.locator('[data-composer-field]')),
+      await box(day),
+    ];
+    const resting = await boxes();
+    await field.click();
+    // On touch the keyboard bar loads on focus and the dock is lifted onto it.
+    if (touch) await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+    await settle(page);
+    const focused = await boxes();
+    if (touch) expect(focused[2], what).toEqual(resting[2]);
+    else expect(focused, what).toEqual(resting);
+    await expect(hint).toHaveCount(0);
+    await page.keyboard.type('Seed order');
+    await settle(page);
+    expect(await boxes(), what).toEqual(focused);
+    await expect(hint).toHaveCount(0);
+    // The subtopic composer has none either, and points at no missing description.
+    await page.getByRole('button', { name: /^Add under Beds/u }).click();
+    const under = page.getByRole('textbox', { name: 'New subtopic under Beds' });
+    await expect(under).toBeFocused();
+    if (touch) await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+    await settle(page);
+    const form = page.locator('[data-journal-form="under"]');
+    // Sizes only: the day's "Finish adding under … first." notice, which appears
+    // above once this field holds text, moves the whole form down.
+    const sizes = async () => {
+      const [f, u] = [await box(form), await box(under)];
+      return [f.width, f.height, u.width, u.height, u.y - f.y];
+    };
+    const empty = await sizes();
+    await under.fill('Netting');
+    await settle(page);
+    expect(await sizes(), `${what} subtopic`).toEqual(empty);
+    await expect(hint).toHaveCount(0);
+    await expect(under).not.toHaveAttribute('aria-describedby');
+    await context.close();
+  }
+});
+
 test('C16: each queued entry is a dashed 1px --status-queued card with its marker at the right of the top row and a Literata 600 title', async ({
   browser,
 }) => {
