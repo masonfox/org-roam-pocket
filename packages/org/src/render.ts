@@ -11,8 +11,8 @@
  * angle, plain) and timestamps.
  *
  * Nothing is dropped: every source line belongs to exactly one top-level block
- * (`from`/`to`), to a hidden range (property drawers and the header keywords
- * shown in the note header), or is blank; and every inline node keeps its
+ * (`from`/`to`), to a hidden range (property drawers, the header keywords
+ * shown in the note header, and every other `#+key:` line), or is blank; and every inline node keeps its
  * source, so `inlineSource(parseInline(s)) === s`. Anything the parser does not
  * recognise stays as literal text.
  */
@@ -98,7 +98,7 @@ export type Block = Range &
   );
 
 export interface HiddenRange extends Range {
-  reason: 'properties' | 'header';
+  reason: 'properties' | 'header' | 'keyword';
 }
 
 export interface OrgDoc {
@@ -868,13 +868,10 @@ function parseBlocks(
         else if (key === 'PARENT') state.header.parent ??= parseInline(value);
         state.hidden.push({ reason: 'header', from: at(i), to: at(i + 1) });
       } else {
-        out.push({
-          t: 'keyword',
-          key: k[1] as string,
-          value: parseInline(value),
-          from: at(i),
-          to: at(i + 1),
-        });
+        // Every other `#+key: value` line is file metadata, never body text
+        // (`#+source:`, `#+startup:`, `#+roam_*`, ...): kept out of the read
+        // view, still in the file and the editor.
+        state.hidden.push({ reason: 'keyword', from: at(i), to: at(i + 1) });
       }
       i += 1;
       continue;
