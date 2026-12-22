@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the navigation shell on phone and desktop, the More tab, shared empty and error states, and installability, with room for later areas such as tasks and agenda without a redesign.
+Defines the navigation shell on phone and desktop, the Settings tab, shared empty and error states, and installability, with room for later areas such as tasks and agenda without a redesign.
 
 ## Requirements
 
 ### Requirement: Phone navigation
-The system SHALL show a bottom tab bar of Today, Find, New, Tasks and More on phones, 56px tall plus the safe-area inset, with the "Add to today…" composer pinned above it on Today. The tabs SHALL share the width equally, each at least 44px by 44px with its label whole, down to 320px. Tasks SHALL open the Tasks area (`tasks`) and use its own icon, a check in a circle drawn with the same stroke as the other tab icons. There SHALL be no Recent tab: recent notes are Find's default list (`search`), and a link or bookmark to `#/recent` SHALL open Find. Phone screens SHALL have no title bar. (C01, 2026-12-17; Recent tab, 2026-12-20, t_d33df9c8, replaced by Tasks, 2026-12-20.)
+The system SHALL show a bottom tab bar of Today, Find, New, Tasks and Settings on phones, 56px tall plus the safe-area inset, with the "Add to today…" composer pinned above it on Today. The tabs SHALL share the width equally, each at least 44px by 44px with its label whole, down to 320px. Tasks SHALL open the Tasks area (`tasks`) and use its own icon, a check in a circle drawn with the same stroke as the other tab icons. There SHALL be no Recent tab: recent notes are Find's default list (`search`), and a link or bookmark to `#/recent` SHALL open Find. Phone screens SHALL have no title bar. (C01, 2026-12-17; Recent tab, 2026-12-20, t_d33df9c8, replaced by Tasks, 2026-12-20.)
 
 #### Scenario: Notch and home indicator
 - **WHEN** the app runs full-screen on a notched iPhone
@@ -20,7 +20,7 @@ The system SHALL show a bottom tab bar of Today, Find, New, Tasks and More on ph
 
 #### Scenario: Five tabs fit a small phone
 - **WHEN** the tab bar is shown at 320px, 375px or 390px
-- **THEN** Today, Find, New, Tasks and More are five equal-width tabs, each at least 44px by 44px, with no label clipped and no sideways scroll
+- **THEN** Today, Find, New, Tasks and Settings are five equal-width tabs, each at least 44px by 44px, with no label clipped and no sideways scroll
 
 #### Scenario: Recent tab lists what the sidebar lists
 - **WHEN** the user wants a recently opened note on a phone
@@ -28,7 +28,7 @@ The system SHALL show a bottom tab bar of Today, Find, New, Tasks and More on ph
 
 #### Scenario: Tasks takes the fourth slot
 - **WHEN** the tab bar is shown on a phone
-- **THEN** the tabs read, in order, Today, Find, New, Tasks, More, and there is no Recent tab
+- **THEN** the tabs read, in order, Today, Find, New, Tasks, Settings, and there is no Recent tab
 
 #### Scenario: Tasks tab opens Tasks
 - **WHEN** the user taps Tasks
@@ -37,6 +37,14 @@ The system SHALL show a bottom tab bar of Today, Find, New, Tasks and More on ph
 #### Scenario: Old Recent link
 - **WHEN** the app is opened at `#/recent`
 - **THEN** Find opens with its default list
+
+#### Scenario: Settings tab opens Settings
+- **WHEN** the user taps Settings
+- **THEN** the Settings screen opens with the Settings tab marked current, headed "Settings", and the tab's icon is a gear
+
+#### Scenario: Old More link
+- **WHEN** the app is opened at `#/more` (a bookmark or an installed app's link from when the tab was called More)
+- **THEN** Settings opens and the address becomes `#/settings`, without a new history entry
 
 ### Requirement: Wide navigation
 The system SHALL replace the tab bar with a left sidebar at 1024px and above, holding a search field, Today, New note, Tasks, Settings, a Recent list and the sync status, and SHALL leave room for additional sidebar entries. Find SHALL NOT be a sidebar entry: the search field takes its place and opens the quick search (`search`, "Quick search"). The tab bar SHALL keep Find. The sidebar SHALL NOT list a Recent area link, because it shows the Recent list itself; the list SHALL stay as it is.
@@ -96,15 +104,15 @@ The system SHALL present Read and Edit as a toggle on one note screen rather tha
 - **WHEN** the user scrolls halfway down a note and toggles to Edit
 - **THEN** the editor shows the same region of text
 
-### Requirement: More tab
-The system SHALL provide a More tab with the theme settings, sync status and details, and app information. The theme settings SHALL be an Appearance control (System, Light, Dark) and a Theme grid of family tiles. Each tile SHALL preview the half currently in effect, using that theme's real tokens, and the selected tile SHALL be marked by a checkmark and an outline, not by color alone. Sepia's tile SHALL be labelled "Sepia (light only)" and SHALL preview pocket Dark while Dark is in effect.
+### Requirement: Settings tab
+The system SHALL provide a Settings tab (at `#/settings`; `#/more`, the address it had as the More tab, SHALL open it) with the theme settings, the sidebar title setting, sync status and details, and app information. The theme settings SHALL be an Appearance control (System, Light, Dark) and a Theme grid of family tiles. Each tile SHALL preview the half currently in effect, using that theme's real tokens, and the selected tile SHALL be marked by a checkmark and an outline, not by color alone. Sepia's tile SHALL be labelled "Sepia (light only)" and SHALL preview pocket Dark while Dark is in effect.
 
 #### Scenario: Sync details
 - **WHEN** the user opens sync details
 - **THEN** it shows the current status, last successful sync time, short revision of the local and remote head, queued count, last error text if any, and a "Sync now" action
 
 #### Scenario: Theme from More
-- **WHEN** the user changes Appearance or taps a family tile in More
+- **WHEN** the user changes Appearance or taps a family tile in Settings
 - **THEN** the change applies immediately
 
 #### Scenario: Tile previews follow Appearance
@@ -118,6 +126,10 @@ The system SHALL provide a More tab with the theme settings, sync status and det
 #### Scenario: Narrow phone
 - **WHEN** the viewport is phone width
 - **THEN** the tiles wrap into rows with no horizontal scroll and every label stays visible
+
+#### Scenario: Sidebar title from Settings
+- **WHEN** the user edits the Sidebar title field in Settings
+- **THEN** the change applies as the "Sidebar title setting" requirement states
 
 ### Requirement: Error state on a screen
 The system SHALL show an error as an in-screen state with a plain sentence and a next action, not only a toast, for a failed note load, a failed push (Not synced) and an unreachable server.
@@ -162,11 +174,11 @@ The system SHALL render usable layouts at 390px (phone), 820px (iPad portrait) a
 - **WHEN** a note is opened at 820px
 - **THEN** the content is a single centered column with a readable line length and the tab bar remains
 
-### Requirement: Build identity in More
-The system SHALL show, in the More tab's app information, the release version of the running build and the short (7-character) commit it was built from, as `<version> (<commit>)`, and `<version> (dev)` when the build had no known commit. The values SHALL come from the build, never from text written in the app's source.
+### Requirement: Build identity in Settings
+The system SHALL show, in the Settings tab's app information, the release version of the running build and the short (7-character) commit it was built from, as `<version> (<commit>)`, and `<version> (dev)` when the build had no known commit. The values SHALL come from the build, never from text written in the app's source.
 
 #### Scenario: Published build
-- **WHEN** the user opens More on a build made from commit `abc1234…` at release version 0.1.3
+- **WHEN** the user opens Settings on a build made from commit `abc1234…` at release version 0.1.3
 - **THEN** the About section's Version row reads `0.1.3 (abc1234)`
 
 #### Scenario: Build without a commit
@@ -176,3 +188,42 @@ The system SHALL show, in the More tab's app information, the release version of
 #### Scenario: New deploy
 - **WHEN** a new build is deployed and the user accepts the app's "new version" reload
 - **THEN** the Version row shows the new build's version and commit
+
+### Requirement: Sidebar title setting
+The system SHALL let the user set the title at the head of the sidebar (1024px and above) from a "Sidebar title" text field in the Settings tab. The title SHALL be kept by the server (a JSON settings file under the data directory, never in the notes repository; `GET` and `PUT /api/settings`), so every device shows the same one. The server SHALL apply the same rules as the app, SHALL accept only a string or null, and SHALL work while writes to the notes repository are disabled. Each device SHALL keep a copy of the last title it knew so its first paint shows it with no wait and it still shows offline; the server's value SHALL win whenever the app reads it (on open, when back online, and on returning to the app). Unset, or a blank or whitespace-only value, SHALL mean "Notes", so the default title is the notes and never the app's name. A saved title SHALL be trimmed and kept to at most 40 characters, SHALL be drawn as plain text (markup is shown, never parsed), and SHALL wrap inside the sidebar rather than overflow it. The field SHALL save on blur or Enter, SHALL have a Reset action that restores "Notes", and the sidebar SHALL show a change at once, without a reload, and on first paint after a reload. There SHALL be no editing in the sidebar itself.
+
+#### Scenario: Set a title
+- **WHEN** the user types a title in Settings > Sidebar title and leaves the field or presses Enter
+- **THEN** the sidebar's title is that text at once, and it is still that text after a reload
+
+#### Scenario: Blank resets
+- **WHEN** the user saves the field empty or with only spaces, or taps Reset
+- **THEN** the title is "Notes" and no title is stored
+
+#### Scenario: Trimmed and capped
+- **WHEN** the saved value has spaces around it or is longer than 40 characters
+- **THEN** the sidebar shows it trimmed and cut to 40 characters, and a long title wraps within the sidebar's width
+
+#### Scenario: Plain text
+- **WHEN** the title contains markup such as `<b>x</b>`
+- **THEN** the sidebar shows those characters as text and renders no element from them
+
+#### Scenario: Shared across devices
+- **WHEN** a title is set in one browser and the app is then opened in another browser or device with nothing stored
+- **THEN** the sidebar there shows the same title (as soon as the app has read it from the server)
+
+#### Scenario: Offline
+- **WHEN** the device has no connection
+- **THEN** the sidebar still shows the last title this device knew, and the Sidebar title field and Reset are disabled with "Connect to change"; no change is queued for later
+
+#### Scenario: Server does not take it
+- **WHEN** a save is refused or cannot reach the server
+- **THEN** the previous title returns, with a short message saying nothing changed
+
+#### Scenario: Server validation
+- **WHEN** the server is sent a value that is not a string or null, or a body with other fields
+- **THEN** it answers 400 and changes nothing; a longer title is cut to 40 characters, and a blank one is stored as the default
+
+#### Scenario: Not a note
+- **WHEN** a title is saved
+- **THEN** it is written atomically to the settings file under the data directory and nothing is committed to the notes repository

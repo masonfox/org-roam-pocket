@@ -7,7 +7,7 @@ Defines the Tasks area: a list of org TODO headings across all notes, split into
 ## Requirements
 
 ### Requirement: Tasks area and view switch
-The system SHALL provide a Tasks area at `#/tasks`: a phone tab (the fourth, between New and More) and a sidebar entry at 1024px and above. The screen SHALL show the shell's eyebrow "Tasks" and no header sentence, then a segmented control (the app's own `SegmentedControl`) with Agenda and Backlog, Agenda selected by default, then the filter chips (see "Filters"), then the view's groups. The view, the filters, the expanded notes and "Show N more" SHALL last only while the user stays on Tasks: leaving the screen resets them, so every visit opens on Agenda.
+The system SHALL provide a Tasks area at `#/tasks`: a phone tab (the fourth, between New and Settings) and a sidebar entry at 1024px and above. The screen SHALL show the shell's eyebrow "Tasks" and no header sentence, then a segmented control (the app's own `SegmentedControl`) with Agenda and Backlog, Agenda selected by default, then the filter chips (see "Filters"), then the view's groups. The view, the filters, the expanded notes and "Show N more" SHALL last only while the user stays on Tasks: leaving the screen resets them, so every visit opens on Agenda.
 
 #### Scenario: Open Tasks
 - **WHEN** the user taps Tasks or opens `#/tasks`
