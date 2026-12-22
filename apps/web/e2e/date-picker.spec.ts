@@ -104,34 +104,38 @@ for (const [label, engine, device] of DEVICES) {
     test(`a tap on Pick a date lands on the native date input (${label})`, async () => {
       const control = page.getByLabel('Pick a date');
       await expect(control).toHaveCount(1);
-      // Tap where the control rests: web fonts and the day's content can still
-      // move the row after the title shows (WebKit), so wait until its box holds
-      // still across frames.
+      // Web fonts and the day's content can still move the rows after the title
+      // shows (WebKit), so each attempt takes a box that holds still and hit
+      // tests its centre, until both pass. A control that something covers for
+      // good still fails.
       await page.evaluate(() => document.fonts.ready);
-      await settle(page);
-      let box = await control.boundingBox();
-      await expect
-        .poll(async () => {
-          const before = JSON.stringify(box);
-          await settle(page);
-          box = await control.boundingBox();
-          return JSON.stringify(box) === before;
-        })
-        .toBe(true);
-      if (!box) throw new Error('Pick a date has no box');
+      let x = 0;
+      let y = 0;
+      let size = { width: 0, height: 0 };
+      await expect(async () => {
+        await settle(page);
+        const before = await control.boundingBox();
+        await settle(page);
+        const box = await control.boundingBox();
+        if (!box) throw new Error('Pick a date has no box');
+        expect(box).toEqual(before);
+        size = box;
+        x = box.x + box.width / 2;
+        y = box.y + box.height / 2;
+        const hit = await page.evaluate(
+          ([px, py]) => {
+            const el = document.elementFromPoint(px ?? 0, py ?? 0);
+            return el?.hasAttribute('data-date-input')
+              ? 'date input'
+              : (el?.outerHTML ?? 'nothing');
+          },
+          [x, y],
+        );
+        expect(hit).toBe('date input');
+      }).toPass({ timeout: 5_000 });
       // The whole 44px calendar target is the input, not an icon or a button over it.
-      expect(box.width).toBeGreaterThanOrEqual(44);
-      expect(box.height).toBeGreaterThanOrEqual(44);
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      const hit = await page.evaluate(
-        ([px, py]) => {
-          const el = document.elementFromPoint(px ?? 0, py ?? 0);
-          return el?.hasAttribute('data-date-input') ? 'date input' : (el?.outerHTML ?? 'nothing');
-        },
-        [x, y],
-      );
-      expect(hit).toBe('date input');
+      expect(size.width).toBeGreaterThanOrEqual(44);
+      expect(size.height).toBeGreaterThanOrEqual(44);
 
       await page.evaluate(() => {
         (window as unknown as { __trace: string[] }).__trace.length = 0;
