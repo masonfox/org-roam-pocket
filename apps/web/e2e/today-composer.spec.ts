@@ -255,10 +255,16 @@ test('no composer hint: typing moves neither the composer nor the day under it, 
     if (touch) await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
     await settle(page);
     const form = page.locator('[data-journal-form="under"]');
-    const empty = [await box(form), await box(under)];
+    // Sizes only: the day's "Finish adding under … first." notice, which appears
+    // above once this field holds text, moves the whole form down.
+    const sizes = async () => {
+      const [f, u] = [await box(form), await box(under)];
+      return [f.width, f.height, u.width, u.height, u.y - f.y];
+    };
+    const empty = await sizes();
     await under.fill('Netting');
     await settle(page);
-    expect([await box(form), await box(under)], `${what} subtopic`).toEqual(empty);
+    expect(await sizes(), `${what} subtopic`).toEqual(empty);
     await expect(hint).toHaveCount(0);
     await expect(under).not.toHaveAttribute('aria-describedby');
     await context.close();
