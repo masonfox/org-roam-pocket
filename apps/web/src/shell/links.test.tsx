@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPlainClick } from './links';
 import { Sidebar } from './Sidebar';
@@ -24,22 +25,23 @@ describe('isPlainClick', () => {
   });
 });
 
-describe.each([
-  ['tab bar', (onNavigate: () => void) => <TabBar route="today" onNavigate={onNavigate} />],
+describe.each<[string, string, (onNavigate: () => void) => ReactElement]>([
+  ['tab bar', 'Find', (onNavigate: () => void) => <TabBar route="today" onNavigate={onNavigate} />],
   [
     'sidebar',
+    'Tasks',
     (onNavigate: () => void) => (
       <Sidebar route="today" onNavigate={onNavigate} recent={[]} status={{ kind: 'saved' }} />
     ),
   ],
-])('%s links', (_name, renderNav) => {
+])('%s links', (_name, area, renderNav) => {
   it('navigate in place on a plain click', () => {
     const onNavigate = vi.fn();
     render(renderNav(onNavigate));
-    const link = within(screen.getByRole('navigation')).getByRole('link', { name: 'Find' });
+    const link = within(screen.getByRole('navigation')).getByRole('link', { name: area });
     // fireEvent returns false when the default was prevented.
     expect(fireEvent.click(link)).toBe(false);
-    expect(onNavigate).toHaveBeenCalledWith('find');
+    expect(onNavigate).toHaveBeenCalledWith(area.toLowerCase());
   });
 
   it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }])(
@@ -47,7 +49,7 @@ describe.each([
     (modifier) => {
       const onNavigate = vi.fn();
       render(renderNav(onNavigate));
-      const link = within(screen.getByRole('navigation')).getByRole('link', { name: 'Find' });
+      const link = within(screen.getByRole('navigation')).getByRole('link', { name: area });
       expect(fireEvent.click(link, modifier)).toBe(true);
       expect(onNavigate).not.toHaveBeenCalled();
     },

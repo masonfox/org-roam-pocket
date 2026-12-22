@@ -157,11 +157,11 @@ for (const width of WIDE) {
       await page.context().close();
     });
 
-    test('a pill search field sits under the title and opens Find with its field focused', async ({
+    test('a pill search field sits under the title and opens the quick search', async ({
       browser,
     }) => {
       const page = await openNote(browser, CHILD, width);
-      const search = sidebar(page).getByRole('link', { name: 'Search notes…' });
+      const search = sidebar(page).getByRole('button', { name: 'Search notes…' });
       await expect(search).toBeVisible();
       expect(await style(search, 'border-top-left-radius')).toBe(
         await token(page, '--radius-pill', 'border-top-left-radius'),
@@ -178,24 +178,22 @@ for (const width of WIDE) {
       const navBox = await box(sidebar(page).getByRole('navigation', { name: 'Primary' }));
       expect(b.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 1);
       expect(b.y + b.height).toBeLessThanOrEqual(navBox.y + 1);
+      // It opens the quick search over the note; the page does not change.
+      const url = page.url();
       await search.click();
-      await expect(page).toHaveURL(/#\/find$/u);
-      const field = page.getByRole('searchbox', { name: 'Search titles and aliases' });
+      const field = page.getByRole('combobox', { name: 'Search titles and aliases' });
       await expect(field).toBeFocused();
-      // On Find it puts focus back in Find's field.
-      await page.locator('body').click({ position: { x: width - 10, y: 400 } });
-      await expect(field).not.toBeFocused();
-      await search.click();
-      await expect(field).toBeFocused();
+      expect(page.url()).toBe(url);
       await page.context().close();
     });
 
     test('the current area sits on a sunken pill; Settings stays; a note marks no area', async ({
       browser,
     }) => {
-      const page = await open(browser, '#/find', width);
+      const page = await open(browser, '#/settings', width);
       const nav = sidebar(page).getByRole('navigation', { name: 'Primary' });
-      const find = nav.getByRole('link', { name: 'Find' });
+      // The current area (Find is not a sidebar entry any more: its search field opens the quick search).
+      const find = nav.getByRole('link', { name: 'Settings' });
       await expect(find).toHaveAttribute('aria-current', 'page');
       expect(await style(find, 'background-color')).toBe(await color(page, '--sunken'));
       expect(await style(find, 'border-top-left-radius')).toBe(
@@ -222,9 +220,10 @@ for (const width of WIDE) {
     test('under forced colors the current area keeps a visible outline; the others have none', async ({
       browser,
     }) => {
-      const page = await open(browser, '#/find', width);
+      const page = await open(browser, '#/settings', width);
       const nav = sidebar(page).getByRole('navigation', { name: 'Primary' });
-      const find = nav.getByRole('link', { name: 'Find' });
+      // The current area (Find is not a sidebar entry any more: its search field opens the quick search).
+      const find = nav.getByRole('link', { name: 'Settings' });
       const today = nav.getByRole('link', { name: 'Today' });
       // Normal colours: no outline on either (the sunken pill is the cue).
       expect(await style(find, 'outline-style')).toBe('none');

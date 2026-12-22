@@ -1,0 +1,15 @@
+:PROPERTIES:
+:ID:       bbbbbbbb-0000-4000-8000-000000000001
+:END:
+#+title: Sample Garden (MOC)
+#+created: [2026-11-02 Mon 09:15]
+#+filetags: :moc:top:
+
+A map for the invented sample garden: soil, seeds and the people who help.
+
+* Notes
+- [[id:bbbbbbbb-0000-4000-8000-000000000003][Compost basics]]
+- [[id:bbbbbbbb-0000-4000-8000-000000000004][Seed starting indoors]]
+- [[id:bbbbbbbb-0000-4000-8000-000000000005][Raised bed layout]]
+- [[id:bbbbbbbb-0000-4000-8000-000000000002][Pat Sample]]
+- [[id:bbbbbbbb-0000-4000-8000-000000000006][A Sample Garden Book]]

@@ -50,6 +50,8 @@ interface AppShellProps {
   banner?: ReactNode;
   /** The shell's toast, above the tab bar (batch 10: push failed, Keep … Undo). */
   toast?: ReactNode;
+  /** Opens the quick search, from the sidebar's search field (1024px and above). */
+  onOpenSearch?: () => void;
   children: ReactNode;
 }
 
@@ -76,6 +78,7 @@ export function AppShell({
   topBar = true,
   banner,
   toast,
+  onOpenSearch,
   children,
 }: AppShellProps) {
   const heading = title === undefined ? (route ? SCREEN_TITLES[route] : null) : title;
@@ -105,6 +108,7 @@ export function AppShell({
         <Sidebar
           route={route}
           onNavigate={onNavigate}
+          {...(onOpenSearch ? { onOpenSearch } : {})}
           recent={recent}
           status={status}
           {...(onOpenStatus ? { onOpenStatus } : {})}

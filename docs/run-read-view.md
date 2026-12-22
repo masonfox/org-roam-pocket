@@ -91,7 +91,14 @@ saves go to the temporary remote (section 6).
 
 ## 5. Search (Find)
 
-Open **Find** (bottom tab bar, the sidebar at 1024px and wider, or `#/find`). The search field is
+At 1024px and wider, the quick way to a note is the quick search: press Cmd-K (Ctrl-K), or `/`
+when focus is not in a text field, or click the sidebar's "Search notes…" field. A box opens over
+the page; type a title or alias, ↑↓ to choose, Enter to open, Esc to close. Its last row,
+"Search full text for …", opens Find on Full text with the query. At 768 to 1023px the same keys
+go to Find; Find is also in the bottom tab bar, and the address `#/find?q=garden&mode=text` opens
+it on a query.
+
+Open **Find** (bottom tab bar or `#/find`; it is no longer a sidebar entry). The search field is
 focused; **Titles** is selected under it. Title search runs in the browser over the loaded note
 list, so typing sends no request (dev tools, Network tab). Full text asks the API
 (`GET /api/search`, SQLite FTS5 in memory for the fixtures).

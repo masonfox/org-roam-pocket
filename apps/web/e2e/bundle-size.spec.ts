@@ -30,6 +30,11 @@ const COMPOSER_TOOLBAR_GZ = 500;
 // baseline, run 50707515904). The 300 B Recent slot is replaced by 1,400 B, 1,100 B more
 // than before, which leaves ~110 B of headroom on the CI number.
 const TASKS_TAB_GZ = 1_400;
+// The quick search (cmdk-quick-search, t_e92d0bcf): the shortcut rules, Find's `?q=&mode=` route,
+// the sidebar's search button and AppFrame's lazy loader. The box itself (rows, announcements,
+// the dialog) is its own lazy chunk (`QuickSearch-*.js`), loaded the first time it opens.
+// Measured: main alone 178,774 B gz, with this change 179,635 B (+861 B) locally.
+const QUICK_SEARCH_GZ = 900;
 // Delete note (t_c641d3dc, delete-note): the menu item and its hook, the confirm dialog, the
 // client's deleteNote and the shell's after-delete handler (back, drop the device's copies, the
 // toast with Undo). Measured: main alone 4,788 B over the baseline in CI before this; with this
@@ -80,7 +85,8 @@ test('the entry chunk grows by under 2 KB gz', () => {
       COMPOSER_TOOLBAR_GZ -
       DELETE_NOTE_GZ -
       SETTINGS_TAB_GZ -
-      MOVE_NOTE_GZ,
+      MOVE_NOTE_GZ -
+      QUICK_SEARCH_GZ,
   ).toBeLessThan(2_000);
 });
 

@@ -187,7 +187,7 @@ describe('navigation', () => {
   it.each([
     ['#/find/extra', 'find'],
     ['#find', 'find'],
-    ['#/find?q=abc', 'find'],
+    ['#/find?x=1', 'find'],
     ['#/settings?x=1', 'settings'],
     ['#/nowhere', 'today'],
   ] as const)(
@@ -354,9 +354,16 @@ describe('the shell reads its area from the typed routes', () => {
 describe('the history adapter (routerPath)', () => {
   it.each([
     // In the router's own form: passed through, search included.
+    // The quick search's hand-off: a query, and Full text for it.
     ['#/find?q=abc', '/find?q=abc'],
+    ['#/find?q=abc&mode=text', '/find?q=abc&mode=text'],
+    ['#/find?q=a+b', '/find?q=a+b'],
+    // Not in the router's own form (Titles is never written): read as plain Find.
+    ['#/find?q=abc&mode=titles', '/find'],
+    ['#/find?mode=text', '/find'],
     ['#/settings?x=1', '/settings?x=1'],
-    ['#/find?h=1', '/find?h=1'],
+    ['#/find?h=1', '/find'],
+    ['#/today?h=1', '/today?h=1'],
     ['#/note/abc?h=2', '/note/abc?h=2'],
     ['#/note/abc?h=2&x=1', '/note/abc?h=2&x=1'],
     ['#/note/a%2Fb', '/note/a%2Fb'],
@@ -405,7 +412,7 @@ describe('the history adapter (routerPath)', () => {
   });
 
   it('a search the router reads as typed reaches it; the screen and address stay as before', async () => {
-    window.history.replaceState(null, '', '#/find?q=abc');
+    window.history.replaceState(null, '', '#/settings?x=1');
     markOpenedEntry();
     const app = createApp(api().value);
     render(
@@ -414,20 +421,38 @@ describe('the history adapter (routerPath)', () => {
       </ThemeProvider>,
     );
     await appReady();
-    expect(app.router.state.location.search).toEqual({ q: 'abc' });
-    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('Find');
-    expect(screen.queryByDisplayValue('abc')).toBeNull();
-    expect(window.location.hash).toBe('#/find?q=abc');
+    expect(app.router.state.location.search).toEqual({ x: '1' });
+    expect(within(tabBar()).getByRole('link', { current: 'page' }).textContent).toBe('Settings');
+    expect(window.location.hash).toBe('#/settings?x=1');
     // A hash change and Back through the browser's history keep it so.
     act(() => {
-      window.location.hash = '#/settings?x=1';
+      window.location.hash = '#/new?title=Sample+Topic';
     });
+    await waitFor(() =>
+      expect(app.router.state.location.search).toEqual({ title: 'Sample Topic' }),
+    );
+    await waitFor(() => expect(currentTab()).toBe('New'));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/settings?x=1'));
     await waitFor(() => expect(app.router.state.location.search).toEqual({ x: '1' }));
     await waitFor(() => expect(currentTab()).toBe('Settings'));
-    act(() => window.history.back());
-    await waitFor(() => expect(window.location.hash).toBe('#/find?q=abc'));
-    await waitFor(() => expect(app.router.state.location.search).toEqual({ q: 'abc' }));
-    await waitFor(() => expect(currentTab()).toBe('Find'));
+  });
+
+  it('#/find?q=<query>&mode=text starts Find on that query in Full text, then leaves a plain #/find', async () => {
+    window.history.replaceState(null, '', '#/find?q=abc&mode=text');
+    markOpenedEntry();
+    const app = createApp(api().value);
+    render(
+      <ThemeProvider>
+        <App app={app} />
+      </ThemeProvider>,
+    );
+    await appReady();
+    const field = await screen.findByRole('searchbox', { name: 'Search note text' });
+    expect((field as HTMLInputElement).value).toBe('abc');
+    expect(screen.getByRole('radio', { name: 'Full text' })).toHaveProperty('checked', true);
+    await waitFor(() => expect(window.location.hash).toBe('#/find'));
+    expect(currentTab()).toBe('Find');
   });
 
   it('batch 8: #/new/<template>?title= opens the title step on reload, on a hash change and on Back', async () => {

@@ -53,6 +53,9 @@ Invented content only (see the repository README). IDs are synthetic
 - `journal-parity/`: one invented journal day (2026-12-09) with heading levels 1 to 4, a checkbox
   list with a nested item, a source block and a table, layered on the default seed for
   `apps/web/e2e/today-note-parity.spec.ts` (the same day on Today and as a note).
+- `quick-search/`: sixteen invented garden notes (a long title, an alias, near-duplicate
+  titles, a person, a map) for the quick search captures
+  (`apps/web/scripts/screenshots-cmdk.ts`, `docs/screenshots/cmdk-search/`).
 - `render-snapshots/`: the read view's rendered markup of every note in
   `edge-notes/` and `read-view/` (`apps/web/test/org-render.test.tsx`; update
   with `npx vitest run apps/web/test/org-render.test.tsx -u`). Kept under

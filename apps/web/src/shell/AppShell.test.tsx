@@ -5,7 +5,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AppShell } from './AppShell';
-import { appReady, installMatchMedia, type FakeDarkQuery } from '../test-utils';
+import {
+  appReady,
+  installDialogPolyfill,
+  installMatchMedia,
+  type FakeDarkQuery,
+} from '../test-utils';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { NAV_ITEMS, parseRoute, ROUTES, SCREEN_TITLES } from './nav';
 
@@ -70,7 +75,7 @@ describe('navigation shell', () => {
     }
   });
 
-  it('the sidebar links Today, Find, New note, Tasks and Settings', async () => {
+  it('the sidebar links Today, New note, Tasks and Settings; Find is its search field, and the tab bar keeps Find', async () => {
     await renderApp();
     const aside = document.querySelector('aside')!;
     expect(aside.className).toContain('hidden');
@@ -80,7 +85,13 @@ describe('navigation shell', () => {
       within(nav)
         .getAllByRole('link')
         .map((l) => l.textContent),
-    ).toEqual(['Today', 'Find', 'New note', 'Tasks', 'Settings']);
+    ).toEqual(['Today', 'New note', 'Tasks', 'Settings']);
+    expect(within(nav).queryByRole('link', { name: 'Find' })).toBeNull();
+    // The tab bar is fed by the same NAV_ITEMS and keeps Find.
+    const tabBar = screen
+      .getAllByRole('navigation', { name: 'Primary' })
+      .find((n) => n.closest('aside') === null)!;
+    expect(within(tabBar).getByRole('link', { name: 'Find' })).toBeTruthy();
     expect(within(aside).getByRole('heading', { name: 'Recent' })).toBeTruthy();
     expect(aside.querySelector('[data-sidebar-footer] [data-status="saved"]')).not.toBeNull();
   });
@@ -157,36 +168,35 @@ describe('navigation shell', () => {
     expect(mark.getAttribute('height')).toBe('32');
   });
 
-  it('C37: the sidebar search is a pill field that opens Find, or focuses its field on Find', async () => {
+  it('C37: the sidebar search is a pill field that opens the quick search and shows the shortcut', async () => {
     const user = userEvent.setup();
+    const restoreDialog = installDialogPolyfill();
     await renderApp();
     const aside = document.querySelector('aside')!;
-    const search = within(aside).getByRole('link', { name: 'Search notes…' });
-    expect(search.getAttribute('href')).toBe('#/find');
+    const search = within(aside).getByRole('button', { name: 'Search notes…' });
     expect(search.className).toContain('rounded-pill');
     expect(search.className).toContain('border-border');
     expect(search.querySelector('svg[data-icon="find"]')).not.toBeNull();
+    // The hint: ⌘K on Apple platforms, Ctrl K elsewhere (jsdom's platform is neither Mac).
+    expect(search.querySelector('kbd')!.textContent).toBe('Ctrl K');
+    expect(search.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K /');
     // Above the areas.
     const nav = within(aside).getByRole('navigation', { name: 'Primary' });
     expect(search.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(search);
-    expect(window.location.hash).toBe('#/find');
-    const field = await screen.findByRole('searchbox', { name: 'Search titles and aliases' });
-    // On Find, the sidebar field puts focus in Find's own field.
-    field.blur();
-    expect(document.activeElement).not.toBe(field);
-    await user.click(search);
-    expect(document.activeElement).toBe(field);
-    expect(window.location.hash).toBe('#/find');
+    // It opens the quick search over the page; it does not leave Today.
+    expect(await screen.findByRole('combobox', { name: 'Search titles and aliases' })).toBeTruthy();
+    expect(window.location.hash).toBe('');
+    restoreDialog();
   });
 
   it('C37: the current area sits on a sunken pill; the others are muted pills on hover; Settings stays', async () => {
-    window.location.hash = '#/find';
+    window.location.hash = '#/tasks';
     await renderApp();
     const nav = within(document.querySelector('aside')!).getByRole('navigation', {
       name: 'Primary',
     });
-    const find = within(nav).getByRole('link', { name: 'Find' });
+    const find = within(nav).getByRole('link', { name: 'Tasks' });
     expect(find.getAttribute('aria-current')).toBe('page');
     expect(find.className).toContain('rounded-pill');
     expect(find.className).toContain('bg-sunken');

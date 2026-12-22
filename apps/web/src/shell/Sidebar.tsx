@@ -5,10 +5,12 @@ import { StatusIndicator } from '../sync/StatusIndicator';
 import type { SyncStatus } from '../sync/status';
 import { isPlainClick } from './links';
 import { RecentList } from './RecentList';
+import { focusFindField } from './find-field';
 import { NAV_ITEMS, type Route } from './nav';
+import { shortcutHint } from './quick-search';
 import { useSidebarTitle } from './sidebar-title';
 
-/** The sidebar's search field's text (C37); it opens Find. */
+/** The sidebar's search field's text (C37); it opens the quick search. */
 export const SIDEBAR_SEARCH = 'Search notes…';
 /** The footer's wording of the idle status, Saved (C37). */
 export const ALL_SAVED = 'All changes saved';
@@ -16,30 +18,36 @@ export const ALL_SAVED = 'All changes saved';
 interface SidebarProps {
   route: Route | null;
   onNavigate: (route: Route) => void;
+  /** Opens the quick search (the search field). */
+  onOpenSearch?: () => void;
   recent: readonly NoteSummary[];
   status: SyncStatus;
   onOpenStatus?: (status: SyncStatus) => void;
 }
 
-/** Find's own search field, once Find is on screen. */
-function focusFindField() {
-  document.querySelector<HTMLInputElement>('#main [data-find] input[type="search"]')?.focus();
-}
+/** The sidebar's areas: every area but Find, which the search field above them replaces. */
+const SIDEBAR_ITEMS = NAV_ITEMS.filter((item) => item.route !== 'find');
 
 /**
  * Left sidebar at 1024px and above (C37): the title ("Notes" unless the user
  * set one on Settings; never the app's name by default), a search field
- * that opens Find, the top-level areas (Today, Find, New note, Settings; the
- * current one on a sunken pill), a Recent list of one-line titles and the
- * sync status ("All changes saved" when idle). Recent rows with an `href`
- * open their note in the read view. Areas come from NAV_ITEMS, so a new one
- * is one more entry.
+ * that opens the quick search, the top-level areas (Today, New note, Tasks,
+ * Settings; the current one on a sunken pill), a Recent list of one-line
+ * titles and the sync status ("All changes saved" when idle). Recent rows with
+ * an `href` open their note in the read view. Areas come from NAV_ITEMS (the
+ * tab bar keeps Find), so a new one is one more entry.
  *
- * The search field is a link to Find drawn as the pill field: Find's own
- * field takes focus as Find opens (or at once, on Find), so typing goes there
- * and there is one search, not two.
+ * The search field is a button drawn as the pill field, with the shortcut
+ * (⌘K, Ctrl K) at its right. Without `onOpenSearch` (a story) it goes to Find.
  */
-export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: SidebarProps) {
+export function Sidebar({
+  route,
+  onNavigate,
+  onOpenSearch,
+  recent,
+  status,
+  onOpenStatus,
+}: SidebarProps) {
   // The device's own title; "Notes" until one is set on Settings.
   const title = useSidebarTitle();
   return (
@@ -52,24 +60,28 @@ export function Sidebar({ route, onNavigate, recent, status, onOpenStatus }: Sid
         <span className="min-w-0 break-words">{title}</span>
       </div>
       <div className="px-3 pb-4">
-        <a
-          href="#/find"
+        <button
+          type="button"
           data-sidebar-search
-          onClick={(e) => {
-            if (!isPlainClick(e)) return;
-            e.preventDefault();
-            if (route === 'find') focusFindField();
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+K Meta+K /"
+          onClick={() => {
+            if (onOpenSearch) onOpenSearch();
+            else if (route === 'find') focusFindField();
             else onNavigate('find');
           }}
-          className="flex min-h-11 items-center gap-2 rounded-pill border border-solid border-border bg-raised px-3 no-underline type-ui text-muted hover:text-ink"
+          className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-pill border border-solid border-border bg-raised px-3 text-left type-ui text-muted hover:text-ink"
         >
           <Icon name="find" size={20} className="shrink-0" />
-          {SIDEBAR_SEARCH}
-        </a>
+          <span className="flex-1">{SIDEBAR_SEARCH}</span>
+          <kbd aria-hidden="true" className="font-ui fs-12 text-muted">
+            {shortcutHint()}
+          </kbd>
+        </button>
       </div>
       <nav aria-label="Primary" className="px-3">
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-          {NAV_ITEMS.map((item) => {
+          {SIDEBAR_ITEMS.map((item) => {
             const current = item.route === route;
             return (
               <li key={item.route}>

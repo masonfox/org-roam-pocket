@@ -1,4 +1,5 @@
 import { Icon } from '../components/icons';
+import { focusFindField } from './find-field';
 import { isPlainClick } from './links';
 import { NAV_ITEMS, type Route } from './nav';
 
@@ -30,6 +31,8 @@ export function TabBar({ route, onNavigate }: TabBarProps) {
                 onClick={(e) => {
                   if (!isPlainClick(e)) return;
                   e.preventDefault();
+                  // Find's tab while on Find: the field takes focus (typing starts at once).
+                  if (current && item.route === 'find') focusFindField();
                   onNavigate(item.route);
                 }}
                 className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 no-underline type-label tracking-normal ${
