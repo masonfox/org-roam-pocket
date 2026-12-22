@@ -37,8 +37,34 @@ it('spec: Check names', () => {
 it('the e2e job runs the Playwright suite', () => {
   const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const job = /^ {2}e2e:\n([\s\S]*?)(?=^ {2}[a-z0-9-]+:\n|(?![\s\S]))/mu.exec(ci)?.[1] ?? '';
-  expect(job).toContain('npx playwright install --with-deps chromium');
-  expect(job).toContain('run: npm run e2e');
+  expect(job).toContain('run: bash scripts/playwright-container.sh run npm run e2e\n');
+});
+
+it('spec: the image tag is the locked @playwright/test version, pinned by digest', () => {
+  const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8')) as {
+    packages: Record<string, { version: string }>;
+  };
+  const { version } = lock.packages['node_modules/@playwright/test']!;
+  const image = /^ {2}PLAYWRIGHT_IMAGE: (\S+)$/mu.exec(ci)?.[1] ?? '';
+  const [ref, digest] = image.split('@');
+  expect(ref).toBe(`mcr.microsoft.com/playwright:v${version}-noble`);
+  expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/u);
+});
+
+it('spec: browser jobs pull the image under a step time limit and install nothing', () => {
+  const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  expect(ci).not.toMatch(/playwright install|install-deps|apt-get/u);
+  for (const name of ['e2e', 'web-shell']) {
+    const job =
+      new RegExp(`^ {2}${name}:\\n([\\s\\S]*?)(?=^ {2}[a-z0-9-]+:\\n|(?![\\s\\S]))`, 'mu').exec(
+        ci,
+      )?.[1] ?? '';
+    expect(job).toContain(
+      '        timeout-minutes: 8\n        run: bash scripts/playwright-container.sh pull\n',
+    );
+    expect(job).toContain('run: bash scripts/playwright-container.sh run npm run ');
+  }
 });
 
 it('publish runs only after every other job, and only for a push to main', () => {
