@@ -120,9 +120,10 @@ test.describe('keyboard', () => {
             if (el.closest('.cm-editor')) return { again: false, name, ring: true, accent: true };
             // A segmented control draws the ring on the label around its radio.
             // So does the calendar on the label around its transparent date input (#26).
+            // And Quick Add's pill around its text.
             const drawn = el.matches('input[type="radio"], input[type="date"]')
               ? (el.closest('label') ?? el)
-              : el;
+              : (el.closest('[data-composer-field] > textarea')?.parentElement ?? el);
             const s = getComputedStyle(drawn);
             const probe = document.createElement('span');
             probe.style.color = 'var(--accent)';

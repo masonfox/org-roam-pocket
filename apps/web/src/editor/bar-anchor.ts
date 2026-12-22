@@ -22,7 +22,7 @@ const SETTLE_FRAMES = 3;
  * padding follows `keyboardInset()` (steady during a pan), not the offset.
  * Returns the cleanup.
  */
-export function anchorToKeyboard(el: HTMLElement): () => void {
+export function anchorToKeyboard(el: HTMLElement, safeArea = true): () => void {
   const vv = window.visualViewport;
   let frame = 0;
   let applied = Number.NaN;
@@ -36,7 +36,8 @@ export function anchorToKeyboard(el: HTMLElement): () => void {
     } else {
       still += 1;
     }
-    el.style.paddingBottom = keyboardInset() === 0 ? 'env(safe-area-inset-bottom, 0px)' : '';
+    el.style.paddingBottom =
+      safeArea && keyboardInset() === 0 ? 'env(safe-area-inset-bottom, 0px)' : '';
   };
   const tick = () => {
     frame = 0;
@@ -60,6 +61,9 @@ export function anchorToKeyboard(el: HTMLElement): () => void {
 }
 
 /** `anchorToKeyboard` for the element in `ref`, from mount to unmount. */
-export function useKeyboardAnchor(ref: RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => (ref.current ? anchorToKeyboard(ref.current) : undefined), [ref]);
+export function useKeyboardAnchor(ref: RefObject<HTMLElement | null>, safeArea = true): void {
+  useLayoutEffect(
+    () => (ref.current ? anchorToKeyboard(ref.current, safeArea) : undefined),
+    [ref, safeArea],
+  );
 }

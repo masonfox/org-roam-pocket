@@ -21,7 +21,16 @@ import {
 } from '@org-roam-pocket/org';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, Prec, Transaction, type ChangeSet } from '@codemirror/state';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import type { IndexSnapshot, NotesApi } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
@@ -30,7 +39,8 @@ import type { CreateNoteHandler } from '../editor/create-note';
 import type { Draft } from '../editor/drafts';
 import { CONFLICT_PLACEHOLDER, conflictHref } from '../editor/EditorScreen';
 import { EditorToolbar } from '../editor/EditorToolbar';
-import { useKeyboardUp, useVisualViewportBox } from '../editor/keyboard';
+import { sectionHeading } from './section-decorations';
+import { ACCESSORY_BAR_HEIGHT } from '../editor/keyboard';
 import { useEditorToolbar } from '../editor/useEditorToolbar';
 import type { Viewed } from '../read/recent';
 import { REMOTE } from '../editor/id-lock';
@@ -111,7 +121,9 @@ export type SectionClose =
   { kind: 'saved'; text: string } | { kind: 'discarded' } | { kind: 'kept'; conflict: boolean };
 
 /** Save and Cancel: right-aligned, the primary action furthest right (DOM order = visual order). */
-const ACTIONS_ROW = 'flex flex-none flex-wrap items-center justify-end gap-2';
+const ACTIONS_ROW = 'flex flex-wrap items-center justify-end gap-1';
+
+const levelOf = (text: string) => /^\*+/.exec(text)?.[0].length ?? 1;
 
 const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -147,6 +159,9 @@ export default function SectionEditor({
   const field = () => view.current?.state.doc.toString() ?? lastField.current;
   // Add-under mode: the heading in the text the flow holds (null once it is gone).
   const where = useRef<TopicTarget | null>(under && target ? target : null);
+  // The heading's level as the field has it (typed stars, a restored draft): it
+  // sets the heading's type and how far the stars and the rule hang.
+  const [level, setLevel] = useState(() => levelOf(initial));
   const [gone, setGone] = useState(false);
   const [problem, setProblem] = useState(under ? 'empty-text' : null);
   const getText = useCallback(() => {
@@ -340,10 +355,11 @@ export default function SectionEditor({
         },
         // Keymap: no heading shortcuts. (Mod-k is gated by `onLink` above, not by this.)
         actions: SECTION_ACTIONS,
-        // The toolbar sits in the card, not over the text: nothing to keep the cursor above.
-        barHeight: 0,
+        // A phone's bar is over the page: the cursor line stays above it.
+        barHeight: ACCESSORY_BAR_HEIGHT + 8,
         onSave: () => save(),
         extra: [
+          under ? [] : sectionHeading,
           editable.current.of(editableExt(!flowRef.current.readOnly)),
           // Highest: the shared setup labels the field "Note text"; this one names the heading.
           Prec.highest(
@@ -358,6 +374,7 @@ export default function SectionEditor({
         lastField.current = ed.state.doc.toString();
         // Server text folded in while the picker is open moves the typed `[[`.
         if (trs.some((t) => t.docChanged)) mapTrigger(trs);
+        if (trs.some((t) => t.docChanged)) setLevel(levelOf(ed.state.doc.line(1).text));
         if (under && trs.some((t) => t.docChanged))
           setProblem(underProblem(ed.state.doc.toString()));
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) flowRef.current.onChange();
@@ -385,27 +402,17 @@ export default function SectionEditor({
     });
   }, [flow.readOnly, busy]);
 
-  // A phone with the keyboard up: the card is fixed and ends above the
-  // keyboard and the browser's form bar (both are outside the visual
-  // viewport), so the text, the toolbar and Save/Cancel are all in view.
-  const keyboardUp = useKeyboardUp();
-  const box = useVisualViewportBox();
-  const fixed = keyboardUp && box.height > 0;
-  const card = useRef<HTMLFormElement>(null);
-  const [natural, setNatural] = useState(0);
-  // The card's own height while it is in the page: the slot keeps it while the card is fixed.
+  // A phone's bar is fixed over the bottom of the page: room under the page, so
+  // the last lines scroll clear of it and the keyboard. On the body, so nothing
+  // on screen moves when the keyboard comes and goes.
+  const { showDocked, keyboardHeight } = toolbar;
   useEffect(() => {
-    const el = card.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    // While fixed the card's height is the keyboard's, not its own: keep the
-    // last in-page height (a field opened with the keyboard already up has
-    // none, so the first reading stands in).
-    const ro = new ResizeObserver(() =>
-      setNatural((n) => (fixed ? n || el.offsetHeight : el.offsetHeight)),
-    );
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [fixed]);
+    if (!showDocked) return;
+    document.body.style.paddingBottom = `${keyboardHeight + ACCESSORY_BAR_HEIGHT + 16}px`;
+    return () => {
+      document.body.style.paddingBottom = '';
+    };
+  }, [showDocked, keyboardHeight]);
   const conflict = flow.status.kind === 'conflict';
   const messageId = useId();
   const label = under ? `Add under ${name}` : `Edit “${name}”`;
@@ -443,84 +450,61 @@ export default function SectionEditor({
     </div>
   );
   return (
-    // The wrapper keeps the card's place in the page while the card is fixed
-    // over it (keyboard up), so the page does not jump under it.
-    <div
-      data-section-editor-slot=""
-      style={fixed && natural > 0 ? { minHeight: `${natural}px` } : undefined}
-      className="my-3"
+    // In the section's own place and at its indent: the text is the only thing
+    // that changes, and a rule at its left is the only chrome.
+    <form
+      data-section-editor
+      data-section-editor-kind={under ? 'under' : 'section'}
+      aria-label={label}
+      style={{ '--section-level': level } as CSSProperties}
+      onSubmit={(e) => {
+        e.preventDefault();
+        // The tag prompt's form is a portal child: its submit bubbles here
+        // through React's tree. Only this form's own submit saves.
+        if (e.target !== e.currentTarget) return;
+        save();
+      }}
+      className="section-edit flex flex-col gap-2"
     >
-      <form
-        ref={card}
-        data-section-editor
-        data-section-editor-fixed={fixed ? '' : undefined}
-        data-section-editor-kind={under ? 'under' : 'section'}
-        aria-label={label}
-        style={
-          fixed
-            ? {
-                top: `calc(${box.offsetTop + 8}px + env(safe-area-inset-top, 0px))`,
-                height: `calc(${Math.max(0, box.height - 16)}px - env(safe-area-inset-top, 0px))`,
-              }
-            : undefined
-        }
-        onSubmit={(e) => {
-          e.preventDefault();
-          // The tag prompt's form is a portal child: its submit bubbles here
-          // through React's tree. Only this form's own submit saves.
-          if (e.target !== e.currentTarget) return;
-          save();
-        }}
-        className={`flex scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+16px)] flex-col gap-3 rounded-lg border border-solid border-border bg-raised ${
-          fixed
-            ? 'fixed left-[max(8px,env(safe-area-inset-left))] right-[max(8px,env(safe-area-inset-right))] z-[25] p-3 shadow-sheet'
-            : 'p-4'
-        }`}
-      >
+      {under && (
+        <p className="type-ui m-0 flex-none fs-13 text-muted">
+          The first line is the new heading; further lines are its text. It goes after the last line
+          under “{name}”.
+        </p>
+      )}
+      {restored && !conflict && (
+        <p className="type-ui m-0 flex-none text-muted">Unsaved changes from this device.</p>
+      )}
+      <EditorToolbar toolbar={toolbar} footer={actionsRow}>
+        <div ref={host} data-editor />
         {under && (
-          <p className="type-ui m-0 flex-none fs-13 text-muted">
-            The first line is the new heading; further lines are its text. It goes after the last
-            line under “{name}”.
+          // Always there, so a reason that appears is announced (the field's Add waits for it).
+          <p role="status" className="type-ui m-0 flex-none text-muted empty:hidden">
+            {shown}
           </p>
         )}
-        {restored && !conflict && (
-          <p className="type-ui m-0 flex-none text-muted">Unsaved changes from this device.</p>
+        {gone && (
+          <p role="alert" className="type-ui m-0 flex-none text-ink">
+            This heading changed on the server, so nothing can be added under it. Copy your text,
+            then cancel.
+          </p>
         )}
-        <EditorToolbar toolbar={toolbar} footer={actionsRow}>
-          <div
-            ref={host}
-            data-editor
-            className="min-h-[72px] flex-1 overflow-y-auto rounded-md border border-solid border-border bg-sunken px-3"
-          />
-          {under && (
-            // Always there, so a reason that appears is announced (the field's Add waits for it).
-            <p role="status" className="type-ui m-0 flex-none text-muted empty:hidden">
-              {shown}
-            </p>
-          )}
-          {gone && (
-            <p role="alert" className="type-ui m-0 flex-none text-ink">
-              This heading changed on the server, so nothing can be added under it. Copy your text,
-              then cancel.
-            </p>
-          )}
-          {flow.draftFailed && (
-            <p role="alert" className="type-ui m-0 flex-none text-ink">
-              {DRAFT_NOT_KEPT}
-            </p>
-          )}
-          {flow.status.kind === 'not-synced' && flow.message && !flow.draftFailed && (
-            <p role="status" className="type-ui m-0 flex-none text-muted">
-              {flow.message}
-            </p>
-          )}
-          {conflict && !flow.draftFailed && (
-            <p id={messageId} role="alert" className="type-ui m-0 flex-none text-ink">
-              {CONFLICT_PLACEHOLDER}
-            </p>
-          )}
-        </EditorToolbar>
-      </form>
-    </div>
+        {flow.draftFailed && (
+          <p role="alert" className="type-ui m-0 flex-none text-ink">
+            {DRAFT_NOT_KEPT}
+          </p>
+        )}
+        {flow.status.kind === 'not-synced' && flow.message && !flow.draftFailed && (
+          <p role="status" className="type-ui m-0 flex-none text-muted">
+            {flow.message}
+          </p>
+        )}
+        {conflict && !flow.draftFailed && (
+          <p id={messageId} role="alert" className="type-ui m-0 flex-none text-ink">
+            {CONFLICT_PLACEHOLDER}
+          </p>
+        )}
+      </EditorToolbar>
+    </form>
   );
 }

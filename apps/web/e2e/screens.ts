@@ -111,7 +111,7 @@ export const SCREENS: Screen[] = [
       await page.getByRole('button', { name: 'Edit “Garden”' }).click();
       await page.getByRole('textbox', { name: 'Edit “Garden”' }).waitFor();
       // The field takes focus on open. The harness has no on-screen keyboard,
-      // so capture the field unfocused, in the page (the docked toolbar with
+      // so capture the field unfocused, in the page (the bar with
       // the keyboard up: e2e/section-toolbar.spec.ts).
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     },

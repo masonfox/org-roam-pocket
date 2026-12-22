@@ -132,13 +132,14 @@ const STATES: State[] = [
   {
     slug: 'edit-section',
     shows:
-      'The pencil "Edit “Frost”" tapped: "Frost" and its own line open in place as a field (raw Org, the editor\'s styling) with Save and Cancel; its "Beds" subheading stays below with its own pencil; the adds and other pencils wait with "Finish editing “Frost” first." Nothing is typed, so nothing is saved',
+      'The pencil "Edit “Frost”" tapped: "Frost" and its own line open in place as a field (raw Org, the editor\'s styling) with Save and Cancel; its "Beds" subheading stays below with its own pencil; the adds and other pencils wait (from 1024 px with "Finish editing “Frost” first."). Nothing is typed, so nothing is saved',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
       await page.getByRole('button', { name: 'Edit “Frost”' }).click();
       await page.getByRole('textbox', { name: 'Edit “Frost”' }).waitFor();
-      await page.getByText('Finish editing “Frost” first.').waitFor();
+      // Not shown on a phone, where nothing may push the open section down.
+      await page.getByText('Finish editing “Frost” first.').waitFor({ state: 'attached' });
     },
   },
   {

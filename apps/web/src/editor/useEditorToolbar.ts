@@ -88,9 +88,8 @@ export interface EditorToolbarOptions {
    */
   headingOnly?: boolean;
   /**
-   * The toolbar sits docked in the field's card (a section field) instead of
-   * fixed on the keyboard: on a phone it is shown whether or not the text has
-   * focus, and the field needs no bottom padding for a bar.
+   * A section field: on a phone its bar (with Save and Cancel) is shown
+   * whether or not the text has focus.
    */
   docked?: boolean;
 }
@@ -308,9 +307,9 @@ export function useEditorToolbar({
   }, []);
 
   const showBar = !docked && !conflict && focused && keyboard;
-  // Docked: under the text whenever the phone layout is in use (not tied to
+  // A section field's bar: up whenever the phone layout is in use (not tied to
   // focus: the picker and the tag prompt blur the text and must not unmount it).
-  const showDocked = docked && !conflict && keyboard;
+  const showDocked = docked && keyboard;
   // The inline toolbar whenever no on-screen keyboard is in use (wide screens,
   // and narrow desktop windows too); the accessory bar with the keyboard.
   const showInline = !conflict && !keyboard;
@@ -332,6 +331,7 @@ export function useEditorToolbar({
     showBar,
     showDocked,
     showInline,
+    conflict,
     keyboardHeight,
     onBarBlur,
     onBarKeyDown,

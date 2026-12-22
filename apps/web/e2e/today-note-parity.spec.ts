@@ -58,6 +58,8 @@ async function open(browser: Browser, kind: Kind, size: (typeof SIZES)[number], 
   await page.goto(`${h.base}/${hash}`);
   const body = page.locator(kind === 'today' ? '[data-day-body]' : '[data-note-body]');
   await body.locator('.org-heading').first().waitFor();
+  // The day's src block is coloured by a lazy chunk: compare once its spans are there on both.
+  await body.locator('pre[data-lang] span').first().waitFor();
   await settle(page);
   return page;
 }

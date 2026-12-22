@@ -905,45 +905,41 @@ describe('the "Add to today…" composer', () => {
     expect(dock.previousElementSibling?.getAttribute('aria-label')).toBe('Day');
   });
 
-  it('C12: a raised pill field with a 1px border and an Inter placeholder, a rule above the dock, a round raised Add', async () => {
+  it('C12: one raised pill holding the field and its send, a rule above the dock, the same box resting and focused', async () => {
     await openApp('#/');
     const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
     const dockCls = dock.className.split(/\s+/u);
     // The separator rule above the dock (phones and tablets).
     for (const c of ['border-t', 'border-solid', 'border-border']) expect(dockCls, c).toContain(c);
-    const field = screen.getByRole('textbox', { name: 'New topic for today' });
-    const cls = () => field.className.split(/\s+/u);
-    for (const c of [
-      'bg-raised',
-      'border',
-      'border-solid',
-      'border-border',
-      'rounded-pill',
-      'placeholder:font-ui',
-      'placeholder:text-muted',
-    ]) {
-      expect(cls(), c).toContain(c);
+    const field = screen.getByRole('textbox', {
+      name: 'New topic for today',
+    }) as HTMLTextAreaElement;
+    const pill = field.parentElement as HTMLElement;
+    for (const c of ['bg-raised', 'border', 'border-border', 'rounded-[22px]']) {
+      expect(pill.className.split(/\s+/u), c).toContain(c);
     }
-    expect(cls()).not.toContain('bg-sunken');
-    expect(cls()).not.toContain('rounded-md');
-    // Focused it grows to three rows and keeps the card radius instead of the pill.
+    for (const c of ['auto-grow', 'placeholder:font-ui', 'placeholder:text-muted', 'border-0']) {
+      expect(field.className.split(/\s+/u), c).toContain(c);
+    }
+    const add = screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement;
+    expect(pill.contains(add)).toBe(true);
+    expect(add.className.split(/\s+/u)).toContain('size-11');
+    expect(add.disabled).toBe(true);
+    // Focus changes nothing about the box: rows and classes are what they were.
+    const resting = [field.rows, field.className, pill.className, dock.className];
     const user = userEvent.setup();
     await user.click(field);
-    expect((field as HTMLTextAreaElement).rows).toBe(3);
-    expect(cls()).toContain('rounded-lg');
-    expect(cls()).not.toContain('rounded-pill');
-    // Add stays a separate button: raised, bordered, a 44px circle with the plus in the accent.
-    const add = screen.getByRole('button', { name: 'Add to today' });
-    const addCls = add.className.split(/\s+/u);
-    for (const c of ['bg-raised', 'border-border', 'rounded-pill', 'size-11']) {
-      expect(addCls, c).toContain(c);
-    }
-    expect(addCls).not.toContain('bg-accent');
-    expect(add.querySelector('svg')?.parentElement?.className).toContain('text-accent');
-    // The subtopic composer's field is the same raised field (two rows: the card radius).
+    expect([field.rows, field.className, pill.className, dock.className]).toEqual(resting);
+    expect(field.rows).toBe(1);
+    // Only the text does: send lights up.
+    await user.keyboard('x');
+    expect(add.disabled).toBe(false);
+    expect([field.rows, field.className]).toEqual(resting.slice(0, 2));
+    // The subtopic composer's field follows its content too.
+    await user.clear(field);
     await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
     const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
-    for (const c of ['bg-raised', 'border-border', 'rounded-lg', 'placeholder:font-ui']) {
+    for (const c of ['bg-raised', 'border-border', 'rounded-lg', 'auto-grow']) {
       expect(under.className.split(/\s+/u), c).toContain(c);
     }
   });
@@ -1127,9 +1123,8 @@ describe("touch: Return is a new line, the Add button adds (Mason's decision on 
     expect(t.sent).toEqual([]);
     expect(screen.getByText(TOUCH_COMPOSER_HINT)).toBeTruthy();
     const add = screen.getByRole('button', { name: 'Add to today' });
-    // Visible and at least 44 px while the field holds text.
-    expect(add.className).toContain('min-h-11');
-    expect(add.className).toContain('min-w-11');
+    // A 44 px target, enabled while the field holds text.
+    expect(add.className).toContain('size-11');
     expect((add as HTMLButtonElement).disabled).toBe(false);
     await user.click(add);
     await t.written();
@@ -2181,26 +2176,71 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
   });
 });
 
+describe('the composer without field-sizing, and beside an open section', () => {
+  it('writes its height from the text (useAutoGrow is wired to both composers)', async () => {
+    vi.stubGlobal('CSS', { ...globalThis.CSS, supports: () => false });
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return 44 + 24 * ((this as HTMLTextAreaElement).value?.split('\n').length - 1 || 0);
+      });
+    try {
+      await openApp('#/');
+      await screen.findByText(/Hard frost overnight/u);
+      const user = userEvent.setup();
+      const topic = screen.getByRole('textbox', { name: 'New topic for today' });
+      expect(topic.style.height).toBe('44px');
+      await user.type(topic, 'a{Shift>}{Enter}{/Shift}b');
+      expect(topic.style.height).toBe('68px');
+      await user.clear(topic);
+      await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+      const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
+      await user.type(under, 'a{Shift>}{Enter}{/Shift}b');
+      expect(under.style.height).toBe('68px');
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('on touch, an open section puts the composer out of sight and nothing above the section', async () => {
+    const restore = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('coarse'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await openApp('#/');
+      await screen.findByText(/Hard frost overnight/u);
+      const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
+      expect(dock.className).not.toContain('invisible');
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Edit “Kitchen”' }));
+      expect(dock.className).toContain('max-lg:invisible');
+      expect(screen.getByText('Finish editing “Kitchen” first.').className).toContain(
+        'max-lg:hidden',
+      );
+    } finally {
+      window.matchMedia = restore;
+    }
+  });
+});
+
 describe('the composer and a press elsewhere (found by the batch 11 browser tests)', () => {
-  it('a press that takes the focus away shrinks the composer only once it is over, so what was pressed stays put', async () => {
+  it('focus, blur and a press never change the field: its height is its text', async () => {
     await openApp('#/');
     await screen.findByText(/Hard frost overnight/u);
     const field = screen.getByRole('textbox', {
       name: 'New topic for today',
     }) as HTMLTextAreaElement;
     const plus = screen.getByRole('button', { name: 'Add under Kitchen' });
+    const resting = field.className;
     act(() => field.focus());
-    expect(field.rows).toBe(3);
-    // Pressed: the field loses its focus, and keeps its height until the press ends.
     fireEvent.pointerDown(plus);
     act(() => field.blur());
-    expect(field.rows).toBe(3);
     fireEvent.pointerUp(plus);
-    await waitFor(() => expect(field.rows).toBe(1));
-    // Without a press (a key, a script): at once.
-    act(() => field.focus());
-    expect(field.rows).toBe(3);
-    act(() => field.blur());
-    expect(field.rows).toBe(1);
+    expect([field.rows, field.className]).toEqual([1, resting]);
   });
 });
