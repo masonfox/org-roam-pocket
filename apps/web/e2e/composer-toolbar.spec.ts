@@ -8,8 +8,8 @@
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { HEIGHTS, settle } from './audit.ts';
-import { emulateKeyboard } from './keyboard-emulation.ts';
+import { axeProblems, HEIGHTS, settle, textAt200 } from './audit.ts';
+import { emulateKeyboard, setKeyboard } from './keyboard-emulation.ts';
 import { CLOCK } from './screens.ts';
 
 const KEYBOARD = 336;
@@ -145,14 +145,51 @@ test('AC2 phone: the subtopic field has the same toolbar; TODO and list item act
   await expect(bar(page)).toBeVisible();
   expect(await names(page)).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
   const viewport = page.viewportSize() as { width: number; height: number };
-  const b = await box(bar(page));
+  // The whole bar (chips, Cancel, Add); the toolbar role is its chips only.
+  const whole = page.locator('[data-accessory-bar]');
+  const b = await box(whole);
   expect(Math.abs(b.y + b.height - (viewport.height - KEYBOARD))).toBeLessThanOrEqual(1);
-  // Add and Cancel scroll above the bar: the form keeps room for it.
-  const margin = await page
-    .locator('[data-journal-form="under"]')
-    .evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginBottom));
-  expect(margin).toBeGreaterThanOrEqual(BAR + 96);
-  await page.getByRole('button', { name: 'Add', exact: true }).scrollIntoViewIfNeeded();
+  // Cancel and Add are at the end of that bar, not in the form; Add is furthest right.
+  const actions = page.locator('[data-accessory-bar] [data-composer-actions]');
+  await expect(actions.getByRole('button')).toHaveText(['Cancel', 'Add']);
+  await expect(page.locator('[data-journal-form="under"] button')).toHaveCount(0);
+  // Quick Add's dock is out of the way, as beside a section field.
+  await expect(page.locator('[data-composer-dock]')).toBeHidden();
+
+  // The keyboard rising under the focused field leaves it above the bar.
+  await setKeyboard(page, 0);
+  await setKeyboard(page, KEYBOARD);
+  await expect
+    .poll(async () => {
+      const f = await box(field);
+      return f.y + f.height - (await box(whole)).y;
+    })
+    .toBeLessThanOrEqual(0);
+  // The same box and place resting and focused.
+  const at = async () => [await box(field), await box(whole)];
+  const focusedBox = await at();
+  await field.evaluate((el) => el.blur());
+  await setKeyboard(page, KEYBOARD);
+  expect(await at()).toEqual(focusedBox);
+  await field.focus();
+  expect(await at()).toEqual(focusedBox);
+
+  // Long text: the field stops at six rows, and it and Add stay above the keyboard.
+  const one = (await box(field)).height;
+  await field.fill(Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n'));
+  const long = await box(field);
+  expect(long.height).toBeGreaterThan(one + 80);
+  expect(long.height).toBeLessThanOrEqual(6 * 23.8 + 17);
+  const top = (await box(whole)).y;
+  await expect.poll(async () => (await box(field)).y + long.height).toBeLessThanOrEqual(top);
+  const add = await box(page.getByRole('button', { name: 'Add', exact: true }));
+  expect(add.y + add.height).toBeLessThanOrEqual(viewport.height - KEYBOARD);
+  // Keyboard down: the bar rests on the tab bar, Add still in it.
+  await field.evaluate((el) => el.blur());
+  await setKeyboard(page, 0);
+  await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeInViewport();
+  await setKeyboard(page, KEYBOARD);
+  await field.focus();
 
   await field.fill('Fleece');
   await bar(page).getByRole('button', { name: 'Toggle TODO' }).click();
@@ -192,5 +229,40 @@ test('AC5 phone: what Add sends is the typed text, with no virtual heading and t
   await expect(page.getByRole('heading', { name: /Order seed/u })).toBeVisible();
   await expect(field).toHaveValue('');
   await expect(page.getByText('beans')).toBeVisible();
+  await page.context().close();
+});
+
+test('phone: the open subtopic composer passes axe and fits 320px at 200% text', async ({
+  browser,
+}) => {
+  const page = await open(browser);
+  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await expect(bar(page)).toBeVisible();
+  expect((await axeProblems(page)).problems).toEqual([]);
+  await page.setViewportSize({ width: 320, height: HEIGHTS[320] ?? 800 });
+  await textAt200(page);
+  await settle(page);
+  for (const name of ['Cancel', 'Add']) {
+    const b = await box(page.getByRole('button', { name, exact: true }));
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(320);
+  }
+  await page.context().close();
+});
+
+test('phone: Add in the bar writes the subtopic; Cancel closes and brings Quick Add back', async ({
+  browser,
+}) => {
+  const page = await open(browser);
+  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.locator('[data-composer-dock]')).toBeVisible();
+  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await page.getByRole('textbox', { name: 'New subtopic under Frost' }).fill('Bar added topic');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^Bar added topic/u })).toBeVisible();
+  await expect(page.locator('[data-journal-form="under"]')).toHaveCount(0);
+  await expect(page.locator('[data-composer-dock]')).toBeVisible();
   await page.context().close();
 });
