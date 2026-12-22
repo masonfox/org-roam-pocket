@@ -124,11 +124,6 @@ export const DAY_DRAFT_CONFLICT =
 /** While a section is open, adding waits (one edit of a note at a time). */
 export const finishEditingFirst = (name: string) => `Finish editing “${name}” first.`;
 export const EMPTY_DAY = 'Nothing written on this day yet';
-/** The composers' hint: what the typed lines become, and how to type them. */
-export const COMPOSER_HINT = 'Enter adds. Shift+Enter starts its text on a new line.';
-/** On touch (Mason, Q119): Return is a new line, the Add button adds. */
-export const TOUCH_COMPOSER_HINT =
-  'The first line is the heading; Return starts its text. Tap Add to add.';
 /** The subtopic composer's name and placeholder. */
 export const subtopicLabel = (name: string) => `New subtopic under ${name}`;
 /** While a subtopic composer holds text, other edits of its day wait (one at a time). */
@@ -355,7 +350,6 @@ export function TodayScreen(props: TodayScreenProps) {
   /** The day an entry is captured on: the day shown when pinned, else D12's. */
   const captureTarget = () => (pinned ? day : captureDay(clock, date));
   const touch = useKeyboardOpen();
-  const hint = touch ? TOUCH_COMPOSER_HINT : COMPOSER_HINT;
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
   // Back online while the day shows from the device: read the server's (PE).
@@ -673,7 +667,7 @@ export function TodayScreen(props: TodayScreenProps) {
               }}
               rows={2}
               aria-label={label}
-              aria-describedby={`${whyId}-under`}
+              aria-describedby={pinned ? `${whyId}-under` : undefined}
               placeholder={label}
               enterKeyHint={touch ? 'enter' : 'send'}
               readOnly={underSending}
@@ -684,9 +678,11 @@ export function TodayScreen(props: TodayScreenProps) {
               className={UNDER_FIELD}
             />
           </div>
-          <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
-            {pinned ? `Adds to ${journalTitle(under.day)}.` : hint}
-          </p>
+          {pinned && (
+            <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
+              Adds to {journalTitle(under.day)}.
+            </p>
+          )}
           {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant="primary" disabled={pending || underProblemNow !== null}>
@@ -864,8 +860,8 @@ export function TodayScreen(props: TodayScreenProps) {
         }}
         className="mx-auto flex max-w-2xl flex-col gap-1.5 lg:max-w-none"
       >
-        {(topicShown || topicHint || topicText !== '') && (
-          <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint ?? hint}</p>
+        {(topicShown || topicHint) && (
+          <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint}</p>
         )}
         {writeError('topic')}
         {/* One pill, the same box resting and focused: only its border's colour changes. */}

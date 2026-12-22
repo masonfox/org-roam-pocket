@@ -37,8 +37,6 @@ import { captureDay, topicRequest } from '../src/journal/requests';
 import { shortDay } from '../src/journal/DayNav';
 import {
   EMPTY_TODAY,
-  COMPOSER_HINT,
-  TOUCH_COMPOSER_HINT,
   subtopicLabel,
   TODAY_OFFLINE,
   TODAY_EDIT_OFFLINE,
@@ -71,6 +69,8 @@ import { JOURNAL_DAYS, READ_VIEW, startFixtureApi, type FixtureApi } from './fix
 let mq: FakeDarkQuery;
 let restoreDialog: () => void;
 let fx: FixtureApi;
+/** The removed composer hints (keyboard and touch): neither is shown anywhere. */
+const HINT_TEXT = /Enter adds|starts its text/u;
 /** The device clock the app reads; each test sets it. */
 let now = new Date(2026, 11, 14, 9, 30);
 const clock: Clock = () => now;
@@ -532,6 +532,7 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
     await user.keyboard('Another topic');
+    expect(screen.queryByText(HINT_TEXT)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Add to today' }));
     await t.written();
     expect(blob('journal/2026-12-15.org')).toBe(appendTopic(before, { heading: 'Another topic' }));
@@ -548,9 +549,11 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     const field = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
     expect(document.activeElement).toBe(field);
     expect((field as HTMLTextAreaElement).placeholder).toBe('New subtopic under Kitchen');
-    expect(screen.getByText(COMPOSER_HINT)).toBeTruthy();
+    expect(screen.queryByText(HINT_TEXT)).toBeNull();
+    expect(field.getAttribute('aria-describedby')).toBeNull();
     // Shift+Enter is a new line (nothing sent); Enter adds.
     await user.keyboard('Bread{Shift>}{Enter}{/Shift}In the oven at six.');
+    expect(screen.queryByText(HINT_TEXT)).toBeNull();
     expect(t.sent).toEqual([]);
     expect((field as HTMLTextAreaElement).value).toBe('Bread\nIn the oven at six.');
     await user.keyboard('{Enter}');
@@ -1018,7 +1021,8 @@ describe('days, midnight and stepping (review round 1)', () => {
     const field = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
     expect((field as HTMLTextAreaElement).value).toBe('Late bread');
     expect(dayTitle()).toBe('December, 14 2026 (Mon)');
-    expect(screen.getByText('Adds to December, 14 2026 (Mon).')).toBeTruthy();
+    const note = screen.getByText('Adds to December, 14 2026 (Mon).');
+    expect(field.getAttribute('aria-describedby')).toBe(note.id);
     await user.click(field);
     await user.keyboard('{Enter}');
     await t.written();
@@ -1121,7 +1125,7 @@ describe("touch: Return is a new line, the Add button adds (Mason's decision on 
     await user.keyboard('Seed order{Enter}Onions and leeks.');
     expect(field.value).toBe('Seed order\nOnions and leeks.');
     expect(t.sent).toEqual([]);
-    expect(screen.getByText(TOUCH_COMPOSER_HINT)).toBeTruthy();
+    expect(screen.queryByText(HINT_TEXT)).toBeNull();
     const add = screen.getByRole('button', { name: 'Add to today' });
     // A 44 px target, enabled while the field holds text.
     expect(add.className).toContain('size-11');
@@ -1145,6 +1149,8 @@ describe("touch: Return is a new line, the Add button adds (Mason's decision on 
       name: subtopicLabel('Kitchen'),
     }) as HTMLTextAreaElement;
     await user.keyboard('Soup{Enter}Leek and potato.');
+    expect(screen.queryByText(HINT_TEXT)).toBeNull();
+    expect(field.getAttribute('aria-describedby')).toBeNull();
     expect(field.value).toBe('Soup\nLeek and potato.');
     expect(t.sent).toEqual([]);
     const add = screen.getByRole('button', { name: 'Add' });
