@@ -72,7 +72,7 @@ The system SHALL start in read-only mode when the key is missing or unusable, se
 
 #### Scenario: Key missing
 - **WHEN** the secret file is absent
-- **THEN** reading works, editing and creation are disabled, and More shows "Writes disabled: no deploy key"
+- **THEN** reading works, editing and creation are disabled, and Settings shows "Writes disabled: no deploy key"
 
 ### Requirement: Image build and publication
 The system SHALL build the image in CI on every pull request and publish it on pushes to `main` to a public registry, only after every CI check for that commit has passed, tagged with the commit SHA and `latest`. When a push changes the root `package.json` version (semver), that push SHALL also tag the image with the version, and create the `v<version>` git tag and a GitHub release.

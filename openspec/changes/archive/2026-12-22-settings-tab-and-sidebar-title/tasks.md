@@ -18,4 +18,4 @@
 - [x] 3.1 Spec delta (app-shell, sync-and-conflict, deployment) validates with `openspec validate --all`
 - [x] 3.2 Before/after captures under `docs/screenshots/settings-tab/`
 - [x] 3.3 Version bump (minor)
-- [ ] 3.4 After the PR merges: `openspec archive settings-tab-and-sidebar-title`
+- [x] 3.4 After the PR merges: `openspec archive settings-tab-and-sidebar-title`

@@ -142,7 +142,7 @@ The system SHALL read the deploy key only from the mounted secret file, never lo
 
 #### Scenario: Key file too open
 - **WHEN** the key file is group-readable
-- **THEN** the app starts in read-only mode and the More tab shows "Writes disabled: key file permissions"
+- **THEN** the app starts in read-only mode and the Settings tab shows "Writes disabled: key file permissions"
 
 ### Requirement: A task completion is a note save
 The system SHALL make a task completion, and its Undo, through the same save as any note edit: the whole file text with the one heading's edit spliced into the text the task was read from, sent with that text's revision as its base. The commit SHALL use the standard message (`#pocket: UPDATE <file name> - <time>`) and device trailer, the fast-forward-only push, the three-way merge before conflict and the status vocabulary; an edit against an older revision SHALL be merged when the changes do not overlap and SHALL open a conflict when they do, with nothing committed and no draft written for the completion. Saving SHALL NOT need a new write route.
