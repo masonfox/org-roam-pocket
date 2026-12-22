@@ -945,7 +945,14 @@ describe('the "Add to today…" composer', () => {
     for (const c of ['bg-transparent', 'border-0', 'auto-grow']) {
       expect(under.className.split(/\s+/u), c).toContain(c);
     }
-    expect(under.closest('.section-edit')).not.toBeNull();
+    const block = under.closest('.section-edit');
+    expect(block?.querySelector('[data-org="stars"]')?.textContent).toBe('**');
+    // Without a touch keyboard: Cancel, then Add (as a section field), under the field.
+    const form = under.closest('form') as HTMLFormElement;
+    expect([...form.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Cancel',
+      'Add',
+    ]);
     expect(under.rows).toBe(1);
     const bare = [under.rows, under.className];
     await user.click(under);

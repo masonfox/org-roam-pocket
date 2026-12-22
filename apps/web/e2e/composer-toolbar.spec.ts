@@ -8,7 +8,7 @@
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { HEIGHTS, settle } from './audit.ts';
+import { axeProblems, HEIGHTS, settle, textAt200 } from './audit.ts';
 import { emulateKeyboard, setKeyboard } from './keyboard-emulation.ts';
 import { CLOCK } from './screens.ts';
 
@@ -229,6 +229,24 @@ test('AC5 phone: what Add sends is the typed text, with no virtual heading and t
   await expect(page.getByRole('heading', { name: /Order seed/u })).toBeVisible();
   await expect(field).toHaveValue('');
   await expect(page.getByText('beans')).toBeVisible();
+  await page.context().close();
+});
+
+test('phone: the open subtopic composer passes axe and fits 320px at 200% text', async ({
+  browser,
+}) => {
+  const page = await open(browser);
+  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await expect(bar(page)).toBeVisible();
+  expect((await axeProblems(page)).problems).toEqual([]);
+  await page.setViewportSize({ width: 320, height: HEIGHTS[320] ?? 800 });
+  await textAt200(page);
+  await settle(page);
+  for (const name of ['Cancel', 'Add']) {
+    const b = await box(page.getByRole('button', { name, exact: true }));
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(320);
+  }
   await page.context().close();
 });
 

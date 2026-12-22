@@ -15,6 +15,9 @@ Classification: `user-facing`. Card t_b0e5ff1b. Design language approved by Maso
 4. The Quick Add dock is hidden on a phone while the composer is open: with the keyboard down the bar takes its place.
 5. The New tab's journal shortcut closes an empty subtopic composer; one holding text gets the focus.
 6. The stranded-subtopic card is unchanged.
+7. Focus shows as the section field shows it: the left rule thickens, no ring.
+8. Cancel then Add everywhere, desktop included, matching the section field (desktop was Add then Cancel).
+9. A coarse pointer at 1024px and wider gets the bar too, as the section field does.
 
 ## Acceptance criteria
 

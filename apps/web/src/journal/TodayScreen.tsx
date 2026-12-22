@@ -91,10 +91,13 @@ import { queuedMarker } from '../offline/QueueScreen';
  */
 const ComposerToolbar = lazy(() => import('./ComposerToolbar'));
 
-/** A composer's toolbar, shown nothing while its chunk loads. */
+/**
+ * A composer's toolbar. While its chunk loads, only the actions it was given
+ * show (so a subtopic composer is never without Add and Cancel).
+ */
 function ComposerToolbarSlot(props: ComponentProps<typeof ComposerToolbar>) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={props.footer ?? null}>
       <ComposerToolbar {...props} />
     </Suspense>
   );
