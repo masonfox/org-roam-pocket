@@ -18,6 +18,7 @@ Fixed by the card (approved design). The dev bot checked them against the code a
 6. The mockup is a layout reference only. Components, tokens and copy come from the app ("Sepia (light only)" stays; no invented "Light only" caption).
 7. L1 departure from the mockup: the checkmark sits on the preview's corner, not beside the label. At three columns a tile is about 111px wide, and a mark in the label row would wrap "Catppuccin" or "Tokyo Night" only while selected.
 8. L1: `grid-auto-rows: 1fr` gives every tile one height, so captions and two-line labels cannot misalign rows. A column is never narrower than 5rem, so at 200% text the grid drops to two columns at 390px.
+9. L1 departure from the mockup: tile names are centred, with 6px between tiles and 2px inside them. At 320px "Catppuccin" is 82px wide at 15px text and at 390px 165px at 200% text; wider padding broke the word in two.
 
 ## Acceptance criteria
 

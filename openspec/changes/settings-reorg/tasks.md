@@ -2,10 +2,10 @@
 
 ## 1. L1: compact theme tiles
 
-- [ ] 1.1 ThemeSwitcher: three columns below 1024px, four from 1024px, compact preview, equal heights, checkmark on the preview
-- [ ] 1.2 Unit and e2e tests for the tiles and the Appearance section order
-- [ ] 1.3 Before and after captures in `docs/screenshots/settings-reorg/l1/`
-- [ ] 1.4 Version bump
+- [x] 1.1 ThemeSwitcher: three columns below 1024px, four from 1024px, compact preview, equal heights, checkmark on the preview
+- [x] 1.2 Unit and e2e tests for the tiles and the Appearance section order
+- [x] 1.3 Before and after captures in `docs/screenshots/settings-reorg/l1/`
+- [x] 1.4 Version bump
 
 ## 2. L2: phone root and sub-screens
 

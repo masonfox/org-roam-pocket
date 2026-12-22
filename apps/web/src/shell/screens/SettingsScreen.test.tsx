@@ -54,6 +54,25 @@ describe('Settings > About: build version (pocket-real-version)', () => {
   });
 });
 
+describe('Settings > Appearance (settings-reorg)', () => {
+  it('Appearance reads control, tiles, then the note', () => {
+    installMatchMedia(false);
+    renderWithQuery(
+      <ThemeProvider>
+        <SettingsScreen status={{ kind: 'saved' }} />
+      </ThemeProvider>,
+    );
+    const section = screen.getByRole('heading', { name: 'Appearance' }).closest('section');
+    if (!section) throw new Error('no Appearance section');
+    const control = within(section).getByRole('group', { name: 'Appearance' });
+    const tiles = within(section).getByRole('radiogroup', { name: 'Theme' });
+    const note = within(section).getByText(/System follows your device/u);
+    const following = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(control.compareDocumentPosition(tiles) & following).toBe(following);
+    expect(tiles.compareDocumentPosition(note) & following).toBe(following);
+  });
+});
+
 describe('Settings > Sidebar title (shared with the server)', () => {
   const noop = () => Promise.resolve({ ok: true as const });
 
