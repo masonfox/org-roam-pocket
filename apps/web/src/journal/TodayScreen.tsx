@@ -871,6 +871,7 @@ export function TodayScreen(props: TodayScreenProps) {
           rev={note.data.rev}
           noteId={note.data.id}
           text={note.data.text}
+          file={note.data.file}
           composer={(site) => (
             <>
               {placedQueued(site).map((e) => (
@@ -1211,6 +1212,7 @@ function DayBody({
   rev,
   noteId,
   text,
+  file,
   composer,
   onAdd,
   canAdd,
@@ -1226,6 +1228,8 @@ function DayBody({
   noteId: string;
   /** The day's raw text (`siblingPosition`, `requestDelete` and `step` need bytes, not the parse). */
   text: string;
+  /** The day note's file, relative to the notes root (for the kept draft, if any). */
+  file: string;
   /** The subtopic composer at the end of this heading's subtree, or null. */
   composer: (site: TopicSite) => ReactNode;
   onAdd: (site: TopicSite, rev: string, name: string) => void;
@@ -1255,7 +1259,7 @@ function DayBody({
   const inMovingSubtree = (ordinal: number) =>
     movingHead != null && ordinal >= movingHead.ordinal && ordinal < highlightEnd;
   const moveReason = !online ? OFFLINE_REASON : null;
-  const stepNote = (id: string, r: string) => ({ id, rev: r, text });
+  const stepNote = (id: string, r: string) => ({ id, rev: r, text, file });
   return (
     <div data-day-body className="org-body type-body max-w-[75ch] text-ink">
       <OrgBlocks
@@ -1278,7 +1282,7 @@ function DayBody({
             const name = names[h.ordinal] ?? h.line;
             if (move) {
               if (movingHead && h.ordinal === movingHead.ordinal) {
-                const pos = actions.siblingsOf(text, move.current);
+                const pos = actions.siblingsOf(move.baseText, move.current);
                 return (
                   <RowActions dimmed={false}>
                     <RowAction

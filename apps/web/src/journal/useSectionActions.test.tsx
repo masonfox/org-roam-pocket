@@ -2,15 +2,27 @@
 /**
  * section-actions (AC7-AC10): `useSectionActions` driven directly against a
  * minimal `NotesApi` double (no draft, no editor), as `completion.test.tsx`
- * does for `useCompleteTask`. Covers move mode (one save on Done, net-zero
- * writes nothing, Cancel writes nothing, a stale move refuses), delete with
- * Undo (reads the current text first, refuses on a changed file), the
- * confirm dialog's backlinks lookup, and the offline reason exported for the
- * UI layer.
+ * does for `useCompleteTask`. Covers:
+ *
+ * - Done and Delete go through the ordinary save flow (`SaveController`,
+ *   coordinator defect 1): the loaded `rev` is sent as `baseRev`, a 409
+ *   conflict keeps a local draft and commits nothing more, and a network
+ *   failure is Not synced with its draft kept — exactly like a section save.
+ * - Move and Delete are computed once, synchronously, from the text already
+ *   loaded (coordinator defect 2 and 3): `step` never reads the note again,
+ *   so rapid taps cannot lose a step to a stale async read, and a file with
+ *   two identical heading lines is never confused (matched by ordinal in the
+ *   loaded text, not re-found by line in some later fetch).
+ * - The header status never reports Saved while a move is pending
+ *   (coordinator defect 4).
+ * - Delete with Undo (reads the current text first, refuses on a changed
+ *   file — the one place that *does* re-read), the confirm dialog's
+ *   backlinks lookup, and the offline reason exported for the UI layer.
  */
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
+import { defaultStorage, readDraft } from '../editor/drafts';
 import {
   ACTION_CONFLICT,
   OFFLINE_REASON,
@@ -20,6 +32,7 @@ import {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  defaultStorage()?.removeItem('orp-draft:day-1');
 });
 
 const unused = () => Promise.reject(new Error('unused'));
@@ -69,28 +82,31 @@ function setup(initial = TEXT, answer?: SaveResult) {
   return { ...mem, showToast, onStatus, hook };
 }
 
+const asNoteRef = (note: { id: string; rev: string; text: string; file?: string }) => note;
+
 describe('move mode (AC9: one save on Done, nothing on Cancel or a net-zero move)', () => {
   /** Three top-level siblings, so Frost can move down twice. */
   const MOVE_TEXT = '* Frost\n** Mulch\n* Beds\n* Walk\n';
 
   it('Move down twice then Done writes one save with the heading two places down', async () => {
     const { hook, saves, current } = setup(MOVE_TEXT);
-    const note = { id: 'day-1', rev: 'r1', text: MOVE_TEXT };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT, file: 'journal/d.org' });
     act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
-    await waitFor(() => expect(hook.result.current.move?.steps).toBe(1));
+    expect(hook.result.current.move?.steps).toBe(1);
     act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
-    await waitFor(() => expect(hook.result.current.move?.steps).toBe(2));
+    expect(hook.result.current.move?.steps).toBe(2);
     await act(() => hook.result.current.doneMove());
     expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({ baseRev: 'r1' });
     expect(current().text).toBe('* Beds\n* Walk\n* Frost\n** Mulch\n');
     expect(hook.result.current.move).toBeNull();
   });
 
   it('Cancel writes nothing', async () => {
     const { hook, saves } = setup(MOVE_TEXT);
-    const note = { id: 'day-1', rev: 'r1', text: MOVE_TEXT };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT });
     act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
-    await waitFor(() => expect(hook.result.current.move).not.toBeNull());
+    expect(hook.result.current.move).not.toBeNull();
     act(() => hook.result.current.cancelMove());
     expect(saves).toHaveLength(0);
     expect(hook.result.current.move).toBeNull();
@@ -98,31 +114,101 @@ describe('move mode (AC9: one save on Done, nothing on Cancel or a net-zero move
 
   it('a net-zero move (down then up) writes nothing on Done', async () => {
     const { hook, saves } = setup(MOVE_TEXT);
-    const note = { id: 'day-1', rev: 'r1', text: MOVE_TEXT };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT });
     act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
-    await waitFor(() => expect(hook.result.current.move?.steps).toBe(1));
+    expect(hook.result.current.move?.steps).toBe(1);
     act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', -1));
-    await waitFor(() => expect(hook.result.current.move?.steps).toBe(0));
+    expect(hook.result.current.move?.steps).toBe(0);
     await act(() => hook.result.current.doneMove());
     expect(saves).toHaveLength(0);
   });
 
-  it('a conflict on Done (the file changed under the pending move) is reported, nothing committed', async () => {
-    const { hook, saves, showToast, note, api } = setup(MOVE_TEXT);
-    act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
-    await waitFor(() => expect(hook.result.current.move).not.toBeNull());
-    // The day changed under the pending move: the first sibling no longer exists.
-    vi.spyOn(api, 'getNote').mockResolvedValueOnce({ ...note, text: '* Only one\n' });
-    await act(() => hook.result.current.doneMove());
-    expect(saves).toHaveLength(0);
-    expect(showToast).toHaveBeenCalledWith({ message: ACTION_CONFLICT });
+  describe('defect 2 + 3: step is synchronous and pure over the loaded text', () => {
+    it('never reads the note again while stepping or on Done: no stale re-read of fresh text', async () => {
+      const { hook, api } = setup(MOVE_TEXT);
+      const spy = vi.spyOn(api, 'getNote');
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      // The preview updates in the very same tick: no awaited fetch in between.
+      expect(hook.result.current.move?.current).toEqual({ ordinal: 1, line: '* Frost' });
+      expect(spy).not.toHaveBeenCalled();
+      await act(() => hook.result.current.doneMove());
+      // Done resolves the move from `baseText`; the only read is the save
+      // flow's post-save refresh (`adopt`), after the save itself.
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+    });
+
+    it('two rapid taps land both steps (no lost step to a stale closure)', () => {
+      const { hook } = setup(MOVE_TEXT);
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT });
+      act(() => {
+        hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1);
+        hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1);
+      });
+      expect(hook.result.current.move?.steps).toBe(2);
+    });
+
+    it('a heading matched by ordinal, not by line text: two identical heading lines never confuse a step', () => {
+      // Two siblings share the exact same heading line; the first (ordinal 0) is moving.
+      const text = '* Note\n* Note\n* Other\n';
+      const { hook } = setup(text);
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Note' }, 'Note', 1));
+      // Moved past the second "* Note" (ordinal 1), landing before "* Other": ordinal 1 now.
+      expect(hook.result.current.move?.current).toEqual({ ordinal: 1, line: '* Note' });
+    });
+  });
+
+  describe('defect 1: Done reuses the section save flow', () => {
+    it('a conflict on Done keeps a local draft and commits nothing further', async () => {
+      const { hook, saves, current, showToast } = setup(MOVE_TEXT, {
+        kind: 'conflict',
+        conflictId: 'c-1',
+      });
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT, file: 'journal/d.org' });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      await act(() => hook.result.current.doneMove());
+      expect(saves).toHaveLength(1);
+      expect(saves[0]).toMatchObject({ baseRev: 'r1' });
+      expect(current().text).toBe(MOVE_TEXT);
+      expect(showToast).toHaveBeenCalledWith({ message: ACTION_CONFLICT });
+      expect(hook.result.current.move).toBeNull();
+      const draft = readDraft(defaultStorage(), 'day-1');
+      expect(draft?.conflictId).toBe('c-1');
+      expect(draft?.baseRev).toBe('r1');
+    });
+
+    it('a network failure on Done is Not synced, keeps its draft, and commits nothing', async () => {
+      const { hook, saves, current, showToast } = setup(MOVE_TEXT, { kind: 'offline' });
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT, file: 'journal/d.org' });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      await act(() => hook.result.current.doneMove());
+      expect(saves).toHaveLength(1);
+      expect(current().text).toBe(MOVE_TEXT);
+      expect(showToast).toHaveBeenCalledWith({ message: ACTION_CONFLICT });
+      const draft = readDraft(defaultStorage(), 'day-1');
+      expect(draft?.notSynced).toBe(true);
+    });
+  });
+
+  describe('defect 4: the header status never says Saved while a move is pending', () => {
+    it('reports nothing-saved while steps are pending, and Saved only once Done settles', async () => {
+      const { hook, onStatus } = setup(MOVE_TEXT);
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT, file: 'journal/d.org' });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      expect(onStatus).not.toHaveBeenCalledWith({ kind: 'saved' }, expect.anything());
+      await act(() => hook.result.current.doneMove());
+      expect(onStatus).toHaveBeenCalledWith({ kind: 'saved' }, null);
+    });
   });
 });
 
 describe('delete with Undo (AC8)', () => {
   it('deletes the subtree, one save, and Undo restores the exact bytes', async () => {
     const { hook, saves, current, showToast } = setup();
-    const note = { id: 'day-1', rev: 'r1', text: TEXT };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: TEXT });
     await act(() =>
       hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
     );
@@ -142,14 +228,18 @@ describe('delete with Undo (AC8)', () => {
 
   it('Undo is refused, and writes nothing, when the file changed since the delete', async () => {
     const { hook, saves, current, showToast } = setup();
-    const note = { id: 'day-1', rev: 'r1', text: TEXT };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: TEXT });
     await act(() =>
       hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
     );
     expect(saves).toHaveLength(1);
     // Something else changed the file (e.g. Emacs) before Undo is pressed.
     await act(() =>
-      hook.result.current.requestDelete(note, { ordinal: 0, line: '* Beds' }, 'Beds'),
+      hook.result.current.requestDelete(
+        { id: 'day-1', rev: current().rev, text: current().text },
+        { ordinal: 0, line: '* Beds' },
+        'Beds',
+      ),
     );
     expect(saves).toHaveLength(2);
     const toastCall = showToast.mock.calls[0]![0];
@@ -162,12 +252,12 @@ describe('delete with Undo (AC8)', () => {
   it('a subtree holding a node ID opens the confirm dialog first; nothing is deleted until confirmed', async () => {
     const withNode = '* Frost\n** Mulch\n:PROPERTIES:\n:ID: n-1\n:END:\n* Beds\n';
     const { hook, saves } = setup(withNode);
-    const note = { id: 'day-1', rev: 'r1', text: withNode };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode });
     await act(() =>
       hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
     );
     expect(saves).toHaveLength(0);
-    await waitFor(() => expect(hook.result.current.confirm).not.toBeNull());
+    expect(hook.result.current.confirm).not.toBeNull();
     expect(hook.result.current.confirm?.name).toBe('Frost');
     await act(() => hook.result.current.confirmDelete());
     expect(saves).toHaveLength(1);
@@ -177,14 +267,48 @@ describe('delete with Undo (AC8)', () => {
   it('Cancel on the confirm dialog writes nothing', async () => {
     const withNode = '* Frost\n:PROPERTIES:\n:ID: n-1\n:END:\n* Beds\n';
     const { hook, saves } = setup(withNode);
-    const note = { id: 'day-1', rev: 'r1', text: withNode };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode });
     await act(() =>
       hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
     );
-    await waitFor(() => expect(hook.result.current.confirm).not.toBeNull());
+    expect(hook.result.current.confirm).not.toBeNull();
     act(() => hook.result.current.cancelDelete());
     expect(saves).toHaveLength(0);
     expect(hook.result.current.confirm).toBeNull();
+  });
+
+  describe('defect 1 + 2 for Delete: the loaded text/rev, reused save flow', () => {
+    it('a conflict on confirmDelete keeps a draft and commits nothing', async () => {
+      const withNode = '* Frost\n:PROPERTIES:\n:ID: n-1\n:END:\n* Beds\n';
+      const { hook, saves, current, showToast } = setup(withNode, {
+        kind: 'conflict',
+        conflictId: 'c-2',
+      });
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode, file: 'journal/d.org' });
+      await act(() =>
+        hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
+      );
+      await act(() => hook.result.current.confirmDelete());
+      expect(saves).toHaveLength(1);
+      expect(saves[0]).toMatchObject({ baseRev: 'r1' });
+      expect(current().text).toBe(withNode);
+      expect(showToast).toHaveBeenCalledWith({ message: ACTION_CONFLICT });
+      const draft = readDraft(defaultStorage(), 'day-1');
+      expect(draft?.conflictId).toBe('c-2');
+    });
+
+    it('a plain delete (no confirm) sends the loaded rev as baseRev, unread again', async () => {
+      const { hook, saves, api } = setup(TEXT);
+      const spy = vi.spyOn(api, 'getNote');
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: TEXT });
+      await act(() =>
+        hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
+      );
+      expect(saves).toHaveLength(1);
+      expect(saves[0]).toMatchObject({ baseRev: 'r1' });
+      // One read, at most: the save flow's post-save refresh, not a precheck.
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+    });
   });
 
   it('lists the deduped backlinks of every node ID in the subtree', async () => {
@@ -207,11 +331,14 @@ describe('delete with Undo (AC8)', () => {
     const hook = renderHook(() =>
       useSectionActions({ api: mem.api, online: true, showToast, onStatus: vi.fn() }),
     );
-    const note = { id: 'day-1', rev: 'r1', text: withNode };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode });
     await act(() =>
       hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
     );
-    await waitFor(() => expect(hook.result.current.confirm?.linking).not.toBeNull());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(hook.result.current.confirm?.linking).not.toBeNull();
     expect(hook.result.current.confirm?.linking?.map((r) => r.sourceId)).toEqual(['a', 'b']);
   });
 
@@ -224,11 +351,13 @@ describe('delete with Undo (AC8)', () => {
     const hook = renderHook(() =>
       useSectionActions({ api: mem.api, online: true, showToast: vi.fn(), onStatus: vi.fn() }),
     );
-    const note = { id: 'day-1', rev: 'r1', text: withNode };
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode });
     await act(() =>
       hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
     );
-    await waitFor(() => expect(hook.result.current.confirm?.linking).not.toBeNull());
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(hook.result.current.confirm?.linking).toEqual([]);
     expect(hook.result.current.confirm?.fetchFailed).toBe(false);
   });

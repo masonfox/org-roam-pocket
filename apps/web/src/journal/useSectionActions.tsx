@@ -5,10 +5,19 @@
  * this hook only adds the three actions the write layer in `packages/org`
  * (`subtree.ts`) makes possible.
  *
- * Every write re-reads the note fresh (`api.getNote`), exactly as
- * `useCompleteTask` does for a task: nothing here holds one note's text
- * across calls, so Undo and a move Done always act on the current bytes and
- * the server's three-way merge decides a stale save (`sync-and-conflict`).
+ * A move or a delete is computed **once**, synchronously, from the text the
+ * caller already has loaded (`NoteRef`): never re-read fresh text and apply
+ * an ordinal/line target to bytes the user never saw (design.md decision 3).
+ * Done and Delete then go through the same save flow every section edit uses
+ * (`SaveController`, `useSaveFlow`'s engine), one-shot and `manual`: the
+ * loaded revision is the `baseRev`, so the server's three-way merge decides —
+ * a conflict keeps a local draft and commits nothing, and a network failure
+ * is Not synced with its draft kept, exactly like a section save.
+ *
+ * Undo is the one exception (design.md "Notes for the UI pull request"): it
+ * reads the note's *current* text and calls `undoDelete` against it, because
+ * refusing "the file changed" must be decided against what the file holds
+ * right now, not what Delete loaded.
  */
 import { useCallback, useRef, useState } from 'react';
 import {
@@ -24,7 +33,8 @@ import {
 import type { BacklinkRowData, NotesApi, SaveResult } from '../api/client';
 import { currentDevice } from '../editor/device';
 import { beginSave } from '../editor/pending-saves';
-import type { StatusUpdate } from '../sync/status';
+import { SaveController } from '../editor/useSaveFlow';
+import type { StatusUpdate, SyncStatus } from '../sync/status';
 import type { ToastRequest } from '../tasks/completion';
 
 /** Undo's toast when the file no longer holds the bytes the delete wrote. */
@@ -34,10 +44,13 @@ export const ACTION_CONFLICT = 'This changed elsewhere. Your change was not save
 /** The reason Move and Delete give while offline (journal-today "Section actions offline"). */
 export const OFFLINE_REASON = 'Offline';
 
+/** The note as the caller loaded it: everything a move or delete is computed against. */
 export interface NoteRef {
   id: string;
   rev: string;
   text: string;
+  /** The note's file, relative to the notes root (for the kept draft, if any). */
+  file?: string;
 }
 
 /** One step of move mode, taken from the text loaded when the mode began. */
@@ -45,17 +58,26 @@ export interface MoveMode {
   noteId: string;
   /** The heading as named when move mode began (for the sheet/bar's wording). */
   name: string;
+  /** The text move mode loaded (`NoteRef.text`): every step is computed against this, never re-read. */
+  baseText: string;
+  /** The revision move mode loaded: Done's `baseRev`, so the server merges or conflicts. */
+  baseRev: string;
+  file: string;
   /** The target move mode started from; net `steps` from here is what Done saves. */
   origin: TopicTarget;
   /** Net steps taken so far (positive: down). */
   steps: number;
-  /** Where the heading sits now, so the highlight and arrows track it. */
+  /** Where the heading sits now (computed from `baseText`), so the highlight and arrows track it. */
   current: TopicTarget;
   busy: boolean;
 }
 
 export interface DeleteConfirm {
   noteId: string;
+  file: string;
+  rev: string;
+  /** The text Delete loaded: the confirmed delete is computed against this, never re-read. */
+  text: string;
   target: TopicTarget;
   name: string;
   subtopics: number;
@@ -83,6 +105,35 @@ function dedupeBacklinks(rows: BacklinkRowData[]): BacklinkRowData[] {
   return out;
 }
 
+/**
+ * Runs `text` through the note's ordinary save flow, one-shot: the loaded
+ * `rev` is the `baseRev`, so a stale save merges or conflicts server-side
+ * exactly as a section save's would, a conflict or a network failure keeps a
+ * local draft and commits nothing more, and a clean save leaves no draft
+ * behind. Resolves with the flow's final status.
+ */
+async function saveThroughFlow(
+  api: NotesApi,
+  note: { id: string; file: string; rev: string; text: string },
+  text: string,
+  onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined,
+): Promise<SyncStatus> {
+  const controller = new SaveController({
+    note,
+    api,
+    getText: () => text,
+    applyRemote: () => undefined,
+    manual: true,
+    onStatus: (status, message) => onStatus?.(status, message),
+  });
+  try {
+    await controller.saveNow();
+    return controller.getState().status;
+  } finally {
+    controller.dispose();
+  }
+}
+
 export function useSectionActions(opts: UseSectionActionsOptions) {
   const { api, online, showToast, onStatus } = opts;
   const [move, setMove] = useState<MoveMode | null>(null);
@@ -96,120 +147,86 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     [],
   );
 
-  /** Enters move mode at `target`, or (already in it) takes one more step. */
-  const step = useCallback(
-    (note: NoteRef, target: TopicTarget, name: string, dir: 1 | -1) => {
-      const session = moveSession.current;
-      setMove((cur) => {
-        const origin = cur?.noteId === note.id ? cur.origin : target;
-        const steps = (cur?.noteId === note.id ? cur.steps : 0) + dir;
-        return { noteId: note.id, name, origin, steps, current: target, busy: false };
-      });
-      // Re-derive `current` against the note's current text, so the highlight
-      // and the up/down guards track the heading as it actually moved.
-      void (async () => {
-        const fresh = await api.getNote(note.id).catch(() => null);
-        if (!fresh || moveSession.current !== session) return;
-        const base = move?.noteId === note.id ? move.origin : target;
-        const steps = (move?.noteId === note.id ? move.steps : 0) + dir;
-        const moved = moveSubtree(fresh.text, base, steps);
-        if (!moved) return;
-        setMove((cur) => (cur && cur.noteId === note.id ? { ...cur, current: moved.target } : cur));
-      })();
-    },
-    [api, move],
-  );
+  /**
+   * Enters move mode at `target`, or (already in it) takes one more step.
+   * Synchronous and pure over the text move mode loaded (`baseText`): never
+   * fetches, so rapid taps cannot lose a step to a stale async read, and a
+   * file with two identical heading lines is never confused (the target is
+   * matched by ordinal within `baseText`, not re-found by line in fresh text).
+   */
+  const step = useCallback((note: NoteRef, target: TopicTarget, name: string, dir: 1 | -1) => {
+    setMove((cur) => {
+      const sameNote = cur !== null && cur.noteId === note.id;
+      const baseText = sameNote ? cur.baseText : note.text;
+      const baseRev = sameNote ? cur.baseRev : note.rev;
+      const file = sameNote ? cur.file : (note.file ?? '');
+      const origin = sameNote ? cur.origin : target;
+      const steps = (sameNote ? cur.steps : 0) + dir;
+      const moved = moveSubtree(baseText, origin, steps);
+      // Past the first or last sibling: refuse the step, keep the mode as it was.
+      if (!moved) return cur;
+      return {
+        noteId: note.id,
+        name,
+        baseText,
+        baseRev,
+        file,
+        origin,
+        steps,
+        current: moved.target,
+        busy: false,
+      };
+    });
+  }, []);
 
   const cancelMove = useCallback(() => {
     moveSession.current += 1;
     setMove(null);
   }, []);
 
-  /** Done: one save of the net steps, from the note's current text. Nothing when net is zero. */
+  /** Done: one save of the net steps, computed from the text move mode loaded. Nothing when net is zero. */
   const doneMove = useCallback(async () => {
     if (!move) return;
     if (move.steps === 0) {
       cancelMove();
       return;
     }
+    const moved = moveSubtree(move.baseText, move.origin, move.steps);
+    if (!moved) {
+      // Refused (should not happen: every step already checked this against
+      // the same `baseText`), but never apply a stale offset or target.
+      showToast({ message: ACTION_CONFLICT });
+      moveSession.current += 1;
+      setMove(null);
+      return;
+    }
     const session = moveSession.current;
     setMove((cur) => (cur ? { ...cur, busy: true } : cur));
-    const fresh = await api.getNote(move.noteId).catch(() => null);
-    if (!fresh) {
-      showToast({ message: ACTION_CONFLICT });
-      moveSession.current += 1;
-      setMove(null);
-      return;
-    }
-    const moved = moveSubtree(fresh.text, move.origin, move.steps);
-    if (!moved) {
-      // The heading or its siblings changed under the pending move: refuse
-      // rather than apply a stale offset or target.
-      showToast({ message: ACTION_CONFLICT });
-      moveSession.current += 1;
-      setMove(null);
-      return;
-    }
-    onStatus?.({ kind: 'saving' }, null);
-    const end = beginSave(move.noteId);
-    let res: SaveResult;
-    try {
-      res = await api.saveNote(move.noteId, {
-        text: moved.text,
-        baseRev: fresh.rev,
-        device: currentDevice(),
-      });
-    } finally {
-      end();
-    }
+    const status = await saveThroughFlow(
+      api,
+      { id: move.noteId, file: move.file, rev: move.baseRev, text: move.baseText },
+      moved.text,
+      onStatus,
+    );
     if (moveSession.current !== session) return;
-    if (res.kind === 'saved') {
-      onStatus?.({ kind: 'saved' }, null);
-    } else {
-      showToast({ message: ACTION_CONFLICT });
-      onStatus?.({ kind: 'conflict' }, null);
-    }
+    if (status.kind !== 'saved') showToast({ message: ACTION_CONFLICT });
     moveSession.current += 1;
     setMove(null);
   }, [api, move, onStatus, showToast, cancelMove]);
 
   const runDelete = useCallback(
     async (
-      noteId: string,
+      note: { id: string; file: string; rev: string; text: string },
+      edit: SubtreeDelete,
       target: TopicTarget,
-      precomputed?: { edit: SubtreeDelete; rev: string },
     ) => {
       setBusyDelete(true);
       try {
-        let edit = precomputed?.edit ?? null;
-        let rev = precomputed?.rev ?? null;
-        if (!edit) {
-          const fresh = await api.getNote(noteId).catch(() => null);
-          edit = fresh ? deleteSubtree(fresh.text, target) : null;
-          rev = fresh?.rev ?? null;
-        }
-        if (!edit || !rev) {
+        const status = await saveThroughFlow(api, note, edit.after, onStatus);
+        if (status.kind !== 'saved') {
           showToast({ message: ACTION_CONFLICT });
           return;
         }
-        onStatus?.({ kind: 'saving' }, null);
-        const end = beginSave(noteId);
-        let res: SaveResult;
-        try {
-          res = await api.saveNote(noteId, {
-            text: edit.after,
-            baseRev: rev,
-            device: currentDevice(),
-          });
-        } finally {
-          end();
-        }
-        if (res.kind !== 'saved') {
-          showToast({ message: ACTION_CONFLICT });
-          onStatus?.({ kind: 'conflict' }, null);
-          return;
-        }
-        onStatus?.({ kind: 'saved' }, null);
         const name = target.line.replace(/^\*+\s*/u, '');
         const subtopics = edit.subtopics;
         let settled = false;
@@ -224,22 +241,25 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
               if (settled) return;
               settled = true;
               void (async () => {
-                const latest = await api.getNote(noteId).catch(() => null);
+                // The exception: Undo is decided against the file's *current*
+                // bytes, not what Delete loaded, so "this changed" is never
+                // reported wrongly for an unrelated edit made since.
+                const latest = await api.getNote(note.id).catch(() => null);
                 const text = latest ? undoDelete(latest.text, edit) : null;
                 if (!text || !latest) {
                   showToast({ message: UNDO_DELETE_REFUSED });
                   return;
                 }
-                const end2 = beginSave(noteId);
+                const end = beginSave(note.id);
                 let undoRes: SaveResult;
                 try {
-                  undoRes = await api.saveNote(noteId, {
+                  undoRes = await api.saveNote(note.id, {
                     text,
                     baseRev: latest.rev,
                     device: currentDevice(),
                   });
                 } finally {
-                  end2();
+                  end();
                 }
                 if (undoRes.kind !== 'saved') showToast({ message: UNDO_DELETE_REFUSED });
               })();
@@ -253,20 +273,26 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     [api, onStatus, showToast],
   );
 
-  /** Delete, straight away unless the subtree holds a node ID (then `confirm` opens first). */
+  /**
+   * Delete, straight away unless the subtree holds a node ID (then `confirm`
+   * opens first). The target is resolved against `note.text` as loaded —
+   * never re-read — so a confirmed delete acts on exactly what was shown.
+   */
   const requestDelete = useCallback(
     async (note: NoteRef, target: TopicTarget, name: string) => {
-      const fresh = await api.getNote(note.id).catch(() => null);
-      if (!fresh) return;
-      const edit = deleteSubtree(fresh.text, target);
+      const edit = deleteSubtree(note.text, target);
       if (!edit) return;
-      const ids = subtreeNodeIds(fresh.text, target) ?? [];
+      const file = note.file ?? '';
+      const ids = subtreeNodeIds(note.text, target) ?? [];
       if (ids.length === 0) {
-        await runDelete(note.id, target, { edit, rev: fresh.rev });
+        await runDelete({ id: note.id, file, rev: note.rev, text: note.text }, edit, target);
         return;
       }
       setConfirm({
         noteId: note.id,
+        file,
+        rev: note.rev,
+        text: note.text,
         target,
         name,
         subtopics: edit.subtopics,
@@ -294,10 +320,20 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
 
   const confirmDelete = useCallback(async () => {
     if (!confirm) return;
-    const { noteId, target } = confirm;
     setConfirm(null);
-    await runDelete(noteId, target);
-  }, [confirm, runDelete]);
+    // Recomputed from the text the confirm dialog itself loaded (pure, same
+    // result the dialog showed): never a fresh read of the file.
+    const edit = deleteSubtree(confirm.text, confirm.target);
+    if (!edit) {
+      showToast({ message: ACTION_CONFLICT });
+      return;
+    }
+    await runDelete(
+      { id: confirm.noteId, file: confirm.file, rev: confirm.rev, text: confirm.text },
+      edit,
+      confirm.target,
+    );
+  }, [confirm, runDelete, showToast]);
 
   const cancelDelete = useCallback(() => setConfirm(null), []);
 

@@ -737,7 +737,7 @@ export function NoteScreen({
     const name = sections.names[h.ordinal] ?? h.line;
     if (move) {
       if (movingHead && h.ordinal === movingHead.ordinal) {
-        const pos = actions.siblingsOf(note.text, move.current);
+        const pos = actions.siblingsOf(move.baseText, move.current);
         return (
           <RowActions dimmed={false}>
             <RowAction
