@@ -183,3 +183,15 @@ export function subtreeNodeIds(text: string, target: TopicTarget): string[] | nu
     .filter((d) => d.heading >= s.lineNo && d.heading < s.endLine)
     .map((d) => d.id);
 }
+
+/**
+ * True when the heading itself (not a descendant) carries a `:ID:` property:
+ * it is a note of its own in org-roam, distinct from "has subtopics". Null
+ * when `target` names no heading in `text`.
+ */
+export function headingHasOwnId(text: string, target: TopicTarget): boolean | null {
+  const found = locate(text, target);
+  if (!found) return null;
+  const drawers = findHeadingIdDrawers(sourceLines(text).map((l) => l.text));
+  return drawers.some((d) => d.heading === found.site.lineNo && d.id !== '');
+}
