@@ -100,6 +100,7 @@ export function SectionMoveControls({
       <RowAction
         icon="chevron"
         className="-rotate-90"
+        style={pos?.canMoveUp ? { color: 'var(--accent)', opacity: 1 } : undefined}
         aria-label={`Move “${name}” up`}
         disabled={!pos?.canMoveUp}
         onClick={() => onStep(-1)}
@@ -108,6 +109,7 @@ export function SectionMoveControls({
       <RowAction
         icon="chevron"
         className="rotate-90"
+        style={pos?.canMoveDown ? { color: 'var(--accent)', opacity: 1 } : undefined}
         aria-label={`Move “${name}” down`}
         disabled={!pos?.canMoveDown}
         onClick={() => onStep(1)}

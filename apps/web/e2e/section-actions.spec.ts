@@ -16,17 +16,24 @@
  * reaches either edge, so (b)'s move and the others stay clear of it.
  */
 import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { BRANCH } from '../../api/test/bare-remote.ts';
+import { HEIGHTS, settle, themeInit } from './audit.ts';
 import { startHarness, WEB_ROOT, type Harness } from './harness.ts';
 import { chooseSectionAction, moreActionsFor } from './section-actions-helpers.ts';
 
 const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures', 'section-actions');
+/** Screenshots (390px and 1280px; light) written to docs/screenshots/section-actions/
+ * only when `SA_SHOTS=1` (the note-heading-controls.spec.ts `NHC_SHOTS` pattern). */
+const SHOTS_OUT = join(WEB_ROOT, '..', '..', 'docs', 'screenshots', 'section-actions');
+const SHOTS = process.env.SA_SHOTS === '1';
 
 let h: Harness;
 test.beforeAll(async () => {
   h = await startHarness({ seeds: [FIXTURES] });
+  if (SHOTS) mkdirSync(SHOTS_OUT, { recursive: true });
 });
 test.afterAll(async () => {
   await h?.close();
@@ -98,6 +105,107 @@ function noteView(): View {
 /** The move bar's Done/Cancel (section-actions "Move mode"): visible once a move starts. */
 const doneButton = (page: Page) => page.getByRole('button', { name: 'Done', exact: true });
 const cancelButton = (page: Page) => page.getByRole('button', { name: 'Cancel', exact: true });
+
+/**
+ * Real captures of the mockup's five phone frames plus one desktop menu, light
+ * palette, written to docs/screenshots/section-actions/ only when `SA_SHOTS=1`
+ * (same pattern as note-heading-controls.spec.ts's `NHC_SHOTS`). Every action
+ * here is reversed (Cancel, not Done; Undo, not left deleted) so the shared
+ * fixture files are exactly as the lettered (a)-(k) tests below expect them,
+ * whichever order Playwright runs these in.
+ */
+test.describe('section-actions screenshots', () => {
+  test.skip(!SHOTS, 'only runs with SA_SHOTS=1');
+
+  async function openPhone(
+    browser: Browser,
+    opts: { width?: number; touch?: boolean; note?: boolean } = {},
+  ): Promise<Page> {
+    const width = opts.width ?? 390;
+    const context = await browser.newContext({
+      viewport: { width, height: HEIGHTS[width] ?? 844 },
+      hasTouch: opts.touch ?? width < 768,
+      isMobile: opts.touch ?? width < 768,
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 2,
+    });
+    await context.addInitScript(...themeInit('light'));
+    const page = await context.newPage();
+    if (opts.note) {
+      await page.goto(`${h.base}/#/note/${encodeURIComponent(h.idOf('Winter tasks'))}`);
+    } else {
+      await context.clock.setFixedTime(new Date('2026-12-20T09:00:00'));
+      await page.goto(`${h.base}/#/today`);
+    }
+    await page.getByRole('heading', { name: 'Dawn watch' }).waitFor();
+    await settle(page);
+    return page;
+  }
+
+  test('1 at rest (390, light)', async ({ browser }) => {
+    const page = await openPhone(browser);
+    await page.screenshot({ path: join(SHOTS_OUT, '1-at-rest.png'), fullPage: true });
+    await page.context().close();
+  });
+
+  test('2 ⋯ sheet (390, light)', async ({ browser }) => {
+    const page = await openPhone(browser);
+    // "Frost" has a subtopic ("Mulch"): the sheet header's "1 subtopic" shows.
+    await moreActionsFor(page, 'Frost').click();
+    await page.getByRole('heading', { name: 'Frost', exact: true }).last().waitFor();
+    await settle(page);
+    await page.screenshot({ path: join(SHOTS_OUT, '2-sheet.png') });
+    await page.keyboard.press('Escape');
+    await page.context().close();
+  });
+
+  test('3 move mode (390, light)', async ({ browser }) => {
+    const page = await openPhone(browser);
+    await chooseSectionAction(page, 'Frost', 'Move down');
+    await settle(page);
+    await page.screenshot({ path: join(SHOTS_OUT, '3-move-mode.png'), fullPage: true });
+    await cancelButton(page).click();
+    await expect(doneButton(page)).toHaveCount(0);
+    await page.context().close();
+  });
+
+  test('4 Undo toast (390, light)', async ({ browser }) => {
+    const page = await openPhone(browser);
+    await chooseSectionAction(page, 'Dawn watch', /^Delete$/u);
+    const undo = page.getByRole('button', { name: 'Undo' });
+    await undo.waitFor();
+    await settle(page);
+    await page.screenshot({ path: join(SHOTS_OUT, '4-undo-toast.png') });
+    await undo.click();
+    await page.getByRole('heading', { name: 'Dawn watch' }).waitFor();
+    await page.context().close();
+  });
+
+  test('5 Note view: :ID: confirm (390, light)', async ({ browser }) => {
+    const page = await openPhone(browser, { note: true });
+    await chooseSectionAction(page, 'Shed', /^Delete$/u);
+    const heading = page.getByRole('heading', { name: 'Delete “Shed”?' });
+    await heading.waitFor();
+    await expect(page.getByText('Tool shed plan', { exact: false })).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: join(SHOTS_OUT, '5-note-id-confirm.png') });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(heading).toHaveCount(0);
+    await page.context().close();
+  });
+
+  test('6 desktop ⋯ menu (1280, light)', async ({ browser }) => {
+    const page = await openPhone(browser, { width: 1280, touch: false });
+    // "Dawn watch" is the first row, so the popover (anchored below it) has
+    // room for every item without the viewport clipping Delete.
+    await moreActionsFor(page, 'Dawn watch').click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: join(SHOTS_OUT, '6-desktop-menu.png') });
+    await page.keyboard.press('Escape');
+    await page.context().close();
+  });
+});
 
 for (const view of [today(), noteView()]) {
   test.describe(`section-actions (${view.name})`, () => {

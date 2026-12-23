@@ -181,6 +181,19 @@
 .org-section .org-section {
   padding-left: var(--org-indent);
 }
+/* Move mode's highlight (section-actions): encloses the stars in the margin,
+ * like the pencil/⋯ row below it — a negative left margin pulls the
+ * background out to meet them, padding keeps the heading text in its usual
+ * place. 16px matches the page's own edge padding, so the highlight never
+ * pushes the box past the viewport. */
+.org-section[data-move-highlight] {
+  margin-left: -16px;
+  padding-left: 16px;
+  padding-bottom: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .org-heading {
   position: relative;
   margin: 0 0 4px;

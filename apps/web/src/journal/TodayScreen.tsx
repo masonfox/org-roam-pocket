@@ -1405,7 +1405,7 @@ function DayBody({
                         ...(downWhy ? { why: downWhy } : {}),
                       },
                       {
-                        label: `Delete${subtreeIds > 0 ? ` with ${subtreeIds} subtopics` : ''}`,
+                        label: `Delete${subtreeIds > 0 ? ` with ${subtreeIds} subtopic${subtreeIds === 1 ? '' : 's'}` : ''}`,
                         onSelect: () => {
                           void actions.requestDelete(
                             stepNote(noteId, rev),
@@ -1438,6 +1438,7 @@ function DayBody({
           data-move-bar
           className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-20 flex items-center justify-end gap-2 border-0 border-t border-solid border-border bg-surface px-4 py-2 lg:static lg:border-0 lg:bg-transparent lg:px-0"
         >
+          <p className="m-0 min-w-0 flex-1 truncate type-ui text-ink">Moving “{move.name}”</p>
           <button
             type="button"
             onClick={() => actions.cancelMove()}
