@@ -11,7 +11,12 @@ import type { IndexNode, IndexSnapshot, NoteResponse, NotesApi, SaveResult } fro
 import { defaultStorage, readDraft } from '../editor/drafts';
 import { buildLookup } from '../read/lookup';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
-import { DAY_DRAFT_CONFLICT, sectionUnsaved, TodayScreen } from './TodayScreen';
+import {
+  DAY_DRAFT_CONFLICT,
+  DAY_DRAFT_ELSEWHERE,
+  sectionUnsaved,
+  TodayScreen,
+} from './TodayScreen';
 import type { Clock } from './clock';
 
 let restoreDialog: () => void;
@@ -41,28 +46,54 @@ const NODE: IndexNode = {
   type: 'journal',
 };
 const clock: Clock = () => new Date(`${DAY}T12:00:00`);
+const NEXT_DAY = '2026-12-21';
+const NEXT_NODE: IndexNode = {
+  ...NODE,
+  id: 'day-b',
+  title: 'Day B',
+  file: `journal/${NEXT_DAY}.org`,
+};
 
-function renderDay(answer: SaveResult) {
+function renderDay(
+  answer: SaveResult | Promise<SaveResult>,
+  opts: { readBackFails?: boolean } = {},
+) {
+  let saved = false;
+  let readsFail = opts.readBackFails ?? false;
   let note: NoteResponse = { ...NODE, rev: 'r1', text: TEXT, backlinks: [] };
   const api: NotesApi = {
     getIndex: () => Promise.reject(new Error('unused')),
     search: () => Promise.reject(new Error('unused')),
     createNote: () => Promise.reject(new Error('unused')),
-    getNote: () => Promise.resolve(note),
-    saveNote: (_id, body) => {
-      // A 202 is committed on the server, only not pushed.
-      if (answer.kind === 'not-synced' && answer.rev) {
-        note = { ...note, rev: answer.rev, text: body.text };
+    getNote: (id) => {
+      if (id === NEXT_NODE.id) {
+        return Promise.resolve({ ...NEXT_NODE, rev: 'b1', text: '* Kitchen\n', backlinks: [] });
       }
-      return Promise.resolve(answer);
+      if (saved && readsFail) return Promise.reject(new Error('offline'));
+      return Promise.resolve(note);
+    },
+    saveNote: async (_id, body) => {
+      saved = true;
+      const res = await answer;
+      // A 202 is committed on the server, only not pushed.
+      if (res.kind === 'not-synced' && res.rev) {
+        note = { ...note, rev: res.rev, text: body.text };
+      }
+      return res;
     },
   };
-  const index: IndexSnapshot = { rev: 'r1', builtAt: '', nodes: [NODE], links: [], root: null };
+  const index: IndexSnapshot = {
+    rev: 'r1',
+    builtAt: '',
+    nodes: [NODE, NEXT_NODE],
+    links: [],
+    root: null,
+  };
   const showToast = vi.fn();
-  render(
+  const screenFor = (date: string) => (
     <TodayScreen
       api={api}
-      date={DAY}
+      date={date}
       clock={clock}
       index={index}
       lookup={buildLookup(index)}
@@ -71,9 +102,14 @@ function renderDay(answer: SaveResult) {
       onOpen={() => undefined}
       onDay={() => undefined}
       showToast={showToast}
-    />,
+    />
   );
-  return { showToast };
+  const { rerender } = render(screenFor(DAY));
+  return {
+    showToast,
+    goTo: (date: string) => rerender(screenFor(date)),
+    reconnect: () => (readsFail = false),
+  };
 }
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
@@ -138,5 +174,35 @@ describe('Today: a Move or Delete that did not reach the server', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalled(), WAIT);
     await waitFor(() => expect(button('Edit “Walk”').disabled).toBe(false), WAIT);
     expect(screen.queryByText(sectionUnsaved('Frost'))).toBeNull();
+  });
+
+  it('a 202 that could not be read back holds the pencils until its draft is settled', async () => {
+    const { reconnect } = renderDay(
+      { kind: 'not-synced', rev: 'r2', message: 'Saved on the server, not pushed yet.' },
+      { readBackFails: true },
+    );
+    await moveFrostDown();
+    await screen.findByText(sectionUnsaved('Frost'), undefined, WAIT);
+    reconnect();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }, WAIT));
+    await screen.findByRole('button', { name: 'Edit “Walk”' }, WAIT);
+    expect(button('Edit “Walk”').disabled).toBe(true);
+    expect(storedText()).toBe(MOVED);
+  });
+
+  it('a save that settles after the day changed says nothing there, and does on return', async () => {
+    let settle!: (res: SaveResult) => void;
+    const { showToast, goTo } = renderDay(new Promise<SaveResult>((r) => (settle = r)));
+    await moveFrostDown();
+    await waitFor(() => expect(storedText()).toBe(MOVED), WAIT);
+    goTo(NEXT_DAY);
+    await screen.findByRole('button', { name: 'Edit “Kitchen”' }, WAIT);
+    await act(async () => settle({ kind: 'offline' }));
+    await waitFor(() => expect(readDraft(defaultStorage(), 'day-a')?.notSynced).toBe(true), WAIT);
+    expect(screen.queryByText(sectionUnsaved('Frost'))).toBeNull();
+    expect(button('Edit “Kitchen”').disabled).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+    goTo(DAY);
+    await screen.findByText(DAY_DRAFT_ELSEWHERE, undefined, WAIT);
   });
 });
