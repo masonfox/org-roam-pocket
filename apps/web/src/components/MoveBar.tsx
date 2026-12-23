@@ -34,7 +34,7 @@ export function MoveBar({ name, steps, busy, onCancel, onDone }: MoveBarProps) {
     >
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate type-ui text-ink">Moving “{name}”</p>
-        <p data-move-status role="status" className="m-0 truncate type-ui text-muted">
+        <p data-move-status role="status" className="m-0 type-ui text-muted">
           {moveBarStatus(steps)}
         </p>
       </div>

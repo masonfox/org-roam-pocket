@@ -110,3 +110,22 @@ describe('ownNoteSentence / linksSentence (pure helpers)', () => {
     expect(linksSentence([{ sourceId: 'a', sourceTitle: 'A' }])).toMatch(/will stop working/);
   });
 });
+
+describe('the linking notes list', () => {
+  it('shows list markers (Preflight resets them)', () => {
+    render(
+      <DeleteSubtreeConfirm
+        name="Shed"
+        ownNote
+        descendantNoteCount={0}
+        subtopics={0}
+        linking={[{ sourceId: 'a', sourceTitle: 'Tool shed plan' }]}
+        fetchFailed={false}
+        busy={false}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('list').className).toContain('list-disc');
+  });
+});

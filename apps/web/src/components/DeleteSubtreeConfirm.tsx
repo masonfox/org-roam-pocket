@@ -84,7 +84,7 @@ export function DeleteSubtreeConfirm({
               {linksSentence(linking)}
             </p>
             {linking.length > 0 && (
-              <ul data-confirm-links className="m-0 mb-2 pl-5">
+              <ul data-confirm-links className="m-0 mb-2 list-disc pl-5">
                 {linking.map((r) => (
                   <li key={r.sourceId}>{r.sourceTitle}</li>
                 ))}

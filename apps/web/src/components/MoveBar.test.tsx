@@ -36,6 +36,11 @@ describe('MoveBar renders the status line', () => {
     expect(screen.getByText('2 places down · saved on Done')).toBeTruthy();
   });
 
+  it('never clips the status line with an ellipsis, so "Done" stays visible on a phone', () => {
+    render(<MoveBar name="Beds" steps={1} busy={false} onCancel={vi.fn()} onDone={vi.fn()} />);
+    expect(screen.getByRole('status').className).not.toContain('truncate');
+  });
+
   it('the status line is announced (role=status) for screen readers', () => {
     render(<MoveBar name="Beds" steps={1} busy={false} onCancel={vi.fn()} onDone={vi.fn()} />);
     expect(screen.getByRole('status').textContent).toBe('1 place down · saved on Done');
