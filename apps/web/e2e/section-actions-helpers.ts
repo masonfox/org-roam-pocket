@@ -13,7 +13,7 @@ export function moreActionsFor(page: Page, heading: string) {
 }
 
 /**
- * Opens `heading`'s `⋯` and chooses `label` (Add under, Move up, Move down,
+ * Opens `heading`'s `⋯` and chooses `label` (Add under, Move,
  * or Delete…): a desktop `OverflowMenu` item is a `menuitem`, a phone
  * `Sheet` item a plain `button`.
  */

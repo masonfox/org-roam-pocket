@@ -1,5 +1,5 @@
 /**
- * Section actions (`section-actions`): the `⋯` menu's Move up, Move down and
+ * Section actions (`section-actions`): the `⋯` menu's Move and
  * Delete, shared by Today (`TodayScreen`'s `DayBody`) and the Note view
  * (`NoteScreen`). Add under keeps living in `useSectionEdit` (`openUnder`);
  * this hook only adds the three actions the write layer in `packages/org`
@@ -20,10 +20,12 @@
  * right now, not what Delete loaded.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
+  dayOutline,
   deleteSubtree,
   headingHasOwnId,
+  moveOrder,
   moveSubtree,
   siblingPosition,
   subtreeNodeIds,
@@ -82,14 +84,34 @@ export interface MoveMode {
   current: TopicTarget;
   busy: boolean;
   /**
-   * The direction of the step that started move mode, when that step came
-   * from the keyboard (Alt+Up/Down on the pencil or `⋯`); null for a mouse
-   * or menu start. `SectionMoveControls` reads this once, at its own mount,
-   * to put focus on the matching new arrow (or, when that direction is
-   * itself disabled, the other one) — UI-only state the hook otherwise
-   * ignores.
+   * The arrow that takes focus: the last step's direction, down before any
+   * step (`SectionMoveControls`).
    */
-  keyboardEntryDir: 1 | -1 | null;
+  focusDir: 1 | -1;
+}
+
+/** The note as move mode shows it: the moved text, and each section's starting place. */
+export interface MovePreview {
+  text: string;
+  /** A stable key for the section at `ordinal` of `text`: its starting line. */
+  keyOf: (ordinal: number) => string | undefined;
+}
+
+export function movePreview(
+  move: Pick<MoveMode, 'baseText' | 'origin' | 'steps'>,
+): MovePreview | null {
+  const moved = moveSubtree(move.baseText, move.origin, move.steps);
+  const order = moveOrder(move.baseText, move.origin, move.steps);
+  if (!moved || !order) return null;
+  const heads = dayOutline(move.baseText).heads;
+  return {
+    text: moved.text,
+    keyOf: (ordinal) => {
+      const from = order[ordinal];
+      const head = from === undefined ? undefined : heads[from];
+      return head && `${head.lineNo}`;
+    },
+  };
 }
 
 export interface DeleteConfirm {
@@ -223,6 +245,27 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
   const [busyDelete, setBusyDelete] = useState(false);
   /** Guards a move mode session against a stale Done/Cancel firing after it ended. */
   const moveSession = useRef(0);
+  /** A Done is being saved: a second Enter or tap before the re-render saves nothing. */
+  const saving = useRef(false);
+  /** The place of the heading whose pencil takes focus once move mode has ended. */
+  const focusPlace = useRef<number | null>(null);
+  // By place, not name: two headings can share one. Runs after each render
+  // until that pencil is there and enabled, unless something else took focus.
+  useLayoutEffect(() => {
+    const place = focusPlace.current;
+    if (place === null || move !== null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) {
+      focusPlace.current = null;
+      return;
+    }
+    const pencil = document.querySelector<HTMLButtonElement>(
+      `[data-section="${place}"] [aria-label^="Edit "]`,
+    );
+    if (!pencil || pencil.disabled) return;
+    focusPlace.current = null;
+    pencil.focus({ preventScroll: true });
+  });
 
   /**
    * A 202's commit is the note now. Cached at once, so an action started
@@ -265,22 +308,19 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
   );
 
   /**
-   * Enters move mode at `target`, or (already in it) takes one more step.
-   * Synchronous and pure over the text move mode loaded (`baseText`): never
-   * fetches, so rapid taps cannot lose a step to a stale async read, and a
-   * file with two identical heading lines is never confused (the target is
-   * matched by ordinal within `baseText`, not re-found by line in fresh text).
+   * Enters move mode at `target` (`dir` 0: nothing moves yet), or takes one
+   * step. Synchronous and pure over the text move mode loaded (`baseText`):
+   * never fetches, so rapid taps cannot lose a step to a stale async read,
+   * and a file with two identical heading lines is never confused (the target
+   * is matched by ordinal within `baseText`, not re-found by line in fresh text).
    */
-  const step = useCallback(
-    (
-      note: NoteRef,
-      target: TopicTarget,
-      name: string,
-      dir: 1 | -1,
-      opts?: { keyboard?: boolean },
-    ) => {
+  const advance = useCallback(
+    (note: NoteRef, target: TopicTarget, name: string, dir: -1 | 0 | 1) => {
+      focusPlace.current = null;
       setMove((cur) => {
         const sameNote = cur !== null && cur.noteId === note.id;
+        // A save is out: what it wrote is what the screen must keep showing.
+        if (sameNote && cur.busy) return cur;
         const baseText = sameNote ? cur.baseText : note.text;
         const baseRev = sameNote ? cur.baseRev : note.rev;
         const file = sameNote ? cur.file : (note.file ?? '');
@@ -299,23 +339,45 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
           steps,
           current: moved.target,
           busy: false,
-          keyboardEntryDir: sameNote ? cur.keyboardEntryDir : opts?.keyboard ? dir : null,
+          focusDir: dir || 1,
         };
       });
     },
     [],
   );
 
+  /** The menu's Move: move mode, with nothing moved. */
+  const start = useCallback(
+    (note: NoteRef, target: TopicTarget, name: string) => advance(note, target, name, 0),
+    [advance],
+  );
+
+  /** One place up or down, entering move mode first if needed. */
+  const step = useCallback(
+    (note: NoteRef, target: TopicTarget, name: string, dir: 1 | -1) =>
+      advance(note, target, name, dir),
+    [advance],
+  );
+
+  /** Leaves move mode without writing (Cancel, or the screen moving on). */
   const cancelMove = useCallback(() => {
     moveSession.current += 1;
     setMove(null);
   }, []);
 
+  /** Cancel by the bar or Escape: nothing once Done is saving; focus returns to the row. */
+  const userCancelMove = useCallback(() => {
+    if (!move || move.busy) return;
+    cancelMove();
+    focusPlace.current = move.origin.ordinal;
+  }, [move, cancelMove]);
+
   /** Done: one save of the net steps, computed from the text move mode loaded. Nothing when net is zero. */
   const doneMove = useCallback(async () => {
-    if (!move) return;
+    if (!move || move.busy || saving.current) return;
     if (move.steps === 0) {
       cancelMove();
+      focusPlace.current = move.origin.ordinal;
       return;
     }
     const moved = moveSubtree(move.baseText, move.origin, move.steps);
@@ -323,25 +385,35 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
       // Refused (should not happen: every step already checked this against
       // the same `baseText`), but never apply a stale offset or target.
       showToast({ message: ACTION_CONFLICT });
-      moveSession.current += 1;
-      setMove(null);
+      cancelMove();
       return;
     }
     const session = moveSession.current;
+    saving.current = true;
     setMove((cur) => (cur ? { ...cur, busy: true } : cur));
-    const { status, committed } = await saveThroughFlow(
-      api,
-      { id: move.noteId, file: move.file, rev: move.baseRev, text: move.baseText },
-      moved.text,
-      onStatus,
-    );
-    cacheCommitted(move.noteId, committed);
-    if (status.kind !== 'saved') onKept?.(move.noteId, move.name);
-    if (moveSession.current !== session) return;
-    syncNoteCache(move.noteId, status, moved.text);
-    if (status.kind !== 'saved') showToast({ message: actionSaveFailedMessage(status) });
-    moveSession.current += 1;
-    setMove(null);
+    try {
+      const { status, committed } = await saveThroughFlow(
+        api,
+        { id: move.noteId, file: move.file, rev: move.baseRev, text: move.baseText },
+        moved.text,
+        onStatus,
+      );
+      cacheCommitted(move.noteId, committed);
+      if (status.kind !== 'saved') onKept?.(move.noteId, move.name);
+      // The save happened whether or not move mode is still open.
+      syncNoteCache(move.noteId, status, moved.text);
+      // The query cache tells its readers a tick later: leaving move mode
+      // before that would show the old order for a frame.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (moveSession.current !== session) return;
+      if (status.kind !== 'saved') showToast({ message: actionSaveFailedMessage(status) });
+      cancelMove();
+      // A 202 that was read back shows the new order too.
+      const landed = status.kind === 'saved' || committed !== undefined;
+      focusPlace.current = landed ? moved.target.ordinal : move.origin.ordinal;
+    } finally {
+      saving.current = false;
+    }
   }, [api, move, onStatus, onKept, showToast, cancelMove, cacheCommitted, syncNoteCache]);
 
   const runDelete = useCallback(
@@ -481,8 +553,10 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     busyDelete,
     online,
     siblingsOf,
+    start,
     step,
     cancelMove,
+    userCancelMove,
     doneMove,
     requestDelete,
     confirmDelete,

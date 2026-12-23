@@ -1,0 +1,18 @@
+:PROPERTIES:
+:ID:       2026-12-18
+:END:
+#+title: December, 18 2026 (Fri)
+#+filetags: :journal:daily:
+
+* Alpha
+First in the list.
+* Same
+The first of two headings that share a name.
+** Child one
+Only child.
+* Same
+The second of two headings that share a name.
+** Child two
+Only child.
+* Bravo
+Last in the list.

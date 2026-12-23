@@ -514,6 +514,12 @@ export interface SectionHooks {
   replaceOwn?: (b: HeadingBlock) => ReactNode;
   /** After the section's last child (Today's "Add under" for a top-level topic). */
   sectionEnd?: (b: HeadingBlock) => ReactNode;
+  /**
+   * A section's React key (default: where its heading starts). Move mode
+   * names each section by where it started, so reordering moves the element
+   * instead of rebuilding it.
+   */
+  sectionKey?: (b: HeadingBlock) => string;
   /** Data attributes for the section element. */
   sectionData?: (b: HeadingBlock) => Record<`data-${string}`, string | number>;
 }
@@ -585,7 +591,12 @@ function OrgSection({
         </>
       )}
       {node.children.map((c) => (
-        <OrgSection key={`${c.b.from}`} node={c} replace={replace} hooks={hooks} />
+        <OrgSection
+          key={hooks?.sectionKey?.(c.b) ?? `${c.b.from}`}
+          node={c}
+          replace={replace}
+          hooks={hooks}
+        />
       ))}
       {hooks?.sectionEnd?.(b)}
     </section>
@@ -612,7 +623,12 @@ export function OrgBlocks({
     <>
       <FlatBlocks blocks={before} replace={replace} />
       {sections.map((n) => (
-        <OrgSection key={`${n.b.from}`} node={n} replace={replace} hooks={hooks} />
+        <OrgSection
+          key={hooks?.sectionKey?.(n.b) ?? `${n.b.from}`}
+          node={n}
+          replace={replace}
+          hooks={hooks}
+        />
       ))}
     </>
   );

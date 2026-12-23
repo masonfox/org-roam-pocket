@@ -129,7 +129,9 @@ describe('in move mode: the same keys keep stepping; Enter is Done, Escape is Ca
     fireEvent.keyDown(down, enter);
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
     expect(current().text.indexOf('* Wildlife')).toBeLessThan(current().text.indexOf('* Plants'));
-    expect(screen.queryByRole('button', { name: 'Move “Plants” down' })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Move “Plants” down' })).toBeNull(),
+    );
   });
 
   it('Escape in move mode is Cancel: nothing is saved', async () => {
