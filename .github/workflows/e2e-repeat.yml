@@ -5,8 +5,6 @@ name: e2e-repeat
 # else: no publish, no push, no cache write (ci-pipeline spec, "Repeat one e2e
 # test on demand").
 on:
-  push: # TEMPORARY: registers the workflow; removed before review
-    branches: [t_5d60a71b/e2e-repeat]
   workflow_dispatch:
     inputs:
       spec:
