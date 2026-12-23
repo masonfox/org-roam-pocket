@@ -138,12 +138,35 @@
 }
 
 
-/* Text on a filled destructive button. Not a palette value: white on every light
- * theme's error red, black on every dark theme's lighter one. */
+/* Text on a filled destructive button, not a palette value: white or black,
+ * whichever reads at 4.5:1 on the theme's --status-error (check-contrast.py).
+ * Every theme is listed, so a new one fails the check until it is added. */
 :where(:root) {
   --on-error: #FFFFFF;
 }
-:where([data-theme="dark"], [data-theme$="-dark"]) {
+[data-theme="light"],
+[data-theme="sepia"],
+[data-theme="gruvbox-light"],
+[data-theme="github-light"],
+[data-theme="catppuccin-light"],
+[data-theme="solarized-light"],
+[data-theme="tokyo-night-light"],
+[data-theme="modus-light"] {
+  --on-error: #FFFFFF;
+}
+[data-theme="dark"],
+[data-theme="gruvbox-dark"],
+[data-theme="github-dark"],
+[data-theme="catppuccin-dark"],
+[data-theme="nord-dark"],
+[data-theme="solarized-dark"],
+[data-theme="tokyo-night-dark"],
+[data-theme="rose-pine-dark"],
+[data-theme="everforest-dark"],
+[data-theme="modus-dark"],
+[data-theme="nord-light"],
+[data-theme="rose-pine-light"],
+[data-theme="everforest-light"] {
   --on-error: #000000;
 }
 

@@ -23,6 +23,8 @@ interface SheetPanelProps {
   layout?: 'actions' | 'confirm' | undefined;
   /** The muted line under the title (`layout="actions"`). */
   subtitle?: string | undefined;
+  /** The subtitle's id, so the dialog can name it as its description. */
+  subtitleId?: string;
   /**
    * The content is a flex column, so a child with `min-h-0` and its own
    * `overflow-y-auto` shrinks and scrolls by itself while the rest stays put
@@ -48,6 +50,7 @@ export function SheetPanel({
   ownScroll = false,
   layout,
   subtitle,
+  subtitleId,
   children,
 }: SheetPanelProps) {
   /** Where the current touch or pen press started, for swipe-down-to-close. */
@@ -97,7 +100,11 @@ export function SheetPanel({
               {title}
             </h2>
             {subtitle && (
-              <p data-sheet-subtitle className="type-ui fs-13 m-0 mt-0.5 text-muted">
+              <p
+                id={subtitleId}
+                data-sheet-subtitle
+                className="type-ui fs-13 m-0 mt-0.5 text-muted"
+              >
                 {subtitle}
               </p>
             )}
@@ -281,6 +288,8 @@ export function Sheet({
   children,
 }: SheetProps) {
   const titleId = useId();
+  const subtitleId = useId();
+  const description = describedBy ?? (subtitle ? subtitleId : undefined);
   const dialog = useRef<HTMLDialogElement>(null);
   /** Whether the current press went down and came up on the backdrop (the dialog itself). */
   const pressedBackdrop = useRef(false);
@@ -326,7 +335,7 @@ export function Sheet({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
+      {...(description ? { 'aria-describedby': description } : {})}
       onPointerDown={(e) => {
         pressedBackdrop.current = e.target === e.currentTarget;
         releasedBackdrop.current = false;
@@ -373,6 +382,7 @@ export function Sheet({
         ownScroll={ownScroll}
         layout={layout}
         subtitle={subtitle}
+        subtitleId={subtitleId}
       >
         {children}
       </SheetPanel>

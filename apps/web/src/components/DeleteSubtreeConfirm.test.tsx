@@ -100,6 +100,21 @@ describe('a11y-2: copy matches the approved mockup, never self-contradicts', () 
   });
 });
 
+describe('Delete waits for the backlinks', () => {
+  const del = () => screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+
+  it('is disabled, with a status line, while the linking notes are still loading', () => {
+    render(<DeleteSubtreeConfirm {...base} linking={null} />);
+    expect(screen.getByRole('status').textContent).toBe('Checking which notes link here…');
+    expect(del().disabled).toBe(true);
+  });
+
+  it('is enabled once the fetch has failed', () => {
+    render(<DeleteSubtreeConfirm {...base} linking={null} fetchFailed />);
+    expect(del().disabled).toBe(false);
+  });
+});
+
 describe('ownNoteSentence / linksSentence (pure helpers)', () => {
   it('ownNoteSentence is null when neither the heading nor a descendant has an ID', () => {
     expect(ownNoteSentence(false, 0)).toBeNull();

@@ -45,12 +45,12 @@ async function open(
   });
   await context.addInitScript(
     (pairs) => {
-      for (const [key, value] of pairs) window.localStorage.setItem(key!, value!);
+      for (const [key, value] of pairs) window.localStorage.setItem(key, value);
     },
     [
       [APPEARANCE_KEY, theme.appearance],
       [FAMILY_KEY, theme.family],
-    ],
+    ] as [string, string][],
   );
   const page = await context.newPage();
   if (route === 'today') {
@@ -74,7 +74,7 @@ async function boxOf(locator: Locator) {
 /** WCAG contrast of an element's text colour on the dialog panel's ground. */
 function contrast(text: Locator): Promise<number> {
   return text.evaluate((el) => {
-    const canvas = document.createElement('canvas').getContext('2d')!;
+    const canvas = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
     const lum = (color: string) => {
       canvas.fillStyle = color;
       canvas.fillRect(0, 0, 1, 1);
@@ -82,14 +82,16 @@ function contrast(text: Locator): Promise<number> {
         const c = v / 255;
         return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
       });
-      return 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
+      const [r = 0, g = 0, b = 0] = rgb;
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     let ground: Element | null = el;
-    while (ground && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') {
+    // A transparent ground reads as four zeros.
+    while (ground && /\b0, 0, 0, 0\)$/.test(getComputedStyle(ground).backgroundColor)) {
       ground = ground.parentElement;
     }
     const a = lum(getComputedStyle(el).color);
-    const b = lum(getComputedStyle(ground!).backgroundColor);
+    const b = lum(getComputedStyle(ground as Element).backgroundColor);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   });
 }
@@ -192,7 +194,7 @@ for (const theme of THEMES) {
     expect(del.y).toBe(cancel.y);
     expect(del.x).toBeGreaterThan(cancel.x + cancel.width);
     expect(box.x + box.width - (del.x + del.width)).toBeLessThanOrEqual(21);
-    await expect(remove).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(remove).not.toHaveCSS('background-color', /\b0, 0, 0, 0\)$/);
     expect(await contrast(remove)).toBeGreaterThanOrEqual(4.5);
     expect(await seriousViolations(page)).toEqual([]);
     if (SHOTS) {

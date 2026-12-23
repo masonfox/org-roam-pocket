@@ -76,6 +76,8 @@ FLOOR_MIN = {
 }
 ON_ACCENT_STRICT = 4.5
 ON_ACCENT_FLOOR = 3.0
+# The filled Delete button's label: AA in every theme, themed halves included.
+ON_ERROR_PAIR = ("on-error", "status-error", 4.5)
 # Toasts are dark in every theme: their own text and action tokens over their surface.
 # toast-accent also covers the Tasks tab's "Undo" action on the completion toast (8.4).
 TOAST_PAIRS = [
@@ -134,7 +136,7 @@ def check_strict(t, tok):
     for fg, minimum in TEXT_FG:
         for bg in BACKGROUNDS:
             fails += pair(t, tok, fg, bg, minimum, "strict")
-    for fg, bg, minimum in [("on-accent", "accent", ON_ACCENT_STRICT)] + TOAST_PAIRS:
+    for fg, bg, minimum in [("on-accent", "accent", ON_ACCENT_STRICT), ON_ERROR_PAIR] + TOAST_PAIRS:
         fails += pair(t, tok, fg, bg, minimum, "strict")
     return fails
 
@@ -164,7 +166,7 @@ def check_floor(t, tok):
             print(f"info {t:17} --on-accent on --accent: {r:5.2f} (above floor {ON_ACCENT_FLOOR}, under strict {ON_ACCENT_STRICT}, floor)")
         else:
             print(f"ok   {t:17} --on-accent on --accent: {r:5.2f} (min {ON_ACCENT_FLOOR}, floor)")
-    for fg, bg, minimum in TOAST_PAIRS:
+    for fg, bg, minimum in [ON_ERROR_PAIR] + TOAST_PAIRS:
         fails += pair(t, tok, fg, bg, minimum, "strict")
     return fails
 
@@ -181,7 +183,8 @@ def main(paths):
     for names, runner in ((STRICT, check_strict), (FLOOR, check_floor)):
         for t in names:
             tok = themes.get(t)
-            if not tok:
+            # tokens.css names every theme for --on-error: that alone is not a theme block.
+            if not tok or set(tok) == {"on-error"}:
                 print(f"FAIL theme {t} missing")
                 fails += 1
                 continue

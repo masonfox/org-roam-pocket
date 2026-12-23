@@ -22,7 +22,7 @@ The system SHALL define all colors, type, space, radius, elevation and touch siz
 - **THEN** the hygiene check fails and says to run the generator
 
 ### Requirement: Color tokens
-The system SHALL provide for each theme the tokens surface, raised, sunken, ink, muted, border, accent and on-accent, status tokens for saved, saving, queued, conflict and error, org syntax tokens for todo, done, tag, link, date and meta, the heading-star token, the toast tokens and the pill shadow, and the six source syntax tokens defined in "Syntax colors". Pocket's values are in `apps/web/src/styles/tokens.css` and the themed families' values are in `apps/web/src/styles/palettes.json`. Every theme block SHALL declare `color-scheme` as `light` or `dark`.
+The system SHALL provide for each theme the tokens surface, raised, sunken, ink, muted, border, accent, on-accent and on-error (the text on a filled destructive button), status tokens for saved, saving, queued, conflict and error, org syntax tokens for todo, done, tag, link, date and meta, the heading-star token, the toast tokens and the pill shadow, and the six source syntax tokens defined in "Syntax colors". Pocket's values are in `apps/web/src/styles/tokens.css` and the themed families' values are in `apps/web/src/styles/palettes.json`. Every theme block SHALL declare `color-scheme` as `light` or `dark`.
 
 #### Scenario: Light values
 - **WHEN** the Light theme is active
@@ -66,9 +66,9 @@ The system SHALL offer two settings: Appearance (System, Light, Dark) and Theme 
 ### Requirement: Contrast guarantee
 The system SHALL check contrast over every theme block in two tiers, and a theme block in neither tier SHALL fail the check.
 
-Strict tier (Light, Sepia and Dark): every text token SHALL stay above WCAG AA over every background token: ink at least 7:1, and muted, accent, status, org and syntax tokens (except org meta) at least 4.5:1, org meta and the heading star at least 3:1, and on-accent over accent at least 4.5:1.
+Strict tier (Light, Sepia and Dark): every text token SHALL stay above WCAG AA over every background token: ink at least 7:1, and muted, accent, status, org and syntax tokens (except org meta) at least 4.5:1, org meta and the heading star at least 3:1, on-accent over accent at least 4.5:1, and on-error over status error at least 4.5:1.
 
-Floor tier (every themed half): ink SHALL be at least 4.5:1 over surface, raised and sunken, and each of status saved, saving, queued, conflict and error SHALL be at least 3:1 over surface, raised and sunken, and on-accent over accent SHALL be at least 3:1. Every other pair in a themed half is authentic to its published palette: the check SHALL print its ratio as `info` and SHALL NOT fail on it.
+Floor tier (every themed half): ink SHALL be at least 4.5:1 over surface, raised and sunken, and each of status saved, saving, queued, conflict and error SHALL be at least 3:1 over surface, raised and sunken, on-accent over accent SHALL be at least 3:1, and on-error over status error SHALL be at least 4.5:1. Every other pair in a themed half is authentic to its published palette: the check SHALL print its ratio as `info` and SHALL NOT fail on it.
 
 In every theme the toast pairs SHALL stay strict: toast ink over toast surface at least 7:1 and toast accent over toast surface at least 4.5:1.
 

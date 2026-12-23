@@ -96,7 +96,7 @@ export function DeleteSubtreeConfirm({
           <p className="m-0">Its {subtopicsPhrase(subtopics)} will be deleted too.</p>
         )}
       </div>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button variant="quiet" className="text-ink!" onClick={onCancel}>
           Cancel
         </Button>

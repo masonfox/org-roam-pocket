@@ -274,6 +274,16 @@ describe('the phone sheet matches the approved mockup (t_f63fc005)', () => {
     );
     const title = screen.getByRole('heading', { name: 'Beds' });
     expect(title.nextElementSibling?.textContent).toBe('1 subtopic · its own note');
+    const describedBy = screen.getByRole('dialog').getAttribute('aria-describedby');
+    expect(document.getElementById(describedBy as string)).toBe(title.nextElementSibling);
+  });
+
+  it('a heading with no subtopics and no note has no subtitle and no description', async () => {
+    const user = userEvent.setup();
+    render(<SectionActionsMenu name="Beds" subtopicCount={0} ownNote={false} actions={full} />);
+    await user.click(screen.getByRole('button', { name: 'More actions for “Beds”' }));
+    expect(screen.queryByText(/subtopic/)).toBeNull();
+    expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBeNull();
   });
 
   it('Cancel closes the sheet without choosing anything; there is no corner close', async () => {
