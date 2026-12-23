@@ -76,6 +76,16 @@ Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conforma
 - Branding (logo, icons, banner; where each file is used): [docs/branding.md](docs/branding.md).
 - Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css) (Pocket Light, Sepia and Dark, hand-authored) and in the two files generated from [`palettes.json`](apps/web/src/styles/palettes.json), `themes.generated.css` and `themes.generated.ts`; `npm run lint` rejects color literals anywhere else (`local/no-color-literals`). After editing `palettes.json` or Pocket's surface or toast tokens, run `npm run tokens` and commit the result: `npm run hygiene` fails when a generated file differs from a fresh generation. `npm run contrast` checks Pocket strictly (AA) and every themed palette against a narrow floor (ink 4.5:1, status colors and on-accent over accent 3:1); a theme block in neither tier fails.
 
+### Reproducing a flaky e2e test
+
+The manually run [`e2e-repeat`](.github/workflows/e2e-repeat.yml) workflow repeats one spec in CI's own image and build, with no retries:
+
+```sh
+gh workflow run e2e-repeat.yml -f spec=e2e/date-picker.spec.ts -f project='Pixel 7 Chromium' -f repeat=50
+```
+
+Inputs: `spec` (a `*.spec.ts` in `apps/web/e2e`), `grep` (text in the test title), `project` (a device group such as `Pixel 7 Chromium`; the Playwright config has no projects, so it is matched in the title like `grep`), `repeat` (1 to 500, default 50) and `ref` (a branch, tag or commit of this repository; default the ref dispatched from, chosen with `gh`'s `--ref`). The run's summary page shows "N failed / M runs" and the count per test; the job is red if any run failed. The `e2e-repeat-report` artifact holds the HTML report and a trace for each failure: `gh run download <run id> -n e2e-repeat-report`, then `npx playwright show-trace <trace.zip>`. A run stops testing after 90 minutes and counts the rest as not run.
+
 ## Deployment
 
 One container, published on every push to `main` as `ghcr.io/masonfox/org-roam-pocket`, tagged `latest` and with the commit SHA, by the `publish` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). That job runs only after every other check in the same run has passed. Pull requests only build it.
