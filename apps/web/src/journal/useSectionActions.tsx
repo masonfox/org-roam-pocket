@@ -115,6 +115,8 @@ export interface UseSectionActionsOptions {
   online: boolean;
   showToast: (t: ToastRequest) => void;
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
+  /** A move or delete of `name` did not land: its draft may now be on this device. */
+  onKept?: ((noteId: string, name: string) => void) | undefined;
 }
 
 function dedupeBacklinks(rows: BacklinkRowData[]): BacklinkRowData[] {
@@ -174,11 +176,16 @@ async function saveThroughFlow(
   // weight out of the entry chunk, in a chunk CodeMirror's own editor (lazy
   // already) shares.
   const { SaveController } = await import('../editor/useSaveFlow');
+  // What the server merged in is part of the text from then on: without it a
+  // draft (or a merged, saved result) would later undo the upstream edit.
+  let current = text;
   const controller = new SaveController({
     note,
     api,
-    getText: () => text,
-    applyRemote: () => undefined,
+    getText: () => current,
+    applyRemote: (_changes, merged) => {
+      current = merged;
+    },
     manual: true,
     onStatus: (status, message) => onStatus?.(status, message),
   });
@@ -191,7 +198,7 @@ async function saveThroughFlow(
 }
 
 export function useSectionActions(opts: UseSectionActionsOptions) {
-  const { api, online, showToast, onStatus } = opts;
+  const { api, online, showToast, onStatus, onKept } = opts;
   const queryClient = useQueryClient();
   const [move, setMove] = useState<MoveMode | null>(null);
   const [confirm, setConfirm] = useState<DeleteConfirm | null>(null);
@@ -295,12 +302,13 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
       moved.text,
       onStatus,
     );
+    if (status.kind !== 'saved') onKept?.(move.noteId, move.name);
     if (moveSession.current !== session) return;
     syncNoteCache(move.noteId, status, moved.text);
     if (status.kind !== 'saved') showToast({ message: actionSaveFailedMessage(status) });
     moveSession.current += 1;
     setMove(null);
-  }, [api, move, onStatus, showToast, cancelMove, syncNoteCache]);
+  }, [api, move, onStatus, onKept, showToast, cancelMove, syncNoteCache]);
 
   const runDelete = useCallback(
     async (
@@ -313,6 +321,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         const status = await saveThroughFlow(api, note, edit.after, onStatus);
         syncNoteCache(note.id, status, edit.after);
         if (status.kind !== 'saved') {
+          onKept?.(note.id, target.line.replace(/^\*+\s*/u, ''));
           showToast({ message: actionSaveFailedMessage(status) });
           return;
         }
@@ -361,7 +370,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         setBusyDelete(false);
       }
     },
-    [api, onStatus, showToast, syncNoteCache],
+    [api, onStatus, onKept, showToast, syncNoteCache],
   );
 
   /**
