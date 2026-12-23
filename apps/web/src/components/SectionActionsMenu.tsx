@@ -91,6 +91,21 @@ export function SectionActionsMenu({
     setPrevOpen(open);
     setFrozen(open ? actions : null);
   }
+  /**
+   * delta-11: `disabled` going true while the menu/sheet is open unmounts it
+   * below (the early return) without ever running a close — `open` (and
+   * `frozen`) stay exactly as the interruption found them. Reset here, the
+   * same render-phase-derived-state way as the open/close edge above, so a
+   * later `disabled` clearing starts from closed instead of resuming an
+   * already-open sheet that still serves the pre-interruption snapshot (most
+   * reachable via a real connectivity blip: both `NoteScreen`'s and
+   * `TodayScreen`'s own `disabled` fold in `online`).
+   */
+  if (disabled && open) {
+    setOpen(false);
+    setPrevOpen(false);
+    setFrozen(null);
+  }
   const shown: readonly SectionActionsMenuAction[] = open ? (frozen ?? actions) : actions;
   // Disabled as a whole (another field open, offline, a kept draft, …): a
   // quiet, inert control, same as the pencil in the same state.

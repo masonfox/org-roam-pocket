@@ -13,12 +13,19 @@
  * width lifts or lets go of it as it happens.
  */
 import { anchorToKeyboard } from '../editor/bar-anchor';
-import { ACCESSORY_BAR_HEIGHT, KEYBOARD_THRESHOLD } from '../editor/keyboard';
+import { ACCESSORY_BAR_HEIGHT, viewportKeyboard } from '../editor/keyboard';
 
-/** Mirrors `./keyboard`'s own check: a real on-screen keyboard is up. */
+/**
+ * delta-12: reuses `../editor/keyboard`'s own `viewportKeyboard()` (it
+ * already exports `KEYBOARD_THRESHOLD`, which that formula is built from)
+ * instead of redefining the same check here, so a future change to it
+ * (e.g. factoring in `vv.offsetTop`) cannot update one copy and silently
+ * miss the other. The `typeof window` guard stays here: this module is
+ * called directly (not from a React hook mounted client-side only), so it
+ * needs its own SSR guard before calling the now-shared, guard-free check.
+ */
 function keyboardUp(): boolean {
-  const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
-  return !!vv && window.innerHeight - vv.height >= KEYBOARD_THRESHOLD;
+  return typeof window !== 'undefined' && viewportKeyboard();
 }
 
 export function liftOntoBar(el: HTMLElement, restsOnTabBar = false): () => void {
