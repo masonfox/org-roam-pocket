@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deleteSubtree,
   findSubtree,
+  headingHasOwnId,
   journalHeadings,
   moveSubtree,
   siblingPosition,
@@ -228,5 +229,25 @@ describe('node IDs in a subtree', () => {
   it('ignores a drawer that gives no ID: empty, or not under the heading', () => {
     const text = '* a\n:PROPERTIES:\n:ID:\n:END:\n** b\ntext\n:PROPERTIES:\n:ID: two\n:END:\n';
     expect(subtreeNodeIds(text, { ordinal: 0, line: '* a' })).toEqual([]);
+  });
+});
+
+describe('headingHasOwnId', () => {
+  it('is true only when the heading itself (not a descendant) carries the :ID:', () => {
+    // Frost has no ID of its own; its child Greenhouse does.
+    expect(headingHasOwnId(JOURNAL_DAY, at(JOURNAL_DAY, '* Frost :garden:'))).toBe(false);
+    expect(headingHasOwnId(JOURNAL_DAY, at(JOURNAL_DAY, '** Greenhouse'))).toBe(true);
+    // Kitchen's own ID sits after a SCHEDULED planning line.
+    expect(headingHasOwnId(JOURNAL_DAY, at(JOURNAL_DAY, '* Kitchen'))).toBe(true);
+    expect(headingHasOwnId(JOURNAL_DAY, at(JOURNAL_DAY, '* Sowing'))).toBe(false);
+  });
+
+  it('is null when the target names no heading', () => {
+    expect(headingHasOwnId(JOURNAL_DAY, { ordinal: 99, line: '* Kitchen' })).toBeNull();
+  });
+
+  it('ignores an empty :ID: on the heading itself', () => {
+    const text = '* a\n:PROPERTIES:\n:ID:\n:END:\n';
+    expect(headingHasOwnId(text, { ordinal: 0, line: '* a' })).toBe(false);
   });
 });

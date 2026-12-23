@@ -114,6 +114,19 @@ interface AccessoryBarProps {
    * for as long as the field is open, keyboard or not.
    */
   end?: ReactNode;
+  /**
+   * The shell's own tab bar sits right under this bar on a phone (section-
+   * actions' fix, journal-today "Add to today's journal instead"): with no
+   * `end` the bar otherwise assumes it alone owns the screen's bottom edge,
+   * true only while a real on-screen keyboard also covers the tab bar. A
+   * host whose screen keeps the tab bar showing beneath it (every composer:
+   * Today's own and the "add to today's journal instead" composer it
+   * opens) must say so, or the bar sits at the literal bottom and covers it
+   * once `useKeyboardOpen()` is true from the coarse pointer alone, with no
+   * real keyboard raising the visual viewport (an automated or external-
+   * keyboard session, not just a test harness).
+   */
+  restsOnTabBar?: boolean;
 }
 
 /**
@@ -124,10 +137,16 @@ interface AccessoryBarProps {
  * `useKeyboardOpen()` is true. With `end` (a section field) it stays while
  * the field is open: with the keyboard down it rests on the tab bar.
  */
-export function AccessoryBar({ onAction, actions, chips = false, end }: AccessoryBarProps) {
+export function AccessoryBar({
+  onAction,
+  actions,
+  chips = false,
+  end,
+  restsOnTabBar = false,
+}: AccessoryBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const keyboardUp = useKeyboardUp();
-  const resting = end !== undefined && !keyboardUp;
+  const resting = (end !== undefined || restsOnTabBar) && !keyboardUp;
   // Position and safe-area padding are written to the element, not rendered
   // from state (see `anchorToKeyboard`), so a pan never re-renders the bar.
   useKeyboardAnchor(ref, !resting);

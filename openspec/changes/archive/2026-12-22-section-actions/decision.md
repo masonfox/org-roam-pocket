@@ -46,7 +46,7 @@ UI (0.12.1):
 | AC4  | `packages/org/test/subtree.test.ts` preamble, drawer and uneven-level tests; golden cases  |
 | AC5  | `packages/org/test/subtree.test.ts` undo tests                                             |
 | AC6  | `packages/org/test/subtree.test.ts` node ID tests                                          |
-| AC7  | UI card: component tests for Today and the Note view; e2e at phone and desktop widths      |
-| AC8  | UI card: component tests for toast, refusal and dialog; e2e delete and undo                |
-| AC9  | UI card: component tests counting save calls; e2e                                          |
-| AC10 | UI card: component tests for offline and key handling; manual, Mason, on an iPhone (sheet) |
+| AC7  | `apps/web/src/journal/TodayScreen.keyboard.test.tsx`, `apps/web/src/read/NoteScreen.keyboard.test.tsx`, `apps/web/src/read/NoteScreen.sections.test.tsx` (component); `apps/web/e2e/section-actions.spec.ts` (i), `apps/web/e2e/note-sections.spec.ts` (axe/layout) |
+| AC8  | `apps/web/src/journal/useSectionActions.test.tsx` (toast, refusal, dialog); `apps/web/e2e/section-actions.spec.ts` (e), (f), (g) |
+| AC9  | `apps/web/src/journal/useSectionActions.test.tsx`, `apps/web/src/journal/TodayScreen.keyboard.test.tsx`, `apps/web/src/read/NoteScreen.keyboard.test.tsx` (save-call counts); `apps/web/e2e/section-actions.spec.ts` (b), (c) |
+| AC10 | `apps/web/src/journal/TodayScreen.keyboard.test.tsx`, `apps/web/src/read/NoteScreen.keyboard.test.tsx` (offline and key handling); `apps/web/e2e/section-actions.spec.ts` (h), (i); manual, Mason, on an iPhone (sheet) |

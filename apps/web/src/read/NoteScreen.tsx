@@ -1,5 +1,6 @@
 import {
   dayOutline,
+  headingHasOwnId,
   linkIdOf,
   MOC_TAG,
   mocEntries,
@@ -23,6 +24,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MutableRefObject,
   type ReactNode,
 } from 'react';
@@ -32,9 +34,13 @@ import { ApiError } from '../api/client';
 import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
+import { DeleteSubtreeConfirm } from '../components/DeleteSubtreeConfirm';
 import { EmptyState } from '../components/EmptyState';
 import { RowAction, RowActions } from '../components/IconButton';
+import { MoveBar } from '../components/MoveBar';
 import { OverflowMenu } from '../components/OverflowMenu';
+import { SectionActionsMenu } from '../components/SectionActionsMenu';
+import { SectionMoveControls } from '../components/SectionMoveControls';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
 import { CreateSheet } from '../create/CreateSheet';
@@ -43,6 +49,13 @@ import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note'
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
 import { isSaving, NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit, type DraftNotice } from '../journal/useSectionEdit';
+import {
+  useSectionActions,
+  sectionActionsKeyDown,
+  movingPosition,
+  OFFLINE_REASON,
+} from '../journal/useSectionActions';
+import type { ToastRequest } from '../tasks/completion';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
@@ -140,6 +153,8 @@ interface NoteScreenProps {
    * the screen only says so.
    */
   onDeleted?: (deleted: DeletedNote) => void;
+  /** The shell's one toast host, reused for the delete/undo toast (section-actions). */
+  showToast?: (t: ToastRequest) => void;
 }
 
 /**
@@ -235,6 +250,7 @@ export function NoteScreen({
   pullHead = null,
   onAddToToday,
   onDeleted,
+  showToast,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   const noteLoad = useQuery(noteQuery(api, id));
@@ -291,6 +307,12 @@ export function NoteScreen({
         const rest = Object.fromEntries(Object.entries(d).filter(([k]) => k !== noteId));
         return draft === null ? rest : { ...rest, [noteId]: draft };
       }),
+  });
+  const actions = useSectionActions({
+    api,
+    online,
+    showToast: showToast ?? (() => undefined),
+    onStatus,
   });
   // A field holding text this device could not keep holds in-note navigation too.
   const onOpen = section.guarded(openNote);
@@ -712,13 +734,87 @@ export function NoteScreen({
   // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
   const waitingNotice = section.notice ?? editorDraft;
   const byLine = new Map((sections?.heads ?? []).map((h) => [h.lineNo, h]));
+  const moveReason = !online ? OFFLINE_REASON : undefined;
+  const move = actions.move?.noteId === note.id ? actions.move : null;
+  const heads = sections?.heads ?? [];
+  const movingIx = move ? heads.findIndex((h) => h.line === move.current.line) : -1;
+  const movingHead = movingIx >= 0 ? heads[movingIx] : undefined;
+  // The moving heading's whole subtree (itself and every descendant,
+  // Section actions "Move mode": the subtree is highlighted while it moves).
+  const highlightEnd = (() => {
+    if (!movingHead) return -1;
+    for (let i = movingIx + 1; i < heads.length; i++) {
+      if ((heads[i] as { level: number }).level <= movingHead.level) return i;
+    }
+    return heads.length;
+  })();
+  const inMovingSubtree = (ordinal: number) =>
+    movingHead != null && ordinal >= movingHead.ordinal && ordinal < highlightEnd;
   /** The ghost actions on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
     const h = byLine.get(b.from);
     if (!h || !sections || mode !== 'read') return null;
     const name = sections.names[h.ordinal] ?? h.line;
+    if (move) {
+      if (movingHead && h.ordinal === movingHead.ordinal) {
+        return (
+          <SectionMoveControls
+            name={name}
+            pos={movingPosition(move)}
+            entryDir={move.keyboardEntryDir}
+            onStep={(dir) => actions.step(note, move.current, name, dir)}
+            onDone={() => void actions.doneMove()}
+            onCancel={() => actions.cancelMove()}
+          />
+        );
+      }
+      return (
+        <RowActions dimmed>
+          <RowAction icon="edit" aria-label={`Edit “${name}”`} disabled />
+          <RowAction icon="ellipsis" aria-label={`More actions for “${name}”`} disabled />
+        </RowActions>
+      );
+    }
+    const pos = actions.siblingsOf(note.text, { ordinal: h.ordinal, line: h.line });
+    const parentName = pos?.parent
+      ? (sections.names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
+      : null;
+    const upWhy =
+      moveReason ??
+      (pos && !pos.canMoveUp
+        ? parentName
+          ? `First under “${parentName}”`
+          : 'First at the top level'
+        : undefined);
+    const downWhy =
+      moveReason ??
+      (pos && !pos.canMoveDown
+        ? parentName
+          ? `Last under “${parentName}”`
+          : 'Last at the top level'
+        : undefined);
+    let subtopicCount = 0;
+    for (let i = h.ordinal + 1; i < heads.length; i++) {
+      if ((heads[i] as { lineNo: number }).lineNo >= h.endLine) break;
+      subtopicCount++;
+    }
     return (
-      <RowActions dimmed={!canOpen}>
+      <RowActions
+        dimmed={!canOpen}
+        onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
+          if (!canOpen) return;
+          sectionActionsKeyDown(e, {
+            inMove: false,
+            onStep: (dir) => {
+              actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir, {
+                keyboard: true,
+              });
+            },
+            onDone: () => undefined,
+            onCancel: () => undefined,
+          });
+        }}
+      >
         <RowAction
           icon="edit"
           aria-label={`Edit “${name}”`}
@@ -728,14 +824,42 @@ export function NoteScreen({
             section.open(note, sections.sections[h.ordinal] as Section, name);
           }}
         />
-        <RowAction
-          icon="addChild"
-          aria-label={`Add under ${name}`}
+        <SectionActionsMenu
+          name={name}
+          subtopicCount={subtopicCount}
+          ownNote={headingHasOwnId(note.text, { ordinal: h.ordinal, line: h.line }) === true}
           disabled={!canOpen}
-          onClick={() => {
-            opener.current = `Add under ${name}`;
-            section.openUnder(note, h, name);
-          }}
+          actions={[
+            {
+              label: 'Add under',
+              onSelect: () => {
+                opener.current = `More actions for “${name}”`;
+                section.openUnder(note, h, name);
+              },
+              disabled: !canOpen,
+            },
+            {
+              label: 'Move up',
+              onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, -1),
+              disabled: !canOpen || !!upWhy,
+              ...(upWhy ? { why: upWhy } : {}),
+            },
+            {
+              label: 'Move down',
+              onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, 1),
+              disabled: !canOpen || !!downWhy,
+              ...(downWhy ? { why: downWhy } : {}),
+            },
+            {
+              label: `Delete${subtopicCount > 0 ? ` with ${subtopicCount} subtopic${subtopicCount === 1 ? '' : 's'}` : ''}`,
+              onSelect: () => {
+                void actions.requestDelete(note, { ordinal: h.ordinal, line: h.line }, name);
+              },
+              disabled: !canOpen,
+              ...(moveReason ? { why: moveReason } : {}),
+              destructive: true,
+            },
+          ]}
         />
       </RowActions>
     );
@@ -744,7 +868,11 @@ export function NoteScreen({
     ? {
         sectionData: (b) => {
           const h = byLine.get(b.from);
-          return h ? { 'data-section': h.ordinal } : {};
+          if (!h) return {};
+          const base = { 'data-section': h.ordinal };
+          return move && inMovingSubtree(h.ordinal)
+            ? { ...base, 'data-move-highlight': 'true' }
+            : base;
         },
         headingEnd: controls,
         replaceOwn: (b) => {
@@ -1054,6 +1182,28 @@ export function NoteScreen({
       {deleting.overlay}
       {moving.overlay}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
+      {move && (
+        <MoveBar
+          name={move.name}
+          steps={move.steps}
+          busy={move.busy}
+          onCancel={() => actions.cancelMove()}
+          onDone={() => void actions.doneMove()}
+        />
+      )}
+      {actions.confirm && actions.confirm.noteId === note.id && (
+        <DeleteSubtreeConfirm
+          name={actions.confirm.name}
+          ownNote={actions.confirm.ownNote}
+          descendantNoteCount={actions.confirm.descendantNoteCount}
+          subtopics={actions.confirm.subtopics}
+          linking={actions.confirm.linking}
+          fetchFailed={actions.confirm.fetchFailed}
+          busy={actions.busyDelete}
+          onCancel={actions.cancelDelete}
+          onConfirm={() => void actions.confirmDelete()}
+        />
+      )}
     </OrgProvider>
   );
 }

@@ -34,7 +34,7 @@ async function openNoteFromToday(browser: Browser, file: string, width = 1280) {
   return { page, context };
 }
 
-const menuButton = (page: Page) => page.getByRole('button', { name: 'More actions' });
+const menuButton = (page: Page) => page.getByRole('button', { name: 'More actions', exact: true });
 
 async function chooseDelete(page: Page, title: string) {
   await menuButton(page).click();

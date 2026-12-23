@@ -10,6 +10,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import { axeProblems, HEIGHTS, settle, textAt200 } from './audit.ts';
 import { emulateKeyboard, setKeyboard } from './keyboard-emulation.ts';
+import { openAddUnder } from './section-actions-helpers.ts';
 import { CLOCK } from './screens.ts';
 
 const KEYBOARD = 336;
@@ -139,7 +140,7 @@ test('AC2 phone: the subtopic field has the same toolbar; TODO and list item act
   browser,
 }) => {
   const page = await open(browser);
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await openAddUnder(page, 'Frost');
   const field = page.getByRole('textbox', { name: 'New subtopic under Frost' });
   await expect(field).toBeFocused();
   await expect(bar(page)).toBeVisible();
@@ -207,7 +208,7 @@ test('AC8 desktop: no toolbar in either composer on a wide, non-touch layout', a
   const page = await open(browser, 1280);
   await page.getByRole('textbox', { name: QUICK }).click();
   await expect(bar(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await openAddUnder(page, 'Frost');
   await expect(page.getByRole('textbox', { name: 'New subtopic under Frost' })).toBeFocused();
   await expect(bar(page)).toHaveCount(0);
   await page.context().close();
@@ -236,7 +237,7 @@ test('phone: the open subtopic composer passes axe and fits 320px at 200% text',
   browser,
 }) => {
   const page = await open(browser);
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await openAddUnder(page, 'Frost');
   await expect(bar(page)).toBeVisible();
   expect((await axeProblems(page)).problems).toEqual([]);
   await page.setViewportSize({ width: 320, height: HEIGHTS[320] ?? 800 });
@@ -254,11 +255,11 @@ test('phone: Add in the bar writes the subtopic; Cancel closes and brings Quick 
   browser,
 }) => {
   const page = await open(browser);
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await openAddUnder(page, 'Frost');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(bar(page)).toHaveCount(0);
   await expect(page.locator('[data-composer-dock]')).toBeVisible();
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await openAddUnder(page, 'Frost');
   await page.getByRole('textbox', { name: 'New subtopic under Frost' }).fill('Bar added topic');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^Bar added topic/u })).toBeVisible();

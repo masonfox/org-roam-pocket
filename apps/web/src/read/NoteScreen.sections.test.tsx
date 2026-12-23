@@ -1,10 +1,14 @@
 /** @vitest-environment jsdom */
 /**
- * Pilot T2: a pencil and an Add-under plus on every heading of a note's read
- * view. The pencil opens the heading's section in the section field, the plus
- * an empty field whose text is added as a subtopic after the heading's subtree;
- * both save the whole note through the section field's save flow (a manual
- * Save, no new route). In-memory API; the field is the real lazy SectionEditor.
+ * Pilot T2: a pencil and a `⋯` menu (section-actions) on every heading of a
+ * note's read view. The pencil opens the heading's section in the section
+ * field; the menu's Add under opens an empty field whose text is added as a
+ * subtopic after the heading's subtree. Both save the whole note through the
+ * section field's save flow (a manual Save, no new route). In-memory API; the
+ * field is the real lazy SectionEditor. `window.matchMedia` is not mocked
+ * here, so `SectionActionsMenu` falls back to the bottom-sheet rendering
+ * (`phoneSheet()`'s default when `matchMedia` answers nothing useful),
+ * reached by opening the heading's `⋯` button first.
  */
 import { appendUnderTopic, findSection, spliceSection } from '@org-roam-pocket/org';
 import { EditorView } from '@codemirror/view';
@@ -78,6 +82,20 @@ const typeAtEnd = (view: EditorView, text: string) =>
     view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
   });
 
+/** Opens heading `name`'s `⋯` menu and chooses `label` (Add under, Move up, …): a
+ * desktop `OverflowMenu` item is a `menuitem`, a phone `Sheet` item a plain `button`. */
+async function chooseAction(user: ReturnType<typeof userEvent.setup>, name: string, label: string) {
+  await user.click(screen.getByRole('button', { name: `More actions for “${name}”` }));
+  const item =
+    screen.queryByRole('menuitem', { name: label }) ??
+    (await screen.findByRole('button', { name: label }));
+  await user.click(item);
+}
+
+/** Opens the "Add under" field from heading `name`'s menu (the composer that used to be a plain button). */
+const addUnder = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+  chooseAction(user, name, 'Add under');
+
 /** A map: a file ID drawer, a Notes list (rows), and ordinary headings. */
 const MOC_TEXT = [
   ':PROPERTIES:',
@@ -107,22 +125,19 @@ const MOC: NoteResponse = {
   backlinks: [],
 };
 
-describe('section pencil and add-under on a plain note', () => {
+describe('section pencil and ⋯ menu on a plain note', () => {
   it('every heading has both controls, the preamble none; the controls are named for the heading', async () => {
     const { api } = memoryApi(NOTE);
     await renderIt(NOTE, api);
     for (const name of ['Plants', 'Marginal', 'Wildlife']) {
       expect(screen.getByRole('button', { name: `Edit “${name}”` })).toBeTruthy();
-      expect(screen.getByRole('button', { name: `Add under ${name}` })).toBeTruthy();
+      expect(screen.getByRole('button', { name: `More actions for “${name}”` })).toBeTruthy();
     }
     expect(screen.getAllByRole('button', { name: /^Edit “/u })).toHaveLength(3);
-    expect(screen.getAllByRole('button', { name: /^Add under /u })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^More actions for “/u })).toHaveLength(3);
     // One ghost action column per heading, no pill.
     expect(document.querySelectorAll('[data-row-actions]')).toHaveLength(3);
     expect(document.querySelector('[data-icon-button-group]')).toBeNull();
-    // Same icon set as Today: the pencil, then the add-child arrow.
-    const add = screen.getAllByRole('button', { name: /^Add under /u })[0] as HTMLElement;
-    expect(add.querySelector('path')?.getAttribute('d')).toBe('M5 5v8h9M10 9l4 4-4 4');
   });
 
   it('pencil: edits one section and saves the whole note with only that section changed', async () => {
@@ -147,11 +162,11 @@ describe('section pencil and add-under on a plain note', () => {
     expect(current().text).toBe(expected);
   });
 
-  it('plus: an empty field; Add saves a subtopic after the last line of the subtree', async () => {
+  it('Add under: an empty field; Add saves a subtopic after the last line of the subtree', async () => {
     const { api, saves } = memoryApi(NOTE);
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    await addUnder(user, 'Plants');
     const view = await field('Add under Plants');
     expect(view.state.doc.toString()).toBe('');
     // Nothing typed: nothing to add.
@@ -171,11 +186,11 @@ describe('section pencil and add-under on a plain note', () => {
     expect(document.querySelector('[data-section-editor]')).toBeNull();
   });
 
-  it('plus: a line that would change the outline is refused with its reason, nothing is sent', async () => {
+  it('Add under: a line that would change the outline is refused with its reason, nothing is sent', async () => {
     const { api, saves } = memoryApi(NOTE);
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await addUnder(user, 'Wildlife');
     typeAtEnd(await field('Add under Wildlife'), 'Frogs\n* Not a child');
     expect(await screen.findByText(/cannot start with “\* ”/u)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
@@ -186,7 +201,7 @@ describe('section pencil and add-under on a plain note', () => {
     const { api, saves } = memoryApi(NOTE);
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    await addUnder(user, 'Plants');
     typeAtEnd(await field('Add under Plants'), 'Typed, then dropped');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(document.querySelector('[data-section-editor]')).toBeNull());
@@ -201,9 +216,9 @@ describe('section pencil and add-under on a plain note', () => {
     const { api } = memoryApi(NOTE);
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    await addUnder(user, 'Plants');
     await field('Add under Plants');
-    for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
+    for (const b of screen.getAllByRole('button', { name: /^(Edit “|More actions for “)/u })) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
   });
@@ -212,7 +227,7 @@ describe('section pencil and add-under on a plain note', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const { api } = memoryApi(NOTE);
     await renderIt(NOTE, api);
-    for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
+    for (const b of screen.getAllByRole('button', { name: /^(Edit “|More actions for “)/u })) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
     const column = document.querySelector('[data-row-actions]') as HTMLElement;
@@ -227,12 +242,12 @@ describe('section pencil and add-under on a plain note', () => {
     });
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await addUnder(user, 'Wildlife');
     typeAtEnd(await field('Add under Wildlife'), 'Herons');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
     expect(await screen.findByText(SECTION_NOTICE.unsaved, { exact: false })).toBeTruthy();
-    for (const b of screen.getAllByRole('button', { name: /^(Edit “|Add under )/u })) {
+    for (const b of screen.getAllByRole('button', { name: /^(Edit “|More actions for “)/u })) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
     // The note's own editor holds the draft.
@@ -244,17 +259,17 @@ describe('section pencil and add-under on a plain note', () => {
   });
 });
 
-describe('section pencil and add-under on a map', () => {
+describe('section pencil and ⋯ menu on a map', () => {
   it('every heading has both controls, the Notes heading (the entry rows) included', async () => {
     const { api } = memoryApi(MOC);
     await renderIt(MOC, api);
     for (const name of ['Notes', 'Goals', 'Later']) {
       expect(screen.getByRole('button', { name: `Edit “${name}”` })).toBeTruthy();
-      expect(screen.getByRole('button', { name: `Add under ${name}` })).toBeTruthy();
+      expect(screen.getByRole('button', { name: `More actions for “${name}”` })).toBeTruthy();
     }
     // The controls sit beside the Notes title, not inside the heading's name.
     expect(screen.getByRole('heading', { level: 2, name: /^Notes\b/u }).textContent).not.toMatch(
-      /Edit|Add under/u,
+      /Edit|More actions/u,
     );
     expect(screen.getAllByRole('button', { name: /^Edit “/u })).toHaveLength(3);
   });
@@ -277,7 +292,7 @@ describe('section pencil and add-under on a map', () => {
     const { api, saves } = memoryApi(MOC);
     await renderIt(MOC, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Goals' }));
+    await addUnder(user, 'Goals');
     typeAtEnd(await field('Add under Goals'), 'Sweep');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
@@ -308,11 +323,13 @@ describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
     const { api } = memoryApi(NOTE);
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    await addUnder(user, 'Plants');
     await field('Add under Plants');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(document.querySelector('[data-section-editor]')).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add under Plants' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'More actions for “Plants”' }),
+    );
   });
 
   it('Save of a pencil edit gives focus back to the pencil', async () => {
@@ -332,7 +349,7 @@ describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
     const { api } = memoryApi(NOTE);
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Plants' }));
+    await addUnder(user, 'Plants');
     const view = await field('Add under Plants');
     const status = screen
       .getAllByRole('status')
@@ -346,7 +363,7 @@ describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
     const { api } = memoryApi(NOTE, { kind: 'not-synced', rev: 'r2', message: 'Not synced.' });
     await renderIt(NOTE, api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await addUnder(user, 'Wildlife');
     typeAtEnd(await field('Add under Wildlife'), 'Herons');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await screen.findByText(SECTION_NOTICE.unsaved, { exact: false });
@@ -365,6 +382,6 @@ describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
     const { api } = memoryApi(empty);
     await renderIt(empty, api);
     expect(screen.getByRole('heading', { level: 2, name: 'Notes' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add under Notes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More actions for “Notes”' })).toBeTruthy();
   });
 });

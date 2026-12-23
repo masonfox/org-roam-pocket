@@ -181,6 +181,33 @@
 .org-section .org-section {
   padding-left: var(--org-indent);
 }
+/* Move mode's highlight (section-actions): a negative left margin pulls the
+ * box out past the stars in the margin and the same padding keeps every
+ * heading where it was. 20px is the narrowest edge padding the page has, so
+ * the box never leaves it; the stars sit a little closer to their headings to
+ * clear the accent bar. The box is drawn once, on the moving section; the
+ * sections inside it keep their ordinary indent. */
+.org-section[data-move-highlight] {
+  margin-left: -20px;
+  padding-left: 20px;
+  padding-bottom: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.org-section .org-section[data-move-highlight] {
+  padding-left: calc(20px + var(--org-indent));
+}
+.org-section[data-move-highlight] .org-section[data-move-highlight] {
+  margin-left: 0;
+  padding-left: var(--org-indent);
+  padding-bottom: 0;
+  background: none;
+  box-shadow: none;
+}
+.org-section[data-move-highlight] .org-stars {
+  margin-right: 7px;
+}
 .org-heading {
   position: relative;
   margin: 0 0 4px;

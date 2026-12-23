@@ -17,6 +17,7 @@ import {
   addDays,
   dayNodeOf,
   dayOutline,
+  headingHasOwnId,
   journalTitle,
   subtopicOf,
   underProblem,
@@ -49,15 +50,27 @@ import { noteQuery } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import type { Viewed } from '../read/recent';
 import { Button } from '../components/Button';
+import { DeleteSubtreeConfirm } from '../components/DeleteSubtreeConfirm';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
 import { RowAction, RowActions } from '../components/IconButton';
+import { MoveBar } from '../components/MoveBar';
+import { SectionActionsMenu } from '../components/SectionActionsMenu';
+import { SectionMoveControls } from '../components/SectionMoveControls';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup } from '../read/lookup';
 import type { Draft } from '../editor/drafts';
 import { NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit } from './useSectionEdit';
+import {
+  useSectionActions,
+  sectionActionsKeyDown,
+  movingPosition,
+  OFFLINE_REASON,
+  type SectionActions,
+} from './useSectionActions';
+import type { ToastRequest } from '../tasks/completion';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useKeyboardOpen } from '../editor/keyboard';
@@ -158,6 +171,8 @@ export interface TodayScreenProps {
   drafts?: TodayDraftsState;
   /** The shell's sync status, told by the section field's save flow. */
   onStatus?: (status: StatusUpdate, message: string | null) => void;
+  /** The shell's one toast host, reused for the delete/undo toast (section-actions). */
+  showToast?: (t: ToastRequest) => void;
   /** The device's journal queue (batch 11): offline text goes there. */
   queue?: Pick<JournalQueue, 'add'>;
   queueState?: QueueState;
@@ -337,6 +352,12 @@ export function TodayScreen(props: TodayScreenProps) {
     toolbar: { index, indexError, onRetryIndex, viewed: props.viewed },
   });
   const { editing } = section;
+  const actions = useSectionActions({
+    api,
+    online,
+    showToast: props.showToast ?? (() => undefined),
+    onStatus: props.onStatus,
+  });
   // On the live Today the shown day is pinned while a composer or a section
   // field holds text: midnight never clears what is being written (round 1).
   // Only the shown day's subtopic counts: another day's keeps its own day (HD).
@@ -424,6 +445,7 @@ export function TodayScreen(props: TodayScreenProps) {
   if (shownDay !== day) {
     setShownDay(day);
     section.reset();
+    actions.cancelMove();
   }
   // (The composers' state is the shell's: changed after rendering, not during it.)
   const emptyUnderElsewhere = Object.values(drafts.unders).some(
@@ -857,6 +879,9 @@ export function TodayScreen(props: TodayScreenProps) {
         <DayBody
           outline={outline ?? dayOutline(note.data.text)}
           rev={note.data.rev}
+          noteId={note.data.id}
+          text={note.data.text}
+          file={note.data.file}
           composer={(site) => (
             <>
               {placedQueued(site).map((e) => (
@@ -870,6 +895,8 @@ export function TodayScreen(props: TodayScreenProps) {
           onEdit={(sec, name) => section.open(loaded, sec, name)}
           canEdit={online && free && draftNotice === null && !daySaving}
           editor={(x) => (placed ? section.editor(x) : null)}
+          actions={actions}
+          online={online}
         />
       </>
     );
@@ -972,6 +999,7 @@ export function TodayScreen(props: TodayScreenProps) {
       readOnly={topicSending}
       dock={dockRef}
       liftDock={topicFocused}
+      restsOnTabBar
       {...toolbarProps}
     />
   );
@@ -1044,6 +1072,19 @@ export function TodayScreen(props: TodayScreenProps) {
               <QueuedItem key={e.id} entry={e} level={1} />
             ))}
           </section>
+        )}
+        {actions.confirm && node && actions.confirm.noteId === node.id && (
+          <DeleteSubtreeConfirm
+            name={actions.confirm.name}
+            ownNote={actions.confirm.ownNote}
+            descendantNoteCount={actions.confirm.descendantNoteCount}
+            subtopics={actions.confirm.subtopics}
+            linking={actions.confirm.linking}
+            fetchFailed={actions.confirm.fetchFailed}
+            busy={actions.busyDelete}
+            onCancel={actions.cancelDelete}
+            onConfirm={() => void actions.confirmDelete()}
+          />
         )}
       </div>
     </OrgProvider>
@@ -1167,16 +1208,26 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
 function DayBody({
   outline,
   rev,
+  noteId,
+  text,
+  file,
   composer,
   onAdd,
   canAdd,
   onEdit,
   canEdit,
   editor,
+  actions,
+  online,
 }: {
   /** The day's text read once (`dayOutline`, memoized by the screen). */
   outline: DayOutline;
   rev: string;
+  noteId: string;
+  /** The day's raw text (`siblingPosition`, `requestDelete` and `step` need bytes, not the parse). */
+  text: string;
+  /** The day note's file, relative to the notes root (for the kept draft, if any). */
+  file: string;
   /** The subtopic composer at the end of this heading's subtree, or null. */
   composer: (site: TopicSite) => ReactNode;
   onAdd: (site: TopicSite, rev: string, name: string) => void;
@@ -1185,11 +1236,28 @@ function DayBody({
   canEdit: boolean;
   /** The open section field in place of this section, or null. */
   editor: (section: Section) => ReactNode;
+  actions: SectionActions;
+  online: boolean;
 }) {
   const { doc, heads, sections, names } = outline;
   // Heading blocks and journal headings are the same lines, in the same order.
   const byLine = new Map(heads.map((h) => [h.lineNo, h]));
   const siteOf = (from: number) => byLine.get(from);
+  const move = actions.move?.noteId === noteId ? actions.move : null;
+  // The heading moving now, found by ordinal and line (its line is unchanged by a move).
+  const movingIx = move ? heads.findIndex((h) => h.line === move.current.line) : -1;
+  const movingHead = movingIx >= 0 ? heads[movingIx] : null;
+  const highlightEnd = (() => {
+    if (!movingHead) return -1;
+    for (let i = movingIx + 1; i < heads.length; i++) {
+      if ((heads[i] as TopicSite).level <= movingHead.level) return i;
+    }
+    return heads.length;
+  })();
+  const inMovingSubtree = (ordinal: number) =>
+    movingHead != null && ordinal >= movingHead.ordinal && ordinal < highlightEnd;
+  const moveReason = !online ? OFFLINE_REASON : null;
+  const stepNote = (id: string, r: string) => ({ id, rev: r, text, file });
   return (
     <div data-day-body className="org-body type-body max-w-[75ch] text-ink">
       <OrgBlocks
@@ -1198,28 +1266,143 @@ function DayBody({
           sectionData: (b) => {
             const h = siteOf(b.from);
             if (!h) return {};
-            return h.level === 1
-              ? { 'data-section': h.ordinal, 'data-topic': h.ordinal }
-              : { 'data-section': h.ordinal };
+            const base =
+              h.level === 1
+                ? { 'data-section': h.ordinal, 'data-topic': h.ordinal }
+                : { 'data-section': h.ordinal };
+            return move && inMovingSubtree(h.ordinal)
+              ? { ...base, 'data-move-highlight': 'true' }
+              : base;
           },
           headingEnd: (b) => {
             const h = siteOf(b.from);
             if (!h) return null;
             const name = names[h.ordinal] ?? h.line;
+            if (move) {
+              if (movingHead && h.ordinal === movingHead.ordinal) {
+                return (
+                  <SectionMoveControls
+                    name={name}
+                    pos={movingPosition(move)}
+                    entryDir={move.keyboardEntryDir}
+                    onStep={(dir) => actions.step(stepNote(noteId, rev), move.current, name, dir)}
+                    onDone={() => void actions.doneMove()}
+                    onCancel={() => actions.cancelMove()}
+                  />
+                );
+              }
+              // Every other row's controls are disabled while a move is pending.
+              return (
+                <RowActions dimmed>
+                  <RowAction icon="edit" aria-label={`Edit “${name}”`} disabled />
+                  <RowAction icon="ellipsis" aria-label={`More actions for “${name}”`} disabled />
+                </RowActions>
+              );
+            }
+            const pos = actions.siblingsOf(text, { ordinal: h.ordinal, line: h.line });
+            const parentName = pos?.parent
+              ? (names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
+              : null;
+            const upWhy =
+              moveReason ??
+              (pos && !pos.canMoveUp
+                ? parentName
+                  ? `First under “${parentName}”`
+                  : 'First at the top level'
+                : undefined);
+            const downWhy =
+              moveReason ??
+              (pos && !pos.canMoveDown
+                ? parentName
+                  ? `Last under “${parentName}”`
+                  : 'Last at the top level'
+                : undefined);
+            const subtreeIds = (() => {
+              // Count of this heading's descendant headings (for the sheet's subtitle).
+              let n = 0;
+              for (let i = h.ordinal + 1; i < heads.length; i++) {
+                if ((heads[i] as TopicSite).lineNo >= h.endLine) break;
+                n++;
+              }
+              return n;
+            })();
             return (
               <>
-                <RowActions dimmed={!canEdit && !canAdd}>
+                <RowActions
+                  dimmed={!canEdit && !canAdd}
+                  onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
+                    if (!canEdit) return;
+                    sectionActionsKeyDown(e, {
+                      inMove: false,
+                      onStep: (dir) => {
+                        actions.step(
+                          stepNote(noteId, rev),
+                          { ordinal: h.ordinal, line: h.line },
+                          name,
+                          dir,
+                          { keyboard: true },
+                        );
+                      },
+                      onDone: () => undefined,
+                      onCancel: () => undefined,
+                    });
+                  }}
+                >
                   <RowAction
                     icon="edit"
                     aria-label={`Edit “${name}”`}
                     disabled={!canEdit}
                     onClick={() => onEdit(sections[h.ordinal] as Section, name)}
                   />
-                  <RowAction
-                    icon="addChild"
-                    aria-label={`Add under ${name}`}
-                    disabled={!canAdd}
-                    onClick={() => onAdd(h, rev, name)}
+                  <SectionActionsMenu
+                    name={name}
+                    subtopicCount={subtreeIds}
+                    ownNote={headingHasOwnId(text, { ordinal: h.ordinal, line: h.line }) === true}
+                    disabled={!canAdd && !canEdit}
+                    actions={[
+                      {
+                        label: 'Add under',
+                        onSelect: () => onAdd(h, rev, name),
+                        disabled: !canAdd,
+                      },
+                      {
+                        label: 'Move up',
+                        onSelect: () =>
+                          actions.step(
+                            stepNote(noteId, rev),
+                            { ordinal: h.ordinal, line: h.line },
+                            name,
+                            -1,
+                          ),
+                        disabled: !canEdit || !!upWhy,
+                        ...(upWhy ? { why: upWhy } : {}),
+                      },
+                      {
+                        label: 'Move down',
+                        onSelect: () =>
+                          actions.step(
+                            stepNote(noteId, rev),
+                            { ordinal: h.ordinal, line: h.line },
+                            name,
+                            1,
+                          ),
+                        disabled: !canEdit || !!downWhy,
+                        ...(downWhy ? { why: downWhy } : {}),
+                      },
+                      {
+                        label: `Delete${subtreeIds > 0 ? ` with ${subtreeIds} subtopic${subtreeIds === 1 ? '' : 's'}` : ''}`,
+                        onSelect: () => {
+                          void actions.requestDelete(
+                            stepNote(noteId, rev),
+                            { ordinal: h.ordinal, line: h.line },
+                            name,
+                          );
+                        },
+                        disabled: !canEdit || !!moveReason,
+                        ...(moveReason ? { why: moveReason } : {}),
+                        destructive: true,
+                      },
+                    ]}
                   />
                 </RowActions>
               </>
@@ -1235,6 +1418,15 @@ function DayBody({
           },
         }}
       />
+      {move && (
+        <MoveBar
+          name={move.name}
+          steps={move.steps}
+          busy={move.busy}
+          onCancel={() => actions.cancelMove()}
+          onDone={() => void actions.doneMove()}
+        />
+      )}
     </div>
   );
 }

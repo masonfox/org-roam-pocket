@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID:       ffffffff-0000-4000-8000-000000000002
+:END:
+#+title: Tool shed plan
+#+created: [2026-12-03 Thu 08:00]
+
+Linked from [[id:eeeeeeee-0000-4000-8000-000000000002][Shed]].

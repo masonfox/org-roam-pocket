@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ComponentPropsWithoutRef, Ref, ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
 
 /**
@@ -24,6 +24,9 @@ export function RowActions({ dimmed = false, className = '', children, ...rest }
 const ROW_ACTION =
   // A border radius clips a box's corners out of hit-testing: an invisible ::after covers the whole 44 by 44 px box.
   "relative inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted opacity-55 after:absolute after:inset-0 after:content-[''] hover:text-ink hover:opacity-100 focus-visible:opacity-100 disabled:cursor-default disabled:opacity-35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
+/** The 44 by 44 px ghost look of a `RowAction`, for a control that isn't one
+ * (section-actions' desktop `⋯`: `OverflowMenu`'s own trigger otherwise). */
+export { ROW_ACTION };
 
 /** One ghost action of `RowActions`: a 44 by 44 px button, the icon centred. */
 export function RowAction({
@@ -46,7 +49,7 @@ export function RowAction({
   );
 }
 
-interface RowActionsProps {
+interface RowActionsProps extends ComponentPropsWithoutRef<'span'> {
   /** The whole column dims (another edit is open). */
   dimmed?: boolean;
   className?: string;
@@ -58,4 +61,5 @@ interface RowActionProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, '
   /** Required: the icon is the only content. */
   'aria-label': string;
   size?: number;
+  ref?: Ref<HTMLButtonElement>;
 }

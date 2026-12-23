@@ -35,7 +35,16 @@ export function keyboardInset(): number {
   return Math.max(0, Math.round(window.innerHeight - vv.height));
 }
 
-function viewportKeyboard(): boolean {
+/**
+ * Plain (non-hook) check: a real on-screen keyboard is up (the visual
+ * viewport is at least `KEYBOARD_THRESHOLD` shorter than the layout one).
+ * Exported so the one other place outside a component that needs this same
+ * synchronous check (`journal/dock-lift.ts`'s `liftOntoBar`) imports it
+ * instead of redefining the formula — a second copy would be free to drift
+ * from this one (e.g. factoring in `vv.offsetTop` the way `barBottom()`
+ * does) without anything tying the two together.
+ */
+export function viewportKeyboard(): boolean {
   const vv = window.visualViewport;
   return !!vv && window.innerHeight - vv.height >= KEYBOARD_THRESHOLD;
 }

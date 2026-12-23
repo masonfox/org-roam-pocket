@@ -14,6 +14,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import type { AppHarness } from './app-harness.ts';
+import { openAddUnder } from './section-actions-helpers.ts';
 
 /** The device clock in every test and capture (a day with a journal file). */
 export const CLOCK = new Date(2026, 11, 14, 9, 30);
@@ -67,7 +68,7 @@ async function queueTwo(page: Page): Promise<void> {
     .fill('Seed order\nOnions, leeks and broad beans.');
   await page.getByRole('button', { name: 'Add to today' }).click();
   await page.locator('[data-queued]').first().waitFor();
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await openAddUnder(page, 'Frost');
   await page
     .getByRole('textbox', { name: 'New subtopic under Frost' })
     .fill('Fleece checked\nStill pegged down at noon.');
@@ -242,7 +243,7 @@ export const SCREENS: Screen[] = [
     open: async (page) => {
       await title(page, 'Basil cuttings');
       // The note's actions are in the header's "…" menu (C28).
-      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('button', { name: 'More actions', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Link to MOC' }).click();
       const dialog = page.getByRole('dialog', { name: 'Link to MOC' });
       await dialog.locator('[role="listbox"], [data-no-match]').first().waitFor();
@@ -250,7 +251,7 @@ export const SCREENS: Screen[] = [
     sheet: {
       name: 'Link to MOC',
       // Focus returns to the menu's button, where the action was chosen.
-      opener: (page) => page.getByRole('button', { name: 'More actions' }),
+      opener: (page) => page.getByRole('button', { name: 'More actions', exact: true }),
       // Enter opens the menu on "Link to MOC", Enter chooses it.
       reopen: ['Enter', 'Enter'],
     },
@@ -263,7 +264,7 @@ export const SCREENS: Screen[] = [
     hash: note('Compost basics'),
     open: async (page) => {
       await title(page, 'Compost basics');
-      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('button', { name: 'More actions', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Delete note' }).waitFor();
     },
   },
@@ -275,7 +276,7 @@ export const SCREENS: Screen[] = [
     hash: note('Compost basics'),
     open: async (page) => {
       await title(page, 'Compost basics');
-      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('button', { name: 'More actions', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Delete note' }).click();
       const dialog = page.getByRole('dialog', { name: 'Delete Compost basics?' });
       await dialog.getByRole('button', { name: 'Cancel' }).waitFor();
@@ -284,7 +285,7 @@ export const SCREENS: Screen[] = [
     sheet: {
       name: 'Delete Compost basics?',
       // Focus returns to the menu's button, where the action was chosen.
-      opener: (page) => page.getByRole('button', { name: 'More actions' }),
+      opener: (page) => page.getByRole('button', { name: 'More actions', exact: true }),
       // Enter opens the menu on its first item, End moves to Delete note, Enter chooses it.
       reopen: ['Enter', 'End', 'Enter'],
     },

@@ -224,6 +224,44 @@ describe('AccessoryBar', () => {
     rerender();
     expect(result.current).toBe(true);
   });
+
+  describe('restsOnTabBar (Quick Add composer with no `end`, journal-today "pinned just above the tab bar")', () => {
+    /** The literal `bottom-0` utility, not `lg:bottom-0`'s own copy of the token. */
+    const tokens = () => bar().className.split(/\s+/);
+
+    it('rests just above the tab bar while no keyboard is up', () => {
+      render(<AccessoryBar onAction={() => undefined} restsOnTabBar />);
+      expect(tokens()).toContain('bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))]');
+      expect(tokens()).not.toContain('bottom-0');
+    });
+
+    it('drops to the literal bottom once a real on-screen keyboard opens', () => {
+      render(<AccessoryBar onAction={() => undefined} restsOnTabBar />);
+      act(() => vv.set(464)); // 336px shorter: well past the 150px threshold
+      expect(tokens()).toContain('bottom-0');
+      expect(tokens()).not.toContain(
+        'bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))]',
+      );
+    });
+
+    it('rests on the tab bar again once the keyboard closes', () => {
+      render(<AccessoryBar onAction={() => undefined} restsOnTabBar />);
+      act(() => vv.set(464));
+      expect(tokens()).toContain('bottom-0');
+      act(() => vv.set(800));
+      expect(tokens()).toContain('bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))]');
+    });
+
+    it('with no restsOnTabBar and no end, the bar always sits at the literal bottom', () => {
+      render(<AccessoryBar onAction={() => undefined} />);
+      expect(tokens()).toContain('bottom-0');
+      expect(tokens()).not.toContain(
+        'bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))]',
+      );
+      act(() => vv.set(464));
+      expect(tokens()).toContain('bottom-0');
+    });
+  });
 });
 
 describe('cursorAboveBar', () => {

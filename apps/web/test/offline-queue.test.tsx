@@ -357,7 +357,8 @@ describe('spec: Edit disabled offline / New offline', () => {
     await screen.findByText(/Hard frost overnight/u, {}, WAIT);
     act(() => setOnline(false));
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'More actions for “Kitchen”' }));
+    await user.click(await screen.findByRole('button', { name: 'Add under' }));
     await user.keyboard('Stock{Shift>}{Enter}{/Shift}Bones simmering.');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(app.queue.snapshot().entries).toHaveLength(1));
@@ -379,11 +380,12 @@ describe('a heading of tags only (review round 2, QC)', () => {
     await fx.app.inject({ method: 'POST', url: '/api/sync' });
     const t = tracked();
     const app = await mount('#/', t.api);
-    const plus = await screen.findByRole('button', { name: 'Add under' }, WAIT);
+    const plus = await screen.findByRole('button', { name: 'More actions for “”' }, WAIT);
     await waitFor(() => expect((plus as HTMLButtonElement).disabled).toBe(false), WAIT);
     act(() => setOnline(false));
     const user = userEvent.setup();
     await user.click(plus);
+    await user.click(await screen.findByRole('button', { name: 'Add under' }));
     await user.keyboard('Seedlings');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(app.queue.snapshot().entries).toHaveLength(1));

@@ -177,7 +177,7 @@ test('C25: the note header is one row: muted back link, status, compact pill tog
   const back = row.getByRole('button', { name: /^Back to / });
   const status = row.locator('[data-status]');
   const toggle = row.getByRole('group', { name: 'Note mode' });
-  const more = row.getByRole('button', { name: 'More actions' });
+  const more = row.getByRole('button', { name: 'More actions', exact: true });
   const first = await box(back);
   const boxes = [first, await box(status), await box(toggle), await box(more)];
   const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
@@ -263,7 +263,7 @@ test('C28: the "…" menu works by keyboard only and holds the MOC actions and M
   // No MOC action buttons between the header and the body.
   await expect(page.getByRole('button', { name: 'Link to MOC' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Choose a different MOC' })).toHaveCount(0);
-  const more = page.getByRole('button', { name: 'More actions' });
+  const more = page.getByRole('button', { name: 'More actions', exact: true });
   await expect(more).toHaveAttribute('aria-haspopup', 'menu');
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   // Tab to it.
@@ -382,7 +382,7 @@ test('C25: a long Back label truncates and the controls stay in the row', async 
     await box(back),
     await box(row.locator('[data-status]')),
     await box(row.getByRole('group', { name: 'Note mode' })),
-    await box(row.getByRole('button', { name: 'More actions' })),
+    await box(row.getByRole('button', { name: 'More actions', exact: true })),
   ];
   const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
   for (const b of boxes) expect(Math.abs(mid(b) - mid(boxes[0] ?? b))).toBeLessThanOrEqual(2);
