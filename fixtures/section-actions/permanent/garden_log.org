@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID:       ffffffff-0000-4000-8000-000000000001
+:END:
+#+title: Garden log
+#+created: [2026-12-02 Wed 08:00]
+
+See the day's [[id:eeeeeeee-0000-4000-8000-000000000001][shed note]] for the latch fix.

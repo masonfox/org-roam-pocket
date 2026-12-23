@@ -69,6 +69,24 @@ const SETTINGS_PHONE_GZ = 1_700;
 // Measured locally: the parent layer 185,490 B gz, with this change 186,815 B (+1,325 B). CI
 // measures ~290 B above local, so 1,400 B leaves ~390 B of headroom there.
 const SETTINGS_DESKTOP_GZ = 1_400;
+// Section actions (section-actions): Move up/down, Delete (with its confirm sheet and backlinks
+// list) and Undo, shared by Today and the Note view — `useSectionActions`, `SectionActionsMenu`,
+// `SectionMoveControls` and each screen's per-heading wiring. `useSectionActions` first reused
+// `SaveController` with a *static* import of `editor/useSaveFlow`, which pulls in the remote-merge
+// engine (`@codemirror/merge`, `@codemirror/state`) — CodeMirror was otherwise lazy (the section
+// field and the full editor both load it on demand), so this alone put ~36 KB gz of CodeMirror in
+// the entry (measured: main 183,970 B gz at the branch's base, 220,671 B gz with every commit
+// through disambiguating "More actions", before this fix). `saveThroughFlow` now does
+// `await import('../editor/useSaveFlow')` instead, so CodeMirror only loads the first time a move
+// or delete actually saves, in the chunk the section field and full editor already share
+// (`useSaveFlow-*.js`). Measured after the fix: main 188,932 B gz (+4,962 B over the 183,970 B
+// base — Move up/down/Delete/Undo's own menu items, dialog and row wiring, now the only things
+// left in the entry). Multi Review fixes (correctness-1/2/4, a11y-1/2/3/4/5, security-note) added
+// the shared `MoveBar`/`DeleteSubtreeConfirm` components, `headingHasOwnId` at both screens'
+// per-heading call sites, the move bar's live status line and the confirm dialog's fuller copy:
+// measured main 192,638 B gz (+3,706 B over the pre-review figure, 8,668 B over the 183,970 B
+// base). 7,400 B leaves ~260 B of headroom locally for CI's usual ~290-320 B margin.
+const SECTION_ACTIONS_GZ = 7_400;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -104,7 +122,8 @@ test('the entry chunk grows by under 2 KB gz', () => {
       QUICK_SEARCH_GZ -
       STABLE_COMPOSER_GZ -
       SETTINGS_PHONE_GZ -
-      SETTINGS_DESKTOP_GZ,
+      SETTINGS_DESKTOP_GZ -
+      SECTION_ACTIONS_GZ,
   ).toBeLessThan(2_000);
 });
 

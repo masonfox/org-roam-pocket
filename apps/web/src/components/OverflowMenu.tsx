@@ -18,6 +18,21 @@ interface OverflowMenuProps {
   items: readonly MenuAction[];
   /** A short sentence under the items, e.g. why one is disabled; disabled items point at it (unless they carry their own `why`). */
   note?: string | null;
+  /**
+   * Replaces the button's own pill-hover look with this class list instead
+   * (section-actions' desktop `⋯`, one of a heading row's `RowAction`s and
+   * styled to match: ghost, 44 by 44 px, no pill). Every other caller (the
+   * note header's own `⋯`, not one of a row) keeps the usual look.
+   */
+  triggerClassName?: string;
+  /**
+   * Told every time the menu's own open state changes (section-actions): a
+   * caller that freezes `items` while open (so a background refetch cannot
+   * swap a choice's closure out from under a still-open menu) needs to know
+   * when "open" starts and ends; this component owns that state, so it is
+   * the only one that can say.
+   */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -31,8 +46,21 @@ interface OverflowMenuProps {
  * sheet it opens takes focus from there and returns it to the button). A
  * disabled item stays focusable and is marked aria-disabled.
  */
-export function OverflowMenu({ label, items, note = null }: OverflowMenuProps) {
+export function OverflowMenu({
+  label,
+  items,
+  note = null,
+  triggerClassName,
+  onOpenChange,
+}: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    onOpenChange?.(open);
+    // Told on every change, not a dependency itself: `onOpenChange` is
+    // usually a fresh closure each render, and this must fire once per
+    // actual open/close, never on every re-render while open stays open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   /** The item to focus once the menu is open: first, last, or none (a press elsewhere closed it). */
   const [focusAt, setFocusAt] = useState<'first' | 'last'>('first');
   const id = useId();
@@ -139,9 +167,13 @@ export function OverflowMenu({ label, items, note = null }: OverflowMenuProps) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         data-overflow-button
+        {...(triggerClassName ? { 'data-row-action': '', 'data-icon-button': '' } : {})}
         onClick={() => (open ? close(false) : openAt('first'))}
         onKeyDown={onButtonKey}
-        className="flex size-11 cursor-pointer items-center justify-center rounded-pill border-0 bg-transparent text-muted hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className={
+          triggerClassName ??
+          'flex size-11 cursor-pointer items-center justify-center rounded-pill border-0 bg-transparent text-muted hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+        }
       >
         <Icon name="ellipsis" size={22} />
       </button>

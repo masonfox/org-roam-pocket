@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import { HEIGHTS, layoutProblems, settle, themeInit, type Theme } from './audit.ts';
+import { chooseSectionAction, moreActionsFor } from './section-actions-helpers.ts';
 
 const OUT = fileURLToPath(
   new URL('../../../docs/screenshots/note-heading-controls/', import.meta.url),
@@ -49,8 +50,8 @@ async function open(browser: Browser, width: number, theme: Theme) {
   return page;
 }
 
-async function addUnder(page: Page, parent: RegExp, title: string) {
-  await page.getByRole('button', { name: parent }).first().click();
+async function addUnder(page: Page, parent: string, title: string) {
+  await chooseSectionAction(page, parent, 'Add under');
   await page.getByRole('textbox', { name: /^Add under/u }).waitFor();
   await page.keyboard.type(title);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -61,9 +62,9 @@ async function addUnder(page: Page, parent: RegExp, title: string) {
 /** Build levels 1 to 3 plus one long wrapped title (writes to the remote). */
 test.beforeAll(async ({ browser }) => {
   const page = await open(browser, 390, 'light');
-  await addUnder(page, /^Add under Ratios/u, 'Worm bin');
-  await addUnder(page, /^Add under Worm bin/u, 'Red wrigglers');
-  await addUnder(page, /^Add under Red wrigglers/u, LONG);
+  await addUnder(page, 'Ratios', 'Worm bin');
+  await addUnder(page, 'Worm bin', 'Red wrigglers');
+  await addUnder(page, 'Red wrigglers', LONG);
   await page.context().close();
 });
 
@@ -155,6 +156,12 @@ for (const [width, theme] of [
     expect(long?.lines ?? 0).toBeGreaterThan(width === 390 ? 3 : 1);
     for (const p of probes) {
       expect(p.controls, p.name).toHaveLength(2);
+      // The two controls are the pencil and `⋯` (section-actions replaced the
+      // old standalone "Add under" button), in that order.
+      expect(
+        p.controls.map((c) => c.label.split(/[ “]/u)[0]),
+        p.name,
+      ).toEqual(['Edit', 'More']);
       for (const c of p.controls) {
         expect(c.w, `${p.name} ${c.label} width`).toBeGreaterThanOrEqual(44);
         expect(c.h, `${p.name} ${c.label} height`).toBeGreaterThanOrEqual(44);
@@ -184,7 +191,7 @@ test('controls: dimmed while another edit is open, labels and behaviour unchange
   const columns = page.locator('[data-note-body] [data-row-actions]');
   const states = await columns.evaluateAll((els) => els.map((e) => e.getAttribute('data-dimmed')));
   expect(states.every((s) => s === 'true')).toBe(true);
-  await expect(page.getByRole('button', { name: /^Add under Worm bin/u })).toBeDisabled();
+  await expect(moreActionsFor(page, 'Worm bin')).toBeDisabled();
   if (SHOTS) await page.screenshot({ path: join(OUT, 'dark-phone-note-dimmed.png') });
   await page.context().close();
 });

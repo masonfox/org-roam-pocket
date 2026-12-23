@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 const WAIT = { timeout: 4000 };
-const CONTROLS = /^(Edit “|Add under )/u;
+const CONTROLS = /^(Edit “|More actions for “)/u;
 
 function memoryApi(initial: NoteResponse = NOTE, answer?: SaveResult) {
   let note = initial;
@@ -103,6 +103,14 @@ const setOnline = (online: boolean) => {
     window.dispatchEvent(new Event(online ? 'online' : 'offline'));
   });
 };
+/** Opens the "Add under" field from heading `name`'s `⋯` menu. */
+async function addUnder(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('button', { name: `More actions for “${name}”` }));
+  const item =
+    screen.queryByRole('menuitem', { name: 'Add under' }) ??
+    (await screen.findByRole('button', { name: 'Add under' }));
+  await user.click(item);
+}
 
 describe('draft precedence: the note’s own editor wins on arrival', () => {
   for (const [name, text, extra] of [
@@ -189,7 +197,7 @@ describe('the editor-draft notice does not act on a field or a save in progress'
     // Another tab keeps a draft of this note after this page loaded it.
     writeDraft(localStorage, draftOf(WHOLE_DRAFT));
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await addUnder(user, 'Wildlife');
     await fieldView('Add under Wildlife');
     expect(document.querySelector('[data-section-notice]')).toBeNull();
     expect(mem.saves).toHaveLength(0);
@@ -243,7 +251,7 @@ describe('a section’s kept text and the note editor share one draft', () => {
     };
     await renderIt(api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await addUnder(user, 'Wildlife');
     const view = await fieldView('Add under Wildlife');
     act(() => {
       view.dispatch({ changes: { from: view.state.doc.length, insert: 'Herons' } });
@@ -274,7 +282,7 @@ describe('a section’s kept text and the note editor share one draft', () => {
     const mem = memoryApi(NOTE, { kind: 'conflict', conflictId: 'c-9' });
     await renderIt(mem.api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await addUnder(user, 'Wildlife');
     const view = await fieldView('Add under Wildlife');
     act(() => {
       view.dispatch({ changes: { from: view.state.doc.length, insert: 'Herons' } });
@@ -340,7 +348,7 @@ describe('offline: connection required, said on screen', () => {
     const mem = memoryApi();
     await renderIt(mem.api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Wildlife' }));
+    await addUnder(user, 'Wildlife');
     const view = await fieldView('Add under Wildlife');
     act(() => {
       view.dispatch({ changes: { from: view.state.doc.length, insert: 'Herons' } });

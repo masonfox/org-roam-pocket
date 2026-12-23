@@ -316,6 +316,8 @@ function idDrawerAt(lines: readonly string[], start: number): FileIdDrawer | nul
 export interface HeadingIdDrawer extends FileIdDrawer {
   /** The heading line. */
   heading: number;
+  /** The drawer's `:ID:` value. */
+  id: string;
 }
 
 /**
@@ -334,7 +336,8 @@ export function findHeadingIdDrawers(lines: readonly string[]): HeadingIdDrawer[
     if (j < lines.length && PLANNING_RE.test(lines[j] as string)) j++;
     const drawer = idDrawerAt(lines, j);
     if (!drawer) continue;
-    out.push({ heading: i, ...drawer });
+    const id = pyStrip(readDrawer(lines, j).props?.get('ID') ?? '');
+    out.push({ heading: i, id, ...drawer });
     i = drawer.end;
   }
   return out;
