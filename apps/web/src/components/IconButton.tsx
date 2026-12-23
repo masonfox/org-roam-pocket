@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ComponentPropsWithoutRef, Ref, ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
 
 /**
@@ -46,7 +46,7 @@ export function RowAction({
   );
 }
 
-interface RowActionsProps {
+interface RowActionsProps extends ComponentPropsWithoutRef<'span'> {
   /** The whole column dims (another edit is open). */
   dimmed?: boolean;
   className?: string;
@@ -58,4 +58,5 @@ interface RowActionProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, '
   /** Required: the icon is the only content. */
   'aria-label': string;
   size?: number;
+  ref?: Ref<HTMLButtonElement>;
 }

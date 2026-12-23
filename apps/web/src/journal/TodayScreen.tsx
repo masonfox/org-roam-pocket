@@ -53,6 +53,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/icons';
 import { RowAction, RowActions } from '../components/IconButton';
 import { SectionActionsMenu } from '../components/SectionActionsMenu';
+import { SectionMoveControls } from '../components/SectionMoveControls';
 import { Sheet } from '../components/Sheet';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
@@ -60,7 +61,13 @@ import type { NoteLookup } from '../read/lookup';
 import type { Draft } from '../editor/drafts';
 import { NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit } from './useSectionEdit';
-import { useSectionActions, OFFLINE_REASON, type SectionActions } from './useSectionActions';
+import {
+  useSectionActions,
+  sectionActionsKeyDown,
+  movingPosition,
+  OFFLINE_REASON,
+  type SectionActions,
+} from './useSectionActions';
 import type { ToastRequest } from '../tasks/completion';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
@@ -1288,24 +1295,15 @@ function DayBody({
             const name = names[h.ordinal] ?? h.line;
             if (move) {
               if (movingHead && h.ordinal === movingHead.ordinal) {
-                const pos = actions.siblingsOf(move.baseText, move.current);
                 return (
-                  <RowActions dimmed={false}>
-                    <RowAction
-                      icon="chevron"
-                      className="-rotate-90"
-                      aria-label={`Move “${name}” up`}
-                      disabled={!pos?.canMoveUp}
-                      onClick={() => actions.step(stepNote(noteId, rev), move.current, name, -1)}
-                    />
-                    <RowAction
-                      icon="chevron"
-                      className="rotate-90"
-                      aria-label={`Move “${name}” down`}
-                      disabled={!pos?.canMoveDown}
-                      onClick={() => actions.step(stepNote(noteId, rev), move.current, name, 1)}
-                    />
-                  </RowActions>
+                  <SectionMoveControls
+                    name={name}
+                    pos={movingPosition(move)}
+                    entryDir={move.keyboardEntryDir}
+                    onStep={(dir) => actions.step(stepNote(noteId, rev), move.current, name, dir)}
+                    onDone={() => void actions.doneMove()}
+                    onCancel={() => actions.cancelMove()}
+                  />
                 );
               }
               // Every other row's controls are disabled while a move is pending.
@@ -1345,7 +1343,26 @@ function DayBody({
             })();
             return (
               <>
-                <RowActions dimmed={!canEdit && !canAdd}>
+                <RowActions
+                  dimmed={!canEdit && !canAdd}
+                  onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
+                    if (!canEdit) return;
+                    sectionActionsKeyDown(e, {
+                      inMove: false,
+                      onStep: (dir) => {
+                        actions.step(
+                          stepNote(noteId, rev),
+                          { ordinal: h.ordinal, line: h.line },
+                          name,
+                          dir,
+                          { keyboard: true },
+                        );
+                      },
+                      onDone: () => undefined,
+                      onCancel: () => undefined,
+                    });
+                  }}
+                >
                   <RowAction
                     icon="edit"
                     aria-label={`Edit “${name}”`}

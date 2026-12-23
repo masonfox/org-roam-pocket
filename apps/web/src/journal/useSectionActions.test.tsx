@@ -27,6 +27,7 @@ import {
   ACTION_CONFLICT,
   OFFLINE_REASON,
   UNDO_DELETE_REFUSED,
+  movingPosition,
   useSectionActions,
 } from './useSectionActions';
 
@@ -156,6 +157,46 @@ describe('move mode (AC9: one save on Done, nothing on Cancel or a net-zero move
       act(() => hook.result.current.step(note, { ordinal: 0, line: '* Note' }, 'Note', 1));
       // Moved past the second "* Note" (ordinal 1), landing before "* Other": ordinal 1 now.
       expect(hook.result.current.move?.current).toEqual({ ordinal: 1, line: '* Note' });
+    });
+  });
+
+  describe('movingPosition: up/down enablement while a subtree with children moves', () => {
+    it(
+      'the row’s own up/down state, not siblingsOf(baseText, current): `current`’s ordinal is in the ' +
+        'moved text, a different numbering than baseText whenever the passed sibling has children',
+      () => {
+        // Frost (ordinal 0) has a child Mulch (ordinal 1); Beds (ordinal 2) and
+        // Walk (ordinal 3) have none. siblingsOf(MOVE_TEXT, move.current) would
+        // locate baseText's ordinal 1 ("** Mulch") against move.current's line
+        // ("* Frost") and find nothing — exactly the bug movingPosition avoids.
+        const { hook } = setup(MOVE_TEXT);
+        const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT });
+        act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+        const move = hook.result.current.move!;
+        // siblingsOf(baseText, current) — the old computation — fails to locate
+        // it at all: baseText's ordinal 1 is "** Mulch", not "* Frost".
+        expect(hook.result.current.siblingsOf(move.baseText, move.current)).toBeNull();
+        expect(movingPosition(move)).toEqual({ canMoveUp: true, canMoveDown: true });
+      },
+    );
+
+    it('at the last sibling, Down is disabled; at the first, Up is', () => {
+      const { hook } = setup(MOVE_TEXT);
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      // Frost is now past both Beds and Walk: the last top-level sibling.
+      expect(movingPosition(hook.result.current.move!)).toEqual({
+        canMoveUp: true,
+        canMoveDown: false,
+      });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', -1));
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', -1));
+      // Back at the first sibling.
+      expect(movingPosition(hook.result.current.move!)).toEqual({
+        canMoveUp: false,
+        canMoveDown: true,
+      });
     });
   });
 

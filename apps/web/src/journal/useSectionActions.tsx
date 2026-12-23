@@ -70,6 +70,15 @@ export interface MoveMode {
   /** Where the heading sits now (computed from `baseText`), so the highlight and arrows track it. */
   current: TopicTarget;
   busy: boolean;
+  /**
+   * The direction of the step that started move mode, when that step came
+   * from the keyboard (Alt+Up/Down on the pencil or `⋯`); null for a mouse
+   * or menu start. `SectionMoveControls` reads this once, at its own mount,
+   * to put focus on the matching new arrow (or, when that direction is
+   * itself disabled, the other one) — UI-only state the hook otherwise
+   * ignores.
+   */
+  keyboardEntryDir: 1 | -1 | null;
 }
 
 export interface DeleteConfirm {
@@ -154,30 +163,40 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
    * file with two identical heading lines is never confused (the target is
    * matched by ordinal within `baseText`, not re-found by line in fresh text).
    */
-  const step = useCallback((note: NoteRef, target: TopicTarget, name: string, dir: 1 | -1) => {
-    setMove((cur) => {
-      const sameNote = cur !== null && cur.noteId === note.id;
-      const baseText = sameNote ? cur.baseText : note.text;
-      const baseRev = sameNote ? cur.baseRev : note.rev;
-      const file = sameNote ? cur.file : (note.file ?? '');
-      const origin = sameNote ? cur.origin : target;
-      const steps = (sameNote ? cur.steps : 0) + dir;
-      const moved = moveSubtree(baseText, origin, steps);
-      // Past the first or last sibling: refuse the step, keep the mode as it was.
-      if (!moved) return cur;
-      return {
-        noteId: note.id,
-        name,
-        baseText,
-        baseRev,
-        file,
-        origin,
-        steps,
-        current: moved.target,
-        busy: false,
-      };
-    });
-  }, []);
+  const step = useCallback(
+    (
+      note: NoteRef,
+      target: TopicTarget,
+      name: string,
+      dir: 1 | -1,
+      opts?: { keyboard?: boolean },
+    ) => {
+      setMove((cur) => {
+        const sameNote = cur !== null && cur.noteId === note.id;
+        const baseText = sameNote ? cur.baseText : note.text;
+        const baseRev = sameNote ? cur.baseRev : note.rev;
+        const file = sameNote ? cur.file : (note.file ?? '');
+        const origin = sameNote ? cur.origin : target;
+        const steps = (sameNote ? cur.steps : 0) + dir;
+        const moved = moveSubtree(baseText, origin, steps);
+        // Past the first or last sibling: refuse the step, keep the mode as it was.
+        if (!moved) return cur;
+        return {
+          noteId: note.id,
+          name,
+          baseText,
+          baseRev,
+          file,
+          origin,
+          steps,
+          current: moved.target,
+          busy: false,
+          keyboardEntryDir: sameNote ? cur.keyboardEntryDir : opts?.keyboard ? dir : null,
+        };
+      });
+    },
+    [],
+  );
 
   const cancelMove = useCallback(() => {
     moveSession.current += 1;
@@ -353,3 +372,74 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
 }
 
 export type SectionActions = ReturnType<typeof useSectionActions>;
+
+/**
+ * Where a moving heading now sits among its siblings (Move mode's own
+ * up/down enablement), computed from the fixed `origin` plus the net
+ * `steps` taken so far — never by re-locating `current`'s post-move ordinal
+ * in the pre-move `baseText` (`siblingsOf(move.baseText, move.current)`):
+ * `moveSubtree` returns `target.ordinal` adjusted for the *moved* text, a
+ * different ordinal numbering than `baseText`'s whenever a sibling passed
+ * along the way holds its own descendant headings (its subtree is wider
+ * than one heading, so the post-move ordinal runs ahead of the pre-move
+ * one). `origin`, unlike `current`, always matches `baseText` exactly, so
+ * locating it there is never wrong.
+ */
+export function movingPosition(
+  move: Pick<MoveMode, 'baseText' | 'origin' | 'steps'>,
+): { canMoveUp: boolean; canMoveDown: boolean } | null {
+  const originPos = siblingPosition(move.baseText, move.origin);
+  if (!originPos) return null;
+  const index = originPos.index + move.steps;
+  return { canMoveUp: index > 0, canMoveDown: index < originPos.count - 1 };
+}
+
+/** The subset of a keyboard event `sectionActionsKeyDown` reads and reacts to. */
+export interface SectionActionsKeyEvent {
+  key: string;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  preventDefault: () => void;
+}
+
+/**
+ * Section actions by keyboard (journal-today "Section actions by keyboard"):
+ * Alt+Up/Alt+Down with focus on a heading's pencil or `⋯` enters move mode
+ * and steps the heading; in move mode the same keys keep stepping it, Enter
+ * is Done and Escape is Cancel. Attached to the row's `RowActions` (not the
+ * individual buttons) so one handler catches the keydown through either
+ * rendering of the row — the pencil and `⋯`, or move mode's up and down
+ * arrows — without caring which of its children has the focus.
+ */
+export function sectionActionsKeyDown(
+  e: SectionActionsKeyEvent,
+  opts: {
+    /** This row is the one currently moving (arrows shown, not the pencil/⋯). */
+    inMove: boolean;
+    onStep: (dir: 1 | -1) => void;
+    onDone: () => void;
+    onCancel: () => void;
+  },
+): void {
+  if (
+    (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+    e.altKey &&
+    !e.shiftKey &&
+    !e.metaKey &&
+    !e.ctrlKey
+  ) {
+    e.preventDefault();
+    opts.onStep(e.key === 'ArrowDown' ? 1 : -1);
+    return;
+  }
+  if (!opts.inMove) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    opts.onDone();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    opts.onCancel();
+  }
+}

@@ -23,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MutableRefObject,
   type ReactNode,
 } from 'react';
@@ -36,6 +37,7 @@ import { EmptyState } from '../components/EmptyState';
 import { RowAction, RowActions } from '../components/IconButton';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { SectionActionsMenu } from '../components/SectionActionsMenu';
+import { SectionMoveControls } from '../components/SectionMoveControls';
 import { Sheet } from '../components/Sheet';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
@@ -45,7 +47,12 @@ import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note'
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
 import { isSaving, NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit, type DraftNotice } from '../journal/useSectionEdit';
-import { useSectionActions, OFFLINE_REASON } from '../journal/useSectionActions';
+import {
+  useSectionActions,
+  sectionActionsKeyDown,
+  movingPosition,
+  OFFLINE_REASON,
+} from '../journal/useSectionActions';
 import type { ToastRequest } from '../tasks/completion';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
@@ -730,6 +737,17 @@ export function NoteScreen({
   const heads = sections?.heads ?? [];
   const movingIx = move ? heads.findIndex((h) => h.line === move.current.line) : -1;
   const movingHead = movingIx >= 0 ? heads[movingIx] : undefined;
+  // The moving heading's whole subtree (itself and every descendant,
+  // Section actions "Move mode": the subtree is highlighted while it moves).
+  const highlightEnd = (() => {
+    if (!movingHead) return -1;
+    for (let i = movingIx + 1; i < heads.length; i++) {
+      if ((heads[i] as { level: number }).level <= movingHead.level) return i;
+    }
+    return heads.length;
+  })();
+  const inMovingSubtree = (ordinal: number) =>
+    movingHead != null && ordinal >= movingHead.ordinal && ordinal < highlightEnd;
   /** The ghost actions on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
     const h = byLine.get(b.from);
@@ -737,24 +755,15 @@ export function NoteScreen({
     const name = sections.names[h.ordinal] ?? h.line;
     if (move) {
       if (movingHead && h.ordinal === movingHead.ordinal) {
-        const pos = actions.siblingsOf(move.baseText, move.current);
         return (
-          <RowActions dimmed={false}>
-            <RowAction
-              icon="chevron"
-              className="-rotate-90"
-              aria-label={`Move “${name}” up`}
-              disabled={!pos?.canMoveUp}
-              onClick={() => actions.step(note, move.current, name, -1)}
-            />
-            <RowAction
-              icon="chevron"
-              className="rotate-90"
-              aria-label={`Move “${name}” down`}
-              disabled={!pos?.canMoveDown}
-              onClick={() => actions.step(note, move.current, name, 1)}
-            />
-          </RowActions>
+          <SectionMoveControls
+            name={name}
+            pos={movingPosition(move)}
+            entryDir={move.keyboardEntryDir}
+            onStep={(dir) => actions.step(note, move.current, name, dir)}
+            onDone={() => void actions.doneMove()}
+            onCancel={() => actions.cancelMove()}
+          />
         );
       }
       return (
@@ -788,7 +797,22 @@ export function NoteScreen({
       subtopicCount++;
     }
     return (
-      <RowActions dimmed={!canOpen}>
+      <RowActions
+        dimmed={!canOpen}
+        onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
+          if (!canOpen) return;
+          sectionActionsKeyDown(e, {
+            inMove: false,
+            onStep: (dir) => {
+              actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir, {
+                keyboard: true,
+              });
+            },
+            onDone: () => undefined,
+            onCancel: () => undefined,
+          });
+        }}
+      >
         <RowAction
           icon="edit"
           aria-label={`Edit “${name}”`}
@@ -842,7 +866,11 @@ export function NoteScreen({
     ? {
         sectionData: (b) => {
           const h = byLine.get(b.from);
-          return h ? { 'data-section': h.ordinal } : {};
+          if (!h) return {};
+          const base = { 'data-section': h.ordinal };
+          return move && inMovingSubtree(h.ordinal)
+            ? { ...base, 'data-move-highlight': 'true' }
+            : base;
         },
         headingEnd: controls,
         replaceOwn: (b) => {
