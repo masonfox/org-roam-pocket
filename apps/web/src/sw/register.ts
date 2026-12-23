@@ -86,8 +86,10 @@ export function applyUpdate(): string | null {
 
 function watch(reg: ServiceWorkerRegistration, container: ServiceWorkerContainer): void {
   const offer = (w: ServiceWorker | null) => {
-    // Only an update: the first install has no page to replace.
-    if (w && container.controller) {
+    // Only an update: the first install has no page to replace. WebKit can show
+    // the first worker as `installed` after it has claimed the page, so the
+    // worker in control is never the offer.
+    if (w && container.controller && w !== container.controller) {
       waiting = w;
       changed();
     }
