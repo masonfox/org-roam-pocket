@@ -310,25 +310,15 @@ jobs:
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Push the SHA tag
         run: |
-          docker push "$IMAGE:$GITHUB_SHA"
+          bash scripts/ghcr-push.sh "$IMAGE:$GITHUB_SHA"
           docker image inspect "$IMAGE:$GITHUB_SHA" --format 'published {{index .RepoDigests 0}}'
       # `latest` moves only if this commit is still the head of main, checked just
-      # before the push: an older run (slow, or re-run) finishing after a newer
-      # commit landed leaves `latest` where the newer run puts it.
+      # before each push attempt: an older run (slow, or re-run) finishing after a
+      # newer commit landed leaves `latest` where the newer run puts it.
       - name: Push latest if this commit is still the head of main
         run: |
-          head="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ -z "$head" ]; then
-            echo "::error::could not read the head of main; latest not moved"
-            exit 1
-          fi
-          if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "main is now at $head, not $GITHUB_SHA: latest not moved (the newer run publishes it)"
-            exit 0
-          fi
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
-          docker push "$IMAGE:latest"
-          echo "latest -> $GITHUB_SHA"
+          REQUIRE_MAIN_HEAD="$GITHUB_SHA" bash scripts/ghcr-push.sh "$IMAGE:latest"
       # Only the push that changed the version claims its tag. Creating a ref through
       # the API is atomic; if the tag exists already it must be this commit's (a
       # re-run resuming), otherwise the run fails rather than publish over it.
@@ -358,7 +348,7 @@ jobs:
             echo "$IMAGE:$VERSION is already published: not pushed again"
           else
             docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$VERSION"
-            docker push "$IMAGE:$VERSION"
+            bash scripts/ghcr-push.sh "$IMAGE:$VERSION"
           fi
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release v$VERSION already exists"
