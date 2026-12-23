@@ -1361,11 +1361,13 @@ function DayBody({
                     disabled={!canAdd && !canEdit}
                     actions={[
                       {
+                        kind: 'add',
                         label: 'Add under',
                         onSelect: () => onAdd(h, rev, name),
                         disabled: !canAdd,
                       },
                       {
+                        kind: 'up',
                         label: 'Move up',
                         onSelect: () =>
                           actions.step(
@@ -1378,6 +1380,7 @@ function DayBody({
                         ...(upWhy ? { why: upWhy } : {}),
                       },
                       {
+                        kind: 'down',
                         label: 'Move down',
                         onSelect: () =>
                           actions.step(
@@ -1390,6 +1393,7 @@ function DayBody({
                         ...(downWhy ? { why: downWhy } : {}),
                       },
                       {
+                        kind: 'delete',
                         label: `Delete${subtreeIds > 0 ? ` with ${subtreeIds} subtopic${subtreeIds === 1 ? '' : 's'}` : ''}`,
                         onSelect: () => {
                           void actions.requestDelete(

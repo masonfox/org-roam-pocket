@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-5ec7-4000-8000-000000000005
+:END:
+#+title: Autumn clearing
+
+See [[id:aaaaaaaa-5ec7-4000-8000-000000000002][Bins]].

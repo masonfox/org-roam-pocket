@@ -30,11 +30,11 @@ const base = {
   onConfirm: vi.fn(),
 };
 
-describe('a11y-1: the Delete button is the danger variant', () => {
+describe('a11y-1: the Delete button is the filled danger variant', () => {
   it('renders Delete with the danger styling, not the default secondary one', () => {
     render(<DeleteSubtreeConfirm {...base} linking={[]} />);
     const button = screen.getByRole('button', { name: 'Delete' });
-    expect(button.className).toContain('text-status-error');
+    expect(button.className).toContain('bg-status-error');
     expect(button.className).not.toContain('text-ink');
   });
 });
@@ -97,6 +97,21 @@ describe('a11y-2: copy matches the approved mockup, never self-contradicts', () 
     render(<DeleteSubtreeConfirm {...base} linking={null} fetchFailed />);
     expect(screen.getByText('Could not check which notes link here.')).toBeTruthy();
     expect(screen.queryByText(/No other notes link here/)).toBeNull();
+  });
+});
+
+describe('Delete waits for the backlinks', () => {
+  const del = () => screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+
+  it('is disabled, with a status line, while the linking notes are still loading', () => {
+    render(<DeleteSubtreeConfirm {...base} linking={null} />);
+    expect(screen.getByRole('status').textContent).toBe('Checking which notes link here…');
+    expect(del().disabled).toBe(true);
+  });
+
+  it('is enabled once the fetch has failed', () => {
+    render(<DeleteSubtreeConfirm {...base} linking={null} fetchFailed />);
+    expect(del().disabled).toBe(false);
   });
 });
 

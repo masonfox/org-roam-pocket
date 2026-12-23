@@ -831,6 +831,7 @@ export function NoteScreen({
           disabled={!canOpen}
           actions={[
             {
+              kind: 'add',
               label: 'Add under',
               onSelect: () => {
                 opener.current = `More actions for “${name}”`;
@@ -839,18 +840,21 @@ export function NoteScreen({
               disabled: !canOpen,
             },
             {
+              kind: 'up',
               label: 'Move up',
               onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, -1),
               disabled: !canOpen || !!upWhy,
               ...(upWhy ? { why: upWhy } : {}),
             },
             {
+              kind: 'down',
               label: 'Move down',
               onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, 1),
               disabled: !canOpen || !!downWhy,
               ...(downWhy ? { why: downWhy } : {}),
             },
             {
+              kind: 'delete',
               label: `Delete${subtopicCount > 0 ? ` with ${subtopicCount} subtopic${subtopicCount === 1 ? '' : 's'}` : ''}`,
               onSelect: () => {
                 void actions.requestDelete(note, { ordinal: h.ordinal, line: h.line }, name);

@@ -69,7 +69,7 @@ export function DeleteSubtreeConfirm({
 }: DeleteSubtreeConfirmProps) {
   const ownSentence = ownNoteSentence(ownNote, descendantNoteCount);
   return (
-    <Sheet open onClose={onCancel} title={`Delete “${name}”?`} adaptive>
+    <Sheet open onClose={onCancel} title={`Delete “${name}”?`} layout="confirm">
       <div data-confirm-body className="type-body m-0 mb-3 text-ink">
         {fetchFailed ? (
           <p className="m-0 mb-2">Could not check which notes link here.</p>
@@ -84,7 +84,7 @@ export function DeleteSubtreeConfirm({
               {linksSentence(linking)}
             </p>
             {linking.length > 0 && (
-              <ul data-confirm-links className="m-0 mb-2 list-disc pl-5">
+              <ul data-confirm-links className="m-0 mb-2 list-disc pl-5 break-words text-org-link">
                 {linking.map((r) => (
                   <li key={r.sourceId}>{r.sourceTitle}</li>
                 ))}
@@ -96,12 +96,12 @@ export function DeleteSubtreeConfirm({
           <p className="m-0">Its {subtopicsPhrase(subtopics)} will be deleted too.</p>
         )}
       </div>
-      <div className="flex justify-end gap-2">
-        <Button variant="quiet" onClick={onCancel}>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="quiet" className="text-ink!" onClick={onCancel}>
           Cancel
         </Button>
         <Button
-          variant="danger"
+          variant="danger-solid"
           onClick={onConfirm}
           disabled={busy || (linking === null && !fetchFailed)}
         >
