@@ -1096,12 +1096,16 @@ export function TodayScreen(props: TodayScreenProps) {
  * (mouse, pen or touch) takes the focus away, the dock drops only once that
  * press is over: dropping at once moved whatever was pressed (Add, a plus)
  * from under the pointer before its click, so the click did nothing (found
- * by the batch 11 browser tests).
+ * by the batch 11 browser tests). A touch tap takes the focus after its
+ * pointerup, in the task that then clicks, so a blur outside a press drops
+ * the dock a task later too.
  */
 function useFocusedAfterPress(): [boolean, () => void, () => void] {
   const [focused, setFocused] = useState(false);
   const pressing = useRef(false);
   const waiting = useRef(false);
+  const dropping = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(dropping.current), []);
   useEffect(() => {
     const down = () => {
       pressing.current = true;
@@ -1126,12 +1130,13 @@ function useFocusedAfterPress(): [boolean, () => void, () => void] {
     };
   }, []);
   const onFocus = () => {
+    window.clearTimeout(dropping.current);
     waiting.current = false;
     setFocused(true);
   };
   const onBlur = () => {
     if (pressing.current) waiting.current = true;
-    else setFocused(false);
+    else dropping.current = window.setTimeout(() => setFocused(false), 0);
   };
   return [focused, onFocus, onBlur];
 }
