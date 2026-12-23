@@ -54,8 +54,24 @@ interface View {
   /** Opens the view at this heading's row (scrolled into view, settled). */
   open: (
     browser: Browser,
-    opts?: { width?: number; touch?: boolean; offline?: boolean },
+    opts?: { width?: number; touch?: boolean; offline?: boolean; synced?: boolean },
   ) => Promise<Page>;
+}
+
+/**
+ * The app's own two sync calls on opening a screen: the pull it runs (POST)
+ * and the state it reads (GET). Call before `goto`, await after. Until both
+ * have answered, either one can report a commit made after the screen loaded,
+ * and Read then follows that head: a test that needs a stale screen waits.
+ */
+function firstSync(page: Page): Promise<unknown> {
+  return Promise.all(
+    ['POST', 'GET'].map((method) =>
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/sync' && r.request().method() === method,
+      ),
+    ),
+  );
 }
 
 const DAY_FILE = 'journal/2026-12-20.org';
@@ -74,8 +90,10 @@ function today(): View {
       });
       await context.clock.setFixedTime(new Date('2026-12-20T09:00:00'));
       const page = await context.newPage();
+      const synced = opts.synced ? firstSync(page) : undefined;
       await page.goto(`${h.base}/#/today`);
       await page.getByRole('heading', { name: 'Dawn watch' }).waitFor();
+      await synced;
       if (opts.offline) await context.setOffline(true);
       return page;
     },
@@ -94,8 +112,10 @@ function noteView(): View {
         reducedMotion: 'reduce',
       });
       const page = await context.newPage();
+      const synced = opts.synced ? firstSync(page) : undefined;
       await page.goto(`${h.base}/#/note/${encodeURIComponent(h.idOf('Winter tasks'))}`);
       await page.getByRole('heading', { name: 'Dawn watch' }).waitFor();
+      await synced;
       if (opts.offline) await context.setOffline(true);
       return page;
     },
@@ -457,7 +477,8 @@ for (const view of [today(), noteView()]) {
     test(`(k) A conflict during Delete keeps the draft and commits nothing (${view.name})`, async ({
       browser,
     }) => {
-      const page = await view.open(browser);
+      // Synced first: the screen must not learn of the outside edit below.
+      const page = await view.open(browser, { synced: true });
       const originalForView = h.blob(view.file) as string;
       // The file changes outside the app, on the very heading about to be
       // deleted, after this screen already loaded (a genuine conflict —
@@ -470,6 +491,8 @@ for (const view of [today(), noteView()]) {
       await h.remote.emacs.commit(view.file, outside);
       await page.request.post(`${h.base}/api/sync`, { data: { push: false } });
       const commitsBefore = commitCount();
+      // Still the text it loaded: Delete acts on a stale screen.
+      await expect(page.getByText('Added two barrows of scraps.')).toHaveCount(0);
       await chooseSectionAction(page, 'Compost turn', /^Delete$/u);
       await expect(
         page.getByText('This changed elsewhere. Your change was not saved.'),
