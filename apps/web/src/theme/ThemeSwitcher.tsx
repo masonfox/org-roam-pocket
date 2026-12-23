@@ -9,6 +9,11 @@ const OPTIONS = APPEARANCES.map((value) => ({ value, label: APPEARANCE_LABELS[va
 /** One-line positioning under a tile. Modus is the high-contrast choice (theme-families slice 7). */
 const CAPTIONS: Record<string, string> = { modus: 'High contrast' };
 
+/** A family's name as the tiles show it: only Sepia lacks a dark half, and says so. */
+export function familyLabel(f: (typeof FAMILIES)[number]): string {
+  return f.halves.dark === undefined ? `${f.label} (light only)` : f.label;
+}
+
 /**
  * Appearance (System / Light / Dark) and the theme family tiles. Applies
  * immediately and is remembered on the device (app-shell spec, "Settings tab").
@@ -38,8 +43,7 @@ export function ThemeSwitcher({ showLabel = true }: { showLabel?: boolean }) {
         <div role="radiogroup" aria-labelledby="theme-family-label" className="theme-tiles">
           {FAMILIES.map((f) => {
             const checked = f.id === family;
-            // Only Sepia lacks a dark half, and says so.
-            const label = f.halves.dark === undefined ? `${f.label} (light only)` : f.label;
+            const label = familyLabel(f);
             return (
               <label
                 key={f.id}

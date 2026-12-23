@@ -63,7 +63,7 @@ for (const width of [390, 1280]) {
         for (const [k, v] of entries) localStorage.setItem(k, v);
       }, saved);
       const page = await context.newPage();
-      await page.goto(`${h.base}/#/settings`);
+      await page.goto(`${h.base}/#/settings/appearance`);
       await page.getByText('Appearance', { exact: true }).first().waitFor();
       await settle(page);
       const out = join(DIR ?? '.', `more-${width}-${name}.png`);
