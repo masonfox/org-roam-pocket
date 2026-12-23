@@ -67,6 +67,14 @@ export interface ComposerToolbarProps {
    * page keeps the field above it.
    */
   footer?: ReactNode;
+  /**
+   * Today's own tab bar still shows beneath every composer (section-actions'
+   * fix): passed straight through to `EditorToolbar`/`AccessoryBar`, so the
+   * bar rests above it once the real on-screen keyboard is down, instead of
+   * covering it (`useKeyboardOpen()` is true from the coarse pointer alone,
+   * with or without a real keyboard).
+   */
+  restsOnTabBar?: boolean;
 }
 
 export default function ComposerToolbar({
@@ -83,6 +91,7 @@ export default function ComposerToolbar({
   dock,
   liftDock = false,
   footer,
+  restsOnTabBar = false,
 }: ComposerToolbarProps) {
   const online = useOnline();
   const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
@@ -147,8 +156,8 @@ export default function ComposerToolbar({
   // bar's height, and it follows the keyboard by the same transform as the bar.
   useLayoutEffect(() => {
     const el = dock?.current;
-    return el && liftDock ? liftOntoBar(el) : undefined;
-  }, [dock, liftDock]);
+    return el && liftDock ? liftOntoBar(el, restsOnTabBar) : undefined;
+  }, [dock, liftDock, restsOnTabBar]);
   // After every render the field shows the text of the last change: put the caret back.
   useLayoutEffect(() => {
     adapter.current?.settle();
@@ -174,7 +183,7 @@ export default function ComposerToolbar({
   }, [showDocked, keyboardHeight, text, field]);
 
   return (
-    <EditorToolbar toolbar={toolbar} chips footer={footer}>
+    <EditorToolbar toolbar={toolbar} chips footer={footer} restsOnTabBar={restsOnTabBar}>
       {null}
     </EditorToolbar>
   );

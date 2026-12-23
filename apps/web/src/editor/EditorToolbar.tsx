@@ -27,6 +27,9 @@ interface EditorToolbarProps {
   footer?: ReactNode;
   /** The accessory bar's actions as chips (the composers). */
   chips?: boolean;
+  /** Passed straight through to `AccessoryBar` (see there): this host's screen
+   * keeps the shell's tab bar showing beneath the bar on a phone. */
+  restsOnTabBar?: boolean;
 }
 
 /**
@@ -35,7 +38,13 @@ interface EditorToolbarProps {
  * and the refused-link toast. It owns what the buttons do; the host only
  * passes the state from `useEditorToolbar`.
  */
-export function EditorToolbar({ toolbar, children, footer, chips = false }: EditorToolbarProps) {
+export function EditorToolbar({
+  toolbar,
+  children,
+  footer,
+  chips = false,
+  restsOnTabBar = false,
+}: EditorToolbarProps) {
   const t = toolbar;
   return (
     <>
@@ -45,7 +54,12 @@ export function EditorToolbar({ toolbar, children, footer, chips = false }: Edit
           from the text reaches it next; Escape goes back to the text (C22). */}
       {t.showBar && (
         <div data-accessory-bar-host="" onBlur={t.onBarBlur} onKeyDown={t.onBarKeyDown}>
-          <AccessoryBar onAction={t.onAction} actions={t.actions} chips={chips} />
+          <AccessoryBar
+            onAction={t.onAction}
+            actions={t.actions}
+            chips={chips}
+            restsOnTabBar={restsOnTabBar}
+          />
         </div>
       )}
       {/* A phone's section field: its bar, with Save and Cancel, stays while
@@ -58,6 +72,7 @@ export function EditorToolbar({ toolbar, children, footer, chips = false }: Edit
             actions={t.conflict ? NO_ACTIONS : t.actions}
             chips
             end={footer}
+            restsOnTabBar={restsOnTabBar}
           />
         </div>
       ) : (

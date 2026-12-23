@@ -999,6 +999,7 @@ export function TodayScreen(props: TodayScreenProps) {
       readOnly={topicSending}
       dock={dockRef}
       liftDock={topicFocused}
+      restsOnTabBar
       {...toolbarProps}
     />
   );
