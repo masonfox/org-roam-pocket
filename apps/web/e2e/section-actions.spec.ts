@@ -144,7 +144,7 @@ test.describe('section-actions screenshots', () => {
 
   test('1 at rest (390, light)', async ({ browser }) => {
     const page = await openPhone(browser);
-    await page.screenshot({ path: join(SHOTS_OUT, '1-at-rest.png'), fullPage: true });
+    await page.screenshot({ path: join(SHOTS_OUT, '1-at-rest.png') });
     await page.context().close();
   });
 
@@ -163,7 +163,7 @@ test.describe('section-actions screenshots', () => {
     const page = await openPhone(browser);
     await chooseSectionAction(page, 'Frost', 'Move down');
     await settle(page);
-    await page.screenshot({ path: join(SHOTS_OUT, '3-move-mode.png'), fullPage: true });
+    await page.screenshot({ path: join(SHOTS_OUT, '3-move-mode.png') });
     await cancelButton(page).click();
     await expect(doneButton(page)).toHaveCount(0);
     await page.context().close();

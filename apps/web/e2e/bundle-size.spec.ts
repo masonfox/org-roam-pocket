@@ -81,8 +81,12 @@ const SETTINGS_DESKTOP_GZ = 1_400;
 // or delete actually saves, in the chunk the section field and full editor already share
 // (`useSaveFlow-*.js`). Measured after the fix: main 188,932 B gz (+4,962 B over the 183,970 B
 // base — Move up/down/Delete/Undo's own menu items, dialog and row wiring, now the only things
-// left in the entry). 5,200 B leaves ~240 B of headroom locally for CI's usual ~300 B margin.
-const SECTION_ACTIONS_GZ = 5_200;
+// left in the entry). Multi Review fixes (correctness-1/2/4, a11y-1/2/3/4/5, security-note) added
+// the shared `MoveBar`/`DeleteSubtreeConfirm` components, `headingHasOwnId` at both screens'
+// per-heading call sites, the move bar's live status line and the confirm dialog's fuller copy:
+// measured main 192,638 B gz (+3,706 B over the pre-review figure, 8,668 B over the 183,970 B
+// base). 7,400 B leaves ~260 B of headroom locally for CI's usual ~290-320 B margin.
+const SECTION_ACTIONS_GZ = 7_400;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
