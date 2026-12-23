@@ -4,8 +4,9 @@
  * coarse pointer or a narrow, sub-768px width) and the app's `OverflowMenu`
  * on desktop (journal-today "Section actions menu").
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { RowAction, ROW_ACTION } from './IconButton';
+import { Icon, type IconName } from './icons';
 import { OverflowMenu, type MenuAction } from './OverflowMenu';
 import { Sheet } from './Sheet';
 
@@ -37,7 +38,18 @@ function usePhoneSheet(): boolean {
   return phone;
 }
 
+export type SectionActionKind = 'add' | 'up' | 'down' | 'delete';
+
+/** Each kind's icon and group on the phone sheet (groups are split by hairlines). */
+const KINDS: Record<SectionActionKind, { icon: IconName; group: number }> = {
+  add: { icon: 'addChild', group: 0 },
+  up: { icon: 'up', group: 1 },
+  down: { icon: 'down', group: 1 },
+  delete: { icon: 'trash', group: 2 },
+};
+
 export interface SectionActionsMenuAction {
+  kind: SectionActionKind;
   label: string;
   onSelect: () => void;
   disabled?: boolean;
@@ -61,7 +73,7 @@ export function sectionActionsSubtitle(subtopicCount: number, ownNote: boolean):
   const parts: string[] = [];
   if (subtopicCount > 0) parts.push(`${subtopicCount} subtopic${subtopicCount === 1 ? '' : 's'}`);
   if (ownNote) parts.push('its own note');
-  return parts.join(', ');
+  return parts.join(' · ');
 }
 
 export function SectionActionsMenu({
@@ -72,6 +84,7 @@ export function SectionActionsMenu({
   disabled = false,
 }: SectionActionsMenuProps) {
   const phone = usePhoneSheet();
+  const id = useId();
   const [open, setOpen] = useState(false);
   const subtitle = sectionActionsSubtitle(subtopicCount, ownNote);
   /**
@@ -141,41 +154,71 @@ export function SectionActionsMenu({
         open={open}
         onClose={() => setOpen(false)}
         title={name}
-        {...(subtitle ? { eyebrow: subtitle } : {})}
+        layout="actions"
+        {...(subtitle ? { subtitle } : {})}
       >
-        <ul className="m-0 flex list-none flex-col p-0">
-          {shown.map((a) => {
-            const reasonId = a.disabled && a.why ? `${a.label}-why` : undefined;
-            return (
-              <li key={a.label}>
-                <button
-                  type="button"
-                  aria-disabled={a.disabled ? true : undefined}
-                  aria-describedby={reasonId}
-                  onClick={() => {
-                    if (a.disabled) return;
-                    setOpen(false);
-                    a.onSelect();
-                  }}
-                  className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-2 text-left type-ui ${
-                    a.disabled
-                      ? 'cursor-default text-muted'
-                      : a.destructive
-                        ? 'text-status-error'
-                        : 'text-ink'
-                  }`}
-                >
-                  {a.label}
-                </button>
-                {a.disabled && a.why && (
-                  <p id={reasonId} className="type-ui m-0 px-2 pb-2 text-muted">
-                    {a.why}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        {[0, 1, 2].map((group) => {
+          const rows = shown.filter((a) => KINDS[a.kind].group === group);
+          if (rows.length === 0) return null;
+          return (
+            <ul
+              key={group}
+              data-action-group
+              className="m-0 flex list-none flex-col border-0 border-solid border-border p-0 py-1 [&+&]:border-t"
+            >
+              {rows.map((a) => {
+                const reasonId = a.disabled && a.why ? `${id}-${a.kind}-why` : undefined;
+                const tone = a.disabled
+                  ? 'cursor-default text-muted'
+                  : a.destructive
+                    ? 'cursor-pointer text-status-error'
+                    : 'cursor-pointer text-ink';
+                return (
+                  <li key={a.kind} className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      aria-disabled={a.disabled ? true : undefined}
+                      aria-describedby={reasonId}
+                      onClick={() => {
+                        if (a.disabled) return;
+                        setOpen(false);
+                        a.onSelect();
+                      }}
+                      className={`-mx-2 flex min-h-12 items-center gap-3.5 rounded-md border-0 bg-transparent px-2 py-1 text-left type-ui ${
+                        reasonId ? 'shrink-0' : 'grow'
+                      } ${tone}`}
+                    >
+                      <Icon
+                        name={KINDS[a.kind].icon}
+                        size={20}
+                        className={`shrink-0 ${
+                          a.disabled ? 'opacity-50' : a.destructive ? '' : 'text-muted'
+                        }`}
+                      />
+                      {a.label}
+                    </button>
+                    {/* Beside the button, not in it: the button's name stays its label. */}
+                    {reasonId && (
+                      <span
+                        id={reasonId}
+                        className="type-ui fs-13 min-w-0 flex-1 text-right break-words text-muted"
+                      >
+                        {a.why}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="type-ui mt-1 flex min-h-12 w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent font-semibold text-ink hover:bg-sunken"
+        >
+          Cancel
+        </button>
       </Sheet>
     </>
   );

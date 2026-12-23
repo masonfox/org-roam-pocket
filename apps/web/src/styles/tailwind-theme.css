@@ -21,6 +21,7 @@
   --color-status-queued: var(--status-queued);
   --color-status-conflict: var(--status-conflict);
   --color-status-error: var(--status-error);
+  --color-on-error: var(--on-error);
 
   --color-org-todo: var(--org-todo);
   --color-org-done: var(--org-done);

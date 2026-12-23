@@ -23,6 +23,10 @@ const PATHS = {
   send: 'M12 19V5M6 11l6-6 6 6',
   /** Add a child entry: an indent arrow (down, then right), so it is not another "+". */
   addChild: 'M5 5v8h9M10 9l4 4-4 4',
+  /** Section actions: move a heading up or down, and delete it. */
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14M6 13l6 6 6-6',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   /** A folder (the move sheet's rows). */
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
   /** The selected-tile marker in the theme picker (a mark, not color alone). */

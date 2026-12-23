@@ -30,11 +30,11 @@ const base = {
   onConfirm: vi.fn(),
 };
 
-describe('a11y-1: the Delete button is the danger variant', () => {
+describe('a11y-1: the Delete button is the filled danger variant', () => {
   it('renders Delete with the danger styling, not the default secondary one', () => {
     render(<DeleteSubtreeConfirm {...base} linking={[]} />);
     const button = screen.getByRole('button', { name: 'Delete' });
-    expect(button.className).toContain('text-status-error');
+    expect(button.className).toContain('bg-status-error');
     expect(button.className).not.toContain('text-ink');
   });
 });

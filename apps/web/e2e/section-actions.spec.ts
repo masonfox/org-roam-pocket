@@ -107,8 +107,8 @@ const doneButton = (page: Page) => page.getByRole('button', { name: 'Done', exac
 const cancelButton = (page: Page) => page.getByRole('button', { name: 'Cancel', exact: true });
 
 /**
- * Real captures of the mockup's five phone frames plus one desktop menu, light
- * palette, written to docs/screenshots/section-actions/ only when `SA_SHOTS=1`
+ * Real captures of the mockup's frames 1, 3 and 4 plus one desktop menu, light
+ * palette (frames 2 and 5 are section-actions-sheet.spec.ts's), written to docs/screenshots/section-actions/ only when `SA_SHOTS=1`
  * (same pattern as note-heading-controls.spec.ts's `NHC_SHOTS`). Every action
  * here is reversed (Cancel, not Done; Undo, not left deleted) so the shared
  * fixture files are exactly as the lettered (a)-(k) tests below expect them,
@@ -148,17 +148,6 @@ test.describe('section-actions screenshots', () => {
     await page.context().close();
   });
 
-  test('2 ⋯ sheet (390, light)', async ({ browser }) => {
-    const page = await openPhone(browser);
-    // "Frost" has a subtopic ("Mulch"): the sheet header's "1 subtopic" shows.
-    await moreActionsFor(page, 'Frost').click();
-    await page.getByRole('heading', { name: 'Frost', exact: true }).last().waitFor();
-    await settle(page);
-    await page.screenshot({ path: join(SHOTS_OUT, '2-sheet.png') });
-    await page.keyboard.press('Escape');
-    await page.context().close();
-  });
-
   test('3 move mode (390, light)', async ({ browser }) => {
     const page = await openPhone(browser);
     await chooseSectionAction(page, 'Frost', 'Move down');
@@ -178,19 +167,6 @@ test.describe('section-actions screenshots', () => {
     await page.screenshot({ path: join(SHOTS_OUT, '4-undo-toast.png') });
     await undo.click();
     await page.getByRole('heading', { name: 'Dawn watch' }).waitFor();
-    await page.context().close();
-  });
-
-  test('5 Note view: :ID: confirm (390, light)', async ({ browser }) => {
-    const page = await openPhone(browser, { note: true });
-    await chooseSectionAction(page, 'Shed', /^Delete$/u);
-    const heading = page.getByRole('heading', { name: 'Delete “Shed”?' });
-    await heading.waitFor();
-    await expect(page.getByText('Tool shed plan', { exact: false })).toBeVisible();
-    await settle(page);
-    await page.screenshot({ path: join(SHOTS_OUT, '5-note-id-confirm.png') });
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(heading).toHaveCount(0);
     await page.context().close();
   });
 

@@ -138,6 +138,15 @@
 }
 
 
+/* Text on a filled destructive button. Not a palette value: white on every light
+ * theme's error red, black on every dark theme's lighter one. */
+:where(:root) {
+  --on-error: #FFFFFF;
+}
+:where([data-theme="dark"], [data-theme$="-dark"]) {
+  --on-error: #000000;
+}
+
 /* Type, space, radius, elevation, touch (theme independent) [PDF] */
 :root {
   --font-reading: "Literata", Georgia, serif;

@@ -6,7 +6,7 @@
  * (`OverflowMenu.tsx`: "a disabled item stays focusable and is marked
  * aria-disabled") two lines away for the same `⋯` control.
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialogPolyfill } from '../test-utils';
@@ -29,9 +29,15 @@ afterEach(() => {
 });
 
 const actions = [
-  { label: 'Add under', onSelect: vi.fn() },
-  { label: 'Move up', onSelect: vi.fn(), disabled: true, why: 'First at the top level' },
-  { label: 'Move down', onSelect: vi.fn() },
+  { kind: 'add' as const, label: 'Add under', onSelect: vi.fn() },
+  {
+    kind: 'up' as const,
+    label: 'Move up',
+    onSelect: vi.fn(),
+    disabled: true,
+    why: 'First at the top level',
+  },
+  { kind: 'down' as const, label: 'Move down', onSelect: vi.fn() },
 ];
 
 describe('SectionActionsMenu phone sheet: a disabled item is reachable and announced', () => {
@@ -66,7 +72,9 @@ describe('SectionActionsMenu phone sheet: a disabled item is reachable and annou
         name="Beds"
         subtopicCount={0}
         ownNote={false}
-        actions={[{ label: 'Move up', onSelect, disabled: true, why: 'First' }]}
+        actions={[
+          { kind: 'up' as const, label: 'Move up', onSelect, disabled: true, why: 'First' },
+        ]}
       />,
     );
     await user.click(screen.getByRole('button', { name: 'More actions for “Beds”' }));
@@ -113,8 +121,13 @@ function phoneMedia(): void {
 describe('055cdb9: the chosen item is the one open-time showed, not a mid-open refetch’s', () => {
   function actionsTagged(tag: 'stale' | 'fresh', seen: string[]) {
     return [
-      { label: 'Move down', onSelect: () => seen.push(`${tag}:Move down`) },
-      { label: 'Delete', onSelect: () => seen.push(`${tag}:Delete`), destructive: true },
+      { kind: 'down' as const, label: 'Move down', onSelect: () => seen.push(`${tag}:Move down`) },
+      {
+        kind: 'delete' as const,
+        label: 'Delete',
+        onSelect: () => seen.push(`${tag}:Delete`),
+        destructive: true,
+      },
     ];
   }
 
@@ -169,7 +182,7 @@ describe('delta-11: a disabled interruption while open resets, rather than freez
     phoneMedia();
     const user = userEvent.setup();
     const onSelect = vi.fn();
-    const actions = [{ label: 'Delete', onSelect, destructive: true }];
+    const actions = [{ kind: 'delete' as const, label: 'Delete', onSelect, destructive: true }];
     const { rerender } = render(
       <SectionActionsMenu name="Beds" subtopicCount={0} ownNote={false} actions={actions} />,
     );
@@ -198,7 +211,7 @@ describe('delta-11: a disabled interruption while open resets, rather than freez
     desktopMedia();
     const user = userEvent.setup();
     const onSelect = vi.fn();
-    const actions = [{ label: 'Delete', onSelect, destructive: true }];
+    const actions = [{ kind: 'delete' as const, label: 'Delete', onSelect, destructive: true }];
     const { rerender } = render(
       <SectionActionsMenu name="Beds" subtopicCount={0} ownNote={false} actions={actions} />,
     );
@@ -219,5 +232,74 @@ describe('delta-11: a disabled interruption while open resets, rather than freez
     );
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
     expect(screen.getByRole('button', { name: 'More actions for “Beds”' })).toBeTruthy();
+  });
+});
+
+describe('the phone sheet matches the approved mockup (t_f63fc005)', () => {
+  const full = [
+    { kind: 'add' as const, label: 'Add under', onSelect: vi.fn() },
+    { kind: 'up' as const, label: 'Move up', onSelect: vi.fn(), disabled: true, why: 'First' },
+    { kind: 'down' as const, label: 'Move down', onSelect: vi.fn() },
+    { kind: 'delete' as const, label: 'Delete', onSelect: vi.fn(), destructive: true },
+  ];
+  async function openSheet() {
+    const user = userEvent.setup();
+    render(<SectionActionsMenu name="Beds" subtopicCount={1} ownNote actions={full} />);
+    await user.click(screen.getByRole('button', { name: 'More actions for “Beds”' }));
+    return user;
+  }
+
+  it('splits the rows into three groups, each row with its icon', async () => {
+    await openSheet();
+    const groups = [...document.querySelectorAll('[data-action-group]')].map((g) =>
+      [...g.querySelectorAll('button')].map((b) => [
+        b.textContent,
+        b.querySelector('[data-icon]')?.getAttribute('data-icon'),
+      ]),
+    );
+    expect(groups).toEqual([
+      [['Add under', 'addChild']],
+      [
+        ['Move up', 'up'],
+        ['Move down', 'down'],
+      ],
+      [['Delete', 'trash']],
+    ]);
+  });
+
+  it('puts the reason inside its row, and the subtitle under the title', async () => {
+    await openSheet();
+    expect(screen.getByRole('button', { name: 'Move up' }).closest('li')).toBe(
+      screen.getByText('First').closest('li'),
+    );
+    const title = screen.getByRole('heading', { name: 'Beds' });
+    expect(title.nextElementSibling?.textContent).toBe('1 subtopic · its own note');
+  });
+
+  it('Cancel closes the sheet without choosing anything; there is no corner close', async () => {
+    const user = await openSheet();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    for (const a of full) expect(a.onSelect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a swipe down on the header closes it', 'touch', 0, 80, false],
+    ['a short drag does not', 'touch', 0, 20, true],
+    ['a sideways drag does not', 'touch', 120, 60, true],
+    ['a mouse drag does not', 'mouse', 0, 80, true],
+  ])('%s', async (_name, pointerType, dx, dy, stays) => {
+    await openSheet();
+    const zone = document.querySelector('[data-sheet-swipe]') as Element;
+    // jsdom has no PointerEvent: a MouseEvent carrying the pointer type.
+    const fire = (type: string, x: number, y: number) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+      Object.defineProperty(e, 'pointerType', { value: pointerType });
+      fireEvent(zone, e);
+    };
+    fire('pointerdown', 10, 10);
+    fire('pointerup', 10 + dx, 10 + dy);
+    expect(screen.queryByRole('dialog') !== null).toBe(stays);
   });
 });
