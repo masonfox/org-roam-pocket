@@ -59,6 +59,20 @@ const MOVE_NOTE_GZ = 800;
 // locally: main alone 183,531 B gz, with this change 183,799 B (+268 B); CI measures ~320 B
 // above local (2,123 B against the 2,000 B limit before this allowance).
 const STABLE_COMPOSER_GZ = 400;
+// Section actions (section-actions): Move up/down, Delete (with its confirm sheet and backlinks
+// list) and Undo, shared by Today and the Note view — `useSectionActions`, `SectionActionsMenu`,
+// `SectionMoveControls` and each screen's per-heading wiring. `useSectionActions` first reused
+// `SaveController` with a *static* import of `editor/useSaveFlow`, which pulls in the remote-merge
+// engine (`@codemirror/merge`, `@codemirror/state`) — CodeMirror was otherwise lazy (the section
+// field and the full editor both load it on demand), so this alone put ~36 KB gz of CodeMirror in
+// the entry (measured: main 183,970 B gz at the branch's base, 220,671 B gz with every commit
+// through disambiguating "More actions", before this fix). `saveThroughFlow` now does
+// `await import('../editor/useSaveFlow')` instead, so CodeMirror only loads the first time a move
+// or delete actually saves, in the chunk the section field and full editor already share
+// (`useSaveFlow-*.js`). Measured after the fix: main 188,932 B gz (+4,962 B over the 183,970 B
+// base — Move up/down/Delete/Undo's own menu items, dialog and row wiring, now the only things
+// left in the entry). 5,200 B leaves ~240 B of headroom locally for CI's usual ~300 B margin.
+const SECTION_ACTIONS_GZ = 5_200;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -92,7 +106,8 @@ test('the entry chunk grows by under 2 KB gz', () => {
       SETTINGS_TAB_GZ -
       MOVE_NOTE_GZ -
       QUICK_SEARCH_GZ -
-      STABLE_COMPOSER_GZ,
+      STABLE_COMPOSER_GZ -
+      SECTION_ACTIONS_GZ,
   ).toBeLessThan(2_000);
 });
 

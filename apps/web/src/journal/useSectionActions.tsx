@@ -35,7 +35,6 @@ import type { BacklinkRowData, NotesApi, SaveResult } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
 import { beginSave } from '../editor/pending-saves';
-import { SaveController } from '../editor/useSaveFlow';
 import type { LoadedNote } from './useSectionEdit';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import type { ToastRequest } from '../tasks/completion';
@@ -130,6 +129,12 @@ async function saveThroughFlow(
   text: string,
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined,
 ): Promise<SyncStatus> {
+  // SaveController's module pulls in `@codemirror/merge` and `@codemirror/state`
+  // (the remote-merge engine), which no other code path on this screen needs
+  // until a move or delete actually saves — a dynamic import here keeps that
+  // weight out of the entry chunk, in a chunk CodeMirror's own editor (lazy
+  // already) shares.
+  const { SaveController } = await import('../editor/useSaveFlow');
   const controller = new SaveController({
     note,
     api,
