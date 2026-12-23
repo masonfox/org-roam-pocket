@@ -24,6 +24,10 @@ describe('entry chunk budget', () => {
   const add = (name: string, value: unknown): void =>
     writeFileSync(join(dir, name), JSON.stringify(value));
 
+  it('keeps the baseline and limit where they are', () => {
+    expect([ENTRY_BASELINE_GZ, ENTRY_LIMIT_GZ]).toEqual([174_498, 2_000]);
+  });
+
   it('passes at the limit and fails one byte past it', () => {
     expect(() => assertEntryWithinBudget(largest)).not.toThrow();
     expect(() => assertEntryWithinBudget(largest + 1)).toThrow(/limit is under 2000 B/);
@@ -38,6 +42,7 @@ describe('entry chunk budget', () => {
   it.each([
     ['notes.txt', { bytes: 1, why: ['x'] }, /only <feature>\.json/],
     ['a.json', { bytes: -1, why: ['x'] }, /positive integer/],
+    ['a.json', { bytes: 0, why: ['x'] }, /positive integer/],
     ['a.json', { bytes: '100', why: ['x'] }, /positive integer/],
     ['a.json', { bytes: 1.5, why: ['x'] }, /positive integer/],
     ['a.json', { bytes: 100, why: [] }, /what the bytes are for/],
