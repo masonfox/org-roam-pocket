@@ -22,6 +22,7 @@ import {
 } from './shell/nav';
 import { appReady, flushQueued, installMatchMedia, type FakeDarkQuery } from './test-utils';
 import { ThemeProvider } from './theme/ThemeProvider';
+import { WIDE_QUERY } from './shell/wide';
 
 const INDEX: IndexSnapshot = {
   rev: 'r1',
@@ -384,13 +385,14 @@ describe('the history adapter (routerPath)', () => {
     ['#/conflict/c1/x', '/today'],
     ['#/not-synced', '/not-synced'],
     ['#/settings?x=1&x=2', '/settings'],
-    // settings-reorg: the four sub-screens; any other name is the root.
+    // settings-reorg: the four sub-screens and About (a section of the wide page
+    // only); any other name is the root.
     ['#/settings/appearance', '/settings/appearance'],
     ['#/settings/sidebar', '/settings/sidebar'],
     ['#/settings/sync', '/settings/sync'],
     ['#/settings/offline', '/settings/offline'],
     ['#/settings/sync?x=1', '/settings/sync'],
-    ['#/settings/about', '/settings'],
+    ['#/settings/about', '/settings/about'],
     ['#/settings/nothing', '/settings'],
     ['#/settings/toString', '/settings'],
     ['#/settings/sync/x', '/settings'],
@@ -690,5 +692,28 @@ describe('Settings sub-routes (settings-reorg)', () => {
     expect(screen.getByRole('textbox', { name: 'Sidebar title' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Back/u })).toBeNull();
     window.matchMedia = original;
+  });
+});
+
+describe('Settings on a wide screen (settings-reorg L3)', () => {
+  it('a section address is the one page on that section; the nav leaves the address', async () => {
+    const narrow = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...narrow(query),
+      matches: query === WIDE_QUERY,
+    })) as typeof window.matchMedia;
+    try {
+      await openAt('#/settings/sidebar');
+      const sidebar = await screen.findByRole('region', { name: 'Sidebar' });
+      await waitFor(() => expect(document.activeElement).toBe(sidebar));
+      const length = window.history.length;
+      const nav = screen.getByRole('navigation', { name: 'Settings sections' });
+      await userEvent.click(within(nav).getByRole('link', { name: 'About' }));
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'About' }));
+      expect(window.location.hash).toBe('#/settings/sidebar');
+      expect(window.history.length).toBe(length);
+    } finally {
+      window.matchMedia = narrow;
+    }
   });
 });

@@ -57,10 +57,12 @@ import {
   SCREEN_TITLES,
   routerPath,
   settingsSection,
+  wideSection,
   type AppLocation,
   type NoteSearch,
   type Route,
   type SettingsSection,
+  type WideSection,
 } from './nav';
 import { useWide } from './wide';
 import { SettingsScreen, type SettingsView } from './screens/SettingsScreen';
@@ -178,6 +180,8 @@ interface Screens {
   online: boolean;
   /** What Settings shows: the one page (1024px and above), the phone root or a sub-screen. */
   settingsView: SettingsView;
+  /** The section of the one page the address names, or null. */
+  settingsTarget: WideSection | null;
   /** The Settings view last shown, for focus on drill-in and Back; null once Settings is left. */
   settingsShown: RefObject<SettingsView | null>;
   openSettingsSection: (section: SettingsSection) => void;
@@ -294,10 +298,11 @@ export function AppFrame() {
   const at = useAppLocation();
   // Settings: one page on wide screens; a root and sub-screens below (settings-reorg).
   const wideScreen = useWide();
-  const section = useRouterState({
-    select: (s) => settingsSection((s.matches.at(-1)?.params as { section?: string })?.section),
+  const sectionName = useRouterState({
+    select: (s) => (s.matches.at(-1)?.params as { section?: string } | undefined)?.section,
   });
-  const settingsView: SettingsView = wideScreen ? 'page' : (section ?? 'root');
+  const settingsView: SettingsView = wideScreen ? 'page' : (settingsSection(sectionName) ?? 'root');
+  const settingsTarget = wideSection(sectionName);
   const settingsShown = useRef<SettingsView | null>(null);
   useEffect(() => {
     if (at.route !== 'settings') settingsShown.current = null;
@@ -800,6 +805,7 @@ export function AppFrame() {
     online,
     saveSidebarTitle: saveTitle,
     settingsView,
+    settingsTarget,
     settingsShown,
     openSettingsSection,
     showToast,
@@ -1037,6 +1043,7 @@ export function AreaScreen({ route }: { route: Route }) {
           online={s.online}
           onSaveSidebarTitle={s.saveSidebarTitle}
           view={s.settingsView}
+          target={s.settingsTarget}
           shownRef={s.settingsShown}
           onOpenSection={s.openSettingsSection}
         />

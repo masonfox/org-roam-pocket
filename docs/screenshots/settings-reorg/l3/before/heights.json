@@ -1,0 +1,107 @@
+{
+  "settings-1280-light-default": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-390-light-default": {
+    "scrollHeight": 844,
+    "scrollWidth": 390,
+    "tileRows": 0
+  },
+  "settings-1280-light-text200": {
+    "scrollHeight": 1924,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-390-light-text200": {
+    "scrollHeight": 1046,
+    "scrollWidth": 390,
+    "tileRows": 0
+  },
+  "settings-1280-light-long-values-writes-disabled": {
+    "scrollHeight": 1597,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-light-loading": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-light-offline": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-dark-default": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-390-dark-default": {
+    "scrollHeight": 844,
+    "scrollWidth": 390,
+    "tileRows": 0
+  },
+  "settings-1280-dark-sepia-in-dark": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-dark-text200": {
+    "scrollHeight": 1924,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-390-dark-text200": {
+    "scrollHeight": 1046,
+    "scrollWidth": 390,
+    "tileRows": 0
+  },
+  "settings-1280-dark-long-values-writes-disabled": {
+    "scrollHeight": 1597,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-dark-loading": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-dark-offline": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-light-queued": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-dark-queued": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-light-conflict": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-dark-conflict": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-light-not-synced": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  },
+  "settings-1280-dark-not-synced": {
+    "scrollHeight": 1566,
+    "scrollWidth": 1280,
+    "tileRows": 3
+  }
+}

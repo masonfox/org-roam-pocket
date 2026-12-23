@@ -76,6 +76,26 @@ export function settingsSection(name: unknown): SettingsSection | null {
     : null;
 }
 
+/**
+ * The sections of the one page at 1024px and above, in the section nav's order.
+ * `about` is an address only there: below, it is an unknown sub-route (the root).
+ */
+export const WIDE_SECTIONS = {
+  sync: 'Sync',
+  appearance: 'Appearance',
+  sidebar: 'Sidebar',
+  offline: 'Offline',
+  about: 'About',
+} as const;
+export type WideSection = keyof typeof WIDE_SECTIONS;
+
+/** The section an address segment names on the one page, or null (its top). */
+export function wideSection(name: unknown): WideSection | null {
+  return typeof name === 'string' && Object.hasOwn(WIDE_SECTIONS, name)
+    ? (name as WideSection)
+    : null;
+}
+
 /** Where the hash points: a top-level area, or a note (`#/note/<id>`), which is no area. */
 export interface AppLocation {
   route: Route | null;
@@ -216,10 +236,10 @@ export function routerPath(hash: string): string {
       step[2] === undefined ? '' : stringifySearch(validateNewSearch(parseSearch(step[2])));
     return `/new/${step[1]}${search}`;
   }
-  // `#/settings/<section>`: a Settings sub-screen. The old parser reads it as
-  // Settings, which is also what an unknown section stays.
+  // `#/settings/<section>`: a Settings sub-screen, or a section of the one page.
+  // The old parser reads it as Settings, which is what an unknown name stays.
   const settings = /^#\/settings\/([^/?#]+)(\?[^#]*)?$/u.exec(hash);
-  if (settings && settingsSection(settings[1])) return `/settings/${settings[1]}`;
+  if (settings && wideSection(settings[1])) return `/settings/${settings[1]}`;
   const at = parseLocation(hash);
   const typed = /^#(\/[^?#]*)(\?[^#]*)?$/u.exec(hash);
   let path: string;

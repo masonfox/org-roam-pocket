@@ -64,6 +64,11 @@ const STABLE_COMPOSER_GZ = 400;
 // Measured locally: the parent layer 183,947 B gz, with this change 185,494 B (+1,547 B). CI
 // measures ~290 B above local, so 1,700 B leaves ~310 B of headroom there.
 const SETTINGS_PHONE_GZ = 1_700;
+// The Settings desktop page (settings-reorg L3): the section nav (scroll, focus and the current
+// section), the section layouts and `#/settings/about`. In the entry chunk with the screen.
+// Measured locally: the parent layer 185,490 B gz, with this change 186,815 B (+1,325 B). CI
+// measures ~290 B above local, so 1,400 B leaves ~390 B of headroom there.
+const SETTINGS_DESKTOP_GZ = 1_400;
 const gz = (file: string): number => gzipSync(readFileSync(join(ASSETS, file))).length;
 const chunks = (prefix: string): string[] =>
   readdirSync(ASSETS).filter((f) => f.startsWith(`${prefix}-`) && f.endsWith('.js'));
@@ -98,7 +103,8 @@ test('the entry chunk grows by under 2 KB gz', () => {
       MOVE_NOTE_GZ -
       QUICK_SEARCH_GZ -
       STABLE_COMPOSER_GZ -
-      SETTINGS_PHONE_GZ,
+      SETTINGS_PHONE_GZ -
+      SETTINGS_DESKTOP_GZ,
   ).toBeLessThan(2_000);
 });
 
