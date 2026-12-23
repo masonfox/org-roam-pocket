@@ -111,22 +111,34 @@ for (const theme of THEMES) {
     await moreActionsFor(page, 'Beds').tap();
     const sheet = page.getByRole('dialog', { name: 'Beds' });
     const item = (name: string | RegExp) => sheet.getByRole('button', { name, exact: true });
-    const up = item('Move up');
-    const reason = sheet.getByText('First under “Frost”');
-    await expect(up).toBeDisabled();
+    await expect(item('Move')).toHaveCount(1);
+    await expect(item('Move')).toBeEnabled();
+    await item('Cancel').tap();
+    // An only child: Move is disabled, with its reason.
+    await moreActionsFor(page, 'North bed').tap();
+    const only = page.getByRole('dialog', { name: 'North bed' });
+    const move = only.getByRole('button', { name: 'Move', exact: true });
+    const reason = only.getByText('Only heading under “Beds”');
+    await expect(move).toBeDisabled();
 
     // The reason is on the same row as its label, at the row's right edge.
     const row = await boxOf(
-      sheet.locator('li', { has: page.getByRole('button', { name: 'Move up', exact: true }) }),
+      only.locator('li', { has: page.getByRole('button', { name: 'Move', exact: true }) }),
     );
-    const text = await boxOf(up);
+    const text = await boxOf(move);
     const why = await boxOf(reason);
     expect(Math.abs(why.y + why.height / 2 - (text.y + text.height / 2))).toBeLessThan(4);
     expect(why.x).toBeGreaterThanOrEqual(text.x + text.width);
     expect(row.x + row.width - (why.x + why.width)).toBeLessThanOrEqual(10);
 
+    expect(await contrast(move)).toBeGreaterThanOrEqual(4.5);
+    expect(await contrast(reason)).toBeGreaterThanOrEqual(4.5);
+    expect(await seriousViolations(page)).toEqual([]);
+    await only.getByRole('button', { name: 'Cancel' }).tap();
+    await moreActionsFor(page, 'Beds').tap();
+
     await expect(sheet.locator('[data-action-group]')).toHaveCount(3);
-    await expect(sheet.locator('[data-action-group] button [data-icon]')).toHaveCount(4);
+    await expect(sheet.locator('[data-action-group] button [data-icon]')).toHaveCount(3);
     for (const button of await sheet.getByRole('button').all()) {
       expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44);
     }
@@ -143,8 +155,6 @@ for (const theme of THEMES) {
     expect(cancel.width).toBeGreaterThanOrEqual(390 - 2 * 16 - 1);
     expect(780 - (cancel.y + cancel.height)).toBeLessThanOrEqual(12);
 
-    expect(await contrast(up)).toBeGreaterThanOrEqual(4.5);
-    expect(await contrast(reason)).toBeGreaterThanOrEqual(4.5);
     expect(await seriousViolations(page)).toEqual([]);
     if (SHOTS) await page.screenshot({ path: join(SHOTS_OUT, `2-sheet${theme.suffix}.png`) });
 

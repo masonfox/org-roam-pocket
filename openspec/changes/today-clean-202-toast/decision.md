@@ -3,7 +3,7 @@
 After a 202 whose commit was read back, a Move or Delete said "No connection. Your change is
 kept on this device." and Delete offered no Undo, though the change is committed on the server.
 
-Base: `91807f1` (main, 0.12.6). Classification: `user-facing`.
+Base: `db22ed5` (main, 0.13.0; first written on `91807f1`). Classification: `user-facing`.
 
 ## Decision
 

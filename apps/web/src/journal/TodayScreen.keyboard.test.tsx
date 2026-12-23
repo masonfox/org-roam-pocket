@@ -87,6 +87,19 @@ async function renderIt(api: NotesApi) {
   await screen.findByRole('button', { name: 'Edit “Frost”' }, WAIT);
 }
 
+describe('Today: Move with no sibling to pass', () => {
+  it('the only top-level heading has Move disabled, and says why', async () => {
+    const { api } = memoryApi('* Frost\n** Mulch\n');
+    await renderIt(api);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for “Frost”' }));
+    const move =
+      screen.queryByRole('menuitem', { name: 'Move' }) ??
+      screen.getByRole('button', { name: 'Move' });
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText('Only top-level heading')).toBeTruthy();
+  });
+});
+
 const altDown = { key: 'ArrowDown', altKey: true };
 const altUp = { key: 'ArrowUp', altKey: true };
 const enter = { key: 'Enter' };
@@ -144,7 +157,9 @@ describe('Today: section actions by keyboard', () => {
     fireEvent.keyDown(down, enter);
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
     expect(current().text.indexOf('* Beds')).toBeLessThan(current().text.indexOf('* Frost'));
-    expect(screen.queryByRole('button', { name: 'Move “Frost” down' })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Move “Frost” down' })).toBeNull(),
+    );
   });
 
   it('Escape in move mode is Cancel: nothing is saved', async () => {
