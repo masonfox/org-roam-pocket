@@ -77,7 +77,9 @@ export function SectionMoveControls({
       if (!hadFocus) return;
       queueMicrotask(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
-        document.querySelector<HTMLButtonElement>(`[aria-label="Edit “${name}”"]`)?.focus();
+        document
+          .querySelector<HTMLButtonElement>(`[aria-label="Edit “${CSS.escape(name)}”"]`)
+          ?.focus();
       });
     };
     // Mount/unmount only: `entryDir` names how *this* move-mode session

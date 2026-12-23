@@ -110,24 +110,33 @@ export function SectionActionsMenu({
         {...(subtitle ? { eyebrow: subtitle } : {})}
       >
         <ul className="m-0 flex list-none flex-col p-0">
-          {actions.map((a) => (
-            <li key={a.label}>
-              <button
-                type="button"
-                disabled={a.disabled}
-                onClick={() => {
-                  setOpen(false);
-                  a.onSelect();
-                }}
-                className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-2 text-left type-ui disabled:cursor-default disabled:text-muted ${
-                  a.destructive ? 'text-status-error' : 'text-ink'
-                }`}
-              >
-                {a.label}
-              </button>
-              {a.disabled && a.why && <p className="type-ui m-0 px-2 pb-2 text-muted">{a.why}</p>}
-            </li>
-          ))}
+          {actions.map((a) => {
+            const reasonId = a.disabled && a.why ? `${a.label}-why` : undefined;
+            return (
+              <li key={a.label}>
+                <button
+                  type="button"
+                  aria-disabled={a.disabled ? true : undefined}
+                  aria-describedby={reasonId}
+                  onClick={() => {
+                    if (a.disabled) return;
+                    setOpen(false);
+                    a.onSelect();
+                  }}
+                  className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-2 text-left type-ui ${
+                    a.disabled ? 'cursor-default text-muted' : a.destructive ? 'text-status-error' : 'text-ink'
+                  }`}
+                >
+                  {a.label}
+                </button>
+                {a.disabled && a.why && (
+                  <p id={reasonId} className="type-ui m-0 px-2 pb-2 text-muted">
+                    {a.why}
+                  </p>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </Sheet>
     </>
