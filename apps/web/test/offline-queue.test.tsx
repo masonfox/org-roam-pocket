@@ -314,7 +314,7 @@ describe('spec: Queue durability and visibility', () => {
     act(() => setOnline(false));
     await q.add({ date: '2027-01-10', text: 'Kept' });
     await waitFor(() => expect(q.snapshot().persistence).toBe('granted'));
-    await mount('#/settings', fx.api, q);
+    await mount('#/settings/offline', fx.api, q);
     const row = await waitFor(() => {
       const el = document.querySelector('[data-persistence]');
       if (!el) throw new Error('no row');

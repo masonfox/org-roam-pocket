@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from 'react';
 import type { TemplateKind } from '@org-roam-pocket/org';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
@@ -55,11 +56,16 @@ import {
   parseLocation,
   SCREEN_TITLES,
   routerPath,
+  settingsSection,
+  wideSection,
   type AppLocation,
   type NoteSearch,
   type Route,
+  type SettingsSection,
+  type WideSection,
 } from './nav';
-import { SettingsScreen } from './screens/SettingsScreen';
+import { useWide } from './wide';
+import { SettingsScreen, type SettingsView } from './screens/SettingsScreen';
 import { NewScreen, NewTitleScreen } from './screens/NewScreen';
 import { systemClock, today, type Clock } from '../journal/clock';
 import {
@@ -92,6 +98,13 @@ const TasksWithCompletion = lazy(() =>
  * first time it opens (the service worker precaches it, so it opens offline too).
  */
 const QuickSearch = lazy(() => import('./QuickSearch').then((m) => ({ default: m.QuickSearch })));
+
+declare module '@tanstack/history' {
+  interface HistoryState {
+    /** Set on a Settings sub-screen opened from its row, so its back link can go Back. */
+    orpFromSettings?: boolean;
+  }
+}
 
 /** What the screens share with the frame: the index, recent notes, status, navigation. */
 interface Screens {
@@ -165,6 +178,13 @@ interface Screens {
   cache: OfflineCache | null;
   /** `navigator.onLine`, kept current (Tasks' completion disables offline). */
   online: boolean;
+  /** What Settings shows: the one page (1024px and above), the phone root or a sub-screen. */
+  settingsView: SettingsView;
+  /** The section of the one page the address names, or null. */
+  settingsTarget: WideSection | null;
+  /** The Settings view last shown, for focus on drill-in and Back; null once Settings is left. */
+  settingsShown: RefObject<SettingsView | null>;
+  openSettingsSection: (section: SettingsSection) => void;
   /** Saves the sidebar title to the server (the device's copy only when the app is not live). */
   saveSidebarTitle: (raw: string) => Promise<SaveTitleResult>;
   /** The shell's one toast host (batch 10), reused by Tasks' completion (tasks.md 5.2). */
@@ -276,6 +296,40 @@ export function AppFrame() {
   const navigate = useNavigate();
   const online = useOnline();
   const at = useAppLocation();
+  // Settings: one page on wide screens; a root and sub-screens below (settings-reorg).
+  const wideScreen = useWide();
+  const sectionName = useRouterState({
+    select: (s) => (s.matches.at(-1)?.params as { section?: string } | undefined)?.section,
+  });
+  const settingsView: SettingsView = wideScreen ? 'page' : (settingsSection(sectionName) ?? 'root');
+  const settingsTarget = wideSection(sectionName);
+  const settingsShown = useRef<SettingsView | null>(null);
+  useEffect(() => {
+    if (at.route !== 'settings') settingsShown.current = null;
+  }, [at.route]);
+  const openSettingsSection = useCallback(
+    (to: SettingsSection) =>
+      void navigate({
+        to: '/settings/$section',
+        params: { section: to },
+        state: (prev) => ({ ...prev, orpFromSettings: true }),
+      }),
+    [navigate],
+  );
+  // A sub-screen's "‹ Settings": Back when its row opened it (the root is the
+  // entry before); reached by its address, the root replaces it.
+  const settingsBack = useMemo<ShellBack>(
+    () => ({
+      label: SCREEN_TITLES.settings,
+      onBack: () => {
+        if ((window.history.state as { orpFromSettings?: boolean } | null)?.orpFromSettings) {
+          goBack();
+        } else void navigate({ to: '/settings', replace: true, state: (prev) => prev });
+      },
+    }),
+    [navigate],
+  );
+  const settingsSub = at.route === 'settings' && settingsView !== 'page' && settingsView !== 'root';
   // A journal day other than today (`/today/<date>`), for Back's name.
   const day = useRouterState({
     select: (s) => (s.resolvedLocation ?? s.location).pathname.startsWith('/today/'),
@@ -750,6 +804,10 @@ export function AppFrame() {
     cache,
     online,
     saveSidebarTitle: saveTitle,
+    settingsView,
+    settingsTarget,
+    settingsShown,
+    openSettingsSection,
     showToast,
   };
   const toastNode = toast ? (
@@ -873,8 +931,9 @@ export function AppFrame() {
           onNavigate={onNavigate}
           status={status}
           recent={recent}
-          // Today and Tasks draw their own eyebrow row (with the status).
-          ownRow={at.route === 'today' || at.route === 'tasks'}
+          // Today, Tasks and a Settings sub-screen draw their own header row.
+          ownRow={at.route === 'today' || at.route === 'tasks' || settingsSub}
+          {...(settingsSub ? { back: settingsBack } : {})}
           {...shellExtras}
         >
           <Outlet />
@@ -983,6 +1042,10 @@ export function AreaScreen({ route }: { route: Route }) {
           cache={s.cache}
           online={s.online}
           onSaveSidebarTitle={s.saveSidebarTitle}
+          view={s.settingsView}
+          target={s.settingsTarget}
+          shownRef={s.settingsShown}
+          onOpenSection={s.openSettingsSection}
         />
       );
   }

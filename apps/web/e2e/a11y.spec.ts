@@ -96,7 +96,16 @@ const byId = (slug: string) => {
 
 test.describe('keyboard', () => {
   test('spec: Focus ring by keyboard only', async ({ browser }) => {
-    for (const slug of ['today', 'read-note', 'find-results', 'edit', 'new-title', 'settings']) {
+    for (const slug of [
+      'today',
+      'read-note',
+      'find-results',
+      'edit',
+      'new-title',
+      'settings',
+      'settings-appearance',
+      'settings-sync',
+    ]) {
       for (const width of [390, 1280]) {
         const page = await show(browser, byId(slug), { width });
         // From the top of the page: every stop Tab reaches draws the 2px accent ring.
@@ -150,6 +159,9 @@ test.describe('keyboard', () => {
           `${slug} at ${width}px: Tab reached ${[...seen].join(', ')}`,
         ).toBeGreaterThan(2);
         // A tap (pointer) focuses without the ring.
+        // Let go of the last Tab stop first: a tap on the control the keyboard
+        // already holds keeps its ring.
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         const first = page.locator('#main').getByRole('button').first();
         await first.click({ trial: false, force: true }).catch(() => undefined);
         const tapped = await page.evaluate(() => {

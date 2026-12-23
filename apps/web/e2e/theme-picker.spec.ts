@@ -32,7 +32,7 @@ const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.ge
 
 async function openSettings(page: Page, width = 390): Promise<void> {
   await page.setViewportSize({ width, height: HEIGHTS[width] ?? 800 });
-  await page.goto(`${h.base}/#/settings`);
+  await page.goto(`${h.base}/#/settings/appearance`);
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
   await settle(page);
 }
@@ -200,7 +200,7 @@ test('iPhone WebKit: selecting tiles changes no tile size', async () => {
   try {
     const context = await browser.newContext({ ...devices['iPhone 15'], reducedMotion: 'reduce' });
     const page = await context.newPage();
-    await page.goto(`${h.base}/#/settings`);
+    await page.goto(`${h.base}/#/settings/appearance`);
     await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
     await settle(page);
     const sizes = async () => (await tileBoxes(page)).map((t) => [t.width, t.height]);
@@ -231,7 +231,7 @@ for (const [legacy, theme, appearance, family] of LEGACY) {
     page,
   }) => {
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.goto(`${h.base}/#/settings`);
+    await page.goto(`${h.base}/#/settings/appearance`);
     await page.evaluate(
       ([key, value]) => {
         localStorage.clear();
@@ -255,7 +255,7 @@ for (const [legacy, theme, appearance, family] of LEGACY) {
 
 test('a migrated Sepia user stays Sepia with a dark OS', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto(`${h.base}/#/settings`);
+  await page.goto(`${h.base}/#/settings/appearance`);
   await page.evaluate(
     ([key, value]) => {
       localStorage.clear();

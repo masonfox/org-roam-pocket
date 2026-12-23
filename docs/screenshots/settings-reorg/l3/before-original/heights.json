@@ -1,0 +1,19 @@
+{
+  "before-390-light-default": 2077,
+  "before-390-light-text200": 3101,
+  "before-390-light-long-values-writes-disabled": 2151,
+  "before-390-light-loading": 2077,
+  "before-390-light-offline": 2077,
+  "before-390-dark-default": 2077,
+  "before-390-dark-sepia-in-dark": 2077,
+  "before-390-dark-text200": 3101,
+  "before-390-dark-long-values-writes-disabled": 2151,
+  "before-390-dark-loading": 2077,
+  "before-390-dark-offline": 2077,
+  "before-390-light-queued": 2077,
+  "before-390-dark-queued": 2077,
+  "before-390-light-conflict": 2077,
+  "before-390-dark-conflict": 2077,
+  "before-390-light-not-synced": 2077,
+  "before-390-dark-not-synced": 2077
+}

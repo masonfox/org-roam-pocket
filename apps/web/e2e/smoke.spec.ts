@@ -71,6 +71,7 @@ test('Settings > About names the build: the root package version and its commit 
   ) as { version: string };
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${h.base}/#/settings`);
+  // The phone root: the Version row, under About.
   const version = page
     .locator('dt', { hasText: /^Version$/u })
     .locator('xpath=following-sibling::dd');

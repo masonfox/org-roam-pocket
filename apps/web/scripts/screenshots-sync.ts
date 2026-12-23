@@ -88,7 +88,7 @@ const STATES: State[] = [
     task: '10.1, 10.4',
     shows:
       'Settings with everything synced: the status is Saved (the 6px dot only, here and in the header or sidebar), and the sync details: last pull, last push, branch and remote head, Not pushed 0, Queued 0, Last error None, Sync now',
-    hash: () => '#/settings',
+    hash: () => '#/settings/sync',
     run: async (page) => {
       await page.getByText('Last pull', { exact: true }).waitFor();
       await status(page, 'saved');
@@ -191,7 +191,7 @@ const STATES: State[] = [
     task: '10.3',
     shows:
       'Settings, Sync now with the remote still refusing: the toast "Couldn\'t push to the repo." with Retry above the tab bar; the status stays Not synced',
-    hash: () => '#/settings',
+    hash: () => '#/settings/sync',
     run: async (page) => {
       await page.getByText('Last pull', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Sync now' }).click();
@@ -203,7 +203,7 @@ const STATES: State[] = [
     task: '10.4',
     shows:
       "Settings' sync details while a save waits: Not pushed 1, Last error from the server, the status Not synced",
-    hash: () => '#/settings',
+    hash: () => '#/settings/sync',
     run: async (page) => {
       await page.getByText('The repository rejected the push.').waitFor();
       await status(page, 'not-synced');
