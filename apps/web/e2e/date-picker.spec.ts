@@ -104,35 +104,23 @@ for (const [label, engine, device] of DEVICES) {
     test(`a tap on Pick a date lands on the native date input (${label})`, async () => {
       const control = page.getByLabel('Pick a date');
       await expect(control).toHaveCount(1);
-      // Web fonts and the day's content can still move the rows after the title
-      // shows (WebKit), so each attempt takes a box that holds still and hit
-      // tests its centre, until both pass. A control that something covers for
-      // good still fails.
+      // The calendar moves once after the title shows: "Open as note" joins the
+      // row when the index arrives. Wait for it and the web fonts, then measure.
+      await expect(page.getByRole('link', { name: 'Open as note' })).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      let x = 0;
-      let y = 0;
-      let size = { width: 0, height: 0 };
-      await expect(async () => {
-        await settle(page);
-        const before = await control.boundingBox();
-        await settle(page);
-        const box = await control.boundingBox();
-        if (!box) throw new Error('Pick a date has no box');
-        expect(box).toEqual(before);
-        size = box;
-        x = box.x + box.width / 2;
-        y = box.y + box.height / 2;
-        const hit = await page.evaluate(
-          ([px, py]) => {
-            const el = document.elementFromPoint(px ?? 0, py ?? 0);
-            return el?.hasAttribute('data-date-input')
-              ? 'date input'
-              : (el?.outerHTML ?? 'nothing');
-          },
-          [x, y],
-        );
-        expect(hit).toBe('date input');
-      }).toPass({ timeout: 5_000 });
+      await settle(page);
+      const size = await control.boundingBox();
+      if (!size) throw new Error('Pick a date has no box');
+      const x = size.x + size.width / 2;
+      const y = size.y + size.height / 2;
+      const hit = await page.evaluate(
+        ([px, py]) => {
+          const el = document.elementFromPoint(px ?? 0, py ?? 0);
+          return el?.hasAttribute('data-date-input') ? 'date input' : (el?.outerHTML ?? 'nothing');
+        },
+        [x, y],
+      );
+      expect(hit).toBe('date input');
       // The whole 44px calendar target is the input, not an icon or a button over it.
       expect(size.width).toBeGreaterThanOrEqual(44);
       expect(size.height).toBeGreaterThanOrEqual(44);
