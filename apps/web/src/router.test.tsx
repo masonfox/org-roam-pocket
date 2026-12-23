@@ -384,13 +384,14 @@ describe('the history adapter (routerPath)', () => {
     ['#/conflict/c1/x', '/today'],
     ['#/not-synced', '/not-synced'],
     ['#/settings?x=1&x=2', '/settings'],
-    // settings-reorg: the four sub-screens; any other name is the root.
+    // settings-reorg: the four sub-screens and About (a section of the wide page
+    // only); any other name is the root.
     ['#/settings/appearance', '/settings/appearance'],
     ['#/settings/sidebar', '/settings/sidebar'],
     ['#/settings/sync', '/settings/sync'],
     ['#/settings/offline', '/settings/offline'],
     ['#/settings/sync?x=1', '/settings/sync'],
-    ['#/settings/about', '/settings'],
+    ['#/settings/about', '/settings/about'],
     ['#/settings/nothing', '/settings'],
     ['#/settings/toString', '/settings'],
     ['#/settings/sync/x', '/settings'],

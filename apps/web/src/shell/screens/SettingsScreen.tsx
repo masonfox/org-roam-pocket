@@ -9,11 +9,16 @@ import { statusLabel, type SyncStatus } from '../../sync/status';
 import { FAMILIES } from '../../styles/themes.generated';
 import { APPEARANCE_LABELS } from '../../theme/theme';
 import { useTheme } from '../../theme/ThemeProvider';
-import { familyLabel, ThemeSwitcher } from '../../theme/ThemeSwitcher';
+import {
+  AppearanceControl,
+  familyLabel,
+  ThemeSwitcher,
+  ThemeTiles,
+} from '../../theme/ThemeSwitcher';
 import { ScreenRow, ShellBackLink, ShellStatus } from '../chrome';
 import { isPlainClick } from '../links';
 import { moveFocus } from '../move-focus';
-import { SETTINGS_SECTIONS, type SettingsSection } from '../nav';
+import { SETTINGS_SECTIONS, type SettingsSection, type WideSection } from '../nav';
 import {
   DEFAULT_SIDEBAR_TITLE,
   SIDEBAR_TITLE_MAX,
@@ -22,6 +27,7 @@ import {
   type SaveTitleResult,
 } from '../sidebar-title';
 import { BUILD_VERSION } from '../version';
+import { SectionNav, useSectionNav, WideSectionBlock } from './settings-sections';
 
 /** A time as the Settings tab shows it (device locale), or a dash. */
 function when(iso: string | null | undefined): string {
@@ -41,18 +47,19 @@ export function writesLine(details: SyncDetails | null): string | null {
   return details.writes.message;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Detail({
+  term,
+  children,
+  className = '',
+}: {
+  term: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <section className="mt-8 first:mt-0">
-      <h2 className="type-label m-0 mb-2 text-muted uppercase">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Detail({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-11 items-center justify-between gap-4 border-0 border-b border-solid border-border">
+    <div
+      className={`flex min-h-11 items-center justify-between gap-4 border-0 border-b border-solid border-border ${className}`}
+    >
       <dt className="type-ui text-muted">{term}</dt>
       <dd className="m-0 min-w-0 type-ui wrap-anywhere text-ink">{children}</dd>
     </div>
@@ -320,6 +327,8 @@ export type SettingsView = 'page' | 'root' | SettingsSection;
 
 export interface SettingsScreenProps {
   view?: SettingsView;
+  /** On the one page, the section the address names: scrolled to and focused. */
+  target?: WideSection | null;
   /** The view shown last (kept by the shell), so focus follows drill-in and Back. */
   shownRef?: RefObject<SettingsView | null>;
   /** Opens a sub-screen from the phone root; without it the row is a plain link. */
@@ -360,9 +369,10 @@ export function copyLine(meta: CopyMeta | null): string {
 
 /**
  * Settings (app-shell spec, "Settings tab"; task 10.4), by `view`:
- * - `page`: one page with the theme, sidebar title, sync details (last pull,
- *   last push, branch head, unpushed count, last error, Sync now), offline copy
- *   and About (1024px and above);
+ * - `page` (1024px and above): one page with a sticky section nav, then Sync
+ *   (status, last synced and Sync now over the details in two columns),
+ *   Appearance, Sidebar, and Offline beside About; `target` names a section to
+ *   go to;
  * - `root`: below that, the status card and grouped rows ("Settings on phones");
  * - a section: that sub-screen alone ("Settings sub-screens").
  * `shownRef` carries the view shown last, so focus follows drill-in and Back.
@@ -371,6 +381,7 @@ export function copyLine(meta: CopyMeta | null): string {
  */
 export function SettingsScreen({
   view = 'page',
+  target = null,
   shownRef,
   onOpenSection,
   status,
@@ -413,15 +424,55 @@ export function SettingsScreen({
     else moveFocus(root.current?.querySelector<HTMLElement>(`[data-settings-row="${was}"]`));
   }, [view, shownRef]);
 
+  const page = useRef<HTMLDivElement>(null);
+  const sections = useSectionNav(page, {
+    active: view === 'page',
+    target,
+    // What can still change the height above a section after the first paint.
+    settled: `${details !== null} ${copy !== null}`,
+  });
+
+  const note = (
+    <p className="type-ui mt-2 mb-0 text-muted">
+      System follows your device. Sepia is light only: with Dark in effect it shows Pocket Dark.
+    </p>
+  );
   const appearanceBlock = (
     <>
       <ThemeSwitcher showLabel={false} />
-      <p className="type-ui mt-2 mb-0 text-muted">
-        System follows your device. Sepia is light only: with Dark in effect it shows Pocket Dark.
-      </p>
+      {note}
     </>
   );
   const sidebarBlock = <SidebarTitleField online={online} save={onSaveSidebarTitle} />;
+  const syncRows = (
+    <>
+      <Detail term="Last pull">{when(details?.lastPullAt)}</Detail>
+      <Detail term="Last push">{when(details?.lastPushAt)}</Detail>
+      <Detail term="Branch head">
+        <span className="font-code">{short(details?.head)}</span>
+      </Detail>
+      <Detail term="Remote head">
+        <span className="font-code">{short(details?.remoteHead)}</span>
+      </Detail>
+      <Detail term="Not pushed">{details ? String(details.unpushed) : '—'}</Detail>
+      <Detail term="Queued">
+        {queued > 0 && onOpenStatus ? (
+          <button
+            type="button"
+            onClick={() => onOpenStatus({ kind: 'queued', count: queued })}
+            className="type-ui -my-2 min-h-11 cursor-pointer border-0 bg-transparent p-0 text-accent"
+          >
+            {queued} · Show
+          </button>
+        ) : (
+          String(queued)
+        )}
+      </Detail>
+      <Detail term="Last error" className={view === 'page' ? '@md:col-span-2 border-b-0' : ''}>
+        {details?.lastError?.message ?? 'None'}
+      </Detail>
+    </>
+  );
   const syncList = (
     <>
       <dl className="m-0 border-0 border-t border-solid border-border">
@@ -433,46 +484,21 @@ export function SettingsScreen({
             {...(onOpenStatus ? { onOpen: onOpenStatus } : {})}
           />
         </Detail>
-        <Detail term="Last pull">{when(details?.lastPullAt)}</Detail>
-        <Detail term="Last push">{when(details?.lastPushAt)}</Detail>
-        <Detail term="Branch head">
-          <span className="font-code">{short(details?.head)}</span>
-        </Detail>
-        <Detail term="Remote head">
-          <span className="font-code">{short(details?.remoteHead)}</span>
-        </Detail>
-        <Detail term="Not pushed">{details ? String(details.unpushed) : '—'}</Detail>
-        <Detail term="Queued">
-          {queued > 0 && onOpenStatus ? (
-            <button
-              type="button"
-              onClick={() => onOpenStatus({ kind: 'queued', count: queued })}
-              className="type-ui -my-2 min-h-11 cursor-pointer border-0 bg-transparent p-0 text-accent"
-            >
-              {queued} · Show
-            </button>
-          ) : (
-            String(queued)
-          )}
-        </Detail>
-        <Detail term="Last error">{details?.lastError?.message ?? 'None'}</Detail>
+        {syncRows}
       </dl>
       {disabled && (
         <p role="note" className="type-ui mt-3 mb-0 text-status-error">
           {disabled}
         </p>
       )}
-      <SyncNow
-        className="mt-4"
-        onSyncNow={onSyncNow}
-        syncing={syncing}
-        offline={view !== 'page' && !online}
-      />
+      <SyncNow className="mt-4" onSyncNow={onSyncNow} syncing={syncing} offline={!online} />
     </>
   );
   const offlineBlock = (
     <>
-      <dl className="m-0 border-0 border-t border-solid border-border">
+      <dl
+        className={`m-0 border-0 border-solid border-border ${view === 'page' ? '[&>div:last-child]:border-b-0' : 'border-t'}`}
+      >
         <Detail term="Notes on this device">{copyLine(copy)}</Detail>
         <Detail term="Storage">
           <span data-persistence={persistence}>{PERSISTENCE_TEXT[persistence]}</span>
@@ -488,24 +514,77 @@ export function SettingsScreen({
     </>
   );
   const versionList = (
-    <dl className="m-0">
+    <dl className={`m-0 ${view === 'page' ? '[&>div]:border-b-0' : ''}`}>
       <Detail term="Version">
         <VersionText label={version} />
       </Detail>
     </dl>
   );
 
+  // The reasons under the header; a last error is already one of the rows.
+  const reasons = statusReasons(status, details, online).filter(
+    (r) => !(status.kind === 'not-synced' && r.text === details?.lastError?.message),
+  );
   if (view === 'page') {
     return (
-      <>
-        <Section title="Appearance">{appearanceBlock}</Section>
-        <Section title="Sidebar">{sidebarBlock}</Section>
-        <Section title="Sync">{syncList}</Section>
-        <Section title="Offline">{offlineBlock}</Section>
-        <Section title="About">
-          <div className="border-0 border-t border-solid border-border">{versionList}</div>
-        </Section>
-      </>
+      <div ref={page} className="@container">
+        <div className="flex flex-col gap-4 @2xl:grid @2xl:grid-cols-[9rem_minmax(0,1fr)] @2xl:gap-8">
+          <SectionNav current={sections.current} onChoose={sections.choose} />
+          <div className="@container flex min-w-0 flex-col gap-6">
+            <WideSectionBlock
+              id="sync"
+              header={
+                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-x-3">
+                    <StatusIndicator
+                      status={status}
+                      savedLabel="Saved"
+                      className="px-0"
+                      {...(onOpenStatus ? { onOpen: onOpenStatus } : {})}
+                    />
+                    <p className="type-ui m-0 text-muted">
+                      Last synced {when(lastSynced(details))}
+                    </p>
+                  </div>
+                  <SyncNow onSyncNow={onSyncNow} syncing={syncing} offline={!online} />
+                </div>
+              }
+            >
+              {/* Always there, so a reason that appears is announced. */}
+              <div aria-live="polite">
+                {reasons.map((r) => (
+                  <p
+                    key={r.text}
+                    data-status-reason
+                    {...(r.text === disabled ? { role: 'note' } : {})}
+                    className={`type-ui mt-0 mb-2 wrap-anywhere ${r.error ? 'text-status-error' : 'text-muted'}`}
+                  >
+                    {r.text}
+                  </p>
+                ))}
+              </div>
+              <dl className="m-0 grid grid-cols-1 gap-x-6 @md:grid-cols-2">{syncRows}</dl>
+            </WideSectionBlock>
+            <WideSectionBlock
+              id="appearance"
+              header={
+                // In em, so large text widens it instead of stacking the three options.
+                <div className="type-ui w-[18em] max-w-full">
+                  <AppearanceControl />
+                </div>
+              }
+            >
+              <ThemeTiles />
+              {note}
+            </WideSectionBlock>
+            <WideSectionBlock id="sidebar">{sidebarBlock}</WideSectionBlock>
+            <div className="grid grid-cols-1 items-start gap-6 @md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+              <WideSectionBlock id="offline">{offlineBlock}</WideSectionBlock>
+              <WideSectionBlock id="about">{versionList}</WideSectionBlock>
+            </div>
+          </div>
+        </div>
+      </div>
     );
   }
 

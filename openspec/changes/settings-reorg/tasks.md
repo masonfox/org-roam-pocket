@@ -16,6 +16,6 @@
 
 ## 3. L3: desktop single page
 
-- [ ] 3.1 One page from 1024px with the sticky section nav and section layouts
-- [ ] 3.2 `#/settings/<section>` scrolls and focuses; reduced motion
-- [ ] 3.3 Tests and captures (`l3/`), version bump
+- [x] 3.1 One page from 1024px with the sticky section nav and section layouts
+- [x] 3.2 `#/settings/<section>` scrolls and focuses; reduced motion
+- [x] 3.3 Tests and captures (`l3/`), version bump

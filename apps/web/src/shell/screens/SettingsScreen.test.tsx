@@ -346,9 +346,10 @@ describe('Settings: review follow-ups (settings-reorg)', () => {
     expect(click.defaultPrevented).toBe(false);
   });
 
-  it('the one page keeps Sync now as it was offline (L3 redraws it)', () => {
+  it('the one page disables Sync now offline and says why', () => {
     show('page', { online: false, onSyncNow: async () => null });
-    expect(syncNow().disabled).toBe(false);
+    expect(syncNow().disabled).toBe(true);
+    expect(screen.getByText('Offline. Sync needs a connection.')).toBeTruthy();
   });
 
   it('text still being typed when the field goes away is saved, once', async () => {

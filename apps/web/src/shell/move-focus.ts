@@ -9,7 +9,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', () => (pointer = false), true);
 }
 
-export function moveFocus(el: HTMLElement | null | undefined): void {
+export function moveFocus(el: HTMLElement | null | undefined, options?: FocusOptions): void {
   // `focusVisible` is ignored where a browser lacks it.
-  el?.focus({ focusVisible: !pointer } as FocusOptions);
+  el?.focus({ ...options, focusVisible: !pointer } as FocusOptions);
 }

@@ -1,11 +1,14 @@
 /**
- * Settings on phones (OpenSpec `settings-reorg`, L2): the grouped root fits an
+ * Settings (OpenSpec `settings-reorg`). Phones (L2): the grouped root fits an
  * iPhone screen with Sync now in view, and every sub-screen deep-links,
  * survives a reload and is left with its back link or the browser's Back.
+ * Desktops (L3): one page with a sticky section nav, and section addresses.
  * Chromium and WebKit (the iPhone's engine) against the built app.
  */
 import { chromium, expect, test, webkit, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
+import { axeProblems, textAt200 } from './audit.ts';
+import { APPEARANCE_KEY } from '../src/theme/prepaint.ts';
 
 let h: AppHarness;
 const browsers = new Map<string, Browser>();
@@ -154,3 +157,181 @@ for (const engine of ['chromium', 'webkit'] as const) {
     await unknown.context().close();
   });
 }
+
+const WIDE_SECTIONS = ['Sync', 'Appearance', 'Sidebar', 'Offline', 'About'] as const;
+
+async function openWide(
+  engine: 'chromium' | 'webkit',
+  hash: string,
+  { width = 1280, appearance = 'light', motion = 'reduce' as 'reduce' | 'no-preference' } = {},
+): Promise<Page> {
+  const browser = browsers.get(engine);
+  if (!browser) throw new Error(`no ${engine}`);
+  const context = await browser.newContext({
+    viewport: { width, height: 800 },
+    reducedMotion: motion,
+    serviceWorkers: 'block',
+  });
+  await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [
+    APPEARANCE_KEY,
+    appearance,
+  ] as const);
+  const page = await context.newPage();
+  await page.goto(`${h.base}/${hash}`);
+  return page;
+}
+
+const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Settings sections' });
+const navLink = (page: Page, name: string) => nav(page).getByRole('link', { name, exact: true });
+/** Loaded: the details are in, so nothing above a section will move again. */
+const loaded = async (page: Page) => {
+  await expect(page.getByText(/^Last synced (?!—)/u)).toBeVisible();
+};
+const boxOf = async (locator: ReturnType<Page['locator']>) => {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('not shown');
+  return box;
+};
+const top = async (page: Page, name: string) => (await boxOf(region(page, name))).y;
+/** Where a section lands: under the sticky header, not behind it. */
+const landed = async (page: Page, name: string) => {
+  const header = await boxOf(page.locator('header'));
+  await expect
+    .poll(async () => {
+      const atEnd = await page.evaluate(
+        () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
+      );
+      const y = await top(page, name);
+      const under = y >= header.y + header.height;
+      return under && (atEnd || y <= header.y + header.height + 40)
+        ? 'under the header'
+        : `top ${y}, header foot ${header.y + header.height}, at end ${atEnd}`;
+    })
+    .toBe('under the header');
+};
+
+for (const engine of ['chromium', 'webkit'] as const) {
+  test(`one page on a desktop (${engine})`, async () => {
+    for (const width of [1024, 1280]) {
+      const page = await openWide(engine, '#/settings', { width });
+      await loaded(page);
+      const headings = page.getByRole('main').getByRole('heading', { level: 2 });
+      expect(await headings.allTextContents()).toEqual([...WIDE_SECTIONS]);
+      const size = await page.evaluate(() => ({
+        width: document.documentElement.scrollWidth,
+        height: document.documentElement.scrollHeight,
+      }));
+      console.log(`settings page at ${width}x800 (${engine}): ${size.height}px tall`);
+      expect(size.width).toBe(width);
+      // Four tiles a row, three rows.
+      const tiles = await page
+        .locator('[role="radiogroup"] label')
+        .evaluateAll((all) => all.map((l) => Math.round(l.getBoundingClientRect().top)));
+      expect(new Set(tiles).size).toBe(3);
+      // Two columns of details, the last error across both.
+      const box = (term: string) =>
+        boxOf(region(page, 'Sync').getByText(term, { exact: true }).locator('..'));
+      expect((await box('Last pull')).y).toBe((await box('Last push')).y);
+      expect((await box('Last push')).x).toBeGreaterThan((await box('Last pull')).x);
+      expect((await box('Last error')).width).toBeGreaterThan(1.8 * (await box('Last pull')).width);
+      // The status, Sync now and the Appearance control sit beside their headings.
+      const middle = async (l: ReturnType<Page['locator']>) => {
+        const b = await boxOf(l);
+        return b.y + b.height / 2;
+      };
+      for (const [name, control] of [
+        ['Sync', page.getByRole('button', { name: 'Sync now' })],
+        ['Appearance', page.getByRole('group', { name: 'Appearance' })],
+      ] as const) {
+        const heading = page.getByRole('heading', { level: 2, name, exact: true });
+        expect(Math.abs((await middle(heading)) - (await middle(control)))).toBeLessThan(8);
+      }
+      expect(await top(page, 'Offline')).toBe(await top(page, 'About'));
+      // The nav stays in view at the foot of the page, and follows the scroll.
+      await expect(navLink(page, 'Sync')).toHaveAttribute('aria-current', 'location');
+      await page.mouse.move(width / 2, 400);
+      await page.mouse.wheel(0, 5000);
+      await expect(navLink(page, 'About')).toHaveAttribute('aria-current', 'location');
+      await expect(navLink(page, 'Sync')).toBeInViewport({ ratio: 1 });
+      await page.mouse.wheel(0, -5000);
+      await expect(navLink(page, 'Sync')).toHaveAttribute('aria-current', 'location');
+      await page.context().close();
+    }
+  });
+
+  test(`the section nav scrolls, focuses and marks (${engine})`, async () => {
+    for (const motion of ['reduce', 'no-preference'] as const) {
+      const page = await openWide(engine, '#/settings', { motion });
+      await loaded(page);
+      for (const name of ['About', 'Sidebar', 'Offline', 'Appearance', 'Sync']) {
+        await navLink(page, name).click();
+        await expect(region(page, name)).toBeFocused();
+        await landed(page, name);
+        await expect(navLink(page, name)).toHaveAttribute('aria-current', 'location');
+        // Choosing a section adds no history entry and leaves the address.
+        expect(hash(page)).toBe('#/settings');
+      }
+      // The next Tab goes into the chosen section, not back through the nav.
+      await navLink(page, 'Sidebar').focus();
+      await page.keyboard.press('Enter');
+      await expect(region(page, 'Sidebar')).toBeFocused();
+      await page.keyboard.press('Tab');
+      // WebKit's Tab skips links and buttons; the field is a stop in both engines.
+      await expect(page.getByRole('textbox', { name: 'Sidebar title' })).toBeFocused();
+      await page.context().close();
+    }
+  });
+
+  test(`section address scrolls and focuses (${engine})`, async () => {
+    for (const name of WIDE_SECTIONS) {
+      const page = await openWide(engine, `#/settings/${name.toLowerCase()}`);
+      await loaded(page);
+      await expect(region(page, name)).toBeFocused();
+      await landed(page, name);
+      await expect(navLink(page, name)).toHaveAttribute('aria-current', 'location');
+      expect(hash(page)).toBe(`#/settings/${name.toLowerCase()}`);
+      await page.context().close();
+    }
+    // Typed while Settings is already open.
+    const page = await openWide(engine, '#/settings');
+    await loaded(page);
+    await page.goto(`${h.base}/#/settings/sidebar`);
+    await expect(region(page, 'Sidebar')).toBeFocused();
+    await landed(page, 'Sidebar');
+    await page.context().close();
+    // About is a section on a desktop only.
+    const phone = await open(engine, '#/settings/about');
+    await expect(row(phone, 'appearance')).toBeVisible();
+    await expect(h1(phone, 'Settings')).toBeVisible();
+    await phone.context().close();
+  });
+}
+
+test('the desktop page is axe clean in Light and Dark', async () => {
+  for (const appearance of ['light', 'dark']) {
+    const page = await openWide('chromium', '#/settings', { appearance });
+    await loaded(page);
+    expect((await axeProblems(page)).problems, appearance).toEqual([]);
+    await page.context().close();
+  }
+});
+
+test('200% text on a desktop: nothing scrolls sideways and the nav still works', async () => {
+  for (const width of [1024, 1280]) {
+    const page = await openWide('chromium', '#/settings', { width });
+    await loaded(page);
+    await textAt200(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    // The three Appearance options stay on one row.
+    const options = await page
+      .getByRole('group', { name: 'Appearance' })
+      .locator('label')
+      .evaluateAll((all) => all.map((l) => Math.round(l.getBoundingClientRect().top)));
+    expect(new Set(options).size, `${width}px`).toBe(1);
+    await navLink(page, 'Sidebar').click();
+    await expect(region(page, 'Sidebar')).toBeFocused();
+    await expect(region(page, 'Sidebar')).toBeInViewport();
+    await page.context().close();
+  }
+});

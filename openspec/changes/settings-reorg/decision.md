@@ -21,6 +21,10 @@ Fixed by the card (approved design). The dev bot checked them against the code a
 9. L1 departure from the mockup: tile names are centred, with 6px between tiles and 2px inside them. At 320px "Catppuccin" is 82px wide at 15px text and at 390px 165px at 200% text; wider padding broke the word in two.
 10. L1: each tile is `h-full`. Without it WebKit (Safari, iPhone) shrank a tile to its content once selecting it added the mark.
 
+11. L3: choosing a section in the nav scrolls and focuses it without changing the address or adding a history entry (a route change would remount the page). `#/settings/<section>` still opens on that section.
+12. L3: the desktop Sync section shows the phone card's reasons (writes disabled, offline, queued, conflict, not synced with no error text) and no Status row, which its header already is. Sync now is disabled offline.
+13. L3: the columns follow the width of the content column, not the window. Where large text leaves it narrower than 42rem, the nav is a row above the page and does not stick.
+
 ## Acceptance criteria
 
 - AC1: Theme tiles are three per row below 1024px and four at 1024px and above, at the default text size.
@@ -51,6 +55,6 @@ Fixed by the card (approved design). The dev bot checked them against the code a
 | AC8 | L2: the existing `SettingsScreen.test.tsx` Sidebar title and Offline tests on the sub-screens, plus "Sync details shows dashes while loading and wraps a long error". |
 | AC9 | L3: `e2e/settings-reorg.spec.ts` "one page on a desktop"; capture `l3/`. |
 | AC10 | L3: `e2e/settings-reorg.spec.ts` "section address scrolls and focuses". |
-| AC11 | L1: `e2e/theme-picker.spec.ts` axe run in Light, Sepia and Dark; `e2e/a11y.spec.ts` (L2, L3 add the sub-screens and nav). |
-| AC12 | `e2e/settings-reorg-shots.spec.ts` with `ORP_SHOTS_DIR`, run on the base build (before) and the branch (after). |
+| AC11 | L1: `e2e/theme-picker.spec.ts` axe run in Light, Sepia and Dark; `e2e/a11y.spec.ts` (L2 adds the sub-screens); `e2e/settings-reorg.spec.ts` "the desktop page is axe clean in Light and Dark" (L3). |
+| AC12 | `e2e/settings-reorg-shots.spec.ts` (L1), `settings-reorg-phone-shots.spec.ts` (L2) and `settings-reorg-desktop-shots.spec.ts` (L3) with `ORP_SHOTS_DIR`, run on the base build (before) and the branch (after). |
 | AC13 | `gh pr checks` on the exact head; root `package.json` version. |
