@@ -114,6 +114,16 @@ describe('first install is not an update', () => {
     expect(a.sw.updateReady()).toBe(false);
   });
 
+  it('no offer while no worker is in control yet', async () => {
+    const reg = Object.assign(new EventTarget(), { waiting: claimed(), installing: null });
+    const container = Object.assign(new EventTarget(), {
+      controller: null,
+      register: () => Promise.resolve(reg),
+    }) as unknown as ServiceWorkerContainer;
+    const a = await page(container);
+    expect(a.sw.updateReady()).toBe(false);
+  });
+
   it('offers a worker installed beside the one in control', async () => {
     const next = claimed();
     const reg = Object.assign(new EventTarget(), { waiting: null, installing: next });
