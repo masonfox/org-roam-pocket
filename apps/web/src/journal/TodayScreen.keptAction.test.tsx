@@ -251,6 +251,45 @@ describe('Today: a Move or Delete that did not reach the server', () => {
     },
   );
 
+  it('a pushed Delete leaves no draft, and its Undo restores the text', async () => {
+    const { showToast, sent } = renderDay(
+      { kind: 'saved', rev: 'r2', changed: true },
+      { then: { kind: 'saved', rev: 'r3', changed: true } },
+    );
+    await deleteBeds();
+    await waitFor(() => expect(toastOf(showToast)?.action?.label).toBe('Undo'), WAIT);
+    expect(toastOf(showToast).message).toBe('Deleted "Beds"');
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Edit “Beds”' })).toBeNull(),
+      WAIT,
+    );
+    act(() => toastOf(showToast).action!.onAction());
+    await screen.findByRole('button', { name: 'Edit “Beds”' }, WAIT);
+    expect(sent[1]).toEqual({ baseRev: 'r2', text: TEXT });
+    expect(storedText()).toBeUndefined();
+  });
+
+  it.each([
+    ['holds other typing', { text: '* Frost\n* Walk\ntyped\n' }],
+    ['awaits the push of another commit', { baseRev: 'r9', committed: 'r9' }],
+  ] as const)('Undo after a 202 keeps a draft that %s', async (_name, change) => {
+    const { showToast } = renderDay(PUSH_FAILED, {
+      then: { kind: 'saved', rev: 'r3', changed: true },
+    });
+    await deleteBeds();
+    await waitFor(() => expect(toastOf(showToast)?.action?.label).toBe('Undo'), WAIT);
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Edit “Beds”' })).toBeNull(),
+      WAIT,
+    );
+    // Another tab has written the draft slot since the delete.
+    const other = { ...readDraft(defaultStorage(), 'day-a')!, ...change, writer: 'another-tab' };
+    writeDraft(defaultStorage(), other);
+    act(() => toastOf(showToast).action!.onAction());
+    await screen.findByRole('button', { name: 'Edit “Beds”' }, WAIT);
+    expect(readDraft(defaultStorage(), 'day-a')).toMatchObject(change);
+  });
+
   it('a 202 that could not be read back holds the pencils until its draft is settled', async () => {
     const { reconnect } = renderDay(
       { kind: 'not-synced', rev: 'r2', message: 'Saved on the server, not pushed yet.' },
