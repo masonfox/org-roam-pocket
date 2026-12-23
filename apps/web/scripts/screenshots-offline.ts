@@ -71,7 +71,11 @@ async function queueTwo(page: Page) {
   await field.fill('Seed order\nOnions, leeks and broad beans.');
   await page.getByRole('button', { name: 'Add to today' }).click();
   await page.locator('[data-queued]').first().waitFor();
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await page.getByRole('button', { name: 'More actions for “Frost”' }).click();
+  await page
+    .getByRole('menuitem', { name: 'Add under' })
+    .or(page.getByRole('button', { name: 'Add under' }))
+    .click();
   await page
     .getByRole('textbox', { name: 'New subtopic under Frost' })
     .fill('Fleece checked\nStill pegged down at noon.');

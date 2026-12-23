@@ -12,7 +12,7 @@
  * request was sent and the temporary remote's branch did not move.
  *
  * States: Today with topics, an empty today, the "Add to today…" composer
- * focused, a heading's plus tapped (its composer where the subtopic lands), a
+ * focused, a heading's "Add under" chosen (its composer where the subtopic lands), a
  * section open for editing, a past date picked, and offline. It also counts
  * the taps from launch to a focused composer on the phone (journal-today "Time
  * to first keystroke": at most two), and checks the day header (one compact
@@ -85,7 +85,7 @@ const STATES: State[] = [
   {
     slug: 'today',
     shows:
-      'Today (Monday 14 December 2026): the kicker and title, one compact row ("‹ Sun 13 | Today | Tue 15 ›" with Today highlighted, the calendar button, a quiet "Open as note"); the "Add to today…" composer (pinned above the tab bar below 1024 px, under the header from 1024 px); the heading hierarchy (* Frost h2, ** Beds h3, *** North bed h4, each smaller and indented, stars in the margin) with a quiet pencil and plus after every heading',
+      'Today (Monday 14 December 2026): the kicker and title, one compact row ("‹ Sun 13 | Today | Tue 15 ›" with Today highlighted, the calendar button, a quiet "Open as note"); the "Add to today…" composer (pinned above the tab bar below 1024 px, under the header from 1024 px); the heading hierarchy (* Frost h2, ** Beds h3, *** North bed h4, each smaller and indented, stars in the margin) with a quiet pencil and ⋯ after every heading',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
@@ -119,11 +119,15 @@ const STATES: State[] = [
   {
     slug: 'add-under',
     shows:
-      'The plus "Add under Beds" tapped: the composer opens where the subtopic will land, after "North bed" (the end of Beds\' subtree), indented to level 3 with *** in the margin, focused, placeholder "New subtopic under Beds"',
+      '"Add under" chosen from the ⋯ of Beds: the composer opens where the subtopic will land, after "North bed" (the end of Beds\' subtree), indented to level 3 with *** in the margin, focused, placeholder "New subtopic under Beds"',
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
-      await page.getByRole('button', { name: 'Add under Beds' }).click();
+      await page.getByRole('button', { name: 'More actions for “Beds”' }).click();
+      await page
+        .getByRole('menuitem', { name: 'Add under' })
+        .or(page.getByRole('button', { name: 'Add under' }))
+        .click();
       const field = page.getByRole('textbox', { name: 'New subtopic under Beds' });
       await field.waitFor();
       await field.fill('Netting');
@@ -479,7 +483,7 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
         starsColor: stars ? getComputedStyle(stars).color : null,
       };
     };
-    const add = q('[data-day-body] button[aria-label="Add under Frost"]');
+    const add = q('[data-day-body] button[aria-label="More actions for “Frost”"]');
     const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted');
     const probe = document.createElement('span');
     probe.style.color = muted;
@@ -540,8 +544,8 @@ async function checkHierarchy(page: Page, view: View, file: string): Promise<voi
     if (h.starsHidden !== 'true') problems.push(`${name}: stars not aria-hidden`);
     if (h.bottom - h.rowTop < 43.5) problems.push(`${name}: row ${h.bottom - h.rowTop}px < 44px`);
   }
-  if (m.addHeight < 44 || m.addWidth < 44) problems.push(`plus ${m.addWidth}x${m.addHeight}px`);
-  if (m.addColor !== m.mutedRgb) problems.push(`plus colour ${m.addColor} is not --muted`);
+  if (m.addHeight < 44 || m.addWidth < 44) problems.push(`⋯ ${m.addWidth}x${m.addHeight}px`);
+  if (m.addColor !== m.mutedRgb) problems.push(`⋯ colour ${m.addColor} is not --muted`);
   if (problems.length) throw new Error(`hierarchy ${file}: ${problems.join('; ')}`);
 }
 
