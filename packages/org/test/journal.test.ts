@@ -50,14 +50,14 @@ describe('spec: Journal file shape', () => {
     expect(journalPath('2026-12-13')).toBe('journal/2026-12-13.org');
     expect(newJournalText('2026-12-13', { heading: 'Sample topic' })).toBe(
       ':PROPERTIES:\n:ID:       2026-12-13\n:END:\n#+title: December, 13 2026 (Sun)\n' +
-        '#+filetags: :journal:daily:\n\n* Sample topic\n',
+        '#+filetags: :journal:daily:\n\n* Sample topic\n\n',
     );
   });
 
   it('a new day with body lines: each on its own line, blank lines at the ends dropped', () => {
     expect(
       newJournalText('2026-12-13', { heading: '  Sample topic ', body: '\n\nOne\n\n  two\n\n' }),
-    ).toMatch(/\n\n\* Sample topic\nOne\n\n {2}two\n$/u);
+    ).toMatch(/\n\n\* Sample topic\nOne\n\n {2}two\n\n$/u);
   });
 });
 
@@ -102,26 +102,91 @@ describe('spec: Journal title format', () => {
 describe('spec: Add a topic', () => {
   it('spec: Append at the end', () => {
     const out = appendTopic(TWO_TOPICS, { heading: 'Another topic' });
-    expect(out).toBe(`${TWO_TOPICS}* Another topic\n`);
+    expect(out).toBe(`${TWO_TOPICS}\n* Another topic\n\n`);
     const heads = journalHeadings(out);
     expect(heads.at(-1)?.line).toBe('* Another topic');
   });
 
   it('a file without a final line break gets one before the topic', () => {
-    expect(appendTopic('* A\nx', { heading: 'B', body: 'y' })).toBe('* A\nx\n* B\ny\n');
+    expect(appendTopic('* A\nx', { heading: 'B', body: 'y' })).toBe('* A\nx\n\n* B\ny\n\n');
   });
 
   it('trailing blank lines stay as they are (open item 1)', () => {
-    expect(appendTopic('* A\nx\n\n\n', { heading: 'B' })).toBe('* A\nx\n\n\n* B\n');
+    expect(appendTopic('* A\nx\n\n\n', { heading: 'B' })).toBe('* A\nx\n\n\n* B\n\n');
   });
 
   it('a CRLF file gets CRLF lines; an LF file LF lines', () => {
     expect(appendTopic('* A\r\nx\r\n', { heading: 'B', body: 'one\ntwo' })).toBe(
-      '* A\r\nx\r\n* B\r\none\r\ntwo\r\n',
+      '* A\r\nx\r\n\r\n* B\r\none\r\ntwo\r\n\r\n',
     );
     expect(lineEndingOf('a\nb\r\n')).toBe('\n');
     expect(lineEndingOf('a\r\nb\n')).toBe('\r\n');
     expect(lineEndingOf('no break')).toBe('\n');
+  });
+});
+
+describe('spec: A blank line around every added block (Mason, 2026-12-23)', () => {
+  const A = { ordinal: 0, line: '* A' };
+
+  it('a topic after body text: one blank line before it and one after it', () => {
+    expect(appendTopic('* A\nbody\n', { heading: 'B', body: 'text' })).toBe(
+      '* A\nbody\n\n* B\ntext\n\n',
+    );
+  });
+
+  it('a subtopic mid-file, before a heading of the same or a higher level', () => {
+    expect(appendUnderTopic('* A\n** S\nbody\n** T\n', { ordinal: 1, line: '** S' }, 'x')).toBe(
+      '* A\n** S\nbody\n\n*** x\n\n** T\n',
+    );
+    expect(appendUnderTopic('* A\n** S\nbody\n* B\n', A, 'x')).toBe(
+      '* A\n** S\nbody\n\n** x\n\n* B\n',
+    );
+  });
+
+  it('a subtopic at the end of the file', () => {
+    expect(appendUnderTopic('* A\nbody\n', A, 'x')).toBe('* A\nbody\n\n** x\n\n');
+  });
+
+  it('two appends in a row leave one blank line between them', () => {
+    const topics = appendTopic(appendTopic('* A\n', { heading: 'B' }), { heading: 'C' });
+    expect(topics).toBe('* A\n\n* B\n\n* C\n\n');
+    const once = appendUnderTopic('* A\n* Z\n', A, 'x') as string;
+    expect(appendUnderTopic(once, A, 'y')).toBe('* A\n\n** x\n\n** y\n\n* Z\n');
+    // A new topic right after a subtopic added at the end.
+    const under = appendUnderTopic('* A\n', A, 'x') as string;
+    expect(appendTopic(under, { heading: 'B' })).toBe('* A\n\n** x\n\n* B\n\n');
+  });
+
+  it('an already blank-separated file: nothing doubled, whitespace-only lines count', () => {
+    expect(appendTopic('* A\n\n', { heading: 'B' })).toBe('* A\n\n* B\n\n');
+    expect(appendTopic('* A\n  \n', { heading: 'B' })).toBe('* A\n  \n* B\n\n');
+    expect(appendUnderTopic('* A\nx\n\n* B\n', A, 'y')).toBe('* A\nx\n\n** y\n\n* B\n');
+    expect(appendUnderTopic('* A\nx\n\n\n* B\n', A, 'y')).toBe('* A\nx\n\n** y\n\n\n* B\n');
+    expect(appendUnderTopic('* A\nx\n\t\n', A, 'y')).toBe('* A\nx\n\n** y\n\t\n');
+  });
+
+  it('CRLF: the blank lines are CRLF too', () => {
+    expect(appendTopic('* A\r\nx\r\n', { heading: 'B' })).toBe('* A\r\nx\r\n\r\n* B\r\n\r\n');
+    expect(appendUnderTopic('* A\r\nx\r\n\r\n* B\r\n', A, 'y')).toBe(
+      '* A\r\nx\r\n\r\n** y\r\n\r\n* B\r\n',
+    );
+  });
+
+  it('no final line break', () => {
+    expect(appendTopic('* A\nx', { heading: 'B' })).toBe('* A\nx\n\n* B\n\n');
+    expect(appendTopic('* A\n', { heading: 'B' })).toBe('* A\n\n* B\n\n');
+    expect(appendUnderTopic('* A\r\nx', A, 'y')).toBe('* A\r\nx\r\n\r\n** y\r\n\r\n');
+  });
+
+  it('an empty file gets no leading blank line', () => {
+    expect(appendTopic('', { heading: 'B' })).toBe('* B\n\n');
+  });
+
+  it('a new day: a blank line before the topic and one after it, then no doubling', () => {
+    const header = `:PROPERTIES:\n:ID:       2026-12-13\n:END:\n#+title: December, 13 2026 (Sun)\n#+filetags: :journal:daily:\n\n`;
+    const day = newJournalText('2026-12-13', { heading: 'A', body: 'x' });
+    expect(day).toBe(`${header}* A\nx\n\n`);
+    expect(appendTopic(day, { heading: 'B' })).toBe(`${header}* A\nx\n\n* B\n\n`);
   });
 });
 
@@ -133,48 +198,48 @@ describe('spec: Add under an existing topic (a subtopic: Mason, 2026-12-16)', ()
       'Added\nWith a line of text.',
     );
     expect(out).toBe(
-      TWO_TOPICS.replace('First line.\n', 'First line.\n** Added\nWith a line of text.\n'),
+      TWO_TOPICS.replace('First line.\n', 'First line.\n\n** Added\nWith a line of text.\n'),
     );
     // After the topic's last body line, before the second heading.
     const lines = (out as string).split('\n');
-    expect(lines.indexOf('** Added')).toBe(lines.indexOf('First line.') + 1);
+    expect(lines.indexOf('** Added')).toBe(lines.indexOf('First line.') + 2);
     expect(lines.indexOf('** Added')).toBeLessThan(lines.indexOf('* Second topic'));
   });
 
   it('a topic with nothing beneath: right after its heading line', () => {
     expect(appendUnderTopic('* A\n* B\n', { ordinal: 0, line: '* A' }, 'x')).toBe(
-      '* A\n** x\n* B\n',
+      '* A\n\n** x\n\n* B\n',
     );
   });
 
   it('a topic with body text and no children: after the body', () => {
     expect(appendUnderTopic('* A\none\ntwo\n* B\n', { ordinal: 0, line: '* A' }, 'x')).toBe(
-      '* A\none\ntwo\n** x\n* B\n',
+      '* A\none\ntwo\n\n** x\n\n* B\n',
     );
   });
 
   it('the last topic at the end of a file without a final line break', () => {
-    expect(appendUnderTopic('* A\nx', { ordinal: 0, line: '* A' }, 'y')).toBe('* A\nx\n** y\n');
+    expect(appendUnderTopic('* A\nx', { ordinal: 0, line: '* A' }, 'y')).toBe('* A\nx\n\n** y\n\n');
   });
 
   it('a topic with children: after its last descendant, existing children keep their order (open item 2)', () => {
     const text = '* A\na\n** A1\nb\n*** A1a\nc\n** A2\n\n* B\n';
     expect(appendUnderTopic(text, { ordinal: 0, line: '* A' }, 'z')).toBe(
-      '* A\na\n** A1\nb\n*** A1a\nc\n** A2\n** z\n\n* B\n',
+      '* A\na\n** A1\nb\n*** A1a\nc\n** A2\n\n** z\n\n* B\n',
     );
     // Deeper levels: under a level-2 heading a level-3 one, before its sibling.
     expect(appendUnderTopic(text, { ordinal: 1, line: '** A1' }, 'z\nbody')).toBe(
-      '* A\na\n** A1\nb\n*** A1a\nc\n*** z\nbody\n** A2\n\n* B\n',
+      '* A\na\n** A1\nb\n*** A1a\nc\n\n*** z\nbody\n\n** A2\n\n* B\n',
     );
     // And a level-4 one under a level-3 one.
     expect(appendUnderTopic(text, { ordinal: 2, line: '*** A1a' }, 'z')).toBe(
-      '* A\na\n** A1\nb\n*** A1a\nc\n**** z\n** A2\n\n* B\n',
+      '* A\na\n** A1\nb\n*** A1a\nc\n\n**** z\n\n** A2\n\n* B\n',
     );
   });
 
   it('CRLF: the subtopic and its text with CRLF, every other byte kept', () => {
     expect(appendUnderTopic('* A\r\nx\r\n* B\r\n', { ordinal: 0, line: '* A' }, 'y\nbody')).toBe(
-      '* A\r\nx\r\n** y\r\nbody\r\n* B\r\n',
+      '* A\r\nx\r\n\r\n** y\r\nbody\r\n\r\n* B\r\n',
     );
   });
 
@@ -184,7 +249,7 @@ describe('spec: Add under an existing topic (a subtopic: Mason, 2026-12-16)', ()
       body: 'line one\n\nline two',
     });
     expect(appendUnderTopic('* A\n', { ordinal: 0, line: '* A' }, '  Heading  \nline')).toBe(
-      '* A\n** Heading\nline\n',
+      '* A\n\n** Heading\nline\n\n',
     );
   });
 
@@ -290,33 +355,33 @@ describe("a plus on every heading (Mason's decision, 2026-12-16): level+1 at the
 
   it('level 1 with children: ** after its last descendant, before the next * heading', () => {
     expect(appendUnderTopic(DAY, at('* One'), 'New\nIts text.')).toBe(
-      DAY.replace('** Two b\n', '** Two b\n** New\nIts text.\n'),
+      DAY.replace('** Two b\n', '** Two b\n\n** New\nIts text.\n\n'),
     );
   });
 
   it('level 2 with children: *** after its last descendant (a ****), before the next **', () => {
     expect(appendUnderTopic(DAY, at('** Two'), 'New')).toBe(
-      DAY.replace('**** Four\n', '**** Four\n*** New\n'),
+      DAY.replace('**** Four\n', '**** Four\n\n*** New\n\n'),
     );
   });
 
   it('level 3 with a child: **** after it', () => {
     expect(appendUnderTopic(DAY, at('*** Three'), 'New')).toBe(
-      DAY.replace('**** Four\n', '**** Four\n**** New\n'),
+      DAY.replace('**** Four\n', '**** Four\n\n**** New\n\n'),
     );
   });
 
   it('level 2 without children: *** right after its line', () => {
     expect(appendUnderTopic(DAY, at('** Two b'), 'New')).toBe(
-      DAY.replace('** Two b\n', '** Two b\n*** New\n'),
+      DAY.replace('** Two b\n', '** Two b\n\n*** New\n\n'),
     );
   });
 
   it('the heading last in the file (and one without a final newline)', () => {
-    expect(appendUnderTopic(DAY, at('* Last'), 'New')).toBe(`${DAY}** New\n`);
-    expect(appendUnderTopic(DAY, at('*** Deep under last'), 'New')).toBe(`${DAY}**** New\n`);
+    expect(appendUnderTopic(DAY, at('* Last'), 'New')).toBe(`${DAY}\n** New\n\n`);
+    expect(appendUnderTopic(DAY, at('*** Deep under last'), 'New')).toBe(`${DAY}\n**** New\n\n`);
     const bare = DAY.slice(0, -1);
-    expect(appendUnderTopic(bare, at('* Last'), 'New')).toBe(`${bare}\n** New\n`);
+    expect(appendUnderTopic(bare, at('* Last'), 'New')).toBe(`${bare}\n\n** New\n\n`);
   });
 
   it("CRLF: the new lines in the file's own line breaks, every other byte kept", () => {
@@ -324,7 +389,7 @@ describe("a plus on every heading (Mason's decision, 2026-12-16): level+1 at the
     const h = journalHeadings(crlf).find((x) => x.line.replace(/\r$/u, '') === '** Two');
     expect(h).toBeDefined();
     expect(appendUnderTopic(crlf, { ordinal: h!.ordinal, line: h!.line }, 'New\nIts text.')).toBe(
-      crlf.replace('**** Four\r\n', '**** Four\r\n*** New\r\nIts text.\r\n'),
+      crlf.replace('**** Four\r\n', '**** Four\r\n\r\n*** New\r\nIts text.\r\n\r\n'),
     );
   });
 });
@@ -610,26 +675,26 @@ describe('appendFallbackTopic (batch 11: a queued subtopic whose topic is gone)'
 
   it('a new topic named after the original, the text as its subtopic, every earlier byte kept', () => {
     const out = appendFallbackTopic(day, '2026-12-13', 'Market', 'Bought chard\nTwo bunches.');
-    expect(out).toBe(`${day}* Market\n** Bought chard\nTwo bunches.\n`);
+    expect(out).toBe(`${day}* Market\n\n** Bought chard\nTwo bunches.\n\n`);
     expect(out?.startsWith(day)).toBe(true);
   });
 
   it('no final newline and CRLF are kept as the other appends keep them', () => {
-    expect(appendFallbackTopic('* A\nx', '2026-12-13', 'B', 'c')).toBe('* A\nx\n* B\n** c\n');
+    expect(appendFallbackTopic('* A\nx', '2026-12-13', 'B', 'c')).toBe('* A\nx\n\n* B\n\n** c\n\n');
     expect(appendFallbackTopic('* A\r\nx\r\n', '2026-12-13', 'B', 'c')).toBe(
-      '* A\r\nx\r\n* B\r\n** c\r\n',
+      '* A\r\nx\r\n\r\n* B\r\n\r\n** c\r\n\r\n',
     );
   });
 
   it('no day yet: the standard header, then the topic and its subtopic', () => {
     expect(appendFallbackTopic(null, '2026-12-05', 'Market', 'Bought chard')).toBe(
-      `${newJournalText('2026-12-05', { heading: 'Market' })}** Bought chard\n`,
+      `${newJournalText('2026-12-05', { heading: 'Market' })}** Bought chard\n\n`,
     );
   });
 
   it('a day ending in an unclosed block (not a block to org): the topic is still the last heading', () => {
     const out = appendFallbackTopic('* A\n#+begin_src sh\necho\n', '2026-12-13', 'B', 'c') ?? '';
-    expect(out).toBe('* A\n#+begin_src sh\necho\n* B\n** c\n');
+    expect(out).toBe('* A\n#+begin_src sh\necho\n\n* B\n\n** c\n\n');
     expect(journalHeadings(out).map((h) => h.line)).toEqual(['* A', '* B', '** c']);
   });
 

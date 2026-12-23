@@ -181,7 +181,7 @@ describe('section pencil and ⋯ menu on a plain note', () => {
     );
     expect(saves[0]!.text).toBe(expected);
     // After "** Marginal" (Plants' last child), one level below Plants, before "* Wildlife".
-    expect(expected).toContain('** Marginal\n** Reeds\nTall and green.\n* Wildlife');
+    expect(expected).toContain('** Marginal\n\n** Reeds\nTall and green.\n\n* Wildlife');
     await screen.findByRole('heading', { name: 'Reeds' });
     expect(document.querySelector('[data-section-editor]')).toBeNull();
   });
@@ -299,7 +299,7 @@ describe('section pencil and ⋯ menu on a map', () => {
     const out = saves[0]!.text;
     expect(out.startsWith(':PROPERTIES:\n:ID:       map-1\n:END:\n#+title: Sample Map')).toBe(true);
     expect(out).toBe(appendUnderTopic(MOC_TEXT, { ordinal: 1, line: '* Goals' }, 'Sweep'));
-    expect(out).toContain('** Later\n** Sweep\n');
+    expect(out).toContain('** Later\n\n** Sweep\n\n');
     await screen.findByRole('heading', { name: 'Sweep' });
   });
 
