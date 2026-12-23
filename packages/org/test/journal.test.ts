@@ -178,6 +178,13 @@ describe('spec: A blank line around every added block (Mason, 2026-12-23)', () =
     expect(appendUnderTopic('* A\r\nx', A, 'y')).toBe('* A\r\nx\r\n\r\n** y\r\n\r\n');
   });
 
+  it('lone CR breaks: the new LF does not fuse with the CR and eat the blank line', () => {
+    expect(appendTopic('* A\rbody\r', { heading: 'B' })).toBe('* A\rbody\r\n\n* B\n\n');
+    expect(appendUnderTopic('* A\rbody\r* C\r', A, 'x')).toBe('* A\rbody\r\n\n** x\n\n* C\r');
+    // Already blank: nothing more than the one blank line.
+    expect(appendTopic('* A\r\r', { heading: 'B' })).toBe('* A\r\r\n* B\n\n');
+  });
+
   it('an empty file gets no leading blank line', () => {
     expect(appendTopic('', { heading: 'B' })).toBe('* B\n\n');
   });

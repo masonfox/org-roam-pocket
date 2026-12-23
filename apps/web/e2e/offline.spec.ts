@@ -132,7 +132,7 @@ test('offline text is queued, shown in Today and the status; back online it is a
   expect(day.split('Browser queued one').length).toBe(2);
   // Under Kitchen, before the topics queued ahead of it (never a second Kitchen).
   expect(day).toContain(
-    '* Kitchen\nLeek and potato soup, enough for three days.\n** Queued under kitchen\n* Browser queued one\n',
+    '* Kitchen\nLeek and potato soup, enough for three days.\n\n** Queued under kitchen\n\n* Browser queued one\n',
   );
   expect(day.split('* Kitchen').length).toBe(2);
 });

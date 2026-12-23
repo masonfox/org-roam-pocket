@@ -130,9 +130,9 @@ test('T2 plain note: Add under a heading commits one subtopic after its subtree'
   const after = h.blob(PLAIN) as string;
   // Ratios' subtree is its table; the subtopic follows it and "* TODO Turn the pile" stays next.
   expect(after).toContain(
-    '| Kitchen scraps| green  |     1 |\n** Worm bin\nRed wrigglers eat the scraps.\n',
+    '| Kitchen scraps| green  |     1 |\n\n** Worm bin\nRed wrigglers eat the scraps.\n\n',
   );
-  expect(after.replace(/\*\* Worm bin\nRed wrigglers eat the scraps\.\n/u, '')).toBe(before);
+  expect(after.replace('\n** Worm bin\nRed wrigglers eat the scraps.\n', '')).toBe(before);
   await page.context().close();
 });
 

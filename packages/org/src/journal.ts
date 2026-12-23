@@ -296,6 +296,8 @@ export function newJournalText(dayId: string, entry: TopicEntry): string {
  */
 function insertBlock(before: string, lines: readonly string[], eol: string, after = ''): string {
   let head = before === '' || /[\r\n]$/u.test(before) ? before : before + eol;
+  // An LF right after a lone CR makes one CRLF break, not two: one more LF.
+  if (head.endsWith('\r') && eol === '\n') head += eol;
   const last = sourceLines(head).at(-1);
   if (last && last.text.trim() !== '') head += eol;
   const next = sourceLines(after)[0];
