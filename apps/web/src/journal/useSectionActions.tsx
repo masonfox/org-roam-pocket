@@ -23,6 +23,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import {
   deleteSubtree,
+  headingHasOwnId,
   moveSubtree,
   siblingPosition,
   subtreeNodeIds,
@@ -43,8 +44,15 @@ import type { ToastRequest } from '../tasks/completion';
 export const UNDO_DELETE_REFUSED = "Couldn't undo: this changed.";
 /** Shown for a move Done or a Delete that hits a save conflict (same as a section save's). */
 export const ACTION_CONFLICT = 'This changed elsewhere. Your change was not saved.';
+/** Shown for a move Done or a Delete that could not reach the server (kept as a draft). */
+export const ACTION_NOT_SYNCED = 'No connection. Your change is kept on this device.';
 /** The reason Move and Delete give while offline (journal-today "Section actions offline"). */
 export const OFFLINE_REASON = 'Offline';
+
+/** The toast for a move/delete save that did not land, matching its actual `SyncStatus` kind. */
+export function actionSaveFailedMessage(status: Pick<SyncStatus, 'kind'>): string {
+  return status.kind === 'conflict' ? ACTION_CONFLICT : ACTION_NOT_SYNCED;
+}
 
 /** The note as the caller loaded it: everything a move or delete is computed against. */
 export interface NoteRef {
@@ -91,6 +99,10 @@ export interface DeleteConfirm {
   text: string;
   target: TopicTarget;
   name: string;
+  /** The heading itself (not a descendant) carries a `:ID:` ("its own note"). */
+  ownNote: boolean;
+  /** Descendant headings with a `:ID:` of their own, besides the heading itself. */
+  descendantNoteCount: number;
   subtopics: number;
   /** Backlinks of every `:ID:` heading in the subtree, deduped by source note; null until fetched. */
   linking: BacklinkRowData[] | null;
@@ -114,6 +126,33 @@ function dedupeBacklinks(rows: BacklinkRowData[]): BacklinkRowData[] {
     out.push(r);
   }
   return out;
+}
+
+/**
+ * After a successful delete (a11y-5): nothing in the DOM moves focus there
+ * itself, so without this it falls back to `<body>` and a keyboard or
+ * screen-reader user loses their place in the outline. Lands on the nearest
+ * heading still shown, by its `data-section` ordinal (written by both
+ * screens' own `sectionData` hook) — the previous one in document order, or
+ * else the new first one — never claiming a control a toast's own Undo
+ * button or anything else already took since the delete settled.
+ */
+function focusAfterDelete(ordinal: number): void {
+  if (typeof document === 'undefined') return;
+  const schedule = typeof setTimeout === 'function' ? setTimeout : queueMicrotask;
+  schedule(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const sections = [...document.querySelectorAll<HTMLElement>('[data-section]')]
+      .map((el) => ({ el, ordinal: Number(el.getAttribute('data-section')) }))
+      .filter((s): s is { el: HTMLElement; ordinal: number } => Number.isFinite(s.ordinal));
+    if (sections.length === 0) return;
+    const before = sections
+      .filter((s) => s.ordinal < ordinal)
+      .sort((a, b) => b.ordinal - a.ordinal)[0];
+    const landing = before ?? [...sections].sort((a, b) => a.ordinal - b.ordinal)[0];
+    landing?.el.querySelector<HTMLButtonElement>('[aria-label^="Edit "]')?.focus();
+  }, 0);
 }
 
 /**
@@ -258,7 +297,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     );
     if (moveSession.current !== session) return;
     syncNoteCache(move.noteId, status, moved.text);
-    if (status.kind !== 'saved') showToast({ message: ACTION_CONFLICT });
+    if (status.kind !== 'saved') showToast({ message: actionSaveFailedMessage(status) });
     moveSession.current += 1;
     setMove(null);
   }, [api, move, onStatus, showToast, cancelMove, syncNoteCache]);
@@ -274,11 +313,12 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         const status = await saveThroughFlow(api, note, edit.after, onStatus);
         syncNoteCache(note.id, status, edit.after);
         if (status.kind !== 'saved') {
-          showToast({ message: ACTION_CONFLICT });
+          showToast({ message: actionSaveFailedMessage(status) });
           return;
         }
         const name = target.line.replace(/^\*+\s*/u, '');
         const subtopics = edit.subtopics;
+        focusAfterDelete(target.ordinal);
         let settled = false;
         showToast({
           message:
@@ -339,6 +379,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         await runDelete({ id: note.id, file, rev: note.rev, text: note.text }, edit, target);
         return;
       }
+      const ownNote = headingHasOwnId(note.text, target) === true;
       setConfirm({
         noteId: note.id,
         file,
@@ -346,6 +387,8 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         text: note.text,
         target,
         name,
+        ownNote,
+        descendantNoteCount: ids.length - (ownNote ? 1 : 0),
         subtopics: edit.subtopics,
         linking: null,
         fetchFailed: false,

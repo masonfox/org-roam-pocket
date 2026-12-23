@@ -26,6 +26,7 @@ import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/cli
 import { defaultStorage, readDraft } from '../editor/drafts';
 import {
   ACTION_CONFLICT,
+  ACTION_NOT_SYNCED,
   OFFLINE_REASON,
   UNDO_DELETE_REFUSED,
   movingPosition,
@@ -236,7 +237,9 @@ describe('move mode (AC9: one save on Done, nothing on Cancel or a net-zero move
       await act(() => hook.result.current.doneMove());
       expect(saves).toHaveLength(1);
       expect(current().text).toBe(MOVE_TEXT);
-      expect(showToast).toHaveBeenCalledWith({ message: ACTION_CONFLICT });
+      // correctness-4: Not synced is a different kind from Conflict, and gets its own,
+      // accurate wording (never the Conflict sentence, which is false here).
+      expect(showToast).toHaveBeenCalledWith({ message: ACTION_NOT_SYNCED });
       const draft = readDraft(defaultStorage(), 'day-1');
       expect(draft?.notSynced).toBe(true);
     });
@@ -413,6 +416,155 @@ describe('delete with Undo (AC8)', () => {
     });
     expect(hook.result.current.confirm?.linking).toEqual([]);
     expect(hook.result.current.confirm?.fetchFailed).toBe(false);
+  });
+
+  it('correctness-4: a network failure on confirmDelete is Not synced, not the Conflict sentence', async () => {
+    const withNode = '* Frost\n:PROPERTIES:\n:ID: n-1\n:END:\n* Beds\n';
+    const { hook, saves, current, showToast } = setup(withNode, { kind: 'offline' });
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode, file: 'journal/d.org' });
+    await act(() =>
+      hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
+    );
+    await act(() => hook.result.current.confirmDelete());
+    expect(saves).toHaveLength(1);
+    expect(current().text).toBe(withNode);
+    expect(showToast).toHaveBeenCalledWith({ message: ACTION_NOT_SYNCED });
+  });
+
+  it('correctness-2: ownNote is true only when the heading itself (not a descendant) has the ID', async () => {
+    const descendantOnly = '* Frost\n** Mulch\n:PROPERTIES:\n:ID: n-1\n:END:\n* Beds\n';
+    const { hook } = setup(descendantOnly);
+    const note = asNoteRef({ id: 'day-1', rev: 'r1', text: descendantOnly });
+    await act(() =>
+      hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
+    );
+    expect(hook.result.current.confirm?.ownNote).toBe(false);
+    expect(hook.result.current.confirm?.descendantNoteCount).toBe(1);
+
+    const ownHeading = '* Frost\n:PROPERTIES:\n:ID: n-1\n:END:\n** Mulch\n:PROPERTIES:\n:ID: n-2\n:END:\n* Beds\n';
+    const { hook: hook2 } = setup(ownHeading);
+    const note2 = asNoteRef({ id: 'day-1', rev: 'r1', text: ownHeading });
+    await act(() =>
+      hook2.result.current.requestDelete(note2, { ordinal: 0, line: '* Frost' }, 'Frost'),
+    );
+    expect(hook2.result.current.confirm?.ownNote).toBe(true);
+    expect(hook2.result.current.confirm?.descendantNoteCount).toBe(1);
+  });
+
+  describe('test-1: the backlinks fetch failure branch of requestDelete', () => {
+    it('sets fetchFailed when one of the subtree node ID lookups rejects', async () => {
+      const withNode = '* Frost\n:PROPERTIES:\n:ID: n-1\n:END:\n* Beds\n';
+      const mem = memoryApi(withNode);
+      const original = mem.api.getNote.bind(mem.api);
+      mem.api.getNote = (id: string) =>
+        id === 'n-1' ? Promise.reject(new Error('network')) : original(id);
+      const hook = renderHook(
+        () =>
+          useSectionActions({ api: mem.api, online: true, showToast: vi.fn(), onStatus: vi.fn() }),
+        { wrapper },
+      );
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode });
+      await act(() =>
+        hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(hook.result.current.confirm?.fetchFailed).toBe(true);
+      // Never a false "no links": linking stays null when the fetch failed.
+      expect(hook.result.current.confirm?.linking).toBeNull();
+    });
+  });
+
+  describe('test-2: doneMove\'s stale-session guard', () => {
+    it('a save in flight that is cancelled before it resolves does not clobber the cancelled state', async () => {
+      const MOVE_TEXT = '* Frost\n** Mulch\n* Beds\n* Walk\n';
+      let resolveSave: ((r: SaveResult) => void) | null = null;
+      const mem = memoryApi(MOVE_TEXT);
+      const original = mem.api.saveNote.bind(mem.api);
+      mem.api.saveNote = (id, body) =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+          void original(id, body);
+        });
+      const showToast = vi.fn();
+      const hook = renderHook(
+        () =>
+          useSectionActions({ api: mem.api, online: true, showToast, onStatus: vi.fn() }),
+        { wrapper },
+      );
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT, file: 'journal/d.org' });
+      act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+      let settled = false;
+      const donePromise = hook.result.current.doneMove().then(() => {
+        settled = true;
+      });
+      // Let doneMove reach the save call (the dynamic SaveController import
+      // resolves over a few microtask ticks) before Cancel races it.
+      for (let i = 0; i < 20 && !resolveSave; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+      expect(resolveSave).not.toBeNull();
+      // Cancel fires while the save is still in flight (a stale Escape/Cancel race).
+      act(() => hook.result.current.cancelMove());
+      expect(hook.result.current.move).toBeNull();
+      resolveSave!({ kind: 'saved', rev: 'r2', changed: true });
+      await act(async () => {
+        await donePromise;
+      });
+      expect(settled).toBe(true);
+      // The stale session's post-save effects never ran: no conflict/not-synced
+      // toast for a save that in fact succeeded, and `move` is still cleared
+      // (cancel's own null), not clobbered by the late save's own setMove(null)
+      // running twice or reviving state.
+      expect(showToast).not.toHaveBeenCalled();
+      expect(hook.result.current.move).toBeNull();
+    });
+  });
+
+  describe('a11y-5: focus after a successful delete', () => {
+    afterEach(() => {
+      document.body.innerHTML = '';
+    });
+
+    it('moves focus to the previous remaining heading, never leaving it on <body>', async () => {
+      document.body.innerHTML = `
+        <div data-section="0"><button aria-label="Edit “Frost”">edit</button></div>
+        <div data-section="2"><button aria-label="Edit “Beds”">edit</button></div>
+      `;
+      const { hook } = setup(TEXT);
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: TEXT });
+      await act(() =>
+        hook.result.current.requestDelete(note, { ordinal: 2, line: '* Beds' }, 'Beds'),
+      );
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(document.activeElement).not.toBe(document.body);
+      expect((document.activeElement as HTMLElement | null)?.getAttribute('aria-label')).toBe(
+        'Edit “Frost”',
+      );
+    });
+
+    it('does not steal focus from a control already claimed since the delete settled', async () => {
+      document.body.innerHTML = `
+        <div data-section="0"><button aria-label="Edit “Frost”">edit</button></div>
+        <button id="elsewhere">Undo</button>
+      `;
+      const { hook } = setup(TEXT);
+      const note = asNoteRef({ id: 'day-1', rev: 'r1', text: TEXT });
+      await act(() =>
+        hook.result.current.requestDelete(note, { ordinal: 0, line: '* Frost' }, 'Frost'),
+      );
+      document.getElementById('elsewhere')!.focus();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect((document.activeElement as HTMLElement | null)?.id).toBe('elsewhere');
+    });
   });
 });
 
