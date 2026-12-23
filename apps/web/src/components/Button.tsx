@@ -1,12 +1,13 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger';
+export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger' | 'danger-solid';
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: 'bg-accent text-on-accent border-accent hover:opacity-90',
   secondary: 'bg-raised text-ink border-border hover:bg-sunken',
   quiet: 'bg-transparent text-accent border-transparent hover:bg-sunken',
   danger: 'bg-raised text-status-error border-border hover:bg-sunken',
+  'danger-solid': 'bg-status-error text-on-error border-status-error hover:opacity-90',
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

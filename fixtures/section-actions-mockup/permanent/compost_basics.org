@@ -1,0 +1,16 @@
+:PROPERTIES:
+:ID:       aaaaaaaa-5ec7-4000-8000-000000000001
+:END:
+#+title: Compost basics
+
+* Ratios
+Roughly 30:1 carbon to nitrogen by weight.
+* Bins
+:PROPERTIES:
+:ID:       aaaaaaaa-5ec7-4000-8000-000000000002
+:END:
+Three-bay pallet system by the shed.
+** Wire bin
+For leaves only; two years to mould.
+* Troubleshooting
+Smells sour: add browns, turn it.

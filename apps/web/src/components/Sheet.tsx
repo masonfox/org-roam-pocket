@@ -15,6 +15,17 @@ interface SheetPanelProps {
   /** From the `md` breakpoint up, drawn as a dialog: no grab handle, all corners rounded. */
   adaptive?: boolean;
   /**
+   * A layout of its own, drawn without the corner close button:
+   * `actions` (section-actions' `⋯`): title with `subtitle` under it and a
+   * hairline; the handle and header swipe down to close; the caller supplies
+   * its own Cancel. `confirm`: a small centred dialog at every width.
+   */
+  layout?: 'actions' | 'confirm' | undefined;
+  /** The muted line under the title (`layout="actions"`). */
+  subtitle?: string | undefined;
+  /** The subtitle's id, so the dialog can name it as its description. */
+  subtitleId?: string;
+  /**
    * The content is a flex column, so a child with `min-h-0` and its own
    * `overflow-y-auto` shrinks and scrolls by itself while the rest stays put
    * (the link picker keeps its field in view this way).
@@ -37,8 +48,77 @@ export function SheetPanel({
   action,
   adaptive = false,
   ownScroll = false,
+  layout,
+  subtitle,
+  subtitleId,
   children,
 }: SheetPanelProps) {
+  /** Where the current touch or pen press started, for swipe-down-to-close. */
+  const swipeFrom = useRef<{ x: number; y: number } | null>(null);
+  if (layout === 'confirm') {
+    return (
+      <div className="flex max-h-full min-h-0 flex-col rounded-lg bg-raised text-ink shadow-sheet">
+        <div data-sheet-content className="min-h-0 overflow-y-auto p-5">
+          <h2 id={titleId} className="type-title-sm m-0 mb-2 break-words">
+            {title}
+          </h2>
+          {children}
+        </div>
+      </div>
+    );
+  }
+  if (layout === 'actions') {
+    return (
+      <div className="flex max-h-full min-h-0 flex-col rounded-t-lg bg-raised text-ink shadow-sheet">
+        <div
+          data-sheet-swipe
+          className="shrink-0 touch-none"
+          onPointerDown={(e) => {
+            swipeFrom.current = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY };
+          }}
+          onPointerCancel={() => {
+            swipeFrom.current = null;
+          }}
+          onPointerUp={(e) => {
+            const from = swipeFrom.current;
+            swipeFrom.current = null;
+            if (!from) return;
+            const down = e.clientY - from.y;
+            if (down > SWIPE_CLOSE_PX && down > Math.abs(e.clientX - from.x)) onClose?.();
+          }}
+        >
+          <div data-grab-handle className="flex justify-center pt-2" aria-hidden="true">
+            <span className="h-1 w-9 rounded-full bg-border" />
+          </div>
+          {/* Takes the dialog's first focus, so no row opens with a focus ring. */}
+          <div
+            data-autofocus
+            tabIndex={-1}
+            className="mx-4 border-0 border-b border-solid border-border pt-2 pb-3 outline-hidden"
+          >
+            <h2 id={titleId} className="type-title-sm m-0 break-words">
+              {title}
+            </h2>
+            {subtitle && (
+              <p
+                id={subtitleId}
+                data-sheet-subtitle
+                className="type-ui fs-13 m-0 mt-0.5 text-muted"
+              >
+                {subtitle}
+              </p>
+            )}
+          </div>
+        </div>
+        <div
+          data-sheet-content
+          className="min-h-0 overflow-y-auto px-4 pt-1 pb-[max(8px,env(safe-area-inset-bottom))]"
+        >
+          {children}
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       className={`flex max-h-full min-h-0 flex-col rounded-t-lg bg-raised text-ink shadow-sheet ${
@@ -122,8 +202,15 @@ interface SheetProps {
   ownScroll?: boolean;
   /** The id of the element inside that describes the dialog (a decision's consequence), read after its title. */
   describedBy?: string;
+  /** See `SheetPanel`. */
+  layout?: 'actions' | 'confirm';
+  /** See `SheetPanel`. */
+  subtitle?: string;
   children: ReactNode;
 }
+
+/** How far down a press on the header must travel to close an `actions` sheet, in px. */
+const SWIPE_CLOSE_PX = 48;
 
 /** Popover width and the margin kept from the viewport edges, in px (md and up). */
 const POPOVER_WIDTH = 448;
@@ -165,6 +252,9 @@ export function popoverPlacement(
 
 const SHEET_CLASSES =
   'inset-x-0 top-auto bottom-[var(--kb,0px)] mx-auto my-0 max-h-[calc(100dvh-env(safe-area-inset-top)-24px-var(--kb,0px))] w-auto max-w-xl flex-col overflow-visible border-0 bg-transparent py-0 pr-safe pl-safe text-ink open:flex backdrop:bg-ink/40 motion-safe:animate-[sheet-in_240ms_cubic-bezier(0.2,0.8,0.2,1)] motion-safe:backdrop:animate-[fade-in_200ms_ease-out]';
+/** `layout="confirm"`: a small dialog in the middle of the screen. */
+const CONFIRM_CLASSES =
+  'inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(20rem,calc(100vw-32px))] flex-col overflow-visible border-0 bg-transparent p-0 text-ink open:flex backdrop:bg-ink/40 motion-safe:animate-[fade-in_120ms_ease-out] motion-safe:backdrop:animate-[fade-in_200ms_ease-out]';
 /** md and up, no anchor: a dialog near the top, centred. */
 const DIALOG_CLASSES =
   'md:top-[12vh] md:bottom-auto md:max-h-[76vh] md:w-[28rem] md:px-0 md:motion-safe:animate-[fade-in_120ms_ease-out]';
@@ -193,9 +283,13 @@ export function Sheet({
   keyboardInset = 0,
   ownScroll = false,
   describedBy,
+  layout,
+  subtitle,
   children,
 }: SheetProps) {
   const titleId = useId();
+  const subtitleId = useId();
+  const description = describedBy ?? (subtitle ? subtitleId : undefined);
   const dialog = useRef<HTMLDialogElement>(null);
   /** Whether the current press went down and came up on the backdrop (the dialog itself). */
   const pressedBackdrop = useRef(false);
@@ -241,7 +335,7 @@ export function Sheet({
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
+      {...(description ? { 'aria-describedby': description } : {})}
       onPointerDown={(e) => {
         pressedBackdrop.current = e.target === e.currentTarget;
         releasedBackdrop.current = false;
@@ -262,14 +356,20 @@ export function Sheet({
         releasedBackdrop.current = false;
         if (onBackdrop && e.target === e.currentTarget) onClose();
       }}
-      data-presentation={adaptive ? (placement ? 'popover' : 'dialog') : 'sheet'}
+      data-presentation={
+        layout === 'confirm' ? 'dialog' : adaptive ? (placement ? 'popover' : 'dialog') : 'sheet'
+      }
       style={
         {
           ...placement,
           ...(keyboardInset > 0 ? { '--kb': `${keyboardInset}px` } : {}),
         } as CSSProperties
       }
-      className={`${SHEET_CLASSES} ${adaptive ? (placement ? POPOVER_CLASSES : DIALOG_CLASSES) : ''}`}
+      className={
+        layout === 'confirm'
+          ? CONFIRM_CLASSES
+          : `${SHEET_CLASSES} ${adaptive ? (placement ? POPOVER_CLASSES : DIALOG_CLASSES) : ''}`
+      }
     >
       <SheetPanel
         title={title}
@@ -280,6 +380,9 @@ export function Sheet({
         action={action}
         adaptive={adaptive}
         ownScroll={ownScroll}
+        layout={layout}
+        subtitle={subtitle}
+        subtitleId={subtitleId}
       >
         {children}
       </SheetPanel>

@@ -78,7 +78,7 @@ describe('correctness-2: ownNote subtitle, Today', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'More actions for “Frost”' }));
     expect(screen.getByText(/its own note/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'More actions for “Beds”' }));
     expect(screen.queryByText(/its own note/)).toBeNull();
   });
@@ -128,7 +128,7 @@ describe('correctness-2: ownNote subtitle, the Note view', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'More actions for “Bins”' }));
     expect(screen.getByText(/its own note/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'More actions for “Ratios”' }));
     expect(screen.queryByText(/its own note/)).toBeNull();
   });
