@@ -1,0 +1,9 @@
+{
+  "bytes": 900,
+  "why": [
+    "The quick search (cmdk-quick-search, t_e92d0bcf): the shortcut rules, Find's `?q=&mode=` route,",
+    "the sidebar's search button and AppFrame's lazy loader. The box itself (rows, announcements,",
+    "the dialog) is its own lazy chunk (`QuickSearch-*.js`), loaded the first time it opens.",
+    "Measured: main alone 178,774 B gz, with this change 179,635 B (+861 B) locally."
+  ]
+}
