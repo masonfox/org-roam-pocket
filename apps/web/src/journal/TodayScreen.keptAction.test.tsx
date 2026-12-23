@@ -8,7 +8,7 @@ import { EditorView } from '@codemirror/view';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexNode, IndexSnapshot, NoteResponse, NotesApi, SaveResult } from '../api/client';
-import { defaultStorage, readDraft } from '../editor/drafts';
+import { defaultStorage, readDraft, writeDraft } from '../editor/drafts';
 import { buildLookup } from '../read/lookup';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import {
@@ -56,9 +56,20 @@ const NEXT_NODE: IndexNode = {
 
 function renderDay(
   answer: SaveResult | Promise<SaveResult>,
-  opts: { readBackFails?: boolean } = {},
+  opts: {
+    readBackFails?: boolean;
+    /** The answer to every save after the first. */
+    then?: SaveResult;
+    /** What the server holds after a 202, when it merged something in. */
+    merged?: string;
+    /** Only the save's own read-back answers; the screen's refetch never lands. */
+    screenRefetchHangs?: boolean;
+  } = {},
 ) {
   let saved = false;
+  let saves = 0;
+  let readsAfterSave = 0;
+  const sent: { text: string; baseRev: string }[] = [];
   let readsFail = opts.readBackFails ?? false;
   let note: NoteResponse = { ...NODE, rev: 'r1', text: TEXT, backlinks: [] };
   const api: NotesApi = {
@@ -70,14 +81,17 @@ function renderDay(
         return Promise.resolve({ ...NEXT_NODE, rev: 'b1', text: '* Kitchen\n', backlinks: [] });
       }
       if (saved && readsFail) return Promise.reject(new Error('offline'));
+      if (saved && opts.screenRefetchHangs && ++readsAfterSave > 1)
+        return new Promise(() => undefined);
       return Promise.resolve(note);
     },
     saveNote: async (_id, body) => {
       saved = true;
-      const res = await answer;
+      sent.push({ text: body.text, baseRev: body.baseRev });
+      const res = await (++saves > 1 && opts.then ? opts.then : answer);
       // A 202 is committed on the server, only not pushed.
       if (res.kind === 'not-synced' && res.rev) {
-        note = { ...note, rev: res.rev, text: body.text };
+        note = { ...note, rev: res.rev, text: opts.merged ?? body.text };
       }
       return res;
     },
@@ -107,6 +121,7 @@ function renderDay(
   const { rerender } = render(screenFor(DAY));
   return {
     showToast,
+    sent,
     goTo: (date: string) => rerender(screenFor(date)),
     reconnect: () => (readsFail = false),
   };
@@ -188,6 +203,76 @@ describe('Today: a Move or Delete that did not reach the server', () => {
     await screen.findByRole('button', { name: 'Edit “Walk”' }, WAIT);
     expect(button('Edit “Walk”').disabled).toBe(true);
     expect(storedText()).toBe(MOVED);
+  });
+
+  const PUSH_FAILED: SaveResult = {
+    kind: 'not-synced',
+    rev: 'r2',
+    message: 'Saved on the server, not pushed yet.',
+  };
+  /** The server's text after the move, with a line another device added. */
+  const MERGED = '* Beds\nfrom elsewhere\n* Frost\n* Walk\n';
+
+  it.each([
+    ['offline', { kind: 'offline' }, undefined],
+    ['a conflict', { kind: 'conflict', conflictId: 'c2' }, undefined],
+    ['offline after a merged 202', { kind: 'offline' }, MERGED],
+  ] as const)(
+    'a Delete that fails after a 202 replaces the draft that only awaited the push: %s',
+    async (_name, then, merged) => {
+      const { showToast, sent } = renderDay(PUSH_FAILED, {
+        then,
+        ...(merged ? { merged } : {}),
+      });
+      await moveFrostDown();
+      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1), WAIT);
+      if (merged) await screen.findByText('from elsewhere', undefined, WAIT);
+      await waitFor(() => expect(button('Edit “Walk”').disabled).toBe(false), WAIT);
+      await deleteBeds();
+      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(2), WAIT);
+
+      const committed = merged ?? MOVED;
+      const deleted = '* Frost\n* Walk\n';
+      const draft = readDraft(defaultStorage(), 'day-a');
+      // Based on the 202's commit, so saving it later keeps the move.
+      expect(draft).toMatchObject({ baseRev: 'r2', baseText: committed, text: deleted });
+      expect(sent[1]).toEqual({ baseRev: 'r2', text: deleted });
+      expect(
+        screen.getByText(then.kind === 'conflict' ? DAY_DRAFT_CONFLICT : sectionUnsaved('Beds')),
+      ).toBeTruthy();
+      expect(button('Edit “Walk”').disabled).toBe(true);
+    },
+  );
+
+  it('after a 202, a draft holding other typing is still not replaced', async () => {
+    const { showToast } = renderDay(PUSH_FAILED, { then: { kind: 'offline' } });
+    await moveFrostDown();
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1), WAIT);
+    await waitFor(() => expect(button('Edit “Walk”').disabled).toBe(false), WAIT);
+    // Another tab typed since: its draft is no longer only awaiting the push.
+    const typed = { ...readDraft(defaultStorage(), 'day-a')!, text: MOVED + 'typed\n' };
+    writeDraft(defaultStorage(), { ...typed, writer: 'another-tab' });
+    await deleteBeds();
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(2), WAIT);
+    expect(storedText()).toBe(MOVED + 'typed\n');
+  });
+
+  it('a second action before the refetch lands is still based on the 202 commit', async () => {
+    const { showToast, sent } = renderDay(PUSH_FAILED, {
+      then: { kind: 'offline' },
+      screenRefetchHangs: true,
+    });
+    await moveFrostDown();
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1), WAIT);
+    await waitFor(() => expect(button('Edit “Walk”').disabled).toBe(false), WAIT);
+    await deleteBeds();
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(2), WAIT);
+    expect(sent[1]).toEqual({ baseRev: 'r2', text: '* Frost\n* Walk\n' });
+    expect(readDraft(defaultStorage(), 'day-a')).toMatchObject({
+      baseRev: 'r2',
+      baseText: MOVED,
+      text: '* Frost\n* Walk\n',
+    });
   });
 
   it('a save that settles after the day changed says nothing there, and does on return', async () => {
