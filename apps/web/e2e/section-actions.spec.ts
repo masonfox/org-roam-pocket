@@ -275,9 +275,11 @@ for (const view of [today(), noteView()]) {
     }) => {
       const page = await view.open(browser);
       const lefts = () =>
-        page.locator('.org-heading').evaluateAll((els) =>
-          els.map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]),
-        );
+        page
+          .locator('.org-heading')
+          .evaluateAll((els) =>
+            els.map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]),
+          );
       // `Frost` has a child heading, so this covers a nested section too.
       await chooseSectionAction(page, 'Frost', 'Move down');
       await doneButton(page).waitFor();
@@ -295,6 +297,21 @@ for (const view of [today(), noteView()]) {
       expect(boxes.stars.length).toBeGreaterThanOrEqual(2);
       // Clear of the 3px accent bar at the highlight's left edge.
       for (const star of boxes.stars) expect(star).toBeGreaterThanOrEqual(boxes.left + 3);
+      // One box only: a highlighted section inside the moving one draws nothing.
+      const inner = page.locator('[data-move-highlight] [data-move-highlight]').first();
+      await expect(inner).toHaveCSS('box-shadow', 'none');
+      await expect(inner).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(inner).toHaveCSS('margin-left', '0px');
+      // The box stays on screen at every width band.
+      for (const width of [390, 700, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const left = await page
+          .locator('[data-move-highlight]')
+          .first()
+          .evaluate((e) => e.getBoundingClientRect().left);
+        expect(left, `left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
       await cancelButton(page).click();
       await expect(doneButton(page)).toHaveCount(0);
       // Entering move mode reorders, but never changes a heading's indent.
