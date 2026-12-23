@@ -300,7 +300,13 @@ for (const view of [today(), noteView()]) {
       // One box only: a highlighted section inside the moving one draws nothing.
       const inner = page.locator('[data-move-highlight] [data-move-highlight]').first();
       await expect(inner).toHaveCSS('box-shadow', 'none');
-      await expect(inner).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(inner).toHaveCSS('background-image', 'none');
+      // The same (empty) background as a section that is not moving at all.
+      const resting = await page
+        .locator('.org-section:not([data-move-highlight])')
+        .first()
+        .evaluate((e) => getComputedStyle(e).backgroundColor);
+      await expect(inner).toHaveCSS('background-color', resting);
       await expect(inner).toHaveCSS('margin-left', '0px');
       // The box stays on screen at every width band.
       for (const width of [390, 700, 1280]) {
