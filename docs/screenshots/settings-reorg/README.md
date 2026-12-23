@@ -36,7 +36,7 @@ All names end in `.png`.
 | 390px, default      | 2077                      | 844         | 844      |
 | 390px, 200% text    | 3101                      | 1046        | 1046     |
 | 1280×800, default   | 1734 (4 tile rows)        | 1566 (3)    | 1350 (3) |
-| 1280×800, 200% text |                           | 1924        | 1887     |
+| 1280×800, 200% text |                           | 1924        | 1760     |
 
 No capture scrolls sideways (`l3/*/heights.json`).
 
