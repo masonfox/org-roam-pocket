@@ -1,6 +1,6 @@
 /**
  * The `⋯` control (`section-actions`, replaces the add-under `RowAction`):
- * Add under, Move up, Move down and Delete. A bottom sheet on a phone (a
+ * Add under, Move and Delete. A bottom sheet on a phone (a
  * coarse pointer or a narrow, sub-768px width) and the app's `OverflowMenu`
  * on desktop (journal-today "Section actions menu").
  */
@@ -38,13 +38,12 @@ function usePhoneSheet(): boolean {
   return phone;
 }
 
-export type SectionActionKind = 'add' | 'up' | 'down' | 'delete';
+export type SectionActionKind = 'add' | 'move' | 'delete';
 
 /** Each kind's icon and group on the phone sheet (groups are split by hairlines). */
 const KINDS: Record<SectionActionKind, { icon: IconName; group: number }> = {
   add: { icon: 'addChild', group: 0 },
-  up: { icon: 'up', group: 1 },
-  down: { icon: 'down', group: 1 },
+  move: { icon: 'move', group: 1 },
   delete: { icon: 'trash', group: 2 },
 };
 

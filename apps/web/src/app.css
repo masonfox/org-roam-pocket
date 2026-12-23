@@ -205,6 +205,11 @@
   background: none;
   box-shadow: none;
 }
+.org-section[data-move-highlight],
+.org-section[data-move-highlight] [data-heading-row] {
+  scroll-margin-top: 5rem;
+  scroll-margin-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 6rem);
+}
 .org-section[data-move-highlight] .org-stars {
   margin-right: 7px;
 }

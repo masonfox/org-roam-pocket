@@ -1,0 +1,20 @@
+:PROPERTIES:
+:ID:       abababab-0000-4000-8000-000000000001
+:END:
+#+title: Move order
+#+created: [2026-12-04 Fri 08:00]
+
+Invented headings for the move tests.
+
+* Alpha
+First in the list.
+* Same
+The first of two headings that share a name.
+** Child one
+Only child.
+* Same
+The second of two headings that share a name.
+** Child two
+Only child.
+* Bravo
+Last in the list.

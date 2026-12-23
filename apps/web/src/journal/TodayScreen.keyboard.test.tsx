@@ -144,7 +144,9 @@ describe('Today: section actions by keyboard', () => {
     fireEvent.keyDown(down, enter);
     await waitFor(() => expect(saves).toHaveLength(1), WAIT);
     expect(current().text.indexOf('* Beds')).toBeLessThan(current().text.indexOf('* Frost'));
-    expect(screen.queryByRole('button', { name: 'Move “Frost” down' })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Move “Frost” down' })).toBeNull(),
+    );
   });
 
   it('Escape in move mode is Cancel: nothing is saved', async () => {

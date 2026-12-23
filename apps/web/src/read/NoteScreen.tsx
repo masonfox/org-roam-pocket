@@ -52,6 +52,7 @@ import { useSectionEdit, type DraftNotice } from '../journal/useSectionEdit';
 import {
   useSectionActions,
   sectionActionsKeyDown,
+  movePreview,
   movingPosition,
   OFFLINE_REASON,
 } from '../journal/useSectionActions';
@@ -162,7 +163,7 @@ interface NoteScreenProps {
  * the journal queues), so an edit or an add under a heading needs a connection.
  */
 export const SECTION_OFFLINE =
-  'Editing a section or adding under a heading needs a connection. Nothing you type here is queued while you are offline.';
+  'Editing, adding under, moving or deleting a heading needs a connection. Nothing you type here is queued while you are offline.';
 
 /** A draft of this note waits on this device, so the section controls wait. */
 export const SECTION_NOTICE: Record<DraftNotice['kind'], string> = {
@@ -337,6 +338,7 @@ export function NoteScreen({
   if (sectionsOf !== id) {
     setSectionsOf(id);
     section.reset();
+    actions.cancelMove();
   }
   const focusPending = useRef(focusOnOpen);
   const article = useRef<HTMLElement>(null);
@@ -480,6 +482,16 @@ export function NoteScreen({
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
   const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
   const noteSaving = useNoteSaving(note?.id ?? null);
+  // Move mode shows the moved order: the same text Done will save.
+  const preview = useMemo(
+    () => (actions.move && actions.move.noteId === note?.id ? movePreview(actions.move) : null),
+    [actions.move, note?.id],
+  );
+  const shownDoc = useMemo(() => (preview ? parseOrgDocument(preview.text) : doc), [preview, doc]);
+  const shownSections = useMemo(
+    () => (preview ? dayOutline(preview.text) : sections),
+    [preview, sections],
+  );
   // A draft of this note that the note's own editor holds (left with Back to
   // Read, or kept by a failed Done) outranks the section controls: they wait
   // for it and say so (T6). Looked at after the editor has unmounted, so its
@@ -602,7 +614,10 @@ export function NoteScreen({
       } else setRestored(readDraft(storage, note.id));
     }
     // The open section field closes; what it holds stays as a draft on this device.
-    if (next === 'edit') section.reset();
+    if (next === 'edit') {
+      section.reset();
+      actions.cancelMove();
+    }
     focusToggle.current = true;
     setMode(next);
   };
@@ -720,7 +735,7 @@ export function NoteScreen({
 
   const fileNode = note.level === 0 ? note : (lookup.fileNode(note.file) ?? note);
   const title = (note.level === 0 && doc.title) || fileNode.title || doc.title;
-  const outline = outlineOf(doc);
+  const outline = outlineOf(shownDoc ?? doc);
   // Every heading's pencil and plus (T2). Never on the device's copy, never
   // offline, never while another field is open, a save is out or a draft of the
   // note waits on this device; the preamble and the file's ID drawer have none.
@@ -733,12 +748,12 @@ export function NoteScreen({
     !noteSaving;
   // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
   const waitingNotice = section.notice ?? editorDraft;
-  const byLine = new Map((sections?.heads ?? []).map((h) => [h.lineNo, h]));
+  const byLine = new Map((shownSections?.heads ?? []).map((h) => [h.lineNo, h]));
   const moveReason = !online ? OFFLINE_REASON : undefined;
   const move = actions.move?.noteId === note.id ? actions.move : null;
-  const heads = sections?.heads ?? [];
-  const movingIx = move ? heads.findIndex((h) => h.line === move.current.line) : -1;
-  const movingHead = movingIx >= 0 ? heads[movingIx] : undefined;
+  const heads = shownSections?.heads ?? [];
+  const movingIx = move ? move.current.ordinal : -1;
+  const movingHead = heads[movingIx];
   // The moving heading's whole subtree (itself and every descendant,
   // Section actions "Move mode": the subtree is highlighted while it moves).
   const highlightEnd = (() => {
@@ -753,18 +768,19 @@ export function NoteScreen({
   /** The ghost actions on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
     const h = byLine.get(b.from);
-    if (!h || !sections || mode !== 'read') return null;
-    const name = sections.names[h.ordinal] ?? h.line;
+    if (!h || !shownSections || mode !== 'read') return null;
+    const name = shownSections.names[h.ordinal] ?? h.line;
     if (move) {
       if (movingHead && h.ordinal === movingHead.ordinal) {
         return (
           <SectionMoveControls
             name={name}
-            pos={movingPosition(move)}
-            entryDir={move.keyboardEntryDir}
+            pos={move.busy ? null : movingPosition(move)}
+            focusDir={move.focusDir}
+            steps={move.steps}
             onStep={(dir) => actions.step(note, move.current, name, dir)}
             onDone={() => void actions.doneMove()}
-            onCancel={() => actions.cancelMove()}
+            onCancel={actions.userCancelMove}
           />
         );
       }
@@ -777,21 +793,14 @@ export function NoteScreen({
     }
     const pos = actions.siblingsOf(note.text, { ordinal: h.ordinal, line: h.line });
     const parentName = pos?.parent
-      ? (sections.names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
+      ? (shownSections.names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
       : null;
-    const upWhy =
+    const moveWhy =
       moveReason ??
-      (pos && !pos.canMoveUp
+      (pos?.count === 1
         ? parentName
-          ? `First under “${parentName}”`
-          : 'First at the top level'
-        : undefined);
-    const downWhy =
-      moveReason ??
-      (pos && !pos.canMoveDown
-        ? parentName
-          ? `Last under “${parentName}”`
-          : 'Last at the top level'
+          ? `Only heading under “${parentName}”`
+          : 'Only top-level heading'
         : undefined);
     let subtopicCount = 0;
     for (let i = h.ordinal + 1; i < heads.length; i++) {
@@ -805,11 +814,7 @@ export function NoteScreen({
           if (!canOpen) return;
           sectionActionsKeyDown(e, {
             inMove: false,
-            onStep: (dir) => {
-              actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir, {
-                keyboard: true,
-              });
-            },
+            onStep: (dir) => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir),
             onDone: () => undefined,
             onCancel: () => undefined,
           });
@@ -821,7 +826,7 @@ export function NoteScreen({
           disabled={!canOpen}
           onClick={() => {
             opener.current = `Edit “${name}”`;
-            section.open(note, sections.sections[h.ordinal] as Section, name);
+            section.open(note, shownSections.sections[h.ordinal] as Section, name);
           }}
         />
         <SectionActionsMenu
@@ -840,18 +845,11 @@ export function NoteScreen({
               disabled: !canOpen,
             },
             {
-              kind: 'up',
-              label: 'Move up',
-              onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, -1),
-              disabled: !canOpen || !!upWhy,
-              ...(upWhy ? { why: upWhy } : {}),
-            },
-            {
-              kind: 'down',
-              label: 'Move down',
-              onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, 1),
-              disabled: !canOpen || !!downWhy,
-              ...(downWhy ? { why: downWhy } : {}),
+              kind: 'move',
+              label: 'Move',
+              onSelect: () => actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
+              disabled: !canOpen || !!moveWhy,
+              ...(moveWhy ? { why: moveWhy } : {}),
             },
             {
               kind: 'delete',
@@ -868,8 +866,12 @@ export function NoteScreen({
       </RowActions>
     );
   };
-  const sectionHooks: SectionHooks | undefined = sections
+  const sectionHooks: SectionHooks | undefined = shownSections
     ? {
+        sectionKey: (b) => {
+          const h = byLine.get(b.from);
+          return (h && preview?.keyOf(h.ordinal)) ?? `${b.from}`;
+        },
         sectionData: (b) => {
           const h = byLine.get(b.from);
           if (!h) return {};
@@ -881,7 +883,7 @@ export function NoteScreen({
         headingEnd: controls,
         replaceOwn: (b) => {
           const h = byLine.get(b.from);
-          return h ? section.editor(sections.sections[h.ordinal] as Section) : null;
+          return h ? section.editor(shownSections.sections[h.ordinal] as Section) : null;
         },
         sectionEnd: (b) => {
           const h = byLine.get(b.from);
@@ -902,7 +904,7 @@ export function NoteScreen({
   // A map without a Notes heading shows its empty state after the body.
   let mocEmpty: ReactNode = null;
   if (fileNode.type === 'moc') {
-    const moc = mocEntries(doc);
+    const moc = mocEntries(shownDoc ?? doc);
     if (moc.heading && moc.heading.t === 'heading') {
       replace.set(
         moc.heading,
@@ -1090,7 +1092,7 @@ export function NoteScreen({
                     </p>
                   )}
                   <OrgBlocks
-                    blocks={doc.blocks}
+                    blocks={(shownDoc ?? doc).blocks}
                     replace={replace}
                     {...(sectionHooks ? { hooks: sectionHooks } : {})}
                   />
@@ -1191,7 +1193,7 @@ export function NoteScreen({
           name={move.name}
           steps={move.steps}
           busy={move.busy}
-          onCancel={() => actions.cancelMove()}
+          onCancel={actions.userCancelMove}
           onDone={() => void actions.doneMove()}
         />
       )}
