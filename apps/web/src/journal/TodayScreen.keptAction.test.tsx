@@ -63,7 +63,7 @@ function renderDay(
     /** What the server holds after a 202, when it merged something in. */
     merged?: string;
     /** Only the save's own read-back answers; the screen's refetch never lands. */
-    refetchHangs?: boolean;
+    screenRefetchHangs?: boolean;
   } = {},
 ) {
   let saved = false;
@@ -81,7 +81,8 @@ function renderDay(
         return Promise.resolve({ ...NEXT_NODE, rev: 'b1', text: '* Kitchen\n', backlinks: [] });
       }
       if (saved && readsFail) return Promise.reject(new Error('offline'));
-      if (saved && opts.refetchHangs && ++readsAfterSave > 1) return new Promise(() => undefined);
+      if (saved && opts.screenRefetchHangs && ++readsAfterSave > 1)
+        return new Promise(() => undefined);
       return Promise.resolve(note);
     },
     saveNote: async (_id, body) => {
@@ -259,7 +260,7 @@ describe('Today: a Move or Delete that did not reach the server', () => {
   it('a second action before the refetch lands is still based on the 202 commit', async () => {
     const { showToast, sent } = renderDay(PUSH_FAILED, {
       then: { kind: 'offline' },
-      refetchHangs: true,
+      screenRefetchHangs: true,
     });
     await moveFrostDown();
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1), WAIT);
