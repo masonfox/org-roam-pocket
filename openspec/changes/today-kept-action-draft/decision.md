@@ -25,6 +25,17 @@ is kept and never silently overwritten.
 - AC2: The same for an offline Delete, naming the heading.
 - AC3: After a 202 nothing is held.
 - AC4: A move or delete the server merged leaves no draft that would undo the upstream edit.
+- AC5: A Move or Delete that fails after a clean or merged 202 is stored, announced and holds
+  the pencils. It replaces only a draft that awaited the push.
+- AC6: Its draft is based on the 202's commit, also when the refetch has not landed.
+
+## Follow-up after review of PR #121
+
+A second action after a 202 was never stored: its one-shot save left the first save's draft in
+place. That draft's commit is on the server, so the one-shot save now removes it first; every
+other draft stays protected. A 202 that was read back is also cached at once, with its rev.
+
+
 
 ## Test plan
 
@@ -34,3 +45,6 @@ is kept and never silently overwritten.
 | AC2 | `apps/web/src/journal/TodayScreen.keptAction.test.tsx`, "an offline Delete…"     |
 | AC3 | `apps/web/src/journal/TodayScreen.keptAction.test.tsx`, "a 202 is on the server" |
 | AC4 | `apps/web/src/journal/useSectionActions.test.tsx`, "a server-merged save…"       |
+| AC5 | `apps/web/src/journal/TodayScreen.keptAction.test.tsx`, "a Delete that fails after a 202" |
+| AC6 | `apps/web/src/journal/TodayScreen.keptAction.test.tsx`, "before the refetch lands" |
+

@@ -37,6 +37,7 @@ import {
 import type { BacklinkRowData, NotesApi, SaveResult } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
+import { defaultStorage, deleteDraftIf, onlyAwaitedPush, readDraft } from '../editor/drafts';
 import { beginSave } from '../editor/pending-saves';
 import type { LoadedNote } from './useSectionEdit';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
@@ -179,19 +180,25 @@ function focusAfterDelete(ordinal: number): void {
   }, 0);
 }
 
+interface SaveOutcome {
+  status: SyncStatus;
+  committed?: { rev: string; text: string };
+}
+
 /**
  * Runs `text` through the note's ordinary save flow, one-shot: the loaded
  * `rev` is the `baseRev`, so a stale save merges or conflicts server-side
  * exactly as a section save's would, a conflict or a network failure keeps a
  * local draft and commits nothing more, and a clean save leaves no draft
- * behind. Resolves with the flow's final status.
+ * behind. Resolves with the flow's final status, and for a 202 that was read
+ * back, the commit and its text (`committed`).
  */
 async function saveThroughFlow(
   api: NotesApi,
   note: { id: string; file: string; rev: string; text: string },
   text: string,
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined,
-): Promise<SyncStatus> {
+): Promise<SaveOutcome> {
   // SaveController's module pulls in `@codemirror/merge` and `@codemirror/state`
   // (the remote-merge engine), which no other code path on this screen needs
   // until a move or delete actually saves — a dynamic import here keeps that
@@ -201,6 +208,13 @@ async function saveThroughFlow(
   // What the server merged in is part of the text from then on: without it a
   // draft (or a merged, saved result) would later undo the upstream edit.
   let current = text;
+  // An earlier 202's draft only waits for the push: its commit is on the
+  // server, so this save may replace it. The controller would otherwise keep
+  // another writer's draft, and drop this change if it fails. Any other draft
+  // stays.
+  const storage = defaultStorage();
+  const left = readDraft(storage, note.id);
+  if (left && onlyAwaitedPush(left)) deleteDraftIf(storage, left);
   const controller = new SaveController({
     note,
     api,
@@ -213,7 +227,11 @@ async function saveThroughFlow(
   });
   try {
     await controller.saveNow();
-    return controller.getState().status;
+    const { status } = controller.getState();
+    const d = controller.snapshot();
+    return d && onlyAwaitedPush(d)
+      ? { status, committed: { rev: d.baseRev, text: d.baseText } }
+      : { status };
   } finally {
     controller.dispose();
   }
@@ -248,6 +266,21 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     focusPlace.current = null;
     pencil.focus({ preventScroll: true });
   });
+
+  /**
+   * A 202's commit is the note now. Cached at once, so an action started
+   * before the refetch lands is computed against it, not against the text
+   * from before the commit.
+   */
+  const cacheCommitted = useCallback(
+    (noteId: string, committed: SaveOutcome['committed']) => {
+      if (!committed) return;
+      queryClient.setQueryData(queryKeys.note(noteId), (n: LoadedNote | undefined) =>
+        n ? { ...n, ...committed } : n,
+      );
+    },
+    [queryClient],
+  );
 
   /**
    * After a move or delete's own save settles (useSectionEdit's `close` does
@@ -359,12 +392,13 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     saving.current = true;
     setMove((cur) => (cur ? { ...cur, busy: true } : cur));
     try {
-      const status = await saveThroughFlow(
+      const { status, committed } = await saveThroughFlow(
         api,
         { id: move.noteId, file: move.file, rev: move.baseRev, text: move.baseText },
         moved.text,
         onStatus,
       );
+      cacheCommitted(move.noteId, committed);
       if (status.kind !== 'saved') onKept?.(move.noteId, move.name);
       // The save happened whether or not move mode is still open.
       syncNoteCache(move.noteId, status, moved.text);
@@ -374,11 +408,13 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
       if (moveSession.current !== session) return;
       if (status.kind !== 'saved') showToast({ message: actionSaveFailedMessage(status) });
       cancelMove();
-      focusPlace.current = status.kind === 'saved' ? moved.target.ordinal : move.origin.ordinal;
+      // A 202 that was read back shows the new order too.
+      const landed = status.kind === 'saved' || committed !== undefined;
+      focusPlace.current = landed ? moved.target.ordinal : move.origin.ordinal;
     } finally {
       saving.current = false;
     }
-  }, [api, move, onStatus, onKept, showToast, cancelMove, syncNoteCache]);
+  }, [api, move, onStatus, onKept, showToast, cancelMove, cacheCommitted, syncNoteCache]);
 
   const runDelete = useCallback(
     async (
@@ -388,7 +424,8 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     ) => {
       setBusyDelete(true);
       try {
-        const status = await saveThroughFlow(api, note, edit.after, onStatus);
+        const { status, committed } = await saveThroughFlow(api, note, edit.after, onStatus);
+        cacheCommitted(note.id, committed);
         syncNoteCache(note.id, status, edit.after);
         if (status.kind !== 'saved') {
           onKept?.(note.id, target.line.replace(/^\*+\s*/u, ''));
@@ -440,7 +477,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         setBusyDelete(false);
       }
     },
-    [api, onStatus, onKept, showToast, syncNoteCache],
+    [api, onStatus, onKept, showToast, cacheCommitted, syncNoteCache],
   );
 
   /**

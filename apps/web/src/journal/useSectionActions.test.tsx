@@ -23,7 +23,7 @@ import { act, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
-import { defaultStorage, readDraft } from '../editor/drafts';
+import { defaultStorage, readDraft, writeDraft } from '../editor/drafts';
 import {
   ACTION_CONFLICT,
   ACTION_NOT_SYNCED,
@@ -593,6 +593,26 @@ describe('a server-merged save keeps the merged text, not the text first sent', 
     const { hook } = merged({ kind: 'saved', rev: 'r2', changed: true });
     await moveFrost(hook);
     expect(readDraft(defaultStorage(), 'day-1')).toBeNull();
+  });
+
+  it('a 202 draft that was never read back is not replaced by a later save', async () => {
+    const unread = {
+      v: 1 as const,
+      noteId: 'day-1',
+      file: 'journal/d.org',
+      baseRev: 'r1',
+      baseText: TEXT,
+      text: MERGED,
+      updatedAt: 1,
+      notSynced: true as const,
+      committed: 'r2',
+      unverified: { rev: 'r2', sent: MERGED },
+      writer: 'earlier',
+    };
+    writeDraft(defaultStorage(), unread);
+    const { hook } = setup(TEXT, { kind: 'offline' });
+    await moveFrost(hook);
+    expect(readDraft(defaultStorage(), 'day-1')).toEqual(unread);
   });
 
   it('a merged 202 keeps a draft that only waits for the push', async () => {
