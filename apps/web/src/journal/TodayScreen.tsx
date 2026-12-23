@@ -358,6 +358,7 @@ export function TodayScreen(props: TodayScreenProps) {
     online,
     showToast: props.showToast ?? (() => undefined),
     onStatus: props.onStatus,
+    onKept: section.noteKept,
   });
   // On the live Today the shown day is pinned while a composer or a section
   // field holds text: midnight never clears what is being written (round 1).

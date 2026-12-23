@@ -572,3 +572,36 @@ describe('the offline reason (AC10)', () => {
     expect(OFFLINE_REASON).toBe('Offline');
   });
 });
+
+describe('a server-merged save keeps the merged text, not the text first sent', () => {
+  const note = { id: 'day-1', rev: 'r1', text: TEXT, file: 'journal/d.org' };
+  /** Frost moved below Beds, plus a line another device added under Beds. */
+  const MERGED = '* Beds\nfrom elsewhere\n* Frost\n** Mulch\n';
+
+  function merged(answer: SaveResult) {
+    const s = setup(TEXT, answer);
+    s.api.getNote = () => Promise.resolve({ ...s.note, rev: 'r2', text: MERGED });
+    return s;
+  }
+
+  async function moveFrost(hook: ReturnType<typeof setup>['hook']) {
+    act(() => hook.result.current.step(note, { ordinal: 0, line: '* Frost' }, 'Frost', 1));
+    await act(() => hook.result.current.doneMove());
+  }
+
+  it('a merged 200 leaves no draft behind (one would undo the upstream edit if saved)', async () => {
+    const { hook } = merged({ kind: 'saved', rev: 'r2', changed: true });
+    await moveFrost(hook);
+    expect(readDraft(defaultStorage(), 'day-1')).toBeNull();
+  });
+
+  it('a merged 202 keeps a draft that only waits for the push', async () => {
+    const { hook } = merged({ kind: 'not-synced', rev: 'r2', message: 'Not pushed.' });
+    await moveFrost(hook);
+    expect(readDraft(defaultStorage(), 'day-1')).toMatchObject({
+      baseRev: 'r2',
+      text: MERGED,
+      committed: 'r2',
+    });
+  });
+});

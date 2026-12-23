@@ -21,7 +21,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import type { NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
-import { classifyDraft, defaultStorage, type Draft } from '../editor/drafts';
+import {
+  classifyDraft,
+  defaultStorage,
+  onlyAwaitedPush,
+  readDraft,
+  type Draft,
+} from '../editor/drafts';
 import { isSaving } from '../editor/pending-saves';
 import type { StatusUpdate } from '../sync/status';
 import type { SectionClose, SectionEditorProps } from './SectionEditor';
@@ -88,8 +94,11 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
   // The check ran on the device's copy: it runs again on the server's day (round 2, QA).
   const [checkedCache, setCheckedCache] = useState(false);
   const openSession = useRef<number | null>(null);
+  /** The note the screen shows now, for a save that settles after it changed. */
+  const shownNote = useRef<string | null>(null);
   useLayoutEffect(() => {
     openSession.current = editing?.session ?? null;
+    shownNote.current = checkedFor;
   });
 
   /**
@@ -158,6 +167,21 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
         } else setNotice({ kind: d.conflictId === undefined ? 'elsewhere' : 'conflict' });
       }
     }
+  };
+
+  /**
+   * A move or delete of `name` in note `id` did not land. If this device now
+   * holds a draft with the change, say so: the pencils and pluses wait, so no
+   * field replaces it. A 202 whose commit was read back shows on the screen
+   * and its draft only awaits the push, so nothing waits for that one (one
+   * not read back does wait: the screen may still show the old text). Another
+   * note looks at its own draft when it loads.
+   */
+  const noteKept = (id: string, name: string) => {
+    if (shownNote.current !== id) return;
+    const d = readDraft(defaultStorage(), id);
+    if (!d || onlyAwaitedPush(d)) return;
+    setNotice(d.conflictId === undefined ? { kind: 'unsaved', name } : { kind: 'conflict' });
   };
 
   /** Opens heading section `s` of `loaded` (the pencil). */
@@ -287,6 +311,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     notice,
     reset,
     restore,
+    noteKept,
     open,
     openUnder,
     close,
