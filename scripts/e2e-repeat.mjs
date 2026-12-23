@@ -53,7 +53,7 @@ export function validate({ spec = '', grep = '', project = '', repeat = '', ref 
       : texts.map(escapeRegex).join('');
   return {
     // Playwright reads the file argument as a regular expression.
-    spec: `${escapeRegex(path)}$`,
+    spec: `/${escapeRegex(path)}$`,
     path,
     repeat: String(count),
     pattern,
@@ -75,8 +75,9 @@ export function summarize(report) {
   }
   const { expected = 0, unexpected = 0, flaky = 0, skipped = 0 } = report.stats;
   const failed = unexpected + flaky;
-  const lines = [`## ${failed} failed / ${expected + failed} runs`, ''];
-  if (skipped) lines.push(`${skipped} skipped or not run.`, '');
+  // In the headline: a run cut short must not read as a clean one.
+  const notRun = skipped ? ` (${skipped} skipped or not run)` : '';
+  const lines = [`## ${failed} failed / ${expected + failed} runs${notRun}`, ''];
   const errors = (report.errors ?? []).map(
     (e) =>
       String(e.message ?? e)

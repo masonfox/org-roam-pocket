@@ -18,7 +18,7 @@ describe('validate', () => {
   it('accepts either path form and defaults repeat to 50', () => {
     for (const path of [spec, `apps/web/${spec}`]) {
       expect(validate({ spec: path })).toEqual({
-        spec: 'e2e/date-picker\\.spec\\.ts$',
+        spec: '/e2e/date-picker\\.spec\\.ts$',
         path: spec,
         repeat: '50',
         pattern: '',
@@ -78,6 +78,16 @@ it('the script exits 1 with an error annotation and writes no output on bad inpu
   expect(written).toBe('');
 });
 
+it('prepare refuses a spec that the ref under test does not have', () => {
+  const run = spawnSync(process.execPath, [SCRIPT, 'prepare'], {
+    cwd: ROOT,
+    env: { SPEC_PATH: 'e2e/no-such.spec.ts' },
+    encoding: 'utf8',
+  });
+  expect(run.status).toBe(1);
+  expect(run.stdout).toContain('::error::apps/web/e2e/no-such.spec.ts does not exist');
+});
+
 it("takes the image from the tested ref's ci.yml, only if digest-pinned", () => {
   expect(imageFrom(read('.github', 'workflows', 'ci.yml'))).toMatch(
     /^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/u,
@@ -107,8 +117,7 @@ describe('summarize', () => {
         },
       ],
     });
-    expect(text).toContain('## 1 failed / 4 runs');
-    expect(text).toContain('1 skipped or not run.');
+    expect(text).toContain('## 1 failed / 4 runs (1 skipped or not run)\n');
     expect(text).toContain('| Pixel 7 › opens \\| closes | 1 | 2 |');
     expect(text).not.toContain('other');
   });
@@ -117,6 +126,16 @@ describe('summarize', () => {
     const text = summarize({ stats: {}, errors: [{ message: 'Error: No tests found\nmore' }] });
     expect(text).toContain('## 0 failed / 0 runs');
     expect(text).toContain('- Error: No tests found');
+  });
+
+  it('keeps a title or error with line breaks on one line', () => {
+    const text = summarize({
+      stats: { unexpected: 1 },
+      errors: [{ message: 'a\tb' }],
+      suites: [{ specs: [{ title: 'two\nlines', tests: [run('unexpected')] }] }],
+    });
+    expect(text).toContain('- a b\n');
+    expect(text).toContain('| two lines | 1 | 1 |');
   });
 
   it('says so when there is no report', () => {
