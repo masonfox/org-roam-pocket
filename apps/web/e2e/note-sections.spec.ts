@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import { axeProblems, HEIGHTS, layoutProblems, settle, themeInit, type Theme } from './audit.ts';
+import { moreActionsFor, openAddUnder } from './section-actions-helpers.ts';
 
 const OUT = fileURLToPath(new URL('../../../docs/screenshots/t2-note-sections/', import.meta.url));
 const SHOTS = process.env.T2_SHOTS === '1';
@@ -82,7 +83,7 @@ test('T2 screenshots', async ({ browser }) => {
       let page = await open(browser, PLAIN, width, theme);
       await page.screenshot({ path: join(OUT, `${theme}-${dev}-note.png`) });
       // Plain note, Add-under field open under a nested heading's parent.
-      await page.getByRole('button', { name: /^Add under Ratios/u }).click();
+      await openAddUnder(page, 'Ratios');
       await page.getByRole('textbox', { name: /^Add under/u }).waitFor();
       await page.keyboard.type('Worm bin\nRed wrigglers eat the scraps.');
       await settle(page);
@@ -98,7 +99,7 @@ test('T2 screenshots', async ({ browser }) => {
       // Map.
       page = await open(browser, MAP, width, theme);
       await page.screenshot({ path: join(OUT, `${theme}-${dev}-moc.png`) });
-      await page.getByRole('button', { name: /^Add under Notes/u }).click();
+      await openAddUnder(page, 'Notes');
       await page.getByRole('textbox', { name: /^Add under/u }).waitFor();
       await settle(page);
       await page.screenshot({ path: join(OUT, `${theme}-${dev}-moc-add-under.png`) });
@@ -107,7 +108,7 @@ test('T2 screenshots', async ({ browser }) => {
     // Offline (phone): both actions of every heading wait, the column dims.
     const page = await open(browser, PLAIN, 390, theme);
     await page.context().setOffline(true);
-    await expect(page.getByRole('button', { name: /^Add under Ratios/u })).toBeDisabled();
+    await expect(moreActionsFor(page, 'Ratios')).toBeDisabled();
     await settle(page);
     await page.screenshot({ path: join(OUT, `${theme}-phone-note-offline.png`) });
     await page.context().close();
@@ -119,7 +120,7 @@ test('T2 plain note: Add under a heading commits one subtopic after its subtree'
 }) => {
   const before = h.blob(PLAIN) as string;
   const page = await open(browser, PLAIN, 390);
-  await page.getByRole('button', { name: /^Add under Ratios/u }).click();
+  await openAddUnder(page, 'Ratios');
   await page.getByRole('textbox', { name: /^Add under/u }).waitFor();
   await page.keyboard.type('Worm bin\nRed wrigglers eat the scraps.');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -156,7 +157,7 @@ test('T2 map: the Notes heading takes a subtopic; the ID drawer and entries stay
 }) => {
   const before = h.blob(MAP) as string;
   const page = await open(browser, MAP, 1280);
-  await page.getByRole('button', { name: /^Add under Notes/u }).click();
+  await openAddUnder(page, 'Notes');
   await page.getByRole('textbox', { name: /^Add under/u }).waitFor();
   await page.keyboard.type('Reading list');
   await page.getByRole('button', { name: 'Add', exact: true }).click();

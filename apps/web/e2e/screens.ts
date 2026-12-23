@@ -14,6 +14,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import type { AppHarness } from './app-harness.ts';
+import { openAddUnder } from './section-actions-helpers.ts';
 
 /** The device clock in every test and capture (a day with a journal file). */
 export const CLOCK = new Date(2026, 11, 14, 9, 30);
@@ -67,7 +68,7 @@ async function queueTwo(page: Page): Promise<void> {
     .fill('Seed order\nOnions, leeks and broad beans.');
   await page.getByRole('button', { name: 'Add to today' }).click();
   await page.locator('[data-queued]').first().waitFor();
-  await page.getByRole('button', { name: 'Add under Frost' }).click();
+  await openAddUnder(page, 'Frost');
   await page
     .getByRole('textbox', { name: 'New subtopic under Frost' })
     .fill('Fleece checked\nStill pegged down at noon.');

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import { HEIGHTS, settle, textAt200, themeInit, type Theme } from './audit.ts';
+import { chooseSectionAction, moreActionsFor } from './section-actions-helpers.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
 
 const OUT = fileURLToPath(new URL('../../../docs/screenshots/today-redesign/', import.meta.url));
@@ -149,16 +150,16 @@ test('rows: ghost 44px actions in a fixed right column, 3 levels', async ({ brow
   // Frost > Beds > North bed, then Kitchen.
   expect(rs.map((r) => r.stars)).toEqual(['*', '**', '***', '*']);
   for (const r of rs) {
-    expect(r.buttons.map((b) => b.label.split(/[ “]/u)[0])).toEqual(['Edit', 'Add']);
+    expect(r.buttons.map((b) => b.label.split(/[ “]/u)[0])).toEqual(['Edit', 'More']);
     for (const b of r.buttons) {
       expect(Math.round(b.w), b.label).toBeGreaterThanOrEqual(44);
       expect(Math.round(b.h), b.label).toBeGreaterThanOrEqual(44);
     }
     // A real gap between the two, and the same two x positions on every row.
-    const [edit, add] = r.buttons as [(typeof r.buttons)[0], (typeof r.buttons)[0]];
-    expect(add.x - (edit.x + edit.w), r.stars).toBeGreaterThanOrEqual(3.5);
+    const [edit, more] = r.buttons as [(typeof r.buttons)[0], (typeof r.buttons)[0]];
+    expect(more.x - (edit.x + edit.w), r.stars).toBeGreaterThanOrEqual(3.5);
     expect(edit.x, r.stars).toBeCloseTo((rs[0] as (typeof rs)[0]).buttons[0]?.x ?? 0, 0);
-    expect(add.x, r.stars).toBeCloseTo((rs[0] as (typeof rs)[0]).buttons[1]?.x ?? 0, 0);
+    expect(more.x, r.stars).toBeCloseTo((rs[0] as (typeof rs)[0]).buttons[1]?.x ?? 0, 0);
     // The title never runs under the controls.
     expect(r.titleRight, r.stars).toBeLessThanOrEqual(edit.x + 0.5);
     // Stars sit in the margin, left of the title, on one line.
@@ -178,7 +179,7 @@ test('taps: both actions hit across their whole 44 by 44 px box and open their f
   browser,
 }) => {
   const page = await show(browser, 390, 'light');
-  for (const name of [/^Edit “/u, /^Add under /u]) {
+  for (const name of [/^Edit “/u, /^More actions for /u]) {
     const b = await box(page.getByRole('button', { name }).first());
     const label = await page.getByRole('button', { name }).first().getAttribute('aria-label');
     for (const [dx, dy] of [
@@ -191,7 +192,7 @@ test('taps: both actions hit across their whole 44 by 44 px box and open their f
       expect(await hit(page, b.x + dx, b.y + dy), `${label} ${dx},${dy}`).toBe(label);
     }
   }
-  // No regression: the pencil opens the section field, Add under opens its composer.
+  // No regression: the pencil opens the section field, ⋯ > Add under opens its composer.
   await page
     .getByRole('button', { name: /^Edit “/u })
     .first()
@@ -200,9 +201,13 @@ test('taps: both actions hit across their whole 44 by 44 px box and open their f
   await page.context().close();
   const p2 = await show(browser, 390, 'light');
   await p2
-    .getByRole('button', { name: /^Add under /u })
+    .getByRole('button', { name: /^More actions for /u })
     .first()
     .click();
+  const menuitem = p2.getByRole('menuitem', { name: 'Add under' });
+  const item =
+    (await menuitem.count()) > 0 ? menuitem : p2.getByRole('button', { name: 'Add under' });
+  await item.click();
   await p2.locator('[data-subtopic-composer], [data-level]').first().waitFor();
   await expect(p2.getByRole('textbox', { name: /^New (sub)?topic under /u })).toBeVisible();
   await p2.context().close();
@@ -333,14 +338,14 @@ test('states: another edit open disables both actions and dims the column (kept 
 }) => {
   for (const theme of ['light', 'dark'] as const) {
     let page = await show(browser, 390, theme);
-    const deep = page.getByRole('button', { name: 'Add under North bed' });
+    const deep = moreActionsFor(page, 'North bed');
     const before = await box(deep);
     await page
       .getByRole('button', { name: /^Edit “Frost/u })
       .first()
       .click();
     await page.getByRole('textbox', { name: /^Edit “Frost/u }).waitFor();
-    const other = page.getByRole('button', { name: 'Add under Kitchen' });
+    const other = moreActionsFor(page, 'Kitchen');
     await expect(other).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Edit “Kitchen”' })).toBeDisabled();
     expect(await css(other.locator('xpath=..'), 'opacity'), theme).toBe('0.6');
@@ -352,7 +357,7 @@ test('states: another edit open disables both actions and dims the column (kept 
     await page.context().setOffline(true);
     await expect(page.getByText(/^Offline\./u).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Edit “Kitchen”' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Add under Kitchen' })).toBeEnabled();
+    await expect(moreActionsFor(page, 'Kitchen')).toBeEnabled();
     await page.context().close();
   }
 });
@@ -373,8 +378,8 @@ test('long titles wrap clear of the controls at 320px and 200% text, in every th
     await settle(page);
     expect(await lines(heading), theme).toBeGreaterThan(2);
     const edit = await box(page.getByRole('button', { name: `Edit “${long}”` }));
-    const add = await box(page.getByRole('button', { name: `Add under ${long}` }));
-    expect(add.x + add.width, theme).toBeLessThanOrEqual(320);
+    const more = await box(moreActionsFor(page, long));
+    expect(more.x + more.width, theme).toBeLessThanOrEqual(320);
     const right = await heading.evaluate((el) => {
       const r = document.createRange();
       r.selectNodeContents(el);
@@ -432,7 +437,7 @@ test('nesting goes deeper than 3 levels: a level-4 row keeps the same background
   browser,
 }) => {
   const page = await show(browser, 390, 'dark');
-  await page.getByRole('button', { name: 'Add under North bed' }).click();
+  await chooseSectionAction(page, 'North bed', 'Add under');
   await page.getByRole('textbox', { name: /^New (sub)?topic under /u }).fill('Heel of the bed');
   await page.getByRole('button', { name: /^Add$/u }).click();
   const four = page.locator('section[data-level="4"]').first();

@@ -19,6 +19,7 @@
  * refusing "the file changed" must be decided against what the file holds
  * right now, not what Delete loaded.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import {
   deleteSubtree,
@@ -31,9 +32,11 @@ import {
   type TopicTarget,
 } from '@org-roam-pocket/org';
 import type { BacklinkRowData, NotesApi, SaveResult } from '../api/client';
+import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
 import { beginSave } from '../editor/pending-saves';
 import { SaveController } from '../editor/useSaveFlow';
+import type { LoadedNote } from './useSectionEdit';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import type { ToastRequest } from '../tasks/completion';
 
@@ -145,11 +148,32 @@ async function saveThroughFlow(
 
 export function useSectionActions(opts: UseSectionActionsOptions) {
   const { api, online, showToast, onStatus } = opts;
+  const queryClient = useQueryClient();
   const [move, setMove] = useState<MoveMode | null>(null);
   const [confirm, setConfirm] = useState<DeleteConfirm | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
   /** Guards a move mode session against a stale Done/Cancel firing after it ended. */
   const moveSession = useRef(0);
+
+  /**
+   * After a move or delete's own save settles (useSectionEdit's `close` does
+   * the same for a section field): a successful save's text at once, so the
+   * heading that moved or the one that was deleted does not keep showing
+   * stale, then the note and the index's own query, so each's real, final
+   * rev replaces what this optimistic set guessed at.
+   */
+  const syncNoteCache = useCallback(
+    (noteId: string, saved: { kind: string }, text: string) => {
+      if (saved.kind === 'saved') {
+        queryClient.setQueryData(queryKeys.note(noteId), (n: LoadedNote | undefined) =>
+          n ? { ...n, text } : n,
+        );
+        void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.note(noteId), exact: true });
+    },
+    [queryClient],
+  );
 
   const siblingsOf = useCallback(
     (text: string, target: TopicTarget): SiblingPosition | null => siblingPosition(text, target),
@@ -228,10 +252,11 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
       onStatus,
     );
     if (moveSession.current !== session) return;
+    syncNoteCache(move.noteId, status, moved.text);
     if (status.kind !== 'saved') showToast({ message: ACTION_CONFLICT });
     moveSession.current += 1;
     setMove(null);
-  }, [api, move, onStatus, showToast, cancelMove]);
+  }, [api, move, onStatus, showToast, cancelMove, syncNoteCache]);
 
   const runDelete = useCallback(
     async (
@@ -242,6 +267,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
       setBusyDelete(true);
       try {
         const status = await saveThroughFlow(api, note, edit.after, onStatus);
+        syncNoteCache(note.id, status, edit.after);
         if (status.kind !== 'saved') {
           showToast({ message: ACTION_CONFLICT });
           return;
@@ -280,6 +306,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
                 } finally {
                   end();
                 }
+                syncNoteCache(note.id, undoRes, text);
                 if (undoRes.kind !== 'saved') showToast({ message: UNDO_DELETE_REFUSED });
               })();
             },
@@ -289,7 +316,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         setBusyDelete(false);
       }
     },
-    [api, onStatus, showToast],
+    [api, onStatus, showToast, syncNoteCache],
   );
 
   /**

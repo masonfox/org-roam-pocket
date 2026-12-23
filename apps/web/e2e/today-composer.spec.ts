@@ -7,6 +7,7 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import { HEIGHTS, settle, textAt200, themeInit, type Theme } from './audit.ts';
+import { openAddUnder } from './section-actions-helpers.ts';
 import { CLOCK, SCREENS, load, type Ctx } from './screens.ts';
 
 let h: AppHarness;
@@ -249,7 +250,7 @@ test('no composer hint: typing moves neither the composer nor the day under it, 
     expect(await boxes(), what).toEqual(focused);
     await expect(hint).toHaveCount(0);
     // The subtopic composer has none either, and points at no missing description.
-    await page.getByRole('button', { name: /^Add under Beds/u }).click();
+    await openAddUnder(page, 'Beds');
     const under = page.getByRole('textbox', { name: 'New subtopic under Beds' });
     await expect(under).toBeFocused();
     if (touch) await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
@@ -343,7 +344,7 @@ test('C16 at 320px and 200% text: a long unbroken parent name wraps inside the q
   await expect(page.getByRole('heading', { name: new RegExp(`^${parent}`, 'u') })).toBeVisible();
   await page.context().setOffline(true);
   await expect(page.getByText(/^Offline\./u).first()).toBeVisible();
-  await page.getByRole('button', { name: `Add under ${parent}` }).click();
+  await openAddUnder(page, parent);
   await page.getByRole('textbox', { name: `New subtopic under ${parent}` }).fill('Fleece');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const card = page.locator('[data-queued]');

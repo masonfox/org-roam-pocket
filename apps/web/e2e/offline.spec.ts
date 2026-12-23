@@ -6,6 +6,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { startHarness, WEB_ROOT, type Harness } from './harness.ts';
+import { openAddUnder } from './section-actions-helpers.ts';
 
 /** tasks.md 6.2, 8.1's Tasks offline test needs the invented garden-theme
  * tasks, kept out of the shared read-view/journal-days dirs. */
@@ -111,7 +112,7 @@ test('offline text is queued, shown in Today and the status; back online it is a
   }
   await expect(page.locator('[data-queued]')).toHaveCount(2);
   await expect(page.locator('[data-status="queued"]:visible').first()).toContainText('2 queued');
-  await page.getByRole('button', { name: 'Add under Kitchen' }).click();
+  await openAddUnder(page, 'Kitchen');
   await page
     .getByRole('textbox', { name: 'New subtopic under Kitchen' })
     .fill('Queued under kitchen');

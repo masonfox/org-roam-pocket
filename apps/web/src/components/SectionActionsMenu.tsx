@@ -5,7 +5,7 @@
  * on desktop (journal-today "Section actions menu").
  */
 import { useEffect, useState } from 'react';
-import { RowAction } from './IconButton';
+import { RowAction, ROW_ACTION } from './IconButton';
 import { OverflowMenu, type MenuAction } from './OverflowMenu';
 import { Sheet } from './Sheet';
 
@@ -87,7 +87,13 @@ export function SectionActionsMenu({
       ...(a.why !== undefined ? { why: a.why } : {}),
       ...(a.destructive !== undefined ? { destructive: a.destructive } : {}),
     }));
-    return <OverflowMenu label={`More actions for “${name}”`} items={items} />;
+    return (
+      <OverflowMenu
+        label={`More actions for “${name}”`}
+        items={items}
+        triggerClassName={ROW_ACTION}
+      />
+    );
   }
   return (
     <>

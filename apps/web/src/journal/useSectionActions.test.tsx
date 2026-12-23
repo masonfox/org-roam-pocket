@@ -20,6 +20,7 @@
  *   backlinks lookup, and the offline reason exported for the UI layer.
  */
 import { act, renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
 import { defaultStorage, readDraft } from '../editor/drafts';
@@ -37,6 +38,13 @@ afterEach(() => {
 });
 
 const unused = () => Promise.reject(new Error('unused'));
+
+/** `useSectionActions` reads `useQueryClient()` (section-actions' own cache
+ * sync, mirroring `useSectionEdit`'s): every `renderHook` needs this. */
+function wrapper({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient();
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
 
 /** Two top-level headings, the first with one child: siblings at the top level. */
 const TEXT = '* Frost\n** Mulch\n* Beds\n';
@@ -77,8 +85,9 @@ function setup(initial = TEXT, answer?: SaveResult) {
   const mem = memoryApi(initial, answer);
   const showToast = vi.fn();
   const onStatus = vi.fn();
-  const hook = renderHook(() =>
-    useSectionActions({ api: mem.api, online: true, showToast, onStatus }),
+  const hook = renderHook(
+    () => useSectionActions({ api: mem.api, online: true, showToast, onStatus }),
+    { wrapper },
   );
   return { ...mem, showToast, onStatus, hook };
 }
@@ -369,8 +378,9 @@ describe('delete with Undo (AC8)', () => {
           })
         : original(id);
     const showToast = vi.fn();
-    const hook = renderHook(() =>
-      useSectionActions({ api: mem.api, online: true, showToast, onStatus: vi.fn() }),
+    const hook = renderHook(
+      () => useSectionActions({ api: mem.api, online: true, showToast, onStatus: vi.fn() }),
+      { wrapper },
     );
     const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode });
     await act(() =>
@@ -389,8 +399,10 @@ describe('delete with Undo (AC8)', () => {
     const original = mem.api.getNote.bind(mem.api);
     mem.api.getNote = (id: string) =>
       id === 'n-1' ? Promise.resolve({ ...mem.note, id: 'n-1', backlinks: [] }) : original(id);
-    const hook = renderHook(() =>
-      useSectionActions({ api: mem.api, online: true, showToast: vi.fn(), onStatus: vi.fn() }),
+    const hook = renderHook(
+      () =>
+        useSectionActions({ api: mem.api, online: true, showToast: vi.fn(), onStatus: vi.fn() }),
+      { wrapper },
     );
     const note = asNoteRef({ id: 'day-1', rev: 'r1', text: withNode });
     await act(() =>

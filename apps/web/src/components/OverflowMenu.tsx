@@ -18,6 +18,13 @@ interface OverflowMenuProps {
   items: readonly MenuAction[];
   /** A short sentence under the items, e.g. why one is disabled; disabled items point at it (unless they carry their own `why`). */
   note?: string | null;
+  /**
+   * Replaces the button's own pill-hover look with this class list instead
+   * (section-actions' desktop `⋯`, one of a heading row's `RowAction`s and
+   * styled to match: ghost, 44 by 44 px, no pill). Every other caller (the
+   * note header's own `⋯`, not one of a row) keeps the usual look.
+   */
+  triggerClassName?: string;
 }
 
 /**
@@ -31,7 +38,7 @@ interface OverflowMenuProps {
  * sheet it opens takes focus from there and returns it to the button). A
  * disabled item stays focusable and is marked aria-disabled.
  */
-export function OverflowMenu({ label, items, note = null }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, note = null, triggerClassName }: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
   /** The item to focus once the menu is open: first, last, or none (a press elsewhere closed it). */
   const [focusAt, setFocusAt] = useState<'first' | 'last'>('first');
@@ -139,9 +146,13 @@ export function OverflowMenu({ label, items, note = null }: OverflowMenuProps) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         data-overflow-button
+        {...(triggerClassName ? { 'data-row-action': '', 'data-icon-button': '' } : {})}
         onClick={() => (open ? close(false) : openAt('first'))}
         onKeyDown={onButtonKey}
-        className="flex size-11 cursor-pointer items-center justify-center rounded-pill border-0 bg-transparent text-muted hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className={
+          triggerClassName ??
+          'flex size-11 cursor-pointer items-center justify-center rounded-pill border-0 bg-transparent text-muted hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+        }
       >
         <Icon name="ellipsis" size={22} />
       </button>
