@@ -1,5 +1,6 @@
 import {
   dayOutline,
+  headingHasOwnId,
   linkIdOf,
   MOC_TAG,
   mocEntries,
@@ -33,12 +34,13 @@ import { ApiError } from '../api/client';
 import { noteQuery, queryKeys } from '../api/queries';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
+import { DeleteSubtreeConfirm } from '../components/DeleteSubtreeConfirm';
 import { EmptyState } from '../components/EmptyState';
 import { RowAction, RowActions } from '../components/IconButton';
+import { MoveBar } from '../components/MoveBar';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { SectionActionsMenu } from '../components/SectionActionsMenu';
 import { SectionMoveControls } from '../components/SectionMoveControls';
-import { Sheet } from '../components/Sheet';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
 import { CreateSheet } from '../create/CreateSheet';
@@ -825,7 +827,7 @@ export function NoteScreen({
         <SectionActionsMenu
           name={name}
           subtopicCount={subtopicCount}
-          ownNote={false}
+          ownNote={headingHasOwnId(note.text, { ordinal: h.ordinal, line: h.line }) === true}
           disabled={!canOpen}
           actions={[
             {
@@ -1181,60 +1183,26 @@ export function NoteScreen({
       {moving.overlay}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
       {move && (
-        <div
-          data-move-bar
-          className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-20 flex items-center justify-end gap-2 border-0 border-t border-solid border-border bg-surface px-4 py-2 lg:static lg:border-0 lg:bg-transparent lg:px-0"
-        >
-          <p className="m-0 min-w-0 flex-1 truncate type-ui text-ink">Moving “{move.name}”</p>
-          <button
-            type="button"
-            onClick={() => actions.cancelMove()}
-            disabled={move.busy}
-            className="min-h-11 cursor-pointer rounded-md border-0 bg-transparent px-4 type-ui text-ink"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void actions.doneMove()}
-            disabled={move.busy}
-            className="min-h-11 cursor-pointer rounded-pill border-0 bg-accent px-4 type-ui text-on-accent"
-          >
-            Done
-          </button>
-        </div>
+        <MoveBar
+          name={move.name}
+          steps={move.steps}
+          busy={move.busy}
+          onCancel={() => actions.cancelMove()}
+          onDone={() => void actions.doneMove()}
+        />
       )}
       {actions.confirm && actions.confirm.noteId === note.id && (
-        <Sheet
-          open
-          onClose={actions.cancelDelete}
-          title={`Delete “${actions.confirm.name}”?`}
-          adaptive
-        >
-          <p className="type-body m-0 mb-3 text-ink">
-            {actions.confirm.fetchFailed
-              ? 'Could not check which notes link here.'
-              : actions.confirm.linking === null
-                ? 'Checking which notes link here…'
-                : actions.confirm.linking.length === 0
-                  ? 'No other notes link here. Their links will stop working.'
-                  : `These notes link to a note in this subtree; their links will stop working: ${actions.confirm.linking.map((r) => r.sourceTitle).join(', ')}.`}
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button variant="quiet" onClick={actions.cancelDelete}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => void actions.confirmDelete()}
-              disabled={
-                actions.busyDelete ||
-                (actions.confirm.linking === null && !actions.confirm.fetchFailed)
-              }
-            >
-              Delete
-            </Button>
-          </div>
-        </Sheet>
+        <DeleteSubtreeConfirm
+          name={actions.confirm.name}
+          ownNote={actions.confirm.ownNote}
+          descendantNoteCount={actions.confirm.descendantNoteCount}
+          subtopics={actions.confirm.subtopics}
+          linking={actions.confirm.linking}
+          fetchFailed={actions.confirm.fetchFailed}
+          busy={actions.busyDelete}
+          onCancel={actions.cancelDelete}
+          onConfirm={() => void actions.confirmDelete()}
+        />
       )}
     </OrgProvider>
   );
