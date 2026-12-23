@@ -25,6 +25,14 @@ interface OverflowMenuProps {
    * note header's own `⋯`, not one of a row) keeps the usual look.
    */
   triggerClassName?: string;
+  /**
+   * Told every time the menu's own open state changes (section-actions): a
+   * caller that freezes `items` while open (so a background refetch cannot
+   * swap a choice's closure out from under a still-open menu) needs to know
+   * when "open" starts and ends; this component owns that state, so it is
+   * the only one that can say.
+   */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -38,8 +46,21 @@ interface OverflowMenuProps {
  * sheet it opens takes focus from there and returns it to the button). A
  * disabled item stays focusable and is marked aria-disabled.
  */
-export function OverflowMenu({ label, items, note = null, triggerClassName }: OverflowMenuProps) {
+export function OverflowMenu({
+  label,
+  items,
+  note = null,
+  triggerClassName,
+  onOpenChange,
+}: OverflowMenuProps) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    onOpenChange?.(open);
+    // Told on every change, not a dependency itself: `onOpenChange` is
+    // usually a fresh closure each render, and this must fire once per
+    // actual open/close, never on every re-render while open stays open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   /** The item to focus once the menu is open: first, last, or none (a press elsewhere closed it). */
   const [focusAt, setFocusAt] = useState<'first' | 'last'>('first');
   const id = useId();

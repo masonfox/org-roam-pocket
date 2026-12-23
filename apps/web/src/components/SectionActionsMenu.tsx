@@ -74,13 +74,31 @@ export function SectionActionsMenu({
   const phone = usePhoneSheet();
   const [open, setOpen] = useState(false);
   const subtitle = sectionActionsSubtitle(subtopicCount, ownNote);
+  /**
+   * `actions` as they were the moment this menu most recently opened: Read's
+   * own "follow the pulled HEAD" (NoteScreen) can refetch the note — and
+   * with it this row's `onSelect` closures — while the menu sits open
+   * between a tap and a choice, exactly the "bytes the user never saw" case
+   * `useSectionActions`'s own contract refuses (design.md decision 3).
+   * Frozen once per open (adjusted during render on the open/close edge, the
+   * documented way to derive state from a changing prop without an extra
+   * render), so every render while it stays open keeps using what opening
+   * it showed; a fresh open reads live `actions` again.
+   */
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [frozen, setFrozen] = useState<readonly SectionActionsMenuAction[] | null>(null);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    setFrozen(open ? actions : null);
+  }
+  const shown: readonly SectionActionsMenuAction[] = open ? (frozen ?? actions) : actions;
   // Disabled as a whole (another field open, offline, a kept draft, …): a
   // quiet, inert control, same as the pencil in the same state.
   if (disabled) {
     return <RowAction icon="ellipsis" aria-label={`More actions for “${name}”`} disabled />;
   }
   if (!phone) {
-    const items: MenuAction[] = actions.map((a) => ({
+    const items: MenuAction[] = shown.map((a) => ({
       label: a.label,
       onSelect: a.onSelect,
       ...(a.disabled !== undefined ? { disabled: a.disabled } : {}),
@@ -92,6 +110,7 @@ export function SectionActionsMenu({
         label={`More actions for “${name}”`}
         items={items}
         triggerClassName={ROW_ACTION}
+        onOpenChange={setOpen}
       />
     );
   }
@@ -110,7 +129,7 @@ export function SectionActionsMenu({
         {...(subtitle ? { eyebrow: subtitle } : {})}
       >
         <ul className="m-0 flex list-none flex-col p-0">
-          {actions.map((a) => {
+          {shown.map((a) => {
             const reasonId = a.disabled && a.why ? `${a.label}-why` : undefined;
             return (
               <li key={a.label}>
