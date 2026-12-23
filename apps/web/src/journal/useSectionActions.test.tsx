@@ -441,7 +441,8 @@ describe('delete with Undo (AC8)', () => {
     expect(hook.result.current.confirm?.ownNote).toBe(false);
     expect(hook.result.current.confirm?.descendantNoteCount).toBe(1);
 
-    const ownHeading = '* Frost\n:PROPERTIES:\n:ID: n-1\n:END:\n** Mulch\n:PROPERTIES:\n:ID: n-2\n:END:\n* Beds\n';
+    const ownHeading =
+      '* Frost\n:PROPERTIES:\n:ID: n-1\n:END:\n** Mulch\n:PROPERTIES:\n:ID: n-2\n:END:\n* Beds\n';
     const { hook: hook2 } = setup(ownHeading);
     const note2 = asNoteRef({ id: 'day-1', rev: 'r1', text: ownHeading });
     await act(() =>
@@ -476,7 +477,7 @@ describe('delete with Undo (AC8)', () => {
     });
   });
 
-  describe('test-2: doneMove\'s stale-session guard', () => {
+  describe("test-2: doneMove's stale-session guard", () => {
     it('a save in flight that is cancelled before it resolves does not clobber the cancelled state', async () => {
       const MOVE_TEXT = '* Frost\n** Mulch\n* Beds\n* Walk\n';
       let resolveSave: ((r: SaveResult) => void) | null = null;
@@ -489,8 +490,7 @@ describe('delete with Undo (AC8)', () => {
         });
       const showToast = vi.fn();
       const hook = renderHook(
-        () =>
-          useSectionActions({ api: mem.api, online: true, showToast, onStatus: vi.fn() }),
+        () => useSectionActions({ api: mem.api, online: true, showToast, onStatus: vi.fn() }),
         { wrapper },
       );
       const note = asNoteRef({ id: 'day-1', rev: 'r1', text: MOVE_TEXT, file: 'journal/d.org' });
@@ -502,7 +502,6 @@ describe('delete with Undo (AC8)', () => {
       // Let doneMove reach the save call (the dynamic SaveController import
       // resolves over a few microtask ticks) before Cancel races it.
       for (let i = 0; i < 20 && !resolveSave; i++) {
-        // eslint-disable-next-line no-await-in-loop
         await act(async () => {
           await Promise.resolve();
         });

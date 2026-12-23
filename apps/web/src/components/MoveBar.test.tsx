@@ -11,7 +11,7 @@ import { MoveBar, moveBarStatus } from './MoveBar';
 afterEach(cleanup);
 
 describe('moveBarStatus', () => {
-  it('before any step: the hint to use the row\'s own arrows', () => {
+  it("before any step: the hint to use the row's own arrows", () => {
     expect(moveBarStatus(0)).toBe('Use ↑ ↓ on the row');
   });
 

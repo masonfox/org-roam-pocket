@@ -340,7 +340,7 @@ for (const view of [today(), noteView()]) {
       await page.getByRole('heading', { name: 'Delete “Shed”?' }).waitFor();
       const linkedFrom = view.name === 'Today' ? 'Garden log' : 'Tool shed plan';
       await expect(page.getByText(linkedFrom, { exact: false })).toBeVisible();
-      await expect(page.getByText('their links will stop working', { exact: false })).toBeVisible();
+      await expect(page.getByText('will stop working', { exact: false })).toBeVisible();
       await page.getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Shed' })).toHaveCount(0);
       await page.context().close();

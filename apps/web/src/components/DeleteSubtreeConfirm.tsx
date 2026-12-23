@@ -42,7 +42,8 @@ const subtopicsPhrase = (n: number) => (n === 1 ? '1 subtopic' : `${n} subtopics
 export function ownNoteSentence(ownNote: boolean, descendantNoteCount: number): string | null {
   if (ownNote) return 'This heading is a note of its own.';
   if (descendantNoteCount === 1) return 'One of its subtopics is a note of its own.';
-  if (descendantNoteCount > 1) return `${descendantNoteCount} of its subtopics are notes of their own.`;
+  if (descendantNoteCount > 1)
+    return `${descendantNoteCount} of its subtopics are notes of their own.`;
   return null;
 }
 
@@ -91,7 +92,9 @@ export function DeleteSubtreeConfirm({
             )}
           </>
         )}
-        {subtopics > 0 && <p className="m-0">Its {subtopicsPhrase(subtopics)} will be deleted too.</p>}
+        {subtopics > 0 && (
+          <p className="m-0">Its {subtopicsPhrase(subtopics)} will be deleted too.</p>
+        )}
       </div>
       <div className="flex justify-end gap-2">
         <Button variant="quiet" onClick={onCancel}>

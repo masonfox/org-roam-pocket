@@ -61,7 +61,8 @@ function memoryApi() {
     getIndex: () => Promise.reject(new Error('unused')),
     search: () => Promise.reject(new Error('unused')),
     createNote: () => Promise.reject(new Error('unused')),
-    getNote: (id) => (notes.has(id) ? Promise.resolve(notes.get(id)!) : Promise.reject(new Error('404'))),
+    getNote: (id) =>
+      notes.has(id) ? Promise.resolve(notes.get(id)!) : Promise.reject(new Error('404')),
     saveNote: (id, body) => {
       saves.push(body);
       const n = notes.get(id)!;

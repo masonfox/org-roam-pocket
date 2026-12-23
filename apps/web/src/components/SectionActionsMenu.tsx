@@ -124,7 +124,11 @@ export function SectionActionsMenu({
                     a.onSelect();
                   }}
                   className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-2 text-left type-ui ${
-                    a.disabled ? 'cursor-default text-muted' : a.destructive ? 'text-status-error' : 'text-ink'
+                    a.disabled
+                      ? 'cursor-default text-muted'
+                      : a.destructive
+                        ? 'text-status-error'
+                        : 'text-ink'
                   }`}
                 >
                   {a.label}

@@ -67,9 +67,7 @@ describe('a11y-2: copy matches the approved mockup, never self-contradicts', () 
         ]}
       />,
     );
-    expect(
-      screen.getByText(/2 notes link to it, and those links will stop working:/),
-    ).toBeTruthy();
+    expect(screen.getByText(/2 notes link to it, and those links will stop working:/)).toBeTruthy();
     const list = screen.getByRole('list');
     expect(within(list).getByText('Garden plan')).toBeTruthy();
     expect(within(list).getByText('Leaf mould')).toBeTruthy();
