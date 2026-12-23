@@ -45,6 +45,9 @@ describe('Today: Quick Add dock before the toolbar is there', () => {
     const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
     expect(dock.style.bottom).toBe('');
     act(() => screen.getByRole('textbox', { name: 'New topic for today' }).focus());
-    expect(dock.style.bottom).toContain('53px');
+    // No real keyboard: on the bar, which itself rests on the tab bar.
+    expect(dock.style.bottom).toBe(
+      'calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 53px)',
+    );
   });
 });
