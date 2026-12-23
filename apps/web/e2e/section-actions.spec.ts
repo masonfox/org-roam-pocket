@@ -270,6 +270,40 @@ for (const view of [today(), noteView()]) {
       expect(after).toBe(expected);
     });
 
+    test(`(l) The move highlight encloses the stars and shifts nothing (${view.name})`, async ({
+      browser,
+    }) => {
+      const page = await view.open(browser);
+      const lefts = () =>
+        page.locator('.org-heading').evaluateAll((els) =>
+          els.map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]),
+        );
+      // `Frost` has a child heading, so this covers a nested section too.
+      await chooseSectionAction(page, 'Frost', 'Move down');
+      await doneButton(page).waitFor();
+      const moving = await lefts();
+      const boxes = await page.locator('[data-move-highlight]').evaluateAll((els) => {
+        const outer = els[0] as HTMLElement;
+        const box = outer.getBoundingClientRect();
+        return {
+          left: box.left,
+          stars: [...outer.querySelectorAll('.org-stars')].map(
+            (star) => star.getBoundingClientRect().left,
+          ),
+        };
+      });
+      expect(boxes.stars.length).toBeGreaterThanOrEqual(2);
+      // Clear of the 3px accent bar at the highlight's left edge.
+      for (const star of boxes.stars) expect(star).toBeGreaterThanOrEqual(boxes.left + 3);
+      await cancelButton(page).click();
+      await expect(doneButton(page)).toHaveCount(0);
+      // Entering move mode reorders, but never changes a heading's indent.
+      expect(new Map(moving as [string, number][])).toEqual(
+        new Map((await lefts()) as [string, number][]),
+      );
+      await page.context().close();
+    });
+
     test(`(c) Cancel leaves no commit (${view.name})`, async ({ browser }) => {
       const before = h.blob(view.file) as string;
       const commitsBefore = commitCount();
