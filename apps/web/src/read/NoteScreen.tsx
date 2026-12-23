@@ -1195,7 +1195,13 @@ export function NoteScreen({
             <Button variant="quiet" onClick={actions.cancelDelete}>
               Cancel
             </Button>
-            <Button onClick={() => void actions.confirmDelete()} disabled={actions.busyDelete}>
+            <Button
+              onClick={() => void actions.confirmDelete()}
+              disabled={
+                actions.busyDelete ||
+                (actions.confirm.linking === null && !actions.confirm.fetchFailed)
+              }
+            >
               Delete
             </Button>
           </div>
