@@ -35,6 +35,8 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { RowAction, RowActions } from '../components/IconButton';
 import { OverflowMenu } from '../components/OverflowMenu';
+import { SectionActionsMenu } from '../components/SectionActionsMenu';
+import { Sheet } from '../components/Sheet';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
 import { CreateSheet } from '../create/CreateSheet';
@@ -43,6 +45,8 @@ import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note'
 import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
 import { isSaving, NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit, type DraftNotice } from '../journal/useSectionEdit';
+import { useSectionActions, OFFLINE_REASON } from '../journal/useSectionActions';
+import type { ToastRequest } from '../tasks/completion';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
@@ -140,6 +144,8 @@ interface NoteScreenProps {
    * the screen only says so.
    */
   onDeleted?: (deleted: DeletedNote) => void;
+  /** The shell's one toast host, reused for the delete/undo toast (section-actions). */
+  showToast?: (t: ToastRequest) => void;
 }
 
 /**
@@ -235,6 +241,7 @@ export function NoteScreen({
   pullHead = null,
   onAddToToday,
   onDeleted,
+  showToast,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   const noteLoad = useQuery(noteQuery(api, id));
@@ -291,6 +298,12 @@ export function NoteScreen({
         const rest = Object.fromEntries(Object.entries(d).filter(([k]) => k !== noteId));
         return draft === null ? rest : { ...rest, [noteId]: draft };
       }),
+  });
+  const actions = useSectionActions({
+    api,
+    online,
+    showToast: showToast ?? (() => undefined),
+    onStatus,
   });
   // A field holding text this device could not keep holds in-note navigation too.
   const onOpen = section.guarded(openNote);
@@ -712,11 +725,68 @@ export function NoteScreen({
   // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
   const waitingNotice = section.notice ?? editorDraft;
   const byLine = new Map((sections?.heads ?? []).map((h) => [h.lineNo, h]));
+  const moveReason = !online ? OFFLINE_REASON : undefined;
+  const move = actions.move?.noteId === note.id ? actions.move : null;
+  const heads = sections?.heads ?? [];
+  const movingIx = move ? heads.findIndex((h) => h.line === move.current.line) : -1;
+  const movingHead = movingIx >= 0 ? heads[movingIx] : undefined;
   /** The ghost actions on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
     const h = byLine.get(b.from);
     if (!h || !sections || mode !== 'read') return null;
     const name = sections.names[h.ordinal] ?? h.line;
+    if (move) {
+      if (movingHead && h.ordinal === movingHead.ordinal) {
+        const pos = actions.siblingsOf(note.text, move.current);
+        return (
+          <RowActions dimmed={false}>
+            <RowAction
+              icon="chevron"
+              className="-rotate-90"
+              aria-label={`Move “${name}” up`}
+              disabled={!pos?.canMoveUp}
+              onClick={() => actions.step(note, move.current, name, -1)}
+            />
+            <RowAction
+              icon="chevron"
+              className="rotate-90"
+              aria-label={`Move “${name}” down`}
+              disabled={!pos?.canMoveDown}
+              onClick={() => actions.step(note, move.current, name, 1)}
+            />
+          </RowActions>
+        );
+      }
+      return (
+        <RowActions dimmed>
+          <RowAction icon="edit" aria-label={`Edit “${name}”`} disabled />
+          <RowAction icon="ellipsis" aria-label={`More actions for “${name}”`} disabled />
+        </RowActions>
+      );
+    }
+    const pos = actions.siblingsOf(note.text, { ordinal: h.ordinal, line: h.line });
+    const parentName = pos?.parent
+      ? (sections.names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
+      : null;
+    const upWhy =
+      moveReason ??
+      (pos && !pos.canMoveUp
+        ? parentName
+          ? `First under “${parentName}”`
+          : 'First at the top level'
+        : undefined);
+    const downWhy =
+      moveReason ??
+      (pos && !pos.canMoveDown
+        ? parentName
+          ? `Last under “${parentName}”`
+          : 'Last at the top level'
+        : undefined);
+    let subtopicCount = 0;
+    for (let i = h.ordinal + 1; i < heads.length; i++) {
+      if ((heads[i] as { lineNo: number }).lineNo >= h.endLine) break;
+      subtopicCount++;
+    }
     return (
       <RowActions dimmed={!canOpen}>
         <RowAction
@@ -728,14 +798,42 @@ export function NoteScreen({
             section.open(note, sections.sections[h.ordinal] as Section, name);
           }}
         />
-        <RowAction
-          icon="addChild"
-          aria-label={`Add under ${name}`}
+        <SectionActionsMenu
+          name={name}
+          subtopicCount={subtopicCount}
+          ownNote={false}
           disabled={!canOpen}
-          onClick={() => {
-            opener.current = `Add under ${name}`;
-            section.openUnder(note, h, name);
-          }}
+          actions={[
+            {
+              label: 'Add under',
+              onSelect: () => {
+                opener.current = `More actions for “${name}”`;
+                section.openUnder(note, h, name);
+              },
+              disabled: !canOpen,
+            },
+            {
+              label: 'Move up',
+              onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, -1),
+              disabled: !canOpen || !!upWhy,
+              ...(upWhy ? { why: upWhy } : {}),
+            },
+            {
+              label: 'Move down',
+              onSelect: () => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, 1),
+              disabled: !canOpen || !!downWhy,
+              ...(downWhy ? { why: downWhy } : {}),
+            },
+            {
+              label: `Delete${subtopicCount > 0 ? ` with ${subtopicCount} subtopics` : ''}`,
+              onSelect: () => {
+                void actions.requestDelete(note, { ordinal: h.ordinal, line: h.line }, name);
+              },
+              disabled: !canOpen,
+              ...(moveReason ? { why: moveReason } : {}),
+              destructive: true,
+            },
+          ]}
         />
       </RowActions>
     );
@@ -1054,6 +1152,55 @@ export function NoteScreen({
       {deleting.overlay}
       {moving.overlay}
       {toast && <Toast message={toast} onDismiss={() => setToast(null)} />}
+      {move && (
+        <div
+          data-move-bar
+          className="fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-20 flex items-center justify-end gap-2 border-0 border-t border-solid border-border bg-surface px-4 py-2 lg:static lg:border-0 lg:bg-transparent lg:px-0"
+        >
+          <button
+            type="button"
+            onClick={() => actions.cancelMove()}
+            disabled={move.busy}
+            className="min-h-11 cursor-pointer rounded-md border-0 bg-transparent px-4 type-ui text-ink"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void actions.doneMove()}
+            disabled={move.busy}
+            className="min-h-11 cursor-pointer rounded-pill border-0 bg-accent px-4 type-ui text-on-accent"
+          >
+            Done
+          </button>
+        </div>
+      )}
+      {actions.confirm && actions.confirm.noteId === note.id && (
+        <Sheet
+          open
+          onClose={actions.cancelDelete}
+          title={`Delete “${actions.confirm.name}”?`}
+          adaptive
+        >
+          <p className="type-body m-0 mb-3 text-ink">
+            {actions.confirm.fetchFailed
+              ? 'Could not check which notes link here.'
+              : actions.confirm.linking === null
+                ? 'Checking which notes link here…'
+                : actions.confirm.linking.length === 0
+                  ? 'No other notes link here. Their links will stop working.'
+                  : `These notes link to a note in this subtree; their links will stop working: ${actions.confirm.linking.map((r) => r.sourceTitle).join(', ')}.`}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="quiet" onClick={actions.cancelDelete}>
+              Cancel
+            </Button>
+            <Button onClick={() => void actions.confirmDelete()} disabled={actions.busyDelete}>
+              Delete
+            </Button>
+          </div>
+        </Sheet>
+      )}
     </OrgProvider>
   );
 }

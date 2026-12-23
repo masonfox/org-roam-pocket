@@ -1,0 +1,129 @@
+/**
+ * The `⋯` control (`section-actions`, replaces the add-under `RowAction`):
+ * Add under, Move up, Move down and Delete. A bottom sheet on a phone (a
+ * coarse pointer or a narrow, sub-768px width) and the app's `OverflowMenu`
+ * on desktop (journal-today "Section actions menu").
+ */
+import { useEffect, useState } from 'react';
+import { RowAction } from './IconButton';
+import { OverflowMenu, type MenuAction } from './OverflowMenu';
+import { Sheet } from './Sheet';
+
+function phoneSheet(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return (
+    window.matchMedia('(pointer: coarse)').matches ||
+    !window.matchMedia('(min-width: 768px)').matches
+  );
+}
+
+/** Re-renders when the pointer/width crosses the phone-sheet boundary. */
+function usePhoneSheet(): boolean {
+  const [phone, setPhone] = useState(phoneSheet);
+  useEffect(() => {
+    const update = () => setPhone(phoneSheet());
+    const mqs =
+      typeof window.matchMedia === 'function'
+        ? [window.matchMedia('(pointer: coarse)'), window.matchMedia('(min-width: 768px)')]
+        : [];
+    for (const mq of mqs) mq.addEventListener?.('change', update);
+    window.addEventListener('resize', update);
+    update();
+    return () => {
+      for (const mq of mqs) mq.removeEventListener?.('change', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+  return phone;
+}
+
+export interface SectionActionsMenuAction {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  why?: string;
+  destructive?: boolean;
+}
+
+export interface SectionActionsMenuProps {
+  /** The heading's name, for the sheet's title and the button's accessible name. */
+  name: string;
+  /** How many descendant headings (sheet subheading, "N subtopics"); null: no own note heading. */
+  subtopicCount: number;
+  /** The heading itself has an `:ID:` ("its own note"). */
+  ownNote: boolean;
+  actions: readonly SectionActionsMenuAction[];
+  disabled?: boolean;
+}
+
+/** The sheet/menu's subheading naming the heading and what it holds (AC7). */
+export function sectionActionsSubtitle(subtopicCount: number, ownNote: boolean): string {
+  const parts: string[] = [];
+  if (subtopicCount > 0) parts.push(`${subtopicCount} subtopic${subtopicCount === 1 ? '' : 's'}`);
+  if (ownNote) parts.push('its own note');
+  return parts.join(', ');
+}
+
+export function SectionActionsMenu({
+  name,
+  subtopicCount,
+  ownNote,
+  actions,
+  disabled = false,
+}: SectionActionsMenuProps) {
+  const phone = usePhoneSheet();
+  const [open, setOpen] = useState(false);
+  const subtitle = sectionActionsSubtitle(subtopicCount, ownNote);
+  // Disabled as a whole (another field open, offline, a kept draft, …): a
+  // quiet, inert control, same as the pencil in the same state.
+  if (disabled) {
+    return <RowAction icon="ellipsis" aria-label={`More actions for “${name}”`} disabled />;
+  }
+  if (!phone) {
+    const items: MenuAction[] = actions.map((a) => ({
+      label: a.label,
+      onSelect: a.onSelect,
+      ...(a.disabled !== undefined ? { disabled: a.disabled } : {}),
+      ...(a.why !== undefined ? { why: a.why } : {}),
+      ...(a.destructive !== undefined ? { destructive: a.destructive } : {}),
+    }));
+    return <OverflowMenu label={`More actions for “${name}”`} items={items} />;
+  }
+  return (
+    <>
+      <RowAction
+        icon="ellipsis"
+        aria-label={`More actions for “${name}”`}
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+      />
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={name}
+        {...(subtitle ? { eyebrow: subtitle } : {})}
+      >
+        <ul className="m-0 flex list-none flex-col p-0">
+          {actions.map((a) => (
+            <li key={a.label}>
+              <button
+                type="button"
+                disabled={a.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  a.onSelect();
+                }}
+                className={`flex min-h-11 w-full cursor-pointer items-center border-0 bg-transparent px-2 text-left type-ui disabled:cursor-default disabled:text-muted ${
+                  a.destructive ? 'text-status-error' : 'text-ink'
+                }`}
+              >
+                {a.label}
+              </button>
+              {a.disabled && a.why && <p className="type-ui m-0 px-2 pb-2 text-muted">{a.why}</p>}
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+    </>
+  );
+}

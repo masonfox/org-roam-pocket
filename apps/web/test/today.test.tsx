@@ -107,6 +107,20 @@ function setOnline(on: boolean) {
   window.dispatchEvent(new Event(on ? 'online' : 'offline'));
 }
 
+/**
+ * Opens heading `name`'s `⋯` menu and chooses Add under (section-actions):
+ * a desktop `OverflowMenu` item is a `menuitem`, a phone `Sheet` item a plain
+ * `button` (`installMatchMedia` here answers only the dark-mode query, so
+ * `SectionActionsMenu` falls back to the phone sheet).
+ */
+async function addUnder(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('button', { name: `More actions for “${name}”` }));
+  const item =
+    screen.queryByRole('menuitem', { name: 'Add under' }) ??
+    (await screen.findByRole('button', { name: 'Add under' }));
+  await user.click(item);
+}
+
 /** The fixture API with every journal write's promise kept, to await as a signal. */
 function tracked(base: NotesApi = fx.api) {
   const pending: Promise<unknown>[] = [];
@@ -186,9 +200,9 @@ describe('spec: Today screen', () => {
     expect(within(headings[0] as HTMLElement).getByText('weather')).toBeTruthy();
     expect(within(body).getByText(/Hard frost overnight/u)).toBeTruthy();
     expect(within(body).getByText(/Leek and potato soup/u)).toBeTruthy();
-    // A plus on every heading.
+    // A ⋯ menu (holding Add under) on every heading.
     for (const name of ['Frost', 'Beds', 'North bed', 'Kitchen']) {
-      expect(screen.getByRole('button', { name: `Add under ${name}` })).toBeTruthy();
+      expect(screen.getByRole('button', { name: `More actions for “${name}”` })).toBeTruthy();
     }
   });
 
@@ -207,17 +221,18 @@ describe('spec: Today screen', () => {
     expect(topic.dataset.level).toBe('1');
     expect(beds.closest('section')?.parentElement).toBe(topic);
     expect(frost.querySelector('[data-org="stars"]')?.getAttribute('aria-hidden')).toBe('true');
-    // A pencil then a plus per heading at every level (Mason, 2026-12-16), after
-    // the heading (not inside it), tight to its last word (a word joiner, then
-    // the controls), quiet: muted, never the accent, 44 px tall targets.
+    // A pencil then a `⋯` per heading at every level (Mason, 2026-12-16; the
+    // menu moved the add-under control on 2026-12-22), after the heading (not
+    // inside it), tight to its last word (a word joiner, then the controls),
+    // quiet: muted, never the accent, 44 px tall targets.
     const headings = within(body).getAllByRole('heading');
     const pencils = within(body).getAllByRole('button', { name: /^Edit “/u });
-    const pluses = within(body).getAllByRole('button', { name: /^Add under /u });
+    const pluses = within(body).getAllByRole('button', { name: /^More actions for “/u });
     expect(pluses.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Add under Frost',
-      'Add under Beds',
-      'Add under North bed',
-      'Add under Kitchen',
+      'More actions for “Frost”',
+      'More actions for “Beds”',
+      'More actions for “North bed”',
+      'More actions for “Kitchen”',
     ]);
     expect(pencils).toHaveLength(headings.length);
     for (const [i, h] of headings.entries()) {
@@ -227,15 +242,15 @@ describe('spec: Today screen', () => {
       const tools = h.nextElementSibling as HTMLElement;
       expect(tools.dataset.headingTools).toBe('true');
       expect(h.nextSibling?.textContent).toBe('\u2060');
-      // Redesign (Mason, 2026-12-20): ghost actions in ONE right-hand column (no pill)
-      // hold the pencil then add-child (an indent arrow, not a plus).
+      // Ghost actions in ONE right-hand column (no pill) hold the pencil then
+      // the `⋯` (replaces the add-under control, section-actions 2026-12-22).
       const group = tools.firstElementChild as HTMLElement;
       expect([...tools.children]).toEqual([group]);
       expect(group.dataset.rowActions).toBe('true');
       expect(group.className).not.toContain('rounded-pill');
       expect(group.className).toContain('gap-1');
       expect([...group.children]).toEqual([p, plus]);
-      expect(plus.querySelector('path')?.getAttribute('d')).toBe('M5 5v8h9M10 9l4 4-4 4');
+      expect(plus.querySelector('path')?.getAttribute('d')).toBe('M5 12h.01M12 12h.01M19 12h.01');
       for (const b of [p, plus]) {
         expect(b.className).toContain('text-muted');
         // The icon is never accent (only the keyboard focus outline is).
@@ -545,7 +560,7 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await addUnder(user, 'Kitchen');
     const field = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
     expect(document.activeElement).toBe(field);
     expect((field as HTMLTextAreaElement).placeholder).toBe('New subtopic under Kitchen');
@@ -572,7 +587,7 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Frost' }));
+    await addUnder(user, 'Frost');
     await user.keyboard('Garlic looks fine.');
     // Meanwhile Emacs rewrites the topic's last lines.
     const text = blob('journal/2026-12-14.org') as string;
@@ -613,7 +628,7 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
     await openApp('#/today/2026-12-14');
     const user = userEvent.setup();
     // Plus on ** Beds (which has *** North bed): the composer comes after North bed, inside Beds.
-    await user.click(await screen.findByRole('button', { name: 'Add under Beds' }));
+    await addUnder(user, 'Beds');
     const field = screen.getByRole('textbox', { name: subtopicLabel('Beds') });
     expect(document.activeElement).toBe(field);
     const form = field.closest('form') as HTMLElement;
@@ -644,7 +659,7 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
       ['Frost', '* Frost :garden:weather:', 0, 'Fleece'],
     ] as const) {
       const before = blob('journal/2026-12-14.org') as string;
-      await user.click(await screen.findByRole('button', { name: `Add under ${name}` }));
+      await addUnder(user, name);
       await user.keyboard(`${typed}{Enter}`);
       await t.written();
       expect(blob('journal/2026-12-14.org'), name).toBe(
@@ -665,14 +680,14 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
   it('one composer or section at a time: an empty one closes, one holding text refuses', async () => {
     await openApp('#/today/2026-12-14');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Frost' }));
+    await addUnder(user, 'Frost');
     // Empty: another plus moves it.
-    await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+    await addUnder(user, 'Kitchen');
     expect(screen.queryByRole('textbox', { name: subtopicLabel('Frost') })).toBeNull();
     expect(screen.getByRole('textbox', { name: subtopicLabel('Kitchen') })).toBeTruthy();
     // Holding text: the other pluses and the pencils wait, with the reason.
     await user.keyboard('Bread');
-    for (const name of ['Add under Frost', 'Edit “Frost”', 'Edit “Kitchen”']) {
+    for (const name of ['More actions for “Frost”', 'Edit “Frost”', 'Edit “Kitchen”']) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
     }
     expect(screen.getByText(finishAddingFirst('Kitchen'))).toBeTruthy();
@@ -683,7 +698,8 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
     expect(screen.queryByRole('textbox', { name: subtopicLabel('Kitchen') })).toBeNull();
     // While a section is open, the pluses and the composer refuse.
     expect(
-      (screen.getByRole('button', { name: 'Add under Kitchen' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'More actions for “Kitchen”' }) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
     expect(
       (screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement)
@@ -697,7 +713,7 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
     const t = tracked();
     const app = await openApp('#/today/2026-11-21', t.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Shed' }));
+    await addUnder(user, 'Shed');
     await user.keyboard('Fix the latch');
     // Emacs renames the parent; the day is read again.
     await fx.remote.emacs.commit(DAY, original.replace('* Shed\n', '* Shed and greenhouse\n'));
@@ -710,7 +726,7 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
     expect(kept.value).toBe('Fix the latch');
     // Never retargeted: the renamed heading has no composer, nothing was sent.
     expect(
-      await screen.findByRole('button', { name: 'Add under Shed and greenhouse' }),
+      await screen.findByRole('button', { name: 'More actions for “Shed and greenhouse”' }),
     ).toBeTruthy();
     expect(screen.getAllByRole('textbox', { name: subtopicLabel('Shed') })).toHaveLength(1);
     expect(t.sent).toHaveLength(0);
@@ -718,7 +734,7 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
     act(() => {
       window.location.hash = '#/today/2026-12-15';
     });
-    for (const name of ['Edit “Market”', 'Add under Market']) {
+    for (const name of ['Edit “Market”', 'More actions for “Market”']) {
       const b = (await screen.findByRole('button', { name }, WAIT)) as HTMLButtonElement;
       expect(b.disabled, name).toBe(false);
     }
@@ -778,7 +794,7 @@ describe('composers while a send is pending (review round 1)', () => {
     const h = gated();
     cleanup();
     await openApp('#/today/2026-12-14', h.api);
-    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await addUnder(user, 'Kitchen');
     const under = screen.getByRole('textbox', {
       name: subtopicLabel('Kitchen'),
     }) as HTMLTextAreaElement;
@@ -837,7 +853,7 @@ describe('composers while a send is pending (review round 1)', () => {
     const g = gated();
     await openApp('#/today/2026-12-14', g.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await addUnder(user, 'Kitchen');
     await user.keyboard('Late subtopic{Enter}');
     await waitFor(() => expect(g.sent).toHaveLength(1));
     await user.keyboard('{Escape}');
@@ -940,7 +956,7 @@ describe('the "Add to today…" composer', () => {
     expect([field.rows, field.className]).toEqual(resting.slice(0, 2));
     // The subtopic composer's field follows its content too.
     await user.clear(field);
-    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await addUnder(user, 'Kitchen');
     const under = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: subtopicLabel('Kitchen'),
     });
@@ -972,7 +988,7 @@ describe('spec: Existing duplicate IDs', () => {
     expect(dayTitle()).toBe('December, 11 2026 (Fri)');
     expect(await screen.findByText(/Cut back the currants/u)).toBeTruthy();
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Pruning' }));
+    await addUnder(user, 'Pruning');
     await user.keyboard('And the gooseberries.');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await t.written();
@@ -1027,7 +1043,7 @@ describe('days, midnight and stepping (review round 1)', () => {
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await addUnder(user, 'Kitchen');
     await user.keyboard('Late bread');
     // The real clock rolls over; the screen reads the day again (as on returning to the app).
     now = new Date(2026, 11, 15, 0, 1);
@@ -1051,7 +1067,7 @@ describe('days, midnight and stepping (review round 1)', () => {
     now = new Date(2026, 11, 14, 23, 59);
     await openApp('#/today/2026-11-21');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Shed' }, WAIT));
+    await addUnder(user, 'Shed');
     await user.keyboard('Old thought');
     act(() => {
       window.location.hash = '#/';
@@ -1160,7 +1176,7 @@ describe("touch: Return is a new line, the Add button adds (Mason's decision on 
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Add under Kitchen' }));
+    await addUnder(user, 'Kitchen');
     const field = screen.getByRole('textbox', {
       name: subtopicLabel('Kitchen'),
     }) as HTMLTextAreaElement;
@@ -1201,7 +1217,8 @@ describe('offline, and the New tab shortcut', () => {
     expect(screen.getByText(TODAY_OFFLINE)).toBeTruthy();
     expect(screen.getByText(TODAY_EDIT_OFFLINE)).toBeTruthy();
     expect(
-      (screen.getByRole('button', { name: 'Add under Frost' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'More actions for “Frost”' }) as HTMLButtonElement)
+        .disabled,
     ).toBe(false);
     expect(
       (screen.getByRole('button', { name: 'Edit “Frost”' }) as HTMLButtonElement).disabled,
@@ -1248,7 +1265,7 @@ describe('offline, and the New tab shortcut', () => {
     await user.keyboard('Sample topic{Shift>}{Enter}{/Shift}Its text.');
     await user.click(screen.getByRole('button', { name: 'Add to today' }));
     await waitFor(() => expect(queuedItems()).toHaveLength(1));
-    await user.click(screen.getByRole('button', { name: 'Add under Frost' }));
+    await addUnder(user, 'Frost');
     await user.keyboard('Fleece');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(queuedItems()).toHaveLength(2));
@@ -1285,7 +1302,7 @@ describe('offline, and the New tab shortcut', () => {
     await screen.findByText(/Hard frost overnight/u);
     act(() => setOnline(false));
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Beds' }));
+    await addUnder(user, 'Beds');
     await user.keyboard('Mulch');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(queuedItems()).toHaveLength(1));
@@ -1305,7 +1322,7 @@ describe('offline, and the New tab shortcut', () => {
     await screen.findByText(/Hard frost overnight/u);
     act(() => setOnline(false));
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add under Frost' }));
+    await addUnder(user, 'Frost');
     await user.keyboard('Fleece{Shift>}{Enter}{/Shift}Checked at noon.');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(queuedItems()).toHaveLength(1));
@@ -1474,7 +1491,7 @@ describe('offline, and the New tab shortcut', () => {
           await user.keyboard('Kept on abort');
           await user.click(screen.getByRole('button', { name: 'Add to today' }));
         } else {
-          await user.click(await screen.findByRole('button', { name: 'Add under Frost' }));
+          await addUnder(user, 'Frost');
           field = screen.getByRole('textbox', { name: subtopicLabel('Frost') });
           await user.keyboard('Kept on abort');
           await user.click(screen.getByRole('button', { name: 'Add' }));
@@ -1610,7 +1627,8 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
       (screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(
-      (screen.getByRole('button', { name: 'Add under Kitchen' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'More actions for “Kitchen”' }) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
     expect(screen.getByText(finishEditingFirst('Frost'))).toBeTruthy();
     // Cancel discards: nothing written, nothing kept.
@@ -1810,7 +1828,7 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     // and plus of the day waits, and Today points to the note view (round 1).
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(await screen.findByText(DAY_DRAFT_CONFLICT)).toBeTruthy();
-    for (const name of ['Edit “Market”', 'Edit “Call with Pat”', 'Add under Market']) {
+    for (const name of ['Edit “Market”', 'Edit “Call with Pat”', 'More actions for “Market”']) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
     }
     await fx.settled();
@@ -1831,7 +1849,7 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
     await failing.saved();
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit “Shed”' })).toBeNull());
     await fx.settled();
-    for (const name of ['Edit “Seed trays”', 'Edit “Shed”', 'Add under Seed trays']) {
+    for (const name of ['Edit “Seed trays”', 'Edit “Shed”', 'More actions for “Seed trays”']) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
     }
     expect(screen.getByText(sectionUnsaved('Shed'))).toBeTruthy();
@@ -2215,7 +2233,7 @@ describe('the composer without field-sizing, and beside an open section', () => 
       await user.type(topic, 'a{Shift>}{Enter}{/Shift}b');
       expect(topic.style.height).toBe('68px');
       await user.clear(topic);
-      await user.click(screen.getByRole('button', { name: 'Add under Kitchen' }));
+      await addUnder(user, 'Kitchen');
       const under = screen.getByRole('textbox', { name: subtopicLabel('Kitchen') });
       await user.type(under, 'a{Shift>}{Enter}{/Shift}b');
       expect(under.style.height).toBe('68px');
@@ -2257,7 +2275,7 @@ describe('the composer and a press elsewhere (found by the batch 11 browser test
     const field = screen.getByRole('textbox', {
       name: 'New topic for today',
     }) as HTMLTextAreaElement;
-    const plus = screen.getByRole('button', { name: 'Add under Kitchen' });
+    const plus = screen.getByRole('button', { name: 'More actions for “Kitchen”' });
     const resting = field.className;
     act(() => field.focus());
     fireEvent.pointerDown(plus);

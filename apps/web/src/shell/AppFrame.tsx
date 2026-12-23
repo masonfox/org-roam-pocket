@@ -1008,6 +1008,7 @@ export function TodayArea({ date }: { date: string | null }) {
       addOnOpen={s.todayAdd}
       onAddOpened={s.todayAddOpened}
       onStatus={s.onStatus}
+      showToast={s.showToast}
       queue={s.queue}
       queueState={s.queueState}
       // A failed head waits for Retry or a lifecycle trigger (review round 1, PH).
@@ -1124,6 +1125,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       focusOnOpen={s.focusNote === id}
       tags={s.tags}
       onStatus={s.onStatus}
+      showToast={s.showToast}
       claimStatus={s.claimStatus}
       index={s.index}
       indexError={s.indexError}
