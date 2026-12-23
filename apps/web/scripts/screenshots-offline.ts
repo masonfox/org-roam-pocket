@@ -144,7 +144,7 @@ const STATES: State[] = [
       await field.fill('Seed order');
       await page.getByRole('button', { name: 'Add to today' }).click();
       await page.locator('[data-queued]').first().waitFor();
-      await page.goto(`${h.base}/#/settings`);
+      await page.goto(`${h.base}/#/settings/offline`);
       await page.locator('[data-persistence]').waitFor();
     },
   },

@@ -32,7 +32,10 @@ import {
 /**
  * The screens as typed routes (design.md D14), on the hash history: every URL
  * the app used before keeps its meaning (`#/today`, `#/find`, `#/new`,
- * `#/settings` (`#/more` reads as it), `#/note/<id>`, `#/note/<id>?h=<n>`; anything else is Today). The
+ * `#/settings` (`#/more` reads as it), `#/settings/<section>` (appearance,
+ * sidebar, sync or offline: a sub-screen below 1024px, a section of the one
+ * page from it; `about` is a section there only; any other name is Settings),
+ * `#/note/<id>`, `#/note/<id>?h=<n>`; anything else is Today). The
  * table is in `refactor-query-router-decision.md`; `router.test.tsx` checks it.
  * Batch 8 adds `#/new?title=<t>` (cards, title from Find) and
  * `#/new/<template>?title=<t>` (the title step; `routerPath` knows the path).
@@ -149,6 +152,14 @@ function NewKindRoute() {
   );
 }
 
+/** A Settings sub-screen or page section (`#/settings/<section>`); the shell reads it. */
+const settingsSectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/$section',
+  staticData: { area: 'settings' },
+  component: () => <AreaScreen route="settings" />,
+});
+
 const noteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/note/$id',
@@ -204,6 +215,7 @@ const routeTree = rootRoute.addChildren([
   newKindRoute,
   area('tasks'),
   area('settings'),
+  settingsSectionRoute,
   noteRoute,
 ]);
 
