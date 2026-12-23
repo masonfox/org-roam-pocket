@@ -5,7 +5,7 @@ A pull request that delivers a feature, fix, documentation or CI change SHALL NO
 
 #### Scenario: Feature merged
 - **WHEN** a feature pull request is merged to `main`
-- **THEN** the version is unchanged, the SHA and `latest` are published, and no release is created
+- **THEN** the version is unchanged, the SHA tag is published, `latest` moves if that commit still heads `main`, and no release is created
 
 #### Scenario: Release cut after several merges
 - **WHEN** a version-only pull request is merged after two other pull requests since the last tag
