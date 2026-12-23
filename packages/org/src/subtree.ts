@@ -141,6 +141,30 @@ export function moveSubtree(
   };
 }
 
+/**
+ * For the text `moveSubtree` returns: the ordinal each of its headings had in
+ * `text`, by new ordinal. Null when the move is refused. Duplicate heading
+ * lines are told apart by this, never by their text.
+ */
+export function moveOrder(text: string, target: TopicTarget, steps: number): number[] | null {
+  const found = locate(text, target);
+  if (!found || !Number.isInteger(steps)) return null;
+  const { siblings, index } = family(found.heads, found.site);
+  const to = index + steps;
+  if (to < 0 || to >= siblings.length) return null;
+  const order = found.heads.map((h) => h.ordinal);
+  if (steps === 0) return order;
+  const run = siblings.slice(Math.min(index, to), Math.max(index, to) + 1);
+  const passed = run.filter((s) => s.ordinal !== found.site.ordinal);
+  const moved = steps > 0 ? [...passed, found.site] : [found.site, ...passed];
+  const ordinals = moved.flatMap((s) => {
+    const n = headingCount(found.heads, found.subtree(s));
+    return Array.from({ length: n }, (_, i) => s.ordinal + i);
+  });
+  order.splice((run[0] as TopicSite).ordinal, ordinals.length, ...ordinals);
+  return order;
+}
+
 /** How many headings a subtree holds, its own included. */
 function headingCount(heads: readonly TopicSite[], s: TopicSite): number {
   let n = 1;
