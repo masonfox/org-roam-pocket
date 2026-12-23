@@ -82,3 +82,44 @@ describe('update reload (review round 1, PB)', () => {
     expect(a.reloads).toHaveLength(0);
   });
 });
+
+/**
+ * WebKit, first visit: the first worker claims the page (`clients.claim`) while
+ * the page's copy of it still reads `installed`, so it is both `controller` and
+ * `waiting`/`installing`. That is no new version.
+ */
+describe('first install is not an update', () => {
+  const claimed = () =>
+    Object.assign(new EventTarget(), { state: 'installed' as ServiceWorkerState });
+
+  const containerFor = (controller: EventTarget, reg: EventTarget) =>
+    Object.assign(new EventTarget(), {
+      controller,
+      register: () => Promise.resolve(reg),
+    }) as unknown as ServiceWorkerContainer;
+
+  it('no offer when the waiting worker is the one in control', async () => {
+    const worker = claimed();
+    const reg = Object.assign(new EventTarget(), { waiting: worker, installing: null });
+    const a = await page(containerFor(worker, reg));
+    expect(a.sw.updateReady()).toBe(false);
+  });
+
+  it('no offer when the installing worker is in control by the time it reports installed', async () => {
+    const worker = claimed();
+    const reg = Object.assign(new EventTarget(), { waiting: null, installing: worker });
+    const a = await page(containerFor(worker, reg));
+    reg.dispatchEvent(new Event('updatefound'));
+    worker.dispatchEvent(new Event('statechange'));
+    expect(a.sw.updateReady()).toBe(false);
+  });
+
+  it('offers a worker installed beside the one in control', async () => {
+    const next = claimed();
+    const reg = Object.assign(new EventTarget(), { waiting: null, installing: next });
+    const a = await page(containerFor(claimed(), reg));
+    reg.dispatchEvent(new Event('updatefound'));
+    next.dispatchEvent(new Event('statechange'));
+    expect(a.sw.updateReady()).toBe(true);
+  });
+});
