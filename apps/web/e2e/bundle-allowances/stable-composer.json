@@ -1,0 +1,9 @@
+{
+  "bytes": 400,
+  "why": [
+    "The stable composer (t_e4ff3067): `useAutoGrow` (for iOS before 26.2), the send button",
+    "inside the field and its icon. The section field and its bar are lazy chunks. Measured",
+    "locally: main alone 183,531 B gz, with this change 183,799 B (+268 B); CI measures ~320 B",
+    "above local (2,123 B against the 2,000 B limit before this allowance)."
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "bytes": 500,
+  "why": [
+    "The composers' formatting toolbar (t_6ac6d499): Today's wiring only (a lazy loader, a few",
+    "props and one state). The toolbar itself is a separate lazy chunk. Measured +245 B gz locally",
+    "and ~+260 B in CI; main alone already sat within ~110 B of the 2 KB allowance."
+  ]
+}

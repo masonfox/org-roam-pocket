@@ -41,6 +41,7 @@ import { defaultStorage, deleteDraftIf, onlyAwaitedPush, readDraft } from '../ed
 import { beginSave } from '../editor/pending-saves';
 import type { LoadedNote } from './useSectionEdit';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
+import { PUSH_FAILED } from '../sync/useSync';
 import type { ToastRequest } from '../tasks/completion';
 
 /** Undo's toast when the file no longer holds the bytes the delete wrote. */
@@ -406,7 +407,11 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
       // before that would show the old order for a frame.
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (moveSession.current !== session) return;
-      if (status.kind !== 'saved') showToast({ message: actionSaveFailedMessage(status) });
+      // A 202 that was read back is the note now: the shell's push toast (with
+      // Retry) already says what is left to do.
+      if (status.kind !== 'saved' && !committed) {
+        showToast({ message: actionSaveFailedMessage(status) });
+      }
       cancelMove();
       // A 202 that was read back shows the new order too.
       const landed = status.kind === 'saved' || committed !== undefined;
@@ -427,20 +432,24 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         const { status, committed } = await saveThroughFlow(api, note, edit.after, onStatus);
         cacheCommitted(note.id, committed);
         syncNoteCache(note.id, status, edit.after);
-        if (status.kind !== 'saved') {
-          onKept?.(note.id, target.line.replace(/^\*+\s*/u, ''));
+        const name = target.line.replace(/^\*+\s*/u, '');
+        if (status.kind !== 'saved') onKept?.(note.id, name);
+        // Committed: saved, or a 202 that was read back (only the push is left).
+        if (status.kind !== 'saved' && !committed) {
           showToast({ message: actionSaveFailedMessage(status) });
           return;
         }
-        const name = target.line.replace(/^\*+\s*/u, '');
         const subtopics = edit.subtopics;
+        const deleted =
+          subtopics > 0
+            ? `Deleted "${name}" and ${subtopics} subtopic${subtopics === 1 ? '' : 's'}`
+            : `Deleted "${name}"`;
         focusAfterDelete(target.ordinal);
         let settled = false;
         showToast({
-          message:
-            subtopics > 0
-              ? `Deleted "${name}" and ${subtopics} subtopic${subtopics === 1 ? '' : 's'}`
-              : `Deleted "${name}"`,
+          // One toast slot: this one replaces the shell's push toast, so it says
+          // both. Retry stays under Not synced.
+          message: committed ? `${deleted}. ${PUSH_FAILED}` : deleted,
           action: {
             label: 'Undo',
             onAction: () => {
@@ -468,7 +477,18 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
                   end();
                 }
                 syncNoteCache(note.id, undoRes, text);
-                if (undoRes.kind !== 'saved') showToast({ message: UNDO_DELETE_REFUSED });
+                // A 202 is committed too; the shell's push toast says the rest.
+                if (undoRes.kind !== 'saved' && undoRes.kind !== 'not-synced') {
+                  showToast({ message: UNDO_DELETE_REFUSED });
+                  return;
+                }
+                // The delete's draft only awaited its push: undone, it must not
+                // be offered or sent again.
+                const storage = defaultStorage();
+                const left = readDraft(storage, note.id);
+                if (left && onlyAwaitedPush(left) && left.committed === committed?.rev) {
+                  deleteDraftIf(storage, left);
+                }
               })();
             },
           },
