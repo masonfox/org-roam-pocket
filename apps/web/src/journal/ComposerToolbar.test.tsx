@@ -68,25 +68,17 @@ function Host({
   readOnly = false,
   index = INDEX,
   withToolbar = true,
-  dockPosition,
-  lift = false,
 }: {
   initial?: string;
   readOnly?: boolean;
   index?: IndexSnapshot | null;
   /** False: the toolbar's chunk has not loaded yet. */
   withToolbar?: boolean;
-  /** Renders a dock element with this position, handed to the toolbar. */
-  dockPosition?: 'fixed' | 'static';
-  /** The host's reading of the field's focus, for the dock. */
-  lift?: boolean;
 }) {
-  const dock = useRef<HTMLDivElement | null>(null);
   const [text, setText] = useState(initial);
   const ref = useRef<HTMLTextAreaElement | null>(null);
   return (
     <div>
-      {dockPosition && <div ref={dock} data-dock style={{ position: dockPosition }} />}
       <form>
         <textarea
           ref={ref}
@@ -99,8 +91,6 @@ function Host({
       {withToolbar && (
         <ComposerToolbar
           field={ref}
-          dock={dockPosition ? dock : undefined}
-          liftDock={lift}
           text={text}
           onText={setText}
           readOnly={readOnly}
@@ -151,43 +141,6 @@ describe('ComposerToolbar', () => {
     rerender(<Host withToolbar />);
     expect(document.activeElement).toBe(field());
     expect(bar()).not.toBeNull();
-  });
-
-  it('lifts a fixed dock onto the bar while the host says so, and puts it back after', async () => {
-    const { rerender } = render(<Host dockPosition="fixed" />);
-    const dock = document.querySelector('[data-dock]') as HTMLElement;
-    act(() => vv.set(464));
-    expect(dock.style.bottom).toBe('');
-    rerender(<Host dockPosition="fixed" lift />);
-    expect(dock.style.bottom).toBe('53px');
-    await waitFor(() => expect(dock.style.transform).toBe('translate3d(0px, -336px, 0px)'));
-    rerender(<Host dockPosition="fixed" />);
-    expect(dock.style.bottom).toBe('');
-    expect(dock.style.transform).toBe('');
-  });
-
-  it('lets go of a dock that a rotation turns into one in the page, and lifts it again after', async () => {
-    render(<Host dockPosition="fixed" lift />);
-    act(() => vv.set(464));
-    const dock = document.querySelector('[data-dock]') as HTMLElement;
-    await waitFor(() => expect(dock.style.transform).toBe('translate3d(0px, -336px, 0px)'));
-    // Landscape on an iPad: the dock is in the page now.
-    dock.style.position = 'static';
-    act(() => void window.dispatchEvent(new Event('resize')));
-    expect(dock.style.bottom).toBe('');
-    expect(dock.style.transform).toBe('');
-    dock.style.position = 'fixed';
-    act(() => void window.dispatchEvent(new Event('resize')));
-    expect(dock.style.bottom).toBe('53px');
-    await waitFor(() => expect(dock.style.transform).toBe('translate3d(0px, -336px, 0px)'));
-  });
-
-  it('leaves a dock that is in the page (not fixed) alone', () => {
-    render(<Host dockPosition="static" lift />);
-    act(() => vv.set(464));
-    const dock = document.querySelector('[data-dock]') as HTMLElement;
-    expect(dock.style.bottom).toBe('');
-    expect(dock.style.transform).toBe('');
   });
 
   it('is gone when the field loses the focus', async () => {

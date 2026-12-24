@@ -32,6 +32,7 @@ import {
   Suspense,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -78,6 +79,7 @@ import { useKeyboardOpen } from '../editor/keyboard';
 import { useAutoGrow } from './auto-grow';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
+import { liftOntoBar } from './dock-lift';
 import {
   captureDay,
   fallbackName,
@@ -435,9 +437,16 @@ export function TodayScreen(props: TodayScreenProps) {
   useAutoGrow(underRef, underText);
   // The toolbar (touch only) is loaded once Quick Add has had the focus; the
   // subtopic field loads it as it opens. Its bar sits on the keyboard, so
-  // Quick Add's dock is lifted above it while the field has the focus.
+  // Quick Add's dock is lifted above it while the field has the focus: here and
+  // at once, not in the toolbar's chunk, or the dock (and Add on it) would
+  // jump when that chunk arrives, from under a finger already on its way.
   const [topicToolbar, setTopicToolbar] = useState(false);
   const dockRef = useRef<HTMLDivElement | null>(null);
+  const liftDock = touch && topicToolbar && topicFocused;
+  useLayoutEffect(() => {
+    const el = dockRef.current;
+    return el && liftDock ? liftOntoBar(el, true) : undefined;
+  }, [liftDock]);
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   // Another day: the open section closes (its draft stays on this device,
@@ -917,8 +926,8 @@ export function TodayScreen(props: TodayScreenProps) {
     // width of the content.
     <div
       data-composer-dock
-      // While the bar is on the keyboard the toolbar lifts this dock onto it
-      // (styles written by ComposerToolbar), so the bar never covers the field.
+      // While the bar is on the keyboard this dock is lifted onto it (styles
+      // written by liftOntoBar), so the bar never covers the field.
       ref={dockRef}
       // While a section is edited or a subtopic typed on a phone, that bar has the
       // bottom of the screen.
@@ -999,8 +1008,6 @@ export function TodayScreen(props: TodayScreenProps) {
       text={topicText}
       onText={changeTopic}
       readOnly={topicSending}
-      dock={dockRef}
-      liftDock={topicFocused}
       restsOnTabBar
       {...toolbarProps}
     />
@@ -1098,12 +1105,16 @@ export function TodayScreen(props: TodayScreenProps) {
  * (mouse, pen or touch) takes the focus away, the dock drops only once that
  * press is over: dropping at once moved whatever was pressed (Add, a plus)
  * from under the pointer before its click, so the click did nothing (found
- * by the batch 11 browser tests).
+ * by the batch 11 browser tests). A touch tap takes the focus after its
+ * pointerup, in the task that then clicks, so a blur outside a press drops
+ * the dock a task later too.
  */
 function useFocusedAfterPress(): [boolean, () => void, () => void] {
   const [focused, setFocused] = useState(false);
   const pressing = useRef(false);
   const waiting = useRef(false);
+  const dropping = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(dropping.current), []);
   useEffect(() => {
     const down = () => {
       pressing.current = true;
@@ -1128,12 +1139,13 @@ function useFocusedAfterPress(): [boolean, () => void, () => void] {
     };
   }, []);
   const onFocus = () => {
+    window.clearTimeout(dropping.current);
     waiting.current = false;
     setFocused(true);
   };
   const onBlur = () => {
     if (pressing.current) waiting.current = true;
-    else setFocused(false);
+    else dropping.current = window.setTimeout(() => setFocused(false), 0);
   };
   return [focused, onFocus, onBlur];
 }
