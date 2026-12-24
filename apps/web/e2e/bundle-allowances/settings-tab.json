@@ -1,0 +1,11 @@
+{
+  "bytes": 1500,
+  "why": [
+    "The Settings tab and the shared sidebar title (t_a88a80d6): the gear icon, the redirect from",
+    "`#/more`, the title store (device copy, refresh and save against the server), two NotesApi",
+    "methods and AppFrame's wiring. The Settings screen itself is in the entry chunk already.",
+    "Measured: main 178,779 B gz; with this change 180,227 B gz locally (+1,448 B; 5,729 B over the",
+    "baseline, ~830 B past the old allowance), so 1,500 B leaves ~670 B of headroom locally and",
+    "~380 B on the CI number (CI measures ~290 B above local)."
+  ]
+}
