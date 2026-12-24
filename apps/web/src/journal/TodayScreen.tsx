@@ -67,6 +67,7 @@ import { useSectionEdit } from './useSectionEdit';
 import {
   useSectionActions,
   sectionActionsKeyDown,
+  movePreview,
   movingPosition,
   OFFLINE_REASON,
   type SectionActions,
@@ -1058,7 +1059,7 @@ export function TodayScreen(props: TodayScreenProps) {
             {blockedBy}
           </p>
         )}
-        {daySaving && !editing && node && (
+        {daySaving && !editing && !actions.move && node && (
           <p role="status" className="type-ui -mt-2 mb-6 text-muted">
             {NOTE_STILL_SAVING}
           </p>
@@ -1252,14 +1253,17 @@ function DayBody({
   actions: SectionActions;
   online: boolean;
 }) {
-  const { doc, heads, sections, names } = outline;
+  const move = actions.move?.noteId === noteId ? actions.move : null;
+  // Move mode shows the moved order: the same text Done will save.
+  const preview = useMemo(() => (move ? movePreview(move) : null), [move]);
+  const shown = useMemo(() => (preview ? dayOutline(preview.text) : outline), [preview, outline]);
+  const { doc, heads, sections, names } = shown;
   // Heading blocks and journal headings are the same lines, in the same order.
   const byLine = new Map(heads.map((h) => [h.lineNo, h]));
   const siteOf = (from: number) => byLine.get(from);
-  const move = actions.move?.noteId === noteId ? actions.move : null;
-  // The heading moving now, found by ordinal and line (its line is unchanged by a move).
-  const movingIx = move ? heads.findIndex((h) => h.line === move.current.line) : -1;
-  const movingHead = movingIx >= 0 ? heads[movingIx] : null;
+  // The heading moving now, by its place in the shown order (two can share a line).
+  const movingIx = move ? move.current.ordinal : -1;
+  const movingHead = heads[movingIx] ?? null;
   const highlightEnd = (() => {
     if (!movingHead) return -1;
     for (let i = movingIx + 1; i < heads.length; i++) {
@@ -1276,6 +1280,10 @@ function DayBody({
       <OrgBlocks
         blocks={doc.blocks}
         hooks={{
+          sectionKey: (b) => {
+            const h = siteOf(b.from);
+            return (h && preview?.keyOf(h.ordinal)) ?? `${b.from}`;
+          },
           sectionData: (b) => {
             const h = siteOf(b.from);
             if (!h) return {};
@@ -1296,11 +1304,12 @@ function DayBody({
                 return (
                   <SectionMoveControls
                     name={name}
-                    pos={movingPosition(move)}
-                    entryDir={move.keyboardEntryDir}
+                    pos={move.busy ? null : movingPosition(move)}
+                    focusDir={move.focusDir}
+                    steps={move.steps}
                     onStep={(dir) => actions.step(stepNote(noteId, rev), move.current, name, dir)}
                     onDone={() => void actions.doneMove()}
-                    onCancel={() => actions.cancelMove()}
+                    onCancel={actions.userCancelMove}
                   />
                 );
               }
@@ -1316,19 +1325,12 @@ function DayBody({
             const parentName = pos?.parent
               ? (names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
               : null;
-            const upWhy =
+            const moveWhy =
               moveReason ??
-              (pos && !pos.canMoveUp
+              (pos?.count === 1
                 ? parentName
-                  ? `First under “${parentName}”`
-                  : 'First at the top level'
-                : undefined);
-            const downWhy =
-              moveReason ??
-              (pos && !pos.canMoveDown
-                ? parentName
-                  ? `Last under “${parentName}”`
-                  : 'Last at the top level'
+                  ? `Only heading under “${parentName}”`
+                  : 'Only top-level heading'
                 : undefined);
             const subtreeIds = (() => {
               // Count of this heading's descendant headings (for the sheet's subtitle).
@@ -1347,15 +1349,13 @@ function DayBody({
                     if (!canEdit) return;
                     sectionActionsKeyDown(e, {
                       inMove: false,
-                      onStep: (dir) => {
+                      onStep: (dir) =>
                         actions.step(
                           stepNote(noteId, rev),
                           { ordinal: h.ordinal, line: h.line },
                           name,
                           dir,
-                          { keyboard: true },
-                        );
-                      },
+                        ),
                       onDone: () => undefined,
                       onCancel: () => undefined,
                     });
@@ -1380,30 +1380,16 @@ function DayBody({
                         disabled: !canAdd,
                       },
                       {
-                        kind: 'up',
-                        label: 'Move up',
+                        kind: 'move',
+                        label: 'Move',
                         onSelect: () =>
-                          actions.step(
+                          actions.start(
                             stepNote(noteId, rev),
                             { ordinal: h.ordinal, line: h.line },
                             name,
-                            -1,
                           ),
-                        disabled: !canEdit || !!upWhy,
-                        ...(upWhy ? { why: upWhy } : {}),
-                      },
-                      {
-                        kind: 'down',
-                        label: 'Move down',
-                        onSelect: () =>
-                          actions.step(
-                            stepNote(noteId, rev),
-                            { ordinal: h.ordinal, line: h.line },
-                            name,
-                            1,
-                          ),
-                        disabled: !canEdit || !!downWhy,
-                        ...(downWhy ? { why: downWhy } : {}),
+                        disabled: !canEdit || !!moveWhy,
+                        ...(moveWhy ? { why: moveWhy } : {}),
                       },
                       {
                         kind: 'delete',
@@ -1440,7 +1426,7 @@ function DayBody({
           name={move.name}
           steps={move.steps}
           busy={move.busy}
-          onCancel={() => actions.cancelMove()}
+          onCancel={actions.userCancelMove}
           onDone={() => void actions.doneMove()}
         />
       )}

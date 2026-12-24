@@ -179,15 +179,15 @@ The system SHALL open the device's date picker when the user taps the "Pick a da
 - **THEN** the app shows `#/today/2026-11-20` with the empty state, and `journal/2026-11-20.org` is created only when the first text is added
 
 ### Requirement: Section actions menu
-Every heading of the day shown on Today, at any depth, SHALL have two 44px ghost buttons: the edit pencil, unchanged, and a `⋯` button that replaces the add-under control. `⋯` SHALL open Add under, Move up, Move down and Delete. It SHALL be a bottom sheet on a phone (a coarse pointer or a narrow width) and the app's overflow menu on desktop. Add under SHALL behave as "Add under an existing topic" says.
+Every heading of the day shown on Today, at any depth, SHALL have two 44px ghost buttons: the edit pencil, unchanged, and a `⋯` button that replaces the add-under control. `⋯` SHALL open Add under, Move and Delete. It SHALL be a bottom sheet on a phone (a coarse pointer or a narrow width) and the app's overflow menu on desktop. Add under SHALL behave as "Add under an existing topic" says.
 
 #### Scenario: Open on a phone
 - **WHEN** the user taps `⋯` on a heading on a phone
-- **THEN** a bottom sheet names the heading and offers Add under, Move up, Move down and Delete
+- **THEN** a bottom sheet names the heading and offers Add under, Move and Delete
 
 #### Scenario: Open on desktop
 - **WHEN** the user presses `⋯` on a heading on a wide screen with a fine pointer
-- **THEN** the same four actions open in a menu at the button
+- **THEN** the same three actions open in a menu at the button
 
 ### Requirement: Delete a heading with its subtree
 Delete SHALL remove the heading's whole subtree (from its line to the next heading of the same or a higher level, or the end of the file) in one save, with no confirm step unless "Confirm before deleting a note heading" applies. A toast SHALL name the heading and the number of subtopics removed with them, with Undo. Undo SHALL restore the exact bytes, and SHALL be refused with a toast when the file has changed since the delete.
@@ -199,6 +199,10 @@ Delete SHALL remove the heading's whole subtree (from its line to the next headi
 #### Scenario: Undo
 - **WHEN** the user taps Undo and the file has not changed since the delete
 - **THEN** the file is byte for byte what it was before
+
+#### Scenario: Delete committed but not pushed
+- **WHEN** a delete is answered Not synced (committed, the push failed) and the commit is read back
+- **THEN** the toast names the heading, adds "Couldn't push to the repo." and offers Undo
 
 #### Scenario: Undo after a change
 - **WHEN** the file changed after the delete and the user taps Undo
@@ -235,25 +239,43 @@ Move up and Move down SHALL reorder the heading's subtree only among its sibling
 - **THEN** Move down is disabled and reads "Last at the top level"
 
 ### Requirement: Move mode
-Choosing Move up or Move down SHALL move the heading one place and enter move mode: the heading's two buttons become up and down arrows, its subtree is highlighted, other rows' controls are disabled, and a docked bar shows Cancel and Done. Done SHALL write one save (one commit), however many steps were taken. Cancel, or leaving the screen, SHALL write nothing.
+Choosing Move SHALL enter move mode without moving anything: the heading's two buttons become up and down arrows, its subtree is highlighted, other rows' controls are disabled, and a docked bar shows Cancel and Done. An arrow that would pass the first or last sibling SHALL be disabled. Each step SHALL show the heading and its whole subtree in their new place on screen, keep the highlight on that subtree (told apart from any heading with the same line) and keep it in view. Done SHALL write one save (one commit), however many steps were taken, and a move whose net steps are zero SHALL write nothing. Done SHALL need one tap: while it saves it SHALL read "Saving…", Done, Cancel and the arrows SHALL be disabled, and the new order SHALL stay on screen. Cancel, or leaving the screen, SHALL write nothing and show the order the day had.
+
+Move SHALL be disabled, with its reason, when the heading has no siblings ("Only top-level heading", or "Only heading under “<parent>”").
+
+#### Scenario: Move moves nothing by itself
+- **WHEN** the user chooses Move
+- **THEN** the arrows and the bar show and the headings are in the order they were
+
+#### Scenario: Each step is visible
+- **WHEN** the user presses the up arrow twice
+- **THEN** after each press the heading and its subtree show one place higher
 
 #### Scenario: Several steps, one save
-- **WHEN** the user moves a heading down twice and presses Done
+- **WHEN** the user moves a heading down twice and presses Done once
 - **THEN** one commit holds the heading two places down
+
+#### Scenario: Slow save
+- **WHEN** the save takes several seconds
+- **THEN** the bar reads "Saving…" from the first tap until move mode ends
 
 #### Scenario: Cancel
 - **WHEN** the user presses Cancel, or leaves the screen, in move mode
 - **THEN** nothing is written and the day shows the order it had
 
+#### Scenario: No siblings
+- **WHEN** `⋯` is opened on a heading that is the only one under its parent
+- **THEN** Move is disabled and says "Only heading under “<parent>”"
+
 ### Requirement: Section actions offline
-While the device is offline, Move up, Move down and Delete SHALL be disabled with the reason "Offline". Add under SHALL keep its offline behaviour on Today (the subtopic is queued).
+While the device is offline, Move and Delete SHALL be disabled with the reason "Offline". Add under SHALL keep its offline behaviour on Today (the subtopic is queued).
 
 #### Scenario: Offline menu
 - **WHEN** `⋯` is opened offline on Today
-- **THEN** Move up, Move down and Delete are disabled with "Offline", and Add under works as before
+- **THEN** Move and Delete are disabled with "Offline", and Add under works as before
 
 ### Requirement: Section actions by keyboard
-On desktop, Alt+Up and Alt+Down with focus on a heading's pencil or `⋯` SHALL enter move mode and step the heading. In move mode they SHALL keep stepping it, Enter SHALL be Done and Escape SHALL be Cancel.
+On desktop, Alt+Up and Alt+Down with focus on a heading's pencil or `⋯` SHALL enter move mode and step the heading. In move mode they SHALL keep stepping it, Enter SHALL be Done and Escape SHALL be Cancel (neither does anything once Done is saving). Focus SHALL follow the moved heading: on its arrows while moving, on its pencil afterwards.
 
 #### Scenario: Keyboard move
 - **WHEN** focus is on a heading's pencil and the user presses Alt+Down twice and then Enter

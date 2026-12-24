@@ -31,13 +31,12 @@ afterEach(() => {
 const actions = [
   { kind: 'add' as const, label: 'Add under', onSelect: vi.fn() },
   {
-    kind: 'up' as const,
-    label: 'Move up',
+    kind: 'move' as const,
+    label: 'Move',
     onSelect: vi.fn(),
     disabled: true,
-    why: 'First at the top level',
+    why: 'Only top-level heading',
   },
-  { kind: 'down' as const, label: 'Move down', onSelect: vi.fn() },
 ];
 
 describe('SectionActionsMenu phone sheet: a disabled item is reachable and announced', () => {
@@ -45,7 +44,7 @@ describe('SectionActionsMenu phone sheet: a disabled item is reachable and annou
     const user = userEvent.setup();
     render(<SectionActionsMenu name="Beds" subtopicCount={0} ownNote={false} actions={actions} />);
     await user.click(screen.getByRole('button', { name: 'More actions for “Beds”' }));
-    const item = screen.getByRole('button', { name: 'Move up' }) as HTMLButtonElement;
+    const item = screen.getByRole('button', { name: 'Move' }) as HTMLButtonElement;
     expect(item.disabled).toBe(false);
     expect(item.getAttribute('aria-disabled')).toBe('true');
     item.focus();
@@ -56,11 +55,11 @@ describe('SectionActionsMenu phone sheet: a disabled item is reachable and annou
     const user = userEvent.setup();
     render(<SectionActionsMenu name="Beds" subtopicCount={0} ownNote={false} actions={actions} />);
     await user.click(screen.getByRole('button', { name: 'More actions for “Beds”' }));
-    const item = screen.getByRole('button', { name: 'Move up' });
+    const item = screen.getByRole('button', { name: 'Move' });
     const describedBy = item.getAttribute('aria-describedby');
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy as string)?.textContent).toBe(
-      'First at the top level',
+      'Only top-level heading',
     );
   });
 
@@ -72,16 +71,14 @@ describe('SectionActionsMenu phone sheet: a disabled item is reachable and annou
         name="Beds"
         subtopicCount={0}
         ownNote={false}
-        actions={[
-          { kind: 'up' as const, label: 'Move up', onSelect, disabled: true, why: 'First' },
-        ]}
+        actions={[{ kind: 'move' as const, label: 'Move', onSelect, disabled: true, why: 'Only' }]}
       />,
     );
     await user.click(screen.getByRole('button', { name: 'More actions for “Beds”' }));
-    await user.click(screen.getByRole('button', { name: 'Move up' }));
+    await user.click(screen.getByRole('button', { name: 'Move' }));
     expect(onSelect).not.toHaveBeenCalled();
     // The sheet stays open: a disabled item's click did nothing at all.
-    expect(screen.getByRole('button', { name: 'Move up' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Move' })).toBeTruthy();
   });
 });
 
@@ -121,7 +118,7 @@ function phoneMedia(): void {
 describe('055cdb9: the chosen item is the one open-time showed, not a mid-open refetch’s', () => {
   function actionsTagged(tag: 'stale' | 'fresh', seen: string[]) {
     return [
-      { kind: 'down' as const, label: 'Move down', onSelect: () => seen.push(`${tag}:Move down`) },
+      { kind: 'move' as const, label: 'Move', onSelect: () => seen.push(`${tag}:Move`) },
       {
         kind: 'delete' as const,
         label: 'Delete',
@@ -139,7 +136,7 @@ describe('055cdb9: the chosen item is the one open-time showed, not a mid-open r
       (label: string) => screen.getByRole('menuitem', { name: label }),
     ],
   ] as const)('%s', (_surface, setMedia, itemLocator) => {
-    it.each(['Move down', 'Delete'] as const)(
+    it.each(['Move', 'Delete'] as const)(
       'choosing %s after a mid-open refetch fires the stale (open-time) action, commits nothing new',
       async (label) => {
         setMedia();
@@ -238,8 +235,7 @@ describe('delta-11: a disabled interruption while open resets, rather than freez
 describe('the phone sheet matches the approved mockup (t_f63fc005)', () => {
   const full = [
     { kind: 'add' as const, label: 'Add under', onSelect: vi.fn() },
-    { kind: 'up' as const, label: 'Move up', onSelect: vi.fn(), disabled: true, why: 'First' },
-    { kind: 'down' as const, label: 'Move down', onSelect: vi.fn() },
+    { kind: 'move' as const, label: 'Move', onSelect: vi.fn(), disabled: true, why: 'Only' },
     { kind: 'delete' as const, label: 'Delete', onSelect: vi.fn(), destructive: true },
   ];
   async function openSheet() {
@@ -259,18 +255,15 @@ describe('the phone sheet matches the approved mockup (t_f63fc005)', () => {
     );
     expect(groups).toEqual([
       [['Add under', 'addChild']],
-      [
-        ['Move up', 'up'],
-        ['Move down', 'down'],
-      ],
+      [['Move', 'move']],
       [['Delete', 'trash']],
     ]);
   });
 
   it('puts the reason inside its row, and the subtitle under the title', async () => {
     await openSheet();
-    expect(screen.getByRole('button', { name: 'Move up' }).closest('li')).toBe(
-      screen.getByText('First').closest('li'),
+    expect(screen.getByRole('button', { name: 'Move' }).closest('li')).toBe(
+      screen.getByText('Only').closest('li'),
     );
     const title = screen.getByRole('heading', { name: 'Beds' });
     expect(title.nextElementSibling?.textContent).toBe('1 subtopic · its own note');

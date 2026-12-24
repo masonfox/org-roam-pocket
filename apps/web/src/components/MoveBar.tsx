@@ -35,14 +35,14 @@ export function MoveBar({ name, steps, busy, onCancel, onDone }: MoveBarProps) {
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate type-ui text-ink">Moving “{name}”</p>
         <p data-move-status role="status" className="m-0 type-ui text-muted">
-          {moveBarStatus(steps)}
+          {busy ? 'Saving…' : moveBarStatus(steps)}
         </p>
       </div>
       <button
         type="button"
         onClick={onCancel}
         disabled={busy}
-        className="min-h-11 cursor-pointer rounded-md border-0 bg-transparent px-4 type-ui text-ink"
+        className="min-h-11 cursor-pointer rounded-md border-0 bg-transparent px-4 type-ui text-ink disabled:cursor-default disabled:opacity-50"
       >
         Cancel
       </button>
@@ -50,9 +50,10 @@ export function MoveBar({ name, steps, busy, onCancel, onDone }: MoveBarProps) {
         type="button"
         onClick={onDone}
         disabled={busy}
-        className="min-h-11 cursor-pointer rounded-pill border-0 bg-accent px-4 type-ui text-on-accent"
+        aria-busy={busy}
+        className="min-h-11 cursor-pointer rounded-pill border-0 bg-accent px-4 type-ui text-on-accent disabled:cursor-default disabled:opacity-60"
       >
-        Done
+        {busy ? 'Saving…' : 'Done'}
       </button>
     </div>
   );

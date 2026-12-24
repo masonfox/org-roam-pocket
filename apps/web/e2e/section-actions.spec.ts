@@ -1,6 +1,6 @@
 /**
  * section-actions end to end (a)-(k), on the real server: the `⋯` menu's
- * Add under, Move up/down with Done/Cancel, Delete with Undo, confirm on an
+ * Add under, Move with Done/Cancel, Delete with Undo, confirm on an
  * `:ID:` heading, offline, and conflicts. One test per lettered item,
  * against both Today (a journal day) and the Note view (a plain note) —
  * `run()` below builds both describe blocks from the same assertions, since
@@ -12,7 +12,7 @@
  * tests can run in file order without one's commit disturbing another's
  * assertions. "Dawn watch" (first) and "Last frost watch" (last) are the
  * fixed top-level edges every heading in between is excluded from, confirmed
- * by Move's own count-against-disable; moving a middle heading two steps never
+ * by the arrows disabling there; moving a middle heading two steps never
  * reaches either edge, so (b)'s move and the others stay clear of it.
  */
 import { execFileSync } from 'node:child_process';
@@ -54,8 +54,24 @@ interface View {
   /** Opens the view at this heading's row (scrolled into view, settled). */
   open: (
     browser: Browser,
-    opts?: { width?: number; touch?: boolean; offline?: boolean },
+    opts?: { width?: number; touch?: boolean; offline?: boolean; synced?: boolean },
   ) => Promise<Page>;
+}
+
+/**
+ * The app's own two sync calls on opening a screen: the pull it runs (POST)
+ * and the state it reads (GET). Call before `goto`, await after. Until both
+ * have answered, either one can report a commit made after the screen loaded,
+ * and Read then follows that head: a test that needs a stale screen waits.
+ */
+function firstSync(page: Page): Promise<unknown> {
+  return Promise.all(
+    ['POST', 'GET'].map((method) =>
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/sync' && r.request().method() === method,
+      ),
+    ),
+  );
 }
 
 const DAY_FILE = 'journal/2026-12-20.org';
@@ -74,8 +90,10 @@ function today(): View {
       });
       await context.clock.setFixedTime(new Date('2026-12-20T09:00:00'));
       const page = await context.newPage();
+      const synced = opts.synced ? firstSync(page) : undefined;
       await page.goto(`${h.base}/#/today`);
       await page.getByRole('heading', { name: 'Dawn watch' }).waitFor();
+      await synced;
       if (opts.offline) await context.setOffline(true);
       return page;
     },
@@ -94,15 +112,18 @@ function noteView(): View {
         reducedMotion: 'reduce',
       });
       const page = await context.newPage();
+      const synced = opts.synced ? firstSync(page) : undefined;
       await page.goto(`${h.base}/#/note/${encodeURIComponent(h.idOf('Winter tasks'))}`);
       await page.getByRole('heading', { name: 'Dawn watch' }).waitFor();
+      await synced;
       if (opts.offline) await context.setOffline(true);
       return page;
     },
   };
 }
 
-/** The move bar's Done/Cancel (section-actions "Move mode"): visible once a move starts. */
+/** The move bar and its Done/Cancel (section-actions "Move mode"): visible once a move starts. */
+const moveBar = (page: Page) => page.locator('[data-move-bar]');
 const doneButton = (page: Page) => page.getByRole('button', { name: 'Done', exact: true });
 const cancelButton = (page: Page) => page.getByRole('button', { name: 'Cancel', exact: true });
 
@@ -150,11 +171,12 @@ test.describe('section-actions screenshots', () => {
 
   test('3 move mode (390, light)', async ({ browser }) => {
     const page = await openPhone(browser);
-    await chooseSectionAction(page, 'Frost', 'Move down');
+    await chooseSectionAction(page, 'Frost', /^Move$/u);
+    await page.getByRole('button', { name: 'Move “Frost” down' }).click();
     await settle(page);
     await page.screenshot({ path: join(SHOTS_OUT, '3-move-mode.png') });
     await cancelButton(page).click();
-    await expect(doneButton(page)).toHaveCount(0);
+    await expect(moveBar(page)).toHaveCount(0);
     await page.context().close();
   });
 
@@ -205,11 +227,12 @@ for (const view of [today(), noteView()]) {
       const before = h.blob(view.file) as string;
       const commitsBefore = commitCount();
       const page = await view.open(browser);
-      await chooseSectionAction(page, 'Frost', 'Move down');
+      await chooseSectionAction(page, 'Frost', /^Move$/u);
+      await page.getByRole('button', { name: 'Move “Frost” down' }).click();
       await page.getByRole('button', { name: 'Move “Frost” down' }).click();
       await page.getByRole('button', { name: 'Move “Frost” down' }).click();
       await doneButton(page).click();
-      await expect(doneButton(page)).toHaveCount(0);
+      await expect(moveBar(page)).toHaveCount(0);
       // The live view re-renders with Frost in its new place, not just the
       // byte on disk: the heading order on screen itself moved.
       const headingOrder = await page
@@ -257,7 +280,8 @@ for (const view of [today(), noteView()]) {
             els.map((e) => [e.textContent, Math.round(e.getBoundingClientRect().left)]),
           );
       // `Frost` has a child heading, so this covers a nested section too.
-      await chooseSectionAction(page, 'Frost', 'Move down');
+      await chooseSectionAction(page, 'Frost', /^Move$/u);
+      await page.getByRole('button', { name: 'Move “Frost” down' }).click();
       await doneButton(page).waitFor();
       const moving = await lefts();
       const boxes = await page.locator('[data-move-highlight]').evaluateAll((els) => {
@@ -295,7 +319,7 @@ for (const view of [today(), noteView()]) {
       }
       await page.setViewportSize({ width: 390, height: 844 });
       await cancelButton(page).click();
-      await expect(doneButton(page)).toHaveCount(0);
+      await expect(moveBar(page)).toHaveCount(0);
       // Entering move mode reorders, but never changes a heading's indent.
       expect(new Map(moving as [string, number][])).toEqual(
         new Map((await lefts()) as [string, number][]),
@@ -307,30 +331,30 @@ for (const view of [today(), noteView()]) {
       const before = h.blob(view.file) as string;
       const commitsBefore = commitCount();
       const page = await view.open(browser);
-      await chooseSectionAction(page, 'Compost check', 'Move down');
+      await chooseSectionAction(page, 'Compost check', /^Move$/u);
+      await page.getByRole('button', { name: 'Move “Compost check” down' }).click();
       await cancelButton(page).click();
-      await expect(doneButton(page)).toHaveCount(0);
+      await expect(moveBar(page)).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Compost check' })).toBeVisible();
       await page.context().close();
       expect(commitCount()).toBe(commitsBefore);
       expect(h.blob(view.file)).toBe(before);
     });
 
-    test(`(d) An edge move is disabled, with a reason (${view.name})`, async ({ browser }) => {
+    test(`(d) At the first and last sibling, that arrow is disabled (${view.name})`, async ({
+      browser,
+    }) => {
       const page = await view.open(browser);
-      await moreActionsFor(page, 'Dawn watch').click();
-      const up = page
-        .getByRole('menuitem', { name: 'Move up' })
-        .or(page.getByRole('button', { name: 'Move up' }));
-      await expect(up).toBeDisabled();
-      await expect(page.getByText('First at the top level')).toBeVisible();
-      await page.keyboard.press('Escape');
-      await moreActionsFor(page, 'Last frost watch').click();
-      const down = page
-        .getByRole('menuitem', { name: 'Move down' })
-        .or(page.getByRole('button', { name: 'Move down' }));
-      await expect(down).toBeDisabled();
-      await expect(page.getByText('Last at the top level')).toBeVisible();
+      for (const [name, edge, open] of [
+        ['Dawn watch', 'up', 'down'],
+        ['Last frost watch', 'down', 'up'],
+      ] as const) {
+        await chooseSectionAction(page, name, /^Move$/u);
+        await expect(page.getByRole('button', { name: `Move “${name}” ${edge}` })).toBeDisabled();
+        await expect(page.getByRole('button', { name: `Move “${name}” ${open}` })).toBeEnabled();
+        await cancelButton(page).click();
+        await expect(moveBar(page)).toHaveCount(0);
+      }
       await page.context().close();
     });
 
@@ -388,13 +412,13 @@ for (const view of [today(), noteView()]) {
         // Today's ⋯ itself stays open (Add under still queues offline); Move
         // and Delete are the ones disabled, each with its own reason.
         await more.click();
-        const moveUp = page
-          .getByRole('menuitem', { name: 'Move up' })
-          .or(page.getByRole('button', { name: 'Move up' }));
+        const moveItem = page
+          .getByRole('menuitem', { name: /^Move$/u })
+          .or(page.getByRole('button', { name: /^Move$/u }));
         const del = page
           .getByRole('menuitem', { name: /^Delete/u })
           .or(page.getByRole('button', { name: /^Delete/u }));
-        await expect(moveUp).toBeDisabled();
+        await expect(moveItem).toBeDisabled();
         await expect(del).toBeDisabled();
         await expect(page.getByText('Offline').first()).toBeVisible();
       } else {
@@ -422,7 +446,7 @@ for (const view of [today(), noteView()]) {
       await page.keyboard.press('Alt+ArrowDown');
       await page.getByRole('button', { name: 'Move “Path sweep” down' }).waitFor();
       await page.keyboard.press('Enter');
-      await expect(doneButton(page)).toHaveCount(0);
+      await expect(moveBar(page)).toHaveCount(0);
       await page.context().close();
       expect(commitCount()).toBe(commitsBefore + 1);
     });
@@ -432,7 +456,8 @@ for (const view of [today(), noteView()]) {
     }) => {
       const page = await view.open(browser);
       const originalForView = h.blob(view.file) as string;
-      await chooseSectionAction(page, 'Rain gauge', 'Move down');
+      await chooseSectionAction(page, 'Rain gauge', /^Move$/u);
+      await page.getByRole('button', { name: 'Move “Rain gauge” down' }).click();
       // Someone else edits the very heading that is moving, while move mode
       // is open: a genuine conflict (not a clean merge), since the region
       // Done's own save writes is the one the outside edit also touched.
@@ -457,7 +482,8 @@ for (const view of [today(), noteView()]) {
     test(`(k) A conflict during Delete keeps the draft and commits nothing (${view.name})`, async ({
       browser,
     }) => {
-      const page = await view.open(browser);
+      // Synced first: the screen must not learn of the outside edit below.
+      const page = await view.open(browser, { synced: true });
       const originalForView = h.blob(view.file) as string;
       // The file changes outside the app, on the very heading about to be
       // deleted, after this screen already loaded (a genuine conflict —
@@ -470,6 +496,8 @@ for (const view of [today(), noteView()]) {
       await h.remote.emacs.commit(view.file, outside);
       await page.request.post(`${h.base}/api/sync`, { data: { push: false } });
       const commitsBefore = commitCount();
+      // Still the text it loaded: Delete acts on a stale screen.
+      await expect(page.getByText('Added two barrows of scraps.')).toHaveCount(0);
       await chooseSectionAction(page, 'Compost turn', /^Delete$/u);
       await expect(
         page.getByText('This changed elsewhere. Your change was not saved.'),
