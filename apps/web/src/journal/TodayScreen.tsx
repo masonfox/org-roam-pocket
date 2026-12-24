@@ -917,6 +917,9 @@ export function TodayScreen(props: TodayScreenProps) {
   const underShown = placedUnder && node !== null && note.data?.id === node.id;
   /** A section field or a subtopic composer, on a touch device. */
   const barOpen = touch && (editing !== null || underShown);
+  /** Move mode's bar takes the same place. Nothing is being typed, so only the dock gives way. */
+  const moveShown = actions.move !== null && actions.move.noteId === node?.id;
+  const dockHidden = barOpen || (touch && moveShown);
   const topicHint =
     topicDay !== null && (topicDay !== day || pinned) ? `Adds to ${journalTitle(topicDay)}.` : null;
   const topicShown = problemText(topicProblemNow);
@@ -929,10 +932,10 @@ export function TodayScreen(props: TodayScreenProps) {
       // While the bar is on the keyboard this dock is lifted onto it (styles
       // written by liftOntoBar), so the bar never covers the field.
       ref={dockRef}
-      // While a section is edited or a subtopic typed on a phone, that bar has the
-      // bottom of the screen.
+      // While a section is edited, a subtopic typed or a heading moved on a
+      // phone, that bar has the bottom of the screen.
       className={`fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0 ${
-        barOpen ? 'max-lg:invisible' : ''
+        dockHidden ? 'max-lg:invisible' : ''
       }`}
     >
       <form

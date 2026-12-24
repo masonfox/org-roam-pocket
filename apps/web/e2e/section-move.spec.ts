@@ -290,6 +290,56 @@ for (const [label, engine, device] of ENGINES) {
         await browser.close();
       });
 
+      if (view.name === 'Today') {
+        // The move bar has the bottom of a phone screen: Quick Add is out of
+        // sight and out of reach until move mode ends, and keeps its text.
+        test('Quick Add is hidden while a heading moves, and comes back with its text', async () => {
+          const original = h.blob(view.file);
+          const { browser, page } = await open();
+          const dock = page.locator('[data-composer-dock]');
+          const field = dock.locator('textarea');
+          const text = 'Unsent entry\nwith a second line\nand a third';
+          const focusTakes = () =>
+            field.evaluate((el: HTMLTextAreaElement) => {
+              el.focus();
+              const took = document.activeElement === el;
+              el.blur();
+              return took;
+            });
+          const expectBack = async () => {
+            await expect(bar(page)).toHaveCount(0);
+            await expect(dock).toBeVisible();
+            await expect(field).toHaveValue(text);
+            await field.tap();
+            await expect(field).toBeFocused();
+            await field.blur();
+          };
+          await field.fill(text);
+          await field.blur();
+
+          await chooseSectionAction(page, 'Bravo', /^Move$/u);
+          await expect(bar(page)).toBeVisible();
+          await expect(dock).toBeHidden();
+          expect(await focusTakes()).toBe(false);
+          await bar(page).getByRole('button', { name: 'Cancel' }).tap();
+          await expectBack();
+
+          await chooseSectionAction(page, 'Bravo', /^Move$/u);
+          await arrow(page, 'Bravo', 'up').tap();
+          await expect(dock).toBeHidden();
+          await done(page).tap();
+          await expectBack();
+
+          // Put the order back for the tests that follow.
+          await chooseSectionAction(page, 'Bravo', /^Move$/u);
+          await arrow(page, 'Bravo', 'down').tap();
+          await done(page).tap();
+          await expect(bar(page)).toHaveCount(0);
+          expect(h.blob(view.file)).toBe(original);
+          await browser.close();
+        });
+      }
+
       for (const theme of ['light', 'dark'] as const) {
         test(`captures (${theme})`, async () => {
           test.skip(!SHOTS || label !== 'iPhone WebKit', 'only with MOVE_SHOTS, WebKit');
