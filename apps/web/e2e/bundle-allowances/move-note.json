@@ -1,0 +1,10 @@
+{
+  "bytes": 800,
+  "why": [
+    "Move to… (t_41271d9f): the \"…\" menu item and its reasons in NoteScreen, `useMoveNote`, the",
+    "move/list calls and `readMoveResponse` in the API client, the folder helpers and a folder",
+    "icon. The sheet, the write and the toast are one lazy chunk (`MoveController`, with",
+    "`MoveSheet`). Measured locally: the entry chunk grows 958 B gz (178,780 to 179,738 B); a",
+    "first version with everything in the entry grew 1,683 B. CI measures ~290 B above local."
+  ]
+}

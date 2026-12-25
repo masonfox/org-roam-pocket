@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexNode, IndexSnapshot, NoteResponse, NotesApi, SaveResult } from '../api/client';
 import { defaultStorage, readDraft, writeDraft } from '../editor/drafts';
 import { buildLookup } from '../read/lookup';
+import { PUSH_FAILED as PUSH_TOAST, withPushToast } from '../sync/useSync';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import {
   DAY_DRAFT_CONFLICT,
@@ -18,6 +19,7 @@ import {
   TodayScreen,
 } from './TodayScreen';
 import type { Clock } from './clock';
+import { ACTION_CONFLICT, ACTION_NOT_SYNCED, UNDO_DELETE_REFUSED } from './useSectionActions';
 
 let restoreDialog: () => void;
 beforeEach(() => {
@@ -89,8 +91,8 @@ function renderDay(
       saved = true;
       sent.push({ text: body.text, baseRev: body.baseRev });
       const res = await (++saves > 1 && opts.then ? opts.then : answer);
-      // A 202 is committed on the server, only not pushed.
-      if (res.kind === 'not-synced' && res.rev) {
+      // A 200 and a 202 are both committed on the server (a 202 is only not pushed).
+      if ((res.kind === 'saved' || res.kind === 'not-synced') && res.rev) {
         note = { ...note, rev: res.rev, text: opts.merged ?? body.text };
       }
       return res;
@@ -104,9 +106,11 @@ function renderDay(
     root: null,
   };
   const showToast = vi.fn();
+  // As the shell does on the live app: a 202 shows its own toast with Retry.
+  const shellApi = withPushToast(api, () => showToast({ message: PUSH_TOAST, retry: true }));
   const screenFor = (date: string) => (
     <TodayScreen
-      api={api}
+      api={shellApi}
       date={date}
       clock={clock}
       index={index}
@@ -126,6 +130,13 @@ function renderDay(
     reconnect: () => (readsFail = false),
   };
 }
+
+/** The toast on screen: the shell has one slot, so the last one shown. */
+const toastOf = (showToast: ReturnType<typeof vi.fn>) =>
+  showToast.mock.lastCall?.[0] as {
+    message: string;
+    action?: { label: string; onAction: () => void };
+  };
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 const storedText = () => readDraft(defaultStorage(), 'day-a')?.text;
@@ -157,6 +168,12 @@ async function typeUnderWalk() {
 }
 
 describe('Today: a Move or Delete that did not reach the server', () => {
+  const PUSH_FAILED: SaveResult = {
+    kind: 'not-synced',
+    rev: 'r2',
+    message: 'Saved on the server, not pushed yet.',
+  };
+
   it('a conflicting Move keeps its draft, says so, and another heading cannot replace it', async () => {
     renderDay({ kind: 'conflict', conflictId: 'c1' });
     await moveFrostDown();
@@ -191,6 +208,88 @@ describe('Today: a Move or Delete that did not reach the server', () => {
     expect(screen.queryByText(sectionUnsaved('Frost'))).toBeNull();
   });
 
+  it.each([
+    ['offline', { kind: 'offline' }, ACTION_NOT_SYNCED],
+    ['conflicting', { kind: 'conflict', conflictId: 'c1' }, ACTION_CONFLICT],
+  ] as const)('an %s Delete says why and offers no Undo', async (_name, answer, message) => {
+    const { showToast } = renderDay(answer);
+    await deleteBeds();
+    await waitFor(() => expect(showToast).toHaveBeenCalled(), WAIT);
+    expect(toastOf(showToast)).toEqual({ message });
+  });
+
+  it('a Move answered 202 and read back leaves the push toast with Retry in place', async () => {
+    const { showToast } = renderDay(PUSH_FAILED);
+    await moveFrostDown();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Done' })).toBeNull(), WAIT);
+    await waitFor(() => expect(button('Edit “Walk”').disabled).toBe(false), WAIT);
+    expect(showToast.mock.calls).toEqual([[{ message: PUSH_TOAST, retry: true }]]);
+  });
+
+  it.each([
+    ['is pushed', { kind: 'saved', rev: 'r3', changed: true }],
+    ['is answered 202 too', { ...PUSH_FAILED, rev: 'r3' }],
+  ] as const)(
+    'a Delete answered 202 and read back offers Undo, and the Undo %s',
+    async (_name, then) => {
+      const { showToast, sent } = renderDay(PUSH_FAILED, { then });
+      await deleteBeds();
+      await waitFor(() => expect(toastOf(showToast)?.action?.label).toBe('Undo'), WAIT);
+      expect(toastOf(showToast).message).toBe(`Deleted "Beds". ${PUSH_TOAST}`);
+      await waitFor(
+        () => expect(screen.queryByRole('button', { name: 'Edit “Beds”' })).toBeNull(),
+        WAIT,
+      );
+
+      act(() => toastOf(showToast).action!.onAction());
+      await screen.findByRole('button', { name: 'Edit “Beds”' }, WAIT);
+      expect(sent[1]).toEqual({ baseRev: 'r2', text: TEXT });
+      expect(showToast).not.toHaveBeenCalledWith({ message: UNDO_DELETE_REFUSED });
+      // The delete's own draft must not outlive its Undo.
+      await waitFor(() => expect(storedText()).toBeUndefined(), WAIT);
+      expect(button('Edit “Walk”').disabled).toBe(false);
+    },
+  );
+
+  it('a pushed Delete leaves no draft, and its Undo restores the text', async () => {
+    const { showToast, sent } = renderDay(
+      { kind: 'saved', rev: 'r2', changed: true },
+      { then: { kind: 'saved', rev: 'r3', changed: true } },
+    );
+    await deleteBeds();
+    await waitFor(() => expect(toastOf(showToast)?.action?.label).toBe('Undo'), WAIT);
+    expect(toastOf(showToast).message).toBe('Deleted "Beds"');
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Edit “Beds”' })).toBeNull(),
+      WAIT,
+    );
+    act(() => toastOf(showToast).action!.onAction());
+    await screen.findByRole('button', { name: 'Edit “Beds”' }, WAIT);
+    expect(sent[1]).toEqual({ baseRev: 'r2', text: TEXT });
+    expect(storedText()).toBeUndefined();
+  });
+
+  it.each([
+    ['holds other typing', { text: '* Frost\n* Walk\ntyped\n' }],
+    ['awaits the push of another commit', { baseRev: 'r9', committed: 'r9' }],
+  ] as const)('Undo after a 202 keeps a draft that %s', async (_name, change) => {
+    const { showToast } = renderDay(PUSH_FAILED, {
+      then: { kind: 'saved', rev: 'r3', changed: true },
+    });
+    await deleteBeds();
+    await waitFor(() => expect(toastOf(showToast)?.action?.label).toBe('Undo'), WAIT);
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Edit “Beds”' })).toBeNull(),
+      WAIT,
+    );
+    // Another tab has written the draft slot since the delete.
+    const other = { ...readDraft(defaultStorage(), 'day-a')!, ...change, writer: 'another-tab' };
+    writeDraft(defaultStorage(), other);
+    act(() => toastOf(showToast).action!.onAction());
+    await screen.findByRole('button', { name: 'Edit “Beds”' }, WAIT);
+    expect(readDraft(defaultStorage(), 'day-a')).toMatchObject(change);
+  });
+
   it('a 202 that could not be read back holds the pencils until its draft is settled', async () => {
     const { reconnect } = renderDay(
       { kind: 'not-synced', rev: 'r2', message: 'Saved on the server, not pushed yet.' },
@@ -205,11 +304,6 @@ describe('Today: a Move or Delete that did not reach the server', () => {
     expect(storedText()).toBe(MOVED);
   });
 
-  const PUSH_FAILED: SaveResult = {
-    kind: 'not-synced',
-    rev: 'r2',
-    message: 'Saved on the server, not pushed yet.',
-  };
   /** The server's text after the move, with a line another device added. */
   const MERGED = '* Beds\nfrom elsewhere\n* Frost\n* Walk\n';
 

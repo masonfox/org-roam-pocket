@@ -86,6 +86,42 @@ test('AC1 phone: Quick Add shows the toolbar on the keyboard, and the field rest
   await page.context().close();
 });
 
+test('phone: Add does not move when the toolbar arrives after the field has the focus', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: HEIGHTS[390] ?? 800 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: 'reduce',
+    // The route below must see the chunk's request.
+    serviceWorkers: 'block',
+  });
+  await context.clock.setFixedTime(CLOCK);
+  const page = await context.newPage();
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route(/\/ComposerToolbar-[^/]*\.js$/u, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${h.base}/#/today`);
+  await page.getByText(/Hard frost overnight/u).waitFor();
+  await settle(page);
+  await page.getByRole('textbox', { name: QUICK }).click();
+  const add = page.locator('[data-composer-add]');
+  await settle(page);
+  const before = await box(add);
+  await expect(bar(page)).toHaveCount(0);
+  release();
+  await expect(bar(page)).toBeVisible();
+  await settle(page);
+  expect(await box(add)).toEqual(before);
+  await context.close();
+});
+
 test('AC3 AC4 AC5 phone: TODO, tag and list item work on Quick Add text and keep the keyboard up', async ({
   browser,
 }) => {

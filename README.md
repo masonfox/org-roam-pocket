@@ -76,11 +76,21 @@ Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conforma
 - Branding (logo, icons, banner; where each file is used): [docs/branding.md](docs/branding.md).
 - Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css) (Pocket Light, Sepia and Dark, hand-authored) and in the two files generated from [`palettes.json`](apps/web/src/styles/palettes.json), `themes.generated.css` and `themes.generated.ts`; `npm run lint` rejects color literals anywhere else (`local/no-color-literals`). After editing `palettes.json` or Pocket's surface or toast tokens, run `npm run tokens` and commit the result: `npm run hygiene` fails when a generated file differs from a fresh generation. `npm run contrast` checks Pocket strictly (AA) and every themed palette against a narrow floor (ink 4.5:1, status colors and on-accent over accent 3:1); a theme block in neither tier fails.
 
+### Reproducing a flaky e2e test
+
+The manually run [`e2e-repeat`](.github/workflows/e2e-repeat.yml) workflow repeats one spec in CI's own image and build, with no retries:
+
+```sh
+gh workflow run e2e-repeat.yml -f spec=e2e/date-picker.spec.ts -f project='Pixel 7 Chromium' -f repeat=50
+```
+
+Inputs: `spec` (a `*.spec.ts` in `apps/web/e2e`), `grep` (text in the test title), `project` (a device group such as `Pixel 7 Chromium`; the Playwright config has no projects, so it is matched in the title like `grep`), `repeat` (1 to 500, default 50) and `ref` (a branch, tag or commit of this repository; default the ref dispatched from, chosen with `gh`'s `--ref`). The run's summary page shows "N failed / M runs" and the count per test; the job is red if any run failed. The `e2e-repeat-report` artifact holds the HTML report and a trace for each failure: `gh run download <run id> -n e2e-repeat-report`, then `npx playwright show-trace <trace.zip>`. A run stops testing after 90 minutes and counts the rest as not run.
+
 ## Deployment
 
 One container, published on every push to `main` as `ghcr.io/masonfox/org-roam-pocket`, tagged `latest` and with the commit SHA, by the `publish` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). That job runs only after every other check in the same run has passed. Pull requests only build it.
 
-**Versions.** Releases follow semver, pre-1.0.0 for now. Each pull request bumps the root `package.json` version: minor for new features or changed behaviour, patch for fixes, docs and CI. The push to `main` that changes the version also tags the image with the version (for example `0.2.0`) and creates the `v<version>` git tag and a GitHub release with notes from the merged pull requests. To pin a deployment, use a version tag instead of `latest`. The reference compose file is [`deploy/compose.yaml`](deploy/compose.yaml); the settings are in [`.env.example`](.env.example). Both hold placeholders only.
+**Versions.** Releases follow semver, pre-1.0.0 for now. Feature and fix pull requests do not change the version in `package.json` or `package-lock.json`. A release is a separate, version-only pull request, cut when wanted or when an initiative lands, and it covers everything merged since the last `v<version>` tag: a minor release if any of it adds a feature or changes behaviour, otherwise a patch release (fixes, docs, CI). Make the change with `npm version minor --no-git-tag-version` (or `patch`). The push to `main` that changes the version also tags the image with the version (for example `0.2.0`) and creates the `v<version>` git tag and a GitHub release with notes from the pull requests merged since the previous release. Between releases, `latest` is ahead of the last version, and Settings > About shows that version with the newer commit. To pin a deployment, use a version tag instead of `latest`. The reference compose file is [`deploy/compose.yaml`](deploy/compose.yaml); the settings are in [`.env.example`](.env.example). Both hold placeholders only.
 
 The container serves the PWA and the API on one port (8080): `/` is the app (built into the image at `/app/public`, sent with `Cache-Control: no-cache` so a new image is picked up on the next load), `/assets/*` are its hashed files (cached as immutable), and `/api/*` and `/healthz` are the API. The app uses hash routes (`/#/note/…`), so no other path is served. `npm run dev` does not use this: it runs Vite.
 

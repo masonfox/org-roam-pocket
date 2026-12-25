@@ -226,13 +226,15 @@ jobs:
   # smoke-test it, and publish it to GHCR tagged with the commit SHA and `latest`.
   # Pull requests skip this job; they only build the image in `docker-build`.
   #
-  # Versioned releases (pre-1.0.0 semver): each pull request bumps the root
-  # package.json version (minor for features or changed behaviour, patch for fixes,
-  # docs and CI). The push that changes the version (compared with the previous
-  # commit on main) releases it: the image is also tagged `<version>`, and the
-  # `v<version>` git tag and a GitHub release with notes from the merged pull
-  # requests are created. Any other push publishes the SHA and `latest` only, so
-  # overlapping runs never compete for a version.
+  # Versioned releases (pre-1.0.0 semver): feature and fix pull requests leave the
+  # version alone. A release is a separate version-only pull request that bumps the
+  # root package.json (and package-lock.json) version: minor for features or changed
+  # behaviour since the last tag, patch for only fixes, docs and CI. The push that
+  # changes the version (compared with the previous commit on main) releases it: the
+  # image is also tagged `<version>`, and the `v<version>` git tag and a GitHub
+  # release with notes from the pull requests merged since the previous release are
+  # created. Any other push publishes the SHA and `latest` only, so overlapping runs
+  # never compete for a version.
   publish:
     name: publish
     # Only after every other job in this run has passed, only for a push to main,

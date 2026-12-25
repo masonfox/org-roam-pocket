@@ -5,7 +5,7 @@
  * bar, the tag prompt's own form never submits Quick Add, and a wide
  * non-touch layout has no bar. (Real geometry: e2e/composer-toolbar.spec.ts.)
  */
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
@@ -81,7 +81,54 @@ describe('Today: Quick Add toolbar', () => {
     expect(dock().contains(bar)).toBe(false);
     act(() => field.blur());
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
-    expect(dock().style.bottom).toBe('');
+    await waitFor(() => expect(dock().style.bottom).toBe(''));
+  });
+
+  // On touch the blur comes with the tap's mousedown, after pointerup and after
+  // any timer pointerup set: the dock must not move before that task's click.
+  it('a tap on Add keeps the dock still when its blur comes late, after pointerup', async () => {
+    const user = userEvent.setup();
+    const field = await renderToday();
+    act(() => vv.set(464));
+    await user.click(field);
+    await user.type(field, 'Hello');
+    await screen.findByRole('toolbar', { name: 'Formatting' });
+    const add = screen.getByRole('button', { name: 'Add to today' });
+    fireEvent.pointerDown(add);
+    fireEvent.pointerUp(add);
+    await act(() => new Promise((done) => setTimeout(done, 10)));
+    act(() => field.blur());
+    // Still lifted: the click that follows in this task hits Add.
+    expect(dock().style.bottom).toBe('53px');
+    await waitFor(() => expect(dock().style.bottom).toBe(''));
+  });
+
+  it('a blur during a held press keeps the dock lifted until the press is over', async () => {
+    const user = userEvent.setup();
+    const field = await renderToday();
+    act(() => vv.set(464));
+    await user.click(field);
+    await user.type(field, 'Hello');
+    await screen.findByRole('toolbar', { name: 'Formatting' });
+    const add = screen.getByRole('button', { name: 'Add to today' });
+    fireEvent.pointerDown(add);
+    act(() => field.blur());
+    await act(() => new Promise((done) => setTimeout(done, 10)));
+    expect(dock().style.bottom).toBe('53px');
+    fireEvent.pointerUp(add);
+    await waitFor(() => expect(dock().style.bottom).toBe(''));
+  });
+
+  it('a refocus before the dock drops keeps it lifted', async () => {
+    const user = userEvent.setup();
+    const field = await renderToday();
+    act(() => vv.set(464));
+    await user.click(field);
+    await screen.findByRole('toolbar', { name: 'Formatting' });
+    act(() => field.blur());
+    act(() => field.focus());
+    await act(() => new Promise((done) => setTimeout(done, 10)));
+    expect(dock().style.bottom).toBe('53px');
   });
 
   it('the toolbar is outside the Quick Add form, so the tag prompt cannot send the topic', async () => {

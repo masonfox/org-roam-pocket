@@ -215,6 +215,10 @@ Delete SHALL remove the heading's whole subtree (from its line to the next headi
 - **WHEN** the user taps Undo and the file has not changed since the delete
 - **THEN** the file is byte for byte what it was before
 
+#### Scenario: Delete committed but not pushed
+- **WHEN** a delete is answered Not synced (committed, the push failed) and the commit is read back
+- **THEN** the toast names the heading, adds "Couldn't push to the repo." and offers Undo
+
 #### Scenario: Undo after a change
 - **WHEN** the file changed after the delete and the user taps Undo
 - **THEN** nothing is written and a toast says the delete could not be undone
