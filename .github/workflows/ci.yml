@@ -2,7 +2,9 @@ name: ci
 
 # Required status checks on main (ci-pipeline spec): lint, typecheck, unit,
 # conformance, contrast, hygiene, docker-build, e2e. Job ids are the check names.
-# web-shell is an extra, non-required job (batch 3).
+# web-shell is an extra, non-required job (batch 3). The two browser suites run as
+# matrix jobs (`e2e-shard`, `web-shell-shard`); `e2e` and `web-shell` are the
+# gates that pass only when every one of them passed.
 on:
   push:
     branches: [main]
@@ -184,10 +186,34 @@ jobs:
   # layout at 390/820/1280 px and at 200% text, reduced motion, the keyboard
   # walkthrough, the smoke path, and batch 11's offline tests. Every wait is on
   # something the page shows; no fixed sleeps.
-  e2e:
-    name: e2e
+  e2e-shard:
+    name: e2e-shard (${{ matrix.lane }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      # Every shard reports, so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        # a11y.spec.ts is about half of the suite's time, and Playwright shards a
+        # file as one unit, so it has its own lane, split by test
+        # (--fully-parallel; one worker, in file order). The `rest` lane is its
+        # exact complement, so a new spec file lands there by itself.
+        include:
+          - lane: a11y 1/2
+            id: a11y-1
+            args: e2e/a11y.spec.ts --fully-parallel --shard=1/2
+          - lane: a11y 2/2
+            id: a11y-2
+            args: e2e/a11y.spec.ts --fully-parallel --shard=2/2
+          - lane: rest 1/3
+            id: rest-1
+            args: --grep-invert=a11y.spec.ts --shard=1/3
+          - lane: rest 2/3
+            id: rest-2
+            args: --grep-invert=a11y.spec.ts --shard=2/3
+          - lane: rest 3/3
+            id: rest-3
+            args: --grep-invert=a11y.spec.ts --shard=3/3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -199,7 +225,7 @@ jobs:
       - name: Pull the Playwright image
         timeout-minutes: 8
         run: bash scripts/playwright-container.sh pull
-      - run: bash scripts/playwright-container.sh run npm run e2e
+      - run: bash scripts/playwright-container.sh run npm run e2e -w @org-roam-pocket/web -- ${{ matrix.args }}
       # Screenshots and error-context.md of the failed tests (synthetic
       # fixtures only; the repository is public). One name per attempt, so a
       # re-run keeps the first failure's files.
@@ -207,18 +233,39 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-test-results-${{ github.run_attempt }}
+          name: e2e-test-results-${{ matrix.id }}-${{ github.run_attempt }}
           path: apps/web/test-results/
           if-no-files-found: ignore
           retention-days: 14
 
+  # The required check. It runs even when a shard failed or was cancelled
+  # (a skipped required check would count as passed), and fails unless all passed.
+  e2e:
+    name: e2e
+    needs: [e2e-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every e2e shard passed
+        env:
+          RESULT: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e-shard: $RESULT"
+          test "$RESULT" = success
+
   # Not a required check. Builds the PWA and runs the screenshot harness against
   # the built app: it fails when the first paint lacks the saved theme (no-flash
   # check) or when any visible control is under 44x44 px. Captures stay on the runner.
-  web-shell:
-    name: web-shell
+  # The scripts are grouped in apps/web/package.json (screenshots:1 to :3).
+  web-shell-shard:
+    name: web-shell-shard (${{ matrix.group }}/3)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -230,7 +277,22 @@ jobs:
       - name: Pull the Playwright image
         timeout-minutes: 8
         run: bash scripts/playwright-container.sh pull
-      - run: bash scripts/playwright-container.sh run npm run screenshots
+      - run: bash scripts/playwright-container.sh run npm run screenshots:build -w @org-roam-pocket/web
+      - run: bash scripts/playwright-container.sh run npm run screenshots:${{ matrix.group }} -w @org-roam-pocket/web
+
+  web-shell:
+    name: web-shell
+    needs: [web-shell-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every web-shell shard passed
+        env:
+          RESULT: ${{ needs.web-shell-shard.result }}
+        run: |
+          echo "web-shell-shard: $RESULT"
+          test "$RESULT" = success
 
   # Task 14.2 (deployment spec "Image build and publication"): on every push to main,
   # once every other job in this run has passed, build the production image,

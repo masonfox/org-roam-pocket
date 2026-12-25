@@ -65,7 +65,7 @@ Running against a real notes repository: see [Deployment](#deployment).
 
 ## Development (web app)
 
-Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`. `web-shell` runs too but is not required.
+Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`. `web-shell` runs too but is not required. `e2e` and `web-shell` are gates over sharded jobs (`e2e-shard`, `web-shell-shard`).
 
 - `npm run dev -w @org-roam-pocket/web`: bare Vite dev server (no API), for component work; `/stories.html` is the component story page (dev only: the production build and the image ship the app page alone).
 - `npm run build -w @org-roam-pocket/web`: production build into `apps/web/dist/`.
