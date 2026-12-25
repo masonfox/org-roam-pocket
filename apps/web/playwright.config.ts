@@ -22,5 +22,7 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     reducedMotion: 'reduce',
     screenshot: 'only-on-failure',
+    // Kept only for a failed test; CI uploads it with the screenshot (ci.yml).
+    trace: 'retain-on-failure',
   },
 });
