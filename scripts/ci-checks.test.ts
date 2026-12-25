@@ -48,6 +48,8 @@ it('spec: a failed e2e run keeps its screenshots and traces', () => {
   expect(upload).toContain('name: e2e-test-results-${{ github.run_attempt }}\n');
   expect(upload).toContain('path: apps/web/test-results/\n');
   expect(upload).toContain('retention-days: 14\n');
+  // A job that failed before any test ran has no files, and must not fail twice.
+  expect(upload).toContain('if-no-files-found: ignore\n');
   const config = readFileSync(join(ROOT, 'apps', 'web', 'playwright.config.ts'), 'utf8');
   expect(config).toContain(
     "trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },",
