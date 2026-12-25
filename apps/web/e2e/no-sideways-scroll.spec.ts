@@ -52,6 +52,14 @@ function fields(page: Page): Promise<Field[]> {
   );
 }
 
+/** The fields with the user's text size set to `rootPx` (the root's size). */
+async function fieldsAt(page: Page, rootPx: number): Promise<Field[]> {
+  await page.evaluate((px) => (document.documentElement.style.fontSize = `${px}px`), rootPx);
+  const found = await fields(page);
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  return found;
+}
+
 /**
  * Puts `long` in place of each text node in turn and reports the ones that
  * widen the page (or the open dialog), with the tag that holds each.
@@ -83,9 +91,9 @@ function widening(page: Page): Promise<{ probed: string[]; wide: string[] }> {
         el.closest(t),
       );
       if (!tags.length && !el.closest('[data-note-body]')) continue;
-      // Fixed no-wrap bits inside a list item (a separator dot, a show-more
+      // Fixed bits inside a list item (a task row's separator dot, a show-more
       // button). Note text, headings, links and row titles are never skipped.
-      const fixed = el.closest('button') !== null || getComputedStyle(el).whiteSpace === 'nowrap';
+      const fixed = el.closest('button') !== null || el.matches('[data-meta-item] > [aria-hidden]');
       if (fixed && !el.closest('[data-note-body], [data-row-title], h1, h2, h3, h4, a')) continue;
       for (const t of tags) probed.add(t);
       node.data = long;
@@ -189,6 +197,8 @@ const SHARED = [
 
 test('WebKit at 390px: fields are 16px or more and long text never widens the page', async () => {
   const sizes: string[] = [];
+  const small: string[] = [];
+  const stuck: string[] = [];
   const wide: string[] = [];
   const probed = new Set<string>();
   const slugs = [...SHARED.slice(0, -2), ...Object.keys(EXTRA), ...SHARED.slice(-2)];
@@ -200,11 +210,23 @@ test('WebKit at 390px: fields are 16px or more and long text never widens the pa
       await extra.act(page);
       await settle(page);
     }
-    for (const f of await fields(page)) sizes.push(`${slug}: ${f.name} = ${f.size}`);
+    const usual = await fields(page);
+    for (const f of usual) sizes.push(`${slug}: ${f.name} = ${f.size}`);
+    // Smaller than the default (a 16px root): still no field under 16px.
+    for (const f of await fieldsAt(page, 14))
+      if (f.size < 16) small.push(`${slug}: ${f.name} = ${f.size}`);
+    // Twice the default: every field grows with it.
+    const large = await fieldsAt(page, 32);
+    large.forEach((f, i) => {
+      if (f.size < 30) stuck.push(`${slug}: ${f.name} = ${f.size} (was ${usual[i]?.size})`);
+    });
     const result = await widening(page);
     for (const tag of result.probed) probed.add(tag);
-    if (result.wide.length)
-      wide.push(`${slug}: ${result.wide.length} texts, e.g. ${result.wide.slice(0, 4).join('; ')}`);
+    if (result.wide.length) {
+      const worst = Math.max(...result.wide.map((w) => parseInt(w.split(': ').pop() ?? '0', 10)));
+      const some = result.wide.slice(0, 4).join('; ');
+      wide.push(`${slug}: ${result.wide.length} texts, worst ${worst}px, e.g. ${some}`);
+    }
     await page.context().close();
   }
   console.log(`fields:\n${[...new Set(sizes)].join('\n')}\nwide:\n${wide.join('\n') || 'none'}`);
@@ -212,5 +234,7 @@ test('WebKit at 390px: fields are 16px or more and long text never widens the pa
   expect([...probed].sort()).toEqual(['[data-row-title]', 'a', 'h1', 'h2', 'h3', 'h4', 'li', 'p']);
   expect(sizes.length).toBeGreaterThan(10);
   expect.soft(sizes.filter((s) => Number(s.split(' = ').pop()) < 16)).toEqual([]);
+  expect.soft(small).toEqual([]);
+  expect.soft(stuck).toEqual([]);
   expect.soft(wide).toEqual([]);
 });

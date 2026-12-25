@@ -329,8 +329,7 @@ h4.org-heading {
   .cm-editor {
     font-size: max(16px, calc(16 * var(--type-unit)));
   }
-  .touch-field.fs-17,
-  .section-edit .cm-editor {
+  .touch-field.fs-17 {
     font-size: max(16px, calc(17 * var(--type-unit)));
   }
 }
@@ -368,6 +367,18 @@ h4.org-heading {
 }
 .section-edit .cm-editor {
   font: var(--text-body);
+}
+/* The same floor as `touch-field`, after the `font` shorthand above (which
+ * would override it): the body size, 18 units from 1024px as in tokens.css. */
+@media (any-pointer: coarse) {
+  .section-edit .cm-editor {
+    font-size: max(16px, calc(17 * var(--type-unit)));
+  }
+}
+@media (any-pointer: coarse) and (min-width: 1024px) {
+  .section-edit .cm-editor {
+    font-size: max(16px, calc(18 * var(--type-unit)));
+  }
 }
 .section-edit .cm-scroller {
   font: inherit;
