@@ -64,6 +64,9 @@ export interface ComposerToolbarProps {
    * with or without a real keyboard).
    */
   restsOnTabBar?: boolean;
+  /** The bar is a row of its host's column (Quick Add's), which keeps the field
+   * clear of it, so nothing here scrolls or pads the page. */
+  framed?: boolean;
 }
 
 export default function ComposerToolbar({
@@ -79,6 +82,7 @@ export default function ComposerToolbar({
   viewed,
   footer,
   restsOnTabBar = false,
+  framed = false,
 }: ComposerToolbarProps) {
   const online = useOnline();
   const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
@@ -147,24 +151,30 @@ export default function ComposerToolbar({
   // The bar is fixed over the bottom of the page: room under it, so the field
   // scrolls clear of the bar and the keyboard (as a section field does).
   useEffect(() => {
-    if (!showDocked) return;
+    if (!showDocked || framed) return;
     document.body.style.paddingBottom = `${keyboardHeight + ACCESSORY_BAR_HEIGHT + 16}px`;
     return () => {
       document.body.style.paddingBottom = '';
     };
-  }, [showDocked, keyboardHeight]);
+  }, [showDocked, keyboardHeight, framed]);
   // As the typed text grows (or the keyboard opens), the field's end stays above the bar.
   useEffect(() => {
     const el = field.current;
     const vv = window.visualViewport;
-    if (!showDocked || !vv || !el || document.activeElement !== el) return;
+    if (framed || !showDocked || !vv || !el || document.activeElement !== el) return;
     const over =
       el.getBoundingClientRect().bottom - (vv.offsetTop + vv.height - ACCESSORY_BAR_HEIGHT - 8);
     if (over > 0) window.scrollBy(0, over);
-  }, [showDocked, keyboardHeight, text, field]);
+  }, [showDocked, keyboardHeight, text, field, framed]);
 
   return (
-    <EditorToolbar toolbar={toolbar} chips footer={footer} restsOnTabBar={restsOnTabBar}>
+    <EditorToolbar
+      toolbar={toolbar}
+      chips
+      footer={footer}
+      restsOnTabBar={restsOnTabBar}
+      inline={framed}
+    >
       {null}
     </EditorToolbar>
   );

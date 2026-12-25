@@ -1150,17 +1150,18 @@ describe("touch: Return is a new line, the Add button adds (Mason's decision on 
     const t = tracked();
     await openApp('#/', t.api);
     const user = userEvent.setup();
+    // A phone: the + button opens the field.
+    await user.click(screen.getByRole('button', { name: 'Add to today' }));
     const field = screen.getByRole('textbox', {
       name: 'New topic for today',
     }) as HTMLTextAreaElement;
-    await user.click(field);
+    expect(document.activeElement).toBe(field);
     await user.keyboard('Seed order{Enter}Onions and leeks.');
     expect(field.value).toBe('Seed order\nOnions and leeks.');
     expect(t.sent).toEqual([]);
     expect(screen.queryByText(HINT_TEXT)).toBeNull();
-    const add = screen.getByRole('button', { name: 'Add to today' });
-    // A 44 px target, enabled while the field holds text.
-    expect(add.className).toContain('size-11');
+    const add = screen.getByRole('button', { name: 'Add' });
+    // Enabled while the field holds text.
     expect((add as HTMLButtonElement).disabled).toBe(false);
     await user.click(add);
     await t.written();
@@ -1168,6 +1169,10 @@ describe("touch: Return is a new line, the Add button adds (Mason's decision on 
     expect(blob('journal/2026-12-14.org')).toBe(
       appendTopic(before, { heading: 'Seed order', body: 'Onions and leeks.' }),
     );
+    // Added: back to the day, with an empty field for the next time.
+    await waitFor(() => expect(document.querySelector('[data-quick-add]')).toBeNull());
+    expect(await screen.findByRole('heading', { name: /^Seed order/u })).toBeTruthy();
+    expect(field.value).toBe('');
   });
 
   it('the subtopic composer: Return inserts a line; Add sends the subtopic with its text', async () => {
@@ -2243,7 +2248,7 @@ describe('the composer without field-sizing, and beside an open section', () => 
     }
   });
 
-  it('on touch, an open section puts the composer out of sight and nothing above the section', async () => {
+  it('on touch, an open section takes the + button away and puts nothing above the section', async () => {
     const restore = window.matchMedia;
     window.matchMedia = ((query: string) => ({
       matches: query.includes('coarse'),
@@ -2254,11 +2259,11 @@ describe('the composer without field-sizing, and beside an open section', () => 
     try {
       await openApp('#/');
       await screen.findByText(/Hard frost overnight/u);
-      const dock = document.querySelector('[data-composer-dock]') as HTMLElement;
-      expect(dock.className).not.toContain('invisible');
+      const plus = () => screen.queryByRole('button', { name: 'Add to today' });
+      expect(plus()).not.toBeNull();
       const user = userEvent.setup();
       await user.click(screen.getByRole('button', { name: 'Edit “Kitchen”' }));
-      expect(dock.className).toContain('max-lg:invisible');
+      expect(plus()).toBeNull();
       expect(screen.getByText('Finish editing “Kitchen” first.').className).toContain(
         'max-lg:hidden',
       );

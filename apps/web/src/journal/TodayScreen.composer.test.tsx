@@ -1,11 +1,11 @@
 /** @vitest-environment jsdom */
 /**
- * Quick Add's toolbar as Today mounts it, on a phone: the bar appears with
- * the field's focus (once its lazy chunk has loaded), the dock rests on the
- * bar, the tag prompt's own form never submits Quick Add, and a wide
- * non-touch layout has no bar. (Real geometry: e2e/composer-toolbar.spec.ts.)
+ * Quick Add as Today mounts it on a touch device below 1024 px: the + button,
+ * the column over the visual viewport, full screen, and the bar that comes with
+ * it (a lazy chunk). From 1024 px, and with a mouse, the field stays where it
+ * was. (Real geometry: e2e/composer-toolbar.spec.ts and e2e/quick-add.spec.ts.)
  */
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
@@ -15,16 +15,20 @@ import { ThemeProvider } from '../theme/ThemeProvider';
 class FakeVisualViewport extends EventTarget {
   height = 800;
   offsetTop = 0;
-  set(height: number) {
+  set(height: number, offsetTop = 0) {
     this.height = height;
+    this.offsetTop = offsetTop;
     this.dispatchEvent(new Event('resize'));
   }
 }
 
+const WIDE = '(min-width: 64rem)';
+
 let vv: FakeVisualViewport;
 let coarse: boolean;
+let wide: boolean;
+let widthListeners: Set<() => void>;
 let restoreDialog: () => void;
-let style: HTMLStyleElement;
 
 beforeEach(() => {
   window.location.hash = '';
@@ -33,22 +37,21 @@ beforeEach(() => {
   Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
   Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
   coarse = true;
+  wide = false;
+  widthListeners = new Set();
   window.matchMedia = ((query: string) => ({
-    matches: query.includes('coarse') ? coarse : false,
+    get matches() {
+      return query === WIDE ? wide : query.includes('coarse') && coarse;
+    },
     media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
+    addEventListener: (_: string, l: () => void) => query === WIDE && widthListeners.add(l),
+    removeEventListener: (_: string, l: () => void) => widthListeners.delete(l),
   })) as unknown as typeof window.matchMedia;
   restoreDialog = installDialogPolyfill();
-  // The dock is pinned by a Tailwind class jsdom has no sheet for.
-  style = document.createElement('style');
-  style.textContent = '[data-composer-dock] { position: fixed; }';
-  document.head.append(style);
 });
 afterEach(() => {
   cleanup();
   restoreDialog();
-  style.remove();
 });
 
 async function renderToday() {
@@ -58,113 +61,168 @@ async function renderToday() {
     </ThemeProvider>,
   );
   await appReady();
-  return screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement;
 }
 
-const dock = () => document.querySelector('[data-composer-dock]') as HTMLElement;
+const plus = () => screen.queryByRole('button', { name: 'Add to today' });
+const field = () =>
+  screen.getByRole('textbox', { name: 'New topic for today' }) as HTMLTextAreaElement;
+const column = () => document.querySelector<HTMLElement>('[data-quick-add]');
+const inertNavs = () =>
+  screen
+    .getAllByRole('navigation', { name: 'Primary', hidden: true })
+    .map((n) => n.hasAttribute('inert'));
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
-describe('Today: Quick Add toolbar', () => {
-  it('shows the bar on the keyboard when Quick Add is focused, and the dock rests on it', async () => {
-    const user = userEvent.setup();
-    const field = await renderToday();
-    act(() => vv.set(464));
+async function open(user: ReturnType<typeof userEvent.setup>) {
+  act(() => vv.set(464));
+  await user.click(plus()!);
+  await screen.findByRole('toolbar', { name: 'Formatting' });
+  return field();
+}
+
+describe('Today: Quick Add on a phone', () => {
+  it('is a + button at rest: no field on screen and no bar', async () => {
+    await renderToday();
+    expect(plus()).not.toBeNull();
+    expect(column()).toBeNull();
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
-    expect(dock().style.bottom).toBe('');
-    expect(dock().style.transform).toBe('');
-    await user.click(field);
-    const bar = await screen.findByRole('toolbar', { name: 'Formatting' });
-    expect(bar.style.transform).toBe('translate3d(0px, -336px, 0px)');
-    // Rests on the bar: its 53px up, and on the keyboard by the bar's own transform.
-    expect(dock().style.bottom).toBe('53px');
-    expect(dock().style.transform).toBe('translate3d(0px, -336px, 0px)');
-    // Not inside the dock: its transform would become the fixed bar's containing block.
-    expect(dock().contains(bar)).toBe(false);
-    act(() => field.blur());
-    expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
-    await waitFor(() => expect(dock().style.bottom).toBe(''));
+    expect(document.querySelector('[data-composer-dock]')).toBeNull();
   });
 
-  // On touch the blur comes with the tap's mousedown, after pointerup and after
-  // any timer pointerup set: the dock must not move before that task's click.
-  it('a tap on Add keeps the dock still when its blur comes late, after pointerup', async () => {
+  it('+ opens the column over the visual viewport with the field focused and the bar in it', async () => {
     const user = userEvent.setup();
-    const field = await renderToday();
-    act(() => vv.set(464));
-    await user.click(field);
-    await user.type(field, 'Hello');
-    await screen.findByRole('toolbar', { name: 'Formatting' });
-    const add = screen.getByRole('button', { name: 'Add to today' });
-    fireEvent.pointerDown(add);
-    fireEvent.pointerUp(add);
-    await act(() => new Promise((done) => setTimeout(done, 10)));
-    act(() => field.blur());
-    // Still lifted: the click that follows in this task hits Add.
-    expect(dock().style.bottom).toBe('53px');
-    await waitFor(() => expect(dock().style.bottom).toBe(''));
+    await renderToday();
+    const text = await open(user);
+    expect(document.activeElement).toBe(text);
+    expect(column()!.dataset.quickAdd).toBe('place');
+    expect(column()!.style.height).toBe('464px');
+    expect(plus()).toBeNull();
+    const bar = screen.getByRole('toolbar', { name: 'Formatting' }).closest('[data-accessory-bar]');
+    expect(column()!.contains(bar)).toBe(true);
+    // A row of the column: nothing lifts it, and the page is not padded for it.
+    expect((bar as HTMLElement).style.transform).toBe('');
+    expect((bar as HTMLElement).className.split(' ')).not.toContain('fixed');
+    expect(document.body.style.paddingBottom).toBe('');
+    // Behind the column nothing scrolls or can be reached; the day is to read.
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    expect(inertNavs()).toEqual([true, true]);
+    expect(
+      screen.getByRole('button', { name: 'Edit “Kitchen”' }).closest('[inert]'),
+    ).not.toBeNull();
   });
 
-  it('a blur during a held press keeps the dock lifted until the press is over', async () => {
+  it('the column follows the visual viewport on its own events', async () => {
     const user = userEvent.setup();
-    const field = await renderToday();
-    act(() => vv.set(464));
-    await user.click(field);
-    await user.type(field, 'Hello');
-    await screen.findByRole('toolbar', { name: 'Formatting' });
-    const add = screen.getByRole('button', { name: 'Add to today' });
-    fireEvent.pointerDown(add);
-    act(() => field.blur());
-    await act(() => new Promise((done) => setTimeout(done, 10)));
-    expect(dock().style.bottom).toBe('53px');
-    fireEvent.pointerUp(add);
-    await waitFor(() => expect(dock().style.bottom).toBe(''));
+    await renderToday();
+    await open(user);
+    act(() => vv.set(420, 30));
+    expect(column()!.style.height).toBe('420px');
+    expect(column()!.style.top).toBe('30px');
   });
 
-  it('a refocus before the dock drops keeps it lifted', async () => {
+  it('Cancel goes back to the day and keeps the text for the next time', async () => {
     const user = userEvent.setup();
-    const field = await renderToday();
-    act(() => vv.set(464));
-    await user.click(field);
-    await screen.findByRole('toolbar', { name: 'Formatting' });
-    act(() => field.blur());
-    act(() => field.focus());
-    await act(() => new Promise((done) => setTimeout(done, 10)));
-    expect(dock().style.bottom).toBe('53px');
+    await renderToday();
+    await user.type(await open(user), 'Buy milk');
+    await user.click(button('Cancel'));
+    expect(column()).toBeNull();
+    expect(document.documentElement.style.overflow).toBe('');
+    expect(inertNavs()).toEqual([false, false]);
+    expect((await open(user)).value).toBe('Buy milk');
   });
 
-  it('the toolbar is outside the Quick Add form, so the tag prompt cannot send the topic', async () => {
+  it('Escape leaves like Cancel', async () => {
     const user = userEvent.setup();
-    const field = await renderToday();
-    act(() => vv.set(464));
-    await user.click(field);
-    await user.type(field, 'Buy milk');
-    const bar = await screen.findByRole('toolbar', { name: 'Formatting' });
-    expect(field.closest('form')!.contains(bar)).toBe(false);
-    await user.click(within(bar).getByRole('button', { name: 'Add tag' }));
+    await renderToday();
+    await user.type(await open(user), 'Buy milk');
+    await user.keyboard('{Escape}');
+    expect(column()).toBeNull();
+    expect((await open(user)).value).toBe('Buy milk');
+  });
+
+  it('full screen and back keep the same field, its text and its caret', async () => {
+    const user = userEvent.setup();
+    await renderToday();
+    const text = await open(user);
+    await user.type(text, 'Buy milk');
+    text.setSelectionRange(3, 3);
+    await user.click(button('Full screen'));
+    const dialog = screen.getByRole('dialog', { name: 'New topic for today' });
+    expect(within(dialog).getByRole('textbox')).toBe(text);
+    expect(document.activeElement).toBe(text);
+    expect(text.selectionStart).toBe(3);
+    // Cancel and Add are in the header here, not in the bar.
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+    await user.click(button('Back to the day'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(field()).toBe(text);
+    expect(text.value).toBe('Buy milk');
+    expect(column()!.dataset.quickAdd).toBe('place');
+  });
+
+  it('Add waits for text, and is the shared primary button', async () => {
+    const user = userEvent.setup();
+    await renderToday();
+    const text = await open(user);
+    const add = button('Add');
+    expect(add.disabled).toBe(true);
+    // Disabled it keeps the theme's accent, dimmed.
+    expect(add.className).toContain('bg-accent');
+    expect(add.className).toContain('disabled:opacity-50');
+    await user.type(text, 'Hello');
+    expect(add.disabled).toBe(false);
+  });
+
+  it('the tag prompt adds a tag to the text and sends nothing', async () => {
+    const user = userEvent.setup();
+    await renderToday();
+    const text = await open(user);
+    await user.type(text, 'Buy milk');
+    await user.click(screen.getByRole('button', { name: 'Add tag' }));
     const prompt = await screen.findByRole('dialog', { name: 'Add tag' });
     await user.type(within(prompt).getByRole('textbox', { name: 'Tag' }), 'home{Enter}');
-    expect(field.value).toBe('Buy milk :home:');
-    // Not sent: the field still holds it and Add is not "Adding…".
+    expect(text.value).toBe('Buy milk :home:');
     expect(screen.queryByRole('button', { name: 'Adding…' })).toBeNull();
+    expect(column()).not.toBeNull();
   });
 
-  it('typing still works through the shared change handler (the day is captured, Add enables)', async () => {
+  it('turning to 1024 px goes to the field under the header, with the text', async () => {
     const user = userEvent.setup();
-    const field = await renderToday();
+    await renderToday();
+    await user.type(await open(user), 'Buy milk');
+    act(() => {
+      wide = true;
+      widthListeners.forEach((l) => l());
+    });
+    expect(column()).toBeNull();
+    expect(document.documentElement.style.overflow).toBe('');
+    expect(document.querySelector('[data-composer-dock]')).not.toBeNull();
+    expect(field().value).toBe('Buy milk');
+  });
+});
+
+describe('Today: Quick Add elsewhere', () => {
+  it('a touch device from 1024 px keeps the field, with the bar on the keyboard', async () => {
+    wide = true;
+    const user = userEvent.setup();
+    await renderToday();
+    expect(document.querySelector('[data-quick-add-open]')).toBeNull();
     act(() => vv.set(464));
-    await user.click(field);
-    await user.type(field, 'Hello');
-    expect(field.value).toBe('Hello');
-    expect(
-      (screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
+    await user.click(field());
+    const bar = await screen.findByRole('toolbar', { name: 'Formatting' });
+    expect(bar.style.transform).toBe('translate3d(0px, -336px, 0px)');
+    expect(column()).toBeNull();
   });
 
-  it('no bar and no dock lift without a keyboard or a coarse pointer', async () => {
+  it('a mouse has the pinned field: no + button and no bar', async () => {
     coarse = false;
     const user = userEvent.setup();
-    const field = await renderToday();
-    await user.click(field);
+    await renderToday();
+    expect(document.querySelector('[data-quick-add-open]')).toBeNull();
+    await user.click(field());
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
-    expect(dock().style.bottom).toBe('');
+    expect(document.querySelector('[data-composer-dock]')).not.toBeNull();
   });
 });
