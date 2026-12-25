@@ -22,5 +22,9 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     reducedMotion: 'reduce',
     screenshot: 'only-on-failure',
+    // Off: recording a trace slowed the CI `e2e` job. A failed run keeps the
+    // screenshot and error-context.md (ci.yml); the e2e-repeat workflow
+    // records full traces of one spec.
+    trace: 'off',
   },
 });

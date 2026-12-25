@@ -76,6 +76,10 @@ Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conforma
 - Branding (logo, icons, banner; where each file is used): [docs/branding.md](docs/branding.md).
 - Colors live only in [`apps/web/src/styles/tokens.css`](apps/web/src/styles/tokens.css) (Pocket Light, Sepia and Dark, hand-authored) and in the two files generated from [`palettes.json`](apps/web/src/styles/palettes.json), `themes.generated.css` and `themes.generated.ts`; `npm run lint` rejects color literals anywhere else (`local/no-color-literals`). After editing `palettes.json` or Pocket's surface or toast tokens, run `npm run tokens` and commit the result: `npm run hygiene` fails when a generated file differs from a fresh generation. `npm run contrast` checks Pocket strictly (AA) and every themed palette against a narrow floor (ink 4.5:1, status colors and on-accent over accent 3:1); a theme block in neither tier fails.
 
+### Diagnosing a failed e2e run
+
+A failed `e2e` job uploads `apps/web/test-results/` as `e2e-test-results-<attempt>`, kept 14 days: for each failed test a screenshot and `error-context.md`. There is no trace from this job; for one, repeat the test with `e2e-repeat` (below), which records a trace for each failure. `gh run download <run id> -n e2e-test-results-1`.
+
 ### Reproducing a flaky e2e test
 
 The manually run [`e2e-repeat`](.github/workflows/e2e-repeat.yml) workflow repeats one spec in CI's own image and build, with no retries:
