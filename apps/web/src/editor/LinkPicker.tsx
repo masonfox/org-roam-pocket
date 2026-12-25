@@ -456,7 +456,7 @@ function PickerBody({
           }}
           onPaste={onPaste}
           onKeyDown={onKeyDown}
-          className="min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised py-3 pr-12 pl-10 type-ui text-ink placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+          className="touch-field min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised py-3 pr-12 pl-10 type-ui text-ink placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
         />
         {query && (
           <button

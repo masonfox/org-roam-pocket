@@ -10,7 +10,7 @@ export const EDIT_LINK_TITLE = 'Edit link';
 export const PICK_NOTE_INSTEAD = 'Link to a note instead';
 
 export const FIELD =
-  'min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised px-4 py-3 type-ui text-ink placeholder:text-muted';
+  'touch-field min-h-11 w-full appearance-none rounded-pill border border-solid border-border bg-raised px-4 py-3 type-ui text-ink placeholder:text-muted';
 
 /** The sheet title row's Remove: the link goes, its description stays as plain text. */
 export function RemoveLinkButton({ onRemove }: { onRemove: () => void }) {

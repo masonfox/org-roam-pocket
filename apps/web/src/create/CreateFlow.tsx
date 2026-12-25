@@ -276,7 +276,7 @@ export function TitleStep({
             setTitle(e.target.value);
             if (state.kind === 'exists' || state.kind === 'error') reset();
           }}
-          className="min-h-11 w-full rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 text-ink placeholder:text-muted"
+          className="touch-field min-h-11 w-full rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 text-ink placeholder:text-muted"
         />
         {problem && (
           <p id={hintId} className="type-ui m-0 text-muted">

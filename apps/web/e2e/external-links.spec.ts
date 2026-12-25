@@ -29,7 +29,9 @@ test.afterEach(async () => {
 async function open(browser: Browser, width: number): Promise<Page> {
   const touch = width === 390;
   const context = await browser.newContext({
-    viewport: { width, height: touch ? 844 : 800 },
+    // Tall enough on a phone for CodeMirror to render the whole note at the
+    // 16px touch size: `docText` reads the rendered lines.
+    viewport: { width, height: touch ? 1200 : 800 },
     ...(touch ? { hasTouch: true, isMobile: true } : {}),
     reducedMotion: 'reduce',
   });

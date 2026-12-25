@@ -152,7 +152,7 @@ function SidebarTitleField({
               commit();
             }
           }}
-          className="min-h-11 min-w-0 flex-1 rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 text-ink placeholder:text-muted"
+          className="touch-field min-h-11 min-w-0 flex-1 rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-reading fs-17 text-ink placeholder:text-muted"
         />
         <Button
           variant="secondary"

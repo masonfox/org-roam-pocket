@@ -170,7 +170,7 @@ export function DayNav({
             pointer.current = '';
           }}
           onKeyDown={onKey}
-          className="absolute inset-0 size-full min-w-0 max-w-full cursor-pointer appearance-none opacity-0"
+          className="touch-field absolute inset-0 size-full min-w-0 max-w-full cursor-pointer appearance-none opacity-0"
         />
       </label>
       {noteHref && (

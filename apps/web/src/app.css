@@ -112,6 +112,14 @@
     min-height: 100dvh;
     background: var(--surface);
     font: var(--text-ui);
+    /* A long unbroken string (a URL) wraps instead of widening the page. Code
+     * blocks do not wrap (`whitespace-pre`) and tables reset it below. */
+    overflow-wrap: anywhere;
+  }
+
+  /* Table columns keep their words whole; a wide table scrolls in its own box. */
+  table {
+    overflow-wrap: normal;
   }
 
   /* iPhone and iPad (WebKit on iOS only): the root takes the Dynamic Type body
@@ -308,6 +316,22 @@ h4.org-heading {
 @media (max-width: 479.98px) {
   .org-body {
     padding-left: 20px;
+  }
+}
+
+/* Touch devices: no text field under 16px, or iOS zooms the page on focus and
+ * can leave it zoomed, so it pans sideways. Each size is the field's own at the
+ * default text size and grows with the user's text size; the floor holds at
+ * smaller settings. `touch-field` goes on every input and textarea. Unlayered,
+ * so it wins over the `type-*` and `fs-*` classes beside it. */
+@media (any-pointer: coarse) {
+  .touch-field,
+  .cm-editor {
+    font-size: max(16px, calc(16 * var(--type-unit)));
+  }
+  .touch-field.fs-17,
+  .section-edit .cm-editor {
+    font-size: max(16px, calc(17 * var(--type-unit)));
   }
 }
 
