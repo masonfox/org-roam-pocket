@@ -24,6 +24,7 @@ import {
   spliceSection,
   topicSubtree,
   type Section,
+  type TopicTarget,
 } from '../src/index';
 import { FIXTURES } from './roundtrip-fixtures';
 
@@ -278,11 +279,11 @@ describe.each(NOTES)('round trip: $name', ({ text }) => {
         const subtree = topicSubtree(text, { ordinal: h.ordinal, line: h.line }) as string;
         const subtreeEnd = (sections[h.ordinal] as Section).from + subtree.length;
         expect(hi).toBeGreaterThanOrEqual(subtreeEnd);
-        // ...right after it: the topic's own break, then the new heading line, so blank
-        // lines that followed the subtree stay after the addition.
-        const brk = /^(?:\r\n|\r|\n)/u.exec(o.slice(subtreeEnd))?.[0] ?? '';
-        expect(o.slice(subtreeEnd + brk.length).startsWith(`${'*'.repeat(h.level + 1)} `)).toBe(
-          true,
+        // ...after it: the topic's own break, one blank line, then the new heading line,
+        // so blank lines that followed the subtree stay after the addition.
+        const stars = '*'.repeat(h.level + 1);
+        expect(o.slice(subtreeEnd)).toMatch(
+          new RegExp(`^(?:\\r\\n|\\r|\\n)${eol}\\${stars.split('').join('\\')} `, 'u'),
         );
         // Exactly one new heading, one level below the topic, after the topic's own subtree.
         const after = journalHeadings(o);
@@ -290,6 +291,12 @@ describe.each(NOTES)('round trip: $name', ({ text }) => {
         const nextSibling = heads.findIndex((x) => x.ordinal > h.ordinal && x.level <= h.level);
         const newOrdinal = nextSibling === -1 ? heads.length : nextSibling;
         expect(after[newOrdinal]?.level).toBe(h.level + 1);
+        // A blank line follows the addition too.
+        const added = after[newOrdinal] as TopicTarget;
+        const end =
+          sectionsStart(o, newOrdinal) +
+          (topicSubtree(o, { ordinal: newOrdinal, line: added.line }) as string).length;
+        expect(o.slice(end)).toMatch(/^(?:\r\n|\r|\n)[^\S\r\n]*(?:\r\n|\r|\n)/u);
         const remaining = after.filter((_, i) => i !== newOrdinal).map((x) => x.line);
         expect(remaining).toEqual(heads.map((x) => x.line));
       }
@@ -338,7 +345,9 @@ describe.each(NOTES)('round trip: $name', ({ text }) => {
   it('a splice then an append on the same heading keeps the untouched bytes of both', () => {
     for (const h of heads) {
       const s = sections[h.ordinal] as Section;
-      const spliced = spliceSection(text, s, `${sectionText(text, s)} (edited)`);
+      // At the last non-blank line, so the blank lines after it stay as they were.
+      const edited = sectionText(text, s).replace(/(?=\s*$)/u, ' (edited)');
+      const spliced = spliceSection(text, s, edited);
       const both = appendUnderTopic(spliced, journalHeadings(spliced)[h.ordinal] as never, 'Added');
       if (both === null) continue; // an edit that changed the heading itself
       // Everything before the heading's own section is still the original's, and the

@@ -11,7 +11,7 @@ The system SHALL store a day's journal at `journal/<YYYY-MM-DD>.org` with a file
 
 #### Scenario: New journal file text
 - **WHEN** the first topic `Sample topic` is added on 2026-12-13
-- **THEN** the file `journal/2026-12-13.org` contains the drawer with `:ID:       2026-12-13`, `#+title: December, 13 2026 (Sun)`, `#+filetags: :journal:daily:`, a blank line and `* Sample topic`
+- **THEN** the file `journal/2026-12-13.org` contains the drawer with `:ID:       2026-12-13`, `#+title: December, 13 2026 (Sun)`, `#+filetags: :journal:daily:`, a blank line, `* Sample topic` and a blank line
 
 ### Requirement: Journal title format
 The system SHALL format the journal title as the English month name, a comma, a two-digit day, the four-digit year and the abbreviated weekday in parentheses, e.g. `December, 13 2026 (Sun)`, and SHALL NOT remove the comma.
@@ -60,6 +60,21 @@ The system SHALL add a topic as a new top-level `* <heading>` at the end of the 
 #### Scenario: Toolbar in Quick Add
 - **WHEN** the Quick Add field has focus on a phone with the keyboard up
 - **THEN** a toolbar named "Formatting" with Insert link, List item, Toggle TODO and Add tag sits directly above the keyboard without covering the field, and Toggle TODO on `Buy milk` makes the field `TODO Buy milk`
+
+### Requirement: A blank line around every added block
+Every block the system adds to a file (a new topic, a subtopic at any depth, the fallback topic of a queued subtopic and its subtopic, and a new day's first topic) SHALL have one blank line before its heading and one after its last line, also at the end of the file. A blank or whitespace-only line already on that side SHALL count, so none is added beside it; existing blank lines SHALL NOT be removed or changed. New blank lines SHALL use the file's line ending, and a file without a final line break SHALL get one first. An empty file SHALL get no leading blank line. (Changed by Mason's decision on 2026-12-23; it replaces batch9's "No blank line is added before an appended topic".)
+
+#### Scenario: Topic after body text
+- **WHEN** a topic `B` is added to a file that ends with the body line `text`
+- **THEN** the file ends with `text`, a blank line, `* B` and a blank line
+
+#### Scenario: Subtopic before the next heading
+- **WHEN** a subtopic is added under a heading whose last body line is directly followed by a heading of the same or a higher level
+- **THEN** a blank line separates the new heading from the body line, and another separates the new block from the following heading
+
+#### Scenario: Two adds in a row
+- **WHEN** two entries are added one after the other
+- **THEN** exactly one blank line separates them
 
 ### Requirement: Add under an existing topic
 The system SHALL let the user add a subtopic under an existing heading: a child heading one level below it (`** ` under a `* ` topic, `*** ` under a `** ` one), whose text is the first typed line, with any further lines as its body. It SHALL be inserted at the end of the heading's subtree, after its last descendant and before the next heading of the same or a higher level, so existing children keep their order and the new one comes last; every other byte of the file SHALL stay unchanged. (Changed by Mason's decision on 2026-12-16; it replaces "appended at the end of that topic's body".) The composer SHALL be one block with no box of its own: the field's bare text where the new heading will land, the new heading's stars in the margin and a rule at its left, as a section edited in place. Focus SHALL change no size or indent; the field's height SHALL follow its text, up to six lines. On a touch device, Cancel and Add SHALL sit at the end of the same bar as the formatting toolbar (as a section field's Cancel and Save), shown for as long as the composer is open: on the keyboard when it is up, on the tab bar when it is not; on a phone the Quick Add composer SHALL be hidden meanwhile. Elsewhere Cancel and Add SHALL follow the field.

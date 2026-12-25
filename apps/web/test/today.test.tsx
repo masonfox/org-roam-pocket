@@ -577,7 +577,7 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     expect(after).toBe(
       appendUnderTopic(before, { ordinal: 3, line: '* Kitchen' }, 'Bread\nIn the oven at six.'),
     );
-    expect(after).toBe(`${before}** Bread\nIn the oven at six.\n`);
+    expect(after).toBe(`${before}\n** Bread\nIn the oven at six.\n\n`);
     expect(await screen.findByRole('heading', { name: 'Bread' })).toBeTruthy();
     expect(screen.getByText('In the oven at six.')).toBeTruthy();
   });
@@ -673,7 +673,7 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
     // The bytes: each subtopic one level below its heading, after its last descendant.
     // (Earlier tests share this fixture and may have changed the North bed's line.)
     expect(blob('journal/2026-12-14.org')).toMatch(
-      /\n\*\*\* North bed\n[^*\n][^\n]*\n\*\*\*\* Stakes\n\*\*\* Mulch\n\*\* Fleece\n/u,
+      /\n\*\*\* North bed\n[^*\n][^\n]*\n\n\*\*\*\* Stakes\n\n\*\*\* Mulch\n\n\*\* Fleece\n\n/u,
     );
   });
 

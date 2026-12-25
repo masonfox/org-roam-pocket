@@ -160,7 +160,7 @@ describe('POST /api/journal: a new day', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ created: false, id: '2026-12-07' });
     expect(await blobAt(await remoteHead(r), 'journal/2026-12-07.org')).toBe(
-      `${emacsText}* From the phone\n`,
+      `${emacsText}* From the phone\n\n`,
     );
     // The verb follows what the commit does: the day existed at its parent.
     expect((await commitInfo(r, await remoteHead(r))).subject).toMatch(
@@ -215,7 +215,7 @@ describe('POST /api/journal: an existing day', () => {
       appendUnderTopic(old, { ordinal: 0, line: '* Sample topic' }, 'Added from the phone.'),
     );
     // A subtopic (Mason, 2026-12-16): after the topic's subheading, before `* Reading`.
-    expect(text).toContain('the notes\n** Added from the phone.\n* Reading\n');
+    expect(text).toContain('the notes\n\n** Added from the phone.\n\n* Reading\n');
   });
 
   it('a change elsewhere in the day since the client read it: merged, still one commit', async () => {
@@ -316,7 +316,9 @@ describe('POST /api/journal: an existing day', () => {
       id: `dddddddd-0000-4000-8000-${'000000000091'}`,
       path: 'journal/2026-12-01.org',
     });
-    expect(await blobAt(await remoteHead(r), 'journal/2026-12-01.org')).toBe(`${uuidDay}* Pond\n`);
+    expect(await blobAt(await remoteHead(r), 'journal/2026-12-01.org')).toBe(
+      `${uuidDay}\n* Pond\n\n`,
+    );
   });
 
   it('a day found by its date ID at another path: written there, no second file', async () => {
@@ -342,7 +344,7 @@ describe('POST /api/journal: an existing day', () => {
     const res = await post({ date: '2026-12-03', topic: { heading: 'Walk', body: 'Rain.' } });
     expect(res.statusCode).toBe(200);
     expect(await blobAt(await remoteHead(r), 'journal/2026-12-03.org')).toBe(
-      `${crlf}* Walk\r\nRain.\r\n`,
+      `${crlf}* Walk\r\nRain.\r\n\r\n`,
     );
   });
 });
@@ -446,7 +448,7 @@ describe('POST /api/journal: the create path machinery (batch 8)', () => {
     const head = await remoteHead(r);
     expect((await commitInfo(r, head)).parents).toEqual([emacsCommit]);
     // Appended to the text that won the race, never to the one read first.
-    expect(await blobAt(head, DAY)).toBe('#+title: Rewritten\n* Only\n* Late\n');
+    expect(await blobAt(head, DAY)).toBe('#+title: Rewritten\n* Only\n\n* Late\n\n');
   });
 
   it('text under a topic that the race removed: 409 after the retry, nothing written', async () => {
@@ -593,7 +595,9 @@ describe('POST /api/journal: the create path machinery (batch 8)', () => {
     expect(await filesOf(commits[1] as string)).toEqual([DAY]);
     expect((await commitInfo(r, commits[1] as string)).parents).toEqual([commits[0]]);
     expect(await blobAt(commits[1] as string, NOTE)).toBe(`${text}Saved line.\n`);
-    expect(await blobAt(commits[1] as string, DAY)).toBe(`${await blobAt(base, DAY)}* Queued\n`);
+    expect(await blobAt(commits[1] as string, DAY)).toBe(
+      `${await blobAt(base, DAY)}\n* Queued\n\n`,
+    );
   });
 });
 
@@ -687,7 +691,9 @@ describe('POST /api/journal: write safety (review round 1)', () => {
     // A text the attributes leave alone is written with its exact bytes.
     const ok = await post({ date: '2026-12-13', topic: { heading: 'Plain' } });
     expect(ok.statusCode).toBe(200);
-    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${await blobAt(before, DAY)}* Plain\n`);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      `${await blobAt(before, DAY)}\n* Plain\n\n`,
+    );
     expect(await git(r.appDir, ['status', '--porcelain', '--untracked-files=all'])).toBe('');
   });
 
@@ -723,7 +729,7 @@ describe('POST /api/journal: write safety (review round 1)', () => {
     expect(res.json()).toMatchObject({ path: 'archive-2026-12-09.org', created: false });
     expect(await filesOf(head)).toEqual(['archive-2026-12-09.org']);
     expect(await blobAt(head, 'journal/2026-12-09.org')).toBeNull();
-    expect(await blobAt(head, 'archive-2026-12-09.org')).toBe(`${text}* After the move\n`);
+    expect(await blobAt(head, 'archive-2026-12-09.org')).toBe(`${text}* After the move\n\n`);
   });
 
   /** A day at `path` elsewhere, with `drawer` as its file-level drawer. */
@@ -741,7 +747,7 @@ describe('POST /api/journal: write safety (review round 1)', () => {
     const head = await remoteHead(r);
     expect(await filesOf(head)).toEqual([path]);
     expect(await blobAt(head, `journal/${day}.org`)).toBeNull();
-    expect(await blobAt(head, path)).toBe(`${text}* Found\n`);
+    expect(await blobAt(head, path)).toBe(`${text}\n* Found\n\n`);
   }
 
   it('a day elsewhere whose drawer gives the date by :ID+: is found, never a second file (round 2, GF)', async () => {
@@ -793,7 +799,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     expect(again.json()).toEqual({ status: 'already-applied', rev: written });
     await nothingWritten(written);
     expect((await blobAt(written, DAY))?.split('* Queued topic').length).toBe(2);
-    expect(once.endsWith('* Queued topic\n')).toBe(true);
+    expect(once.endsWith('\n\n* Queued topic\n\n')).toBe(true);
   });
 
   it('found further back too: Emacs committed on top since, still already applied', async () => {
@@ -842,7 +848,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ status: 'written', created: false });
     expect(await blobAt(await remoteHead(r), 'journal/2026-12-09.org')).toBe(
-      `${emacsText}* Queued offline\nFrom the phone.\n`,
+      `${emacsText}* Queued offline\nFrom the phone.\n\n`,
     );
   });
 
@@ -867,7 +873,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     const head = await remoteHead(r);
     expect(await filesOf(head)).toEqual([DAY]);
     // Every earlier byte, then the topic and the queued subtopic.
-    expect(await blobAt(head, DAY)).toBe(`${theirs}* Reading\n** Queued line\nIts text.\n`);
+    expect(await blobAt(head, DAY)).toBe(`${theirs}\n* Reading\n\n** Queued line\nIts text.\n\n`);
   });
 
   it('a queued subtopic whose topic changed at the same place: never joined, a new topic at the end', async () => {
@@ -888,7 +894,9 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
       queueId: ID,
     });
     expect(res.statusCode).toBe(200);
-    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Sample topic\n** Queued\n`);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      `${theirs}\n* Sample topic\n\n** Queued\n\n`,
+    );
   });
 
   it('the topic still takes it: written under it as an online add would be', async () => {
@@ -910,6 +918,22 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     expect(await blobAt(await remoteHead(r), DAY)).toBe(
       appendUnderTopic(old, { ordinal: 0, line: '* Sample topic' }, 'Q'),
     );
+  });
+
+  it('queued adds replayed, each sent twice: one copy of each, one blank line between', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const under = {
+      date: '2026-12-13',
+      under: { ordinal: 2, line: '* Reading', baseRev: base, text: 'Sub', fallback: 'Reading' },
+      queueId: 'q-under',
+    };
+    const topic = { date: '2026-12-13', topic: { heading: 'Next' }, queueId: 'q-topic' };
+    for (const body of [under, under, topic, topic, under]) {
+      expect((await post(body)).statusCode).toBe(200);
+    }
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${old}\n** Sub\n\n* Next\n\n`);
   });
 
   it("topics added after the topic meanwhile (this device's own queued ones): the subtopic still goes under it, never a second topic", async () => {
@@ -935,7 +959,9 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     expect(await blobAt(await remoteHead(r), DAY)).toBe(
       appendUnderTopic(after, reading, 'Queued under'),
     );
-    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${old}** Queued under\n* Queued first\n`);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(
+      `${old}\n** Queued under\n\n* Queued first\n\n`,
+    );
   });
 
   it('two identical headings and the first one deleted: never the other one, the fallback topic (review round 1, PF)', async () => {
@@ -955,7 +981,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
       queueId: ID,
     });
     expect(res.statusCode, res.body).toBe(200);
-    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}\n* Tasks\n\n** Queued\n\n`);
   });
 
   it('two * Plot parents reordered (same counts, same ancestry): never the other Tasks, the fallback topic (review round 2, QB)', async () => {
@@ -976,7 +1002,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
       queueId: ID,
     });
     expect(res.statusCode, res.body).toBe(200);
-    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}\n* Tasks\n\n** Queued\n\n`);
   });
 
   it('the first of two * Tasks deleted and a new one appended: never the survivor, the fallback topic (review round 2, QB)', async () => {
@@ -994,7 +1020,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
       queueId: ID,
     });
     expect(res.statusCode, res.body).toBe(200);
-    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}* Tasks\n** Queued\n`);
+    expect(await blobAt(await remoteHead(r), DAY)).toBe(`${theirs}\n* Tasks\n\n** Queued\n\n`);
   });
 
   it('the whole day was deleted meanwhile: the fallback topic creates the day', async () => {
@@ -1008,7 +1034,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     });
     expect(res.statusCode).toBe(201);
     expect(await blobAt(await remoteHead(r), DAY)).toBe(
-      `${newJournalText('2026-12-13', { heading: 'Reading' })}** Q\n`,
+      `${newJournalText('2026-12-13', { heading: 'Reading' })}** Q\n\n`,
     );
     // Creates the day: CREATE, as any write that adds the file (review decisions 9 to 12);
     // the queue id in the body, never the subject.

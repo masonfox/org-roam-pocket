@@ -17,12 +17,19 @@
  * - Nothing already in the file changes. A topic is appended after the last
  *   byte; a file without a final line break gets one first. Trailing blank
  *   lines stay where they are (Emacs' org-capture would delete them; see the
- *   decision record). No blank line is added before an appended topic.
+ *   decision record).
+ * - A new block (topic, subtopic, fallback topic, a new day's topic) has a
+ *   blank line before its heading and one after its last line, also at the end
+ *   of the file. A blank (or whitespace-only) line already there counts, so
+ *   none is doubled and none is removed. This reverses batch9's "No blank line
+ *   is added before an appended topic" (Mason, 2026-12-23: entries added one
+ *   after another ran into each other; see
+ *   openspec/changes/quick-add-blank-lines/decision.md).
  * - "Add under" a topic writes a subtopic (Mason's decision, 2026-12-16): a
  *   child heading one level below the topic (`** ` under a `* ` topic) whose
  *   text is the first typed line, with the further lines as its body. It goes
- *   at the end of the topic's subtree, right after the last non-blank line of
- *   the topic's body and its subheadings, before any blank lines and the next
+ *   at the end of the topic's subtree, after the last non-blank line of the
+ *   topic's body and its subheadings, before any existing blank lines and the next
  *   heading of the same or a higher level; existing children keep their order.
  * - New lines use the file's line ending: CRLF when the file's first line
  *   break is CRLF, else LF.
@@ -276,23 +283,33 @@ export function newJournalText(dayId: string, entry: TopicEntry): string {
   if (problem) throw new Error(`invalid entry: ${problem}`);
   return (
     `${idDrawer(dayId)}#+title: ${journalTitle(dayId)}\n#+filetags: ${JOURNAL_FILETAGS}\n\n` +
-    topicLines(entry)
-      .map((l) => `${l}\n`)
-      .join('')
+    // The header already ends in the blank line before the topic.
+    [...topicLines(entry), ''].map((l) => `${l}\n`).join('')
   );
 }
 
-/** `lines` written with `eol`, after a line break added to `before` when it lacks one. */
-function joinAfter(before: string, lines: readonly string[], eol: string): string {
-  const head = before === '' || /[\r\n]$/u.test(before) ? before : before + eol;
-  return head + lines.map((l) => l + eol).join('');
+/**
+ * `lines` written with `eol` between `before` and `after`, with a blank line
+ * on each side. A line break is added to `before` when it lacks one. A blank
+ * line that `before` ends with or `after` starts with counts; an empty
+ * `before` gets none.
+ */
+function insertBlock(before: string, lines: readonly string[], eol: string, after = ''): string {
+  let head = before === '' || /[\r\n]$/u.test(before) ? before : before + eol;
+  // An LF right after a lone CR makes one CRLF break, not two: one more LF.
+  if (head.endsWith('\r') && eol === '\n') head += eol;
+  const last = sourceLines(head).at(-1);
+  if (last && last.text.trim() !== '') head += eol;
+  const next = sourceLines(after)[0];
+  const tail = next && next.text.trim() === '' ? '' : eol;
+  return head + lines.map((l) => l + eol).join('') + tail + after;
 }
 
 /** Appends a topic at the end of an existing day. Every earlier byte is kept. */
 export function appendTopic(text: string, entry: TopicEntry): string {
   const problem = topicProblem(entry);
   if (problem) throw new Error(`invalid entry: ${problem}`);
-  return joinAfter(text, topicLines(entry), lineEndingOf(text));
+  return insertBlock(text, topicLines(entry), lineEndingOf(text));
 }
 
 /**
@@ -323,7 +340,7 @@ export function appendFallbackTopic(
     !last ||
     last.level !== 1 ||
     last.line !== `* ${cleanHeading(name)}` ||
-    last.lineNo !== lines.length - 1
+    lines.slice(last.lineNo + 1).some((l) => l.text.trim() !== '')
   ) {
     return null;
   }
@@ -477,9 +494,9 @@ export function relocateTopic(
 /**
  * Adds `text` under the topic `target` names, as a subtopic: a heading one
  * level below the topic (the first line of `text`) with the further lines as
- * its body, right after the last non-blank line of the topic's subtree (or its
+ * its body, after the last non-blank line of the topic's subtree (or its
  * heading line when it has nothing beneath), so it comes after the existing
- * children. Null when the file has no such topic. Every other byte is kept.
+ * children, with a blank line on each side. Null when the file has no such topic. Every other byte is kept.
  */
 export function appendUnderTopic(text: string, target: TopicTarget, add: string): string | null {
   const problem = underProblem(add);
@@ -496,7 +513,7 @@ export function appendUnderTopic(text: string, target: TopicTarget, add: string)
   }
   const at = (lines[last] as SourceLine).end;
   const sub = topicLines(subtopicOf(add), site.level + 1);
-  return joinAfter(text.slice(0, at), sub, lineEndingOf(text)) + text.slice(at);
+  return insertBlock(text.slice(0, at), sub, lineEndingOf(text), text.slice(at));
 }
 
 /**

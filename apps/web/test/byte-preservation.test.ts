@@ -273,6 +273,16 @@ function expectOnlyLineChanged(original: string, edited: string, index: number) 
   expect(eb.length).toBe(ob.length + Buffer.byteLength(TYPED));
 }
 
+/**
+ * `old` with `lines` appended as the journal appends them (a blank line on each
+ * side), computed here rather than by the code under test.
+ */
+function appended(old: string, eol: string, ...lines: string[]): string {
+  const head = old === '' || old.endsWith('\n') ? old : old + eol;
+  const blank = head === '' || /(^|\n)[ \t]*\r?\n$/.test(head);
+  return `${head}${blank ? '' : eol}${lines.join(eol)}${eol}${eol}`;
+}
+
 describe('byte preservation (6.5)', () => {
   it('found at least 26 fixtures', () => {
     expect(FILES.length).toBeGreaterThanOrEqual(26);
@@ -774,8 +784,7 @@ describe('byte preservation through journal writes (batch 9)', () => {
         file,
         (old = '') => {
           const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
-          const sep = old === '' || old.endsWith('\n') ? '' : eol;
-          return `${old}${sep}* Byte check${eol}Typed line.${eol}`;
+          return appended(old, eol, '* Byte check', 'Typed line.');
         },
       );
 
@@ -805,7 +814,7 @@ describe('byte preservation through journal writes (batch 9)', () => {
           expect(old.indexOf(day.lastLine, end + 1), where).toBe(-1);
           const lineEnd = old.indexOf('\n', end) + 1;
           const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
-          return `${old.slice(0, lineEnd)}** Under the topic${eol}Its text.${eol}${old.slice(lineEnd)}`;
+          return `${old.slice(0, lineEnd)}${eol}** Under the topic${eol}Its text.${eol}${old.slice(lineEnd)}`;
         },
       );
 
@@ -832,7 +841,7 @@ describe('byte preservation through journal writes (batch 9)', () => {
           const eol = /\r?\n/.exec(old)?.[0] ?? '\n';
           const after = old.indexOf(`Its text.${eol}`) + `Its text.${eol}`.length;
           expect(after, where).toBeGreaterThan(0);
-          return `${old.slice(0, after)}*** Deeper${eol}${old.slice(after)}`;
+          return `${old.slice(0, after)}${eol}*** Deeper${eol}${old.slice(after)}`;
         },
       );
 
@@ -1351,8 +1360,7 @@ describe('byte preservation through replayed queue entries (batch 11)', () => {
       const topic = entry(day.date, 'Queued topic\nQueued body.');
       await replay('topic', topic, 200, file, (old = '') => {
         const eol = eolOf(old);
-        const sep = old.endsWith('\n') ? '' : eol;
-        return `${old}${sep}* Queued topic${eol}Queued body.${eol}`;
+        return appended(old, eol, '* Queued topic', 'Queued body.');
       });
       // The same entry again (a crash after push): already applied, nothing changes.
       expect(await replay('topic again', topic, 200, null)).toMatchObject({
@@ -1379,7 +1387,7 @@ describe('byte preservation through replayed queue entries (batch 11)', () => {
           expect(end, where).toBeGreaterThan(0);
           const lineEnd = old.indexOf('\n', end) + 1;
           const eol = eolOf(old);
-          return `${old.slice(0, lineEnd)}** Queued under${eol}Its text.${eol}${old.slice(lineEnd)}`;
+          return `${old.slice(0, lineEnd)}${eol}** Queued under${eol}Its text.${eol}${old.slice(lineEnd)}`;
         },
       );
 
@@ -1395,8 +1403,7 @@ describe('byte preservation through replayed queue entries (batch 11)', () => {
       await replay('day created meanwhile', queuedForMade, 200, madePath, (old = '') => {
         expect(old, where).toBe(emacsDay);
         const eol = eolOf(old);
-        const sep = old.endsWith('\n') ? '' : eol;
-        return `${old}${sep}* Queued offline${eol}`;
+        return appended(old, eol, '* Queued offline');
       });
 
       // The under-topic target is gone (Emacs renamed it meanwhile): a new
@@ -1415,8 +1422,7 @@ describe('byte preservation through replayed queue entries (batch 11)', () => {
       await replay('under-topic target gone', gone, 200, madePath, (old = '') => {
         expect(old.includes('* Weather'), where).toBe(false);
         const eol = eolOf(old);
-        const sep = old.endsWith('\n') ? '' : eol;
-        return `${old}${sep}* Weather${eol}** Rain later${eol}Its text.${eol}`;
+        return appended(old, eol, '* Weather', '', '** Rain later', 'Its text.');
       });
     },
   );
