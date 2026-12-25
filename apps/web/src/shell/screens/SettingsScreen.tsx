@@ -38,8 +38,13 @@ function when(iso: string | null | undefined): string {
     : t.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** A time about as long as `when` writes one, to hold room for one not loaded yet. */
-const WIDEST_TIME = '2000-09-28T22:58:00';
+/**
+ * A long time in each month: which month `when` writes widest depends on the locale and font.
+ * With tabular digits, any other day or time is no wider.
+ */
+const SAMPLE_TIMES = Array.from({ length: 12 }, (_, month) =>
+  new Date(2000, month, 28, 10, 58).toISOString(),
+);
 
 /** A commit id as a short hash, or a dash. */
 const short = (rev: string | null | undefined) => (rev ? rev.slice(0, 7) : '—');
@@ -636,15 +641,18 @@ export function SettingsScreen({
             />
             {/* As wide as a full time from the first paint: if the line grew when the details
                 arrived, "Sync now" would wrap and move the rows under a tap. */}
-            <p className="type-ui m-0 grid text-muted">
+            <p className="type-ui m-0 grid text-muted tabular-nums">
               <span className="col-start-1 row-start-1">
                 Last synced {when(lastSynced(details))}
               </span>
-              <span
-                aria-hidden="true"
-                data-sizer={`Last synced ${when(WIDEST_TIME)}`}
-                className="invisible col-start-1 row-start-1 after:content-[attr(data-sizer)]"
-              />
+              {SAMPLE_TIMES.map((time) => (
+                <span
+                  key={time}
+                  aria-hidden="true"
+                  data-sizer={`Last synced ${when(time)}`}
+                  className="invisible col-start-1 row-start-1 after:content-[attr(data-sizer)]"
+                />
+              ))}
             </p>
           </div>
           <SyncNow onSyncNow={onSyncNow} syncing={syncing} offline={!online} />

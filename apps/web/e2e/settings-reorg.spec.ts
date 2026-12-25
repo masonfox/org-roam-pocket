@@ -66,23 +66,42 @@ for (const engine of ['chromium', 'webkit'] as const) {
   // The card above the rows must not grow when the sync details arrive: a tap that
   // spans that moment would miss its row (the WebKit flake on the title test below).
   test(`the rows stay put while the sync details load (${engine})`, async () => {
-    for (const width of [320, 390, 430]) {
-      const page = await open(engine, '#/today');
-      await page.setViewportSize({ width, height: 844 });
-      let release!: () => void;
-      const held = new Promise<void>((resolve) => (release = resolve));
-      await page.route('**/api/sync', async (route) => {
-        await held;
-        await route.continue();
-      });
-      await page.goto(`${h.base}/#/settings`);
-      await page.reload();
-      await expect(page.getByText('Last synced —')).toBeVisible();
-      const before = await row(page, 'sidebar').boundingBox();
-      release();
-      await expect(page.getByText(/^Last synced (?!—)/u)).toBeVisible();
-      expect((await row(page, 'sidebar').boundingBox())?.y, `at ${width}px`).toBe(before?.y);
-      await page.context().close();
+    const browser = browsers.get(engine);
+    if (!browser) throw new Error(`no ${engine}`);
+    // A December time: its month is written longer than September's in some locales.
+    const late = '2030-12-28T10:58:00';
+    for (const locale of ['en-US', 'zh-CN']) {
+      // 768px has the time beside "Sync now", where any growth of the line shows as width.
+      for (const width of [320, 390, 430, 768]) {
+        const context = await browser.newContext({
+          viewport: { width, height: 844 },
+          locale,
+          serviceWorkers: 'block',
+        });
+        const page = await context.newPage();
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        await page.route('**/api/sync', async (route) => {
+          await held;
+          const response = await route.fetch();
+          const json = (await response.json()) as object;
+          await route.fulfill({ response, json: { ...json, lastPullAt: late, lastPushAt: late } });
+        });
+        await page.goto(`${h.base}/#/settings`);
+        const line = page.locator('[data-status-card] p', { hasText: 'Last synced' });
+        await expect(line).toContainText('—');
+        const boxes = async () => [
+          await line.boundingBox(),
+          await row(page, 'sidebar').boundingBox(),
+        ];
+        const before = await boxes();
+        release();
+        await expect(line).toContainText('2030');
+        expect(await boxes(), `${locale} at ${width}px`).toEqual(before);
+        // A second request (the pull on open) may still be on its way.
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        await context.close();
+      }
     }
   });
 
