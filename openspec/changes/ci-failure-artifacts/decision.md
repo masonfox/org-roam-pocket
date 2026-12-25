@@ -19,6 +19,10 @@ Card: t_301c93ed. Disposition: proceed (scope set by the card).
 Classification: internal (CI).
 
 ## Trace mode
-Mean `e2e` run step in CI, three runs each: no trace 660s, full trace 908s, no screencast 834s, no screencast and no DOM snapshots 678s. The last is used: the others are a noticeable slowdown, close to the job's 20-minute limit. The trace holds actions, console and network; the screenshot and `error-context.md` show the screen at failure.
+Mean `e2e` run step in CI, three runs per mode: no trace 660s, full trace 908s, no screencast 834s, no screencast and no DOM snapshots 678s. The last is used: the other two are a large slowdown, close to the job's 20-minute limit.
+
+A second comparison of the chosen mode, five runs per arm started together: no trace 632s (599 to 669), chosen mode 728s (613 to 913). So the minimal trace still costs roughly 1.5 minutes (about 15%). It is kept because the card asks for a trace in the artifact and the job stays inside its limit; `trace: 'off'` removes the cost and keeps the screenshot and `error-context.md`.
+
+The trace holds actions, console and network; the screenshot and `error-context.md` show the screen at failure.
 
 `web-shell` gets no upload step: its scripts use the Playwright library and write no `test-results/`.
