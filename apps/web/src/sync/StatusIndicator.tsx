@@ -31,7 +31,7 @@ function StatusGlyph({ kind }: { kind: SyncStatusKind }) {
       focusable="false"
       data-glyph={glyph}
       viewBox="0 0 8 8"
-      className={`size-2 shrink-0 ${kind === 'saving' ? 'motion-safe:animate-pulse' : ''}`}
+      className={`size-2 shrink-0 ${kind === 'saving' ? 'motion-safe:animate-spin' : ''}`}
     >
       {glyph === 'dot' && <circle cx="4" cy="4" r="3" fill="currentColor" />}
       {glyph === 'open-ring' && (

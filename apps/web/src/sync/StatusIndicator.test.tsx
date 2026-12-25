@@ -60,6 +60,7 @@ describe('StatusIndicator', () => {
         // The open ring is drawn by its stroke: unfilled, in the text colour, visibly wide.
         expect(shape.getAttribute('stroke')).toBe('currentColor');
         expect(Number(shape.getAttribute('stroke-width'))).toBeGreaterThan(0);
+        expect(svg.getAttribute('class')).toContain('motion-safe:animate-spin');
       }
       // The drawing itself differs per state (an open ring is no full ring).
       seen.add(shape.outerHTML);
