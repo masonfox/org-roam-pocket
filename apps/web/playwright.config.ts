@@ -23,6 +23,9 @@ export default defineConfig({
     reducedMotion: 'reduce',
     screenshot: 'only-on-failure',
     // Kept only for a failed test; CI uploads it with the screenshot (ci.yml).
-    trace: 'retain-on-failure',
+    // Actions, console and network only: recording DOM snapshots and frames
+    // made the CI run about a quarter to a third slower. For the full trace of
+    // one spec, use the e2e-repeat workflow.
+    trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },
   },
 });

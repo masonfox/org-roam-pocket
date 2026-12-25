@@ -3,7 +3,7 @@
 
 ## What Changes
 - A failed `e2e` job uploads `apps/web/test-results/` as an artifact, kept 14 days.
-- Playwright keeps a trace for each failed test.
+- Playwright keeps a trace (actions, console, network; no DOM snapshots or screencast, for speed) for each failed test.
 
 `web-shell` is unchanged: it runs screenshot scripts with the Playwright library, not the test runner, and writes no `test-results/`. No timeout or retry changes.
 

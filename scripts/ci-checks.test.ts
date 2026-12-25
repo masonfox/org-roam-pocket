@@ -49,7 +49,9 @@ it('spec: a failed e2e run keeps its screenshots and traces', () => {
   expect(upload).toContain('path: apps/web/test-results/\n');
   expect(upload).toContain('retention-days: 14\n');
   const config = readFileSync(join(ROOT, 'apps', 'web', 'playwright.config.ts'), 'utf8');
-  expect(config).toContain("trace: 'retain-on-failure',");
+  expect(config).toContain(
+    "trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },",
+  );
 });
 
 it('spec: the image tag is the locked @playwright/test version, pinned by digest', () => {

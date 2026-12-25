@@ -18,4 +18,7 @@ Card: t_301c93ed. Disposition: proceed (scope set by the card).
 
 Classification: internal (CI).
 
+## Trace mode
+Mean `e2e` run step in CI, three runs each: no trace 660s, full trace 908s, no screencast 834s, no screencast and no DOM snapshots 678s. The last is used: the others are a noticeable slowdown, close to the job's 20-minute limit. The trace holds actions, console and network; the screenshot and `error-context.md` show the screen at failure.
+
 `web-shell` gets no upload step: its scripts use the Playwright library and write no `test-results/`.
