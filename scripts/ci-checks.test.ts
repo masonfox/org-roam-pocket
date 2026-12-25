@@ -53,6 +53,9 @@ it('spec: a failed e2e run keeps its screenshots and error context', () => {
   const config = readFileSync(join(ROOT, 'apps', 'web', 'playwright.config.ts'), 'utf8');
   expect(config).toContain("screenshot: 'only-on-failure',\n");
   expect(config).toContain("trace: 'off',\n");
+  // With the config's trace off, this flag is what still records one.
+  const repeat = readFileSync(join(ROOT, '.github', 'workflows', 'e2e-repeat.yml'), 'utf8');
+  expect(repeat).toContain(' --trace=retain-on-failure ');
 });
 
 it('spec: the image tag is the locked @playwright/test version, pinned by digest', () => {
