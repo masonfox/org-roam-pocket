@@ -55,7 +55,7 @@ function TagPromptBody({ tags, onPick }: Pick<TagPromptProps, 'tags' | 'onPick'>
         placeholder="Tag"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className="min-h-11 w-full appearance-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-code text-ink placeholder:text-muted"
+        className="touch-field min-h-11 w-full appearance-none rounded-md border border-solid border-border bg-sunken px-3 py-2.5 font-code text-ink placeholder:text-muted"
       />
       <ul className="m-0 mt-2 list-none p-0" aria-label="Tags">
         {isNew && (

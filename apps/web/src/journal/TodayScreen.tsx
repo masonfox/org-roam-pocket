@@ -281,7 +281,7 @@ export function settleSend<D extends { gen: number; sending: Sending | null }>(
  * Its height follows its text (`.auto-grow`, `useAutoGrow`), never the focus.
  */
 const FIELD_TEXT =
-  'auto-grow resize-none font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:text-muted';
+  'touch-field auto-grow resize-none font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:text-muted';
 /**
  * The subtopic composer's field: bare text where the new heading will land (its
  * wrapper's left rule is the only chrome, as a section field), one row to six.

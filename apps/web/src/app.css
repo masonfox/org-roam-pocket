@@ -112,6 +112,14 @@
     min-height: 100dvh;
     background: var(--surface);
     font: var(--text-ui);
+    /* A long unbroken string (a URL) wraps instead of widening the page. Code
+     * blocks do not wrap (`whitespace-pre`) and tables reset it below. */
+    overflow-wrap: anywhere;
+  }
+
+  /* Table columns keep their words whole; a wide table scrolls in its own box. */
+  table {
+    overflow-wrap: normal;
   }
 
   /* iPhone and iPad (WebKit on iOS only): the root takes the Dynamic Type body
@@ -311,6 +319,21 @@ h4.org-heading {
   }
 }
 
+/* Touch devices: no text field under 16px, or iOS zooms the page on focus and
+ * can leave it zoomed, so it pans sideways. Each size is the field's own at the
+ * default text size and grows with the user's text size; the floor holds at
+ * smaller settings. `touch-field` goes on every input and textarea. Unlayered,
+ * so it wins over the `type-*` and `fs-*` classes beside it. */
+@media (any-pointer: coarse) {
+  .touch-field,
+  .cm-editor {
+    font-size: max(16px, calc(16 * var(--type-unit)));
+  }
+  .touch-field.fs-17 {
+    font-size: max(16px, calc(17 * var(--type-unit)));
+  }
+}
+
 /* Composer fields: as tall as their text (useAutoGrow where unsupported). */
 .auto-grow {
   field-sizing: content;
@@ -344,6 +367,18 @@ h4.org-heading {
 }
 .section-edit .cm-editor {
   font: var(--text-body);
+}
+/* The same floor as `touch-field`, after the `font` shorthand above (which
+ * would override it): the body size, 18 units from 1024px as in tokens.css. */
+@media (any-pointer: coarse) {
+  .section-edit .cm-editor {
+    font-size: max(16px, calc(17 * var(--type-unit)));
+  }
+}
+@media (any-pointer: coarse) and (min-width: 1024px) {
+  .section-edit .cm-editor {
+    font-size: max(16px, calc(18 * var(--type-unit)));
+  }
 }
 .section-edit .cm-scroller {
   font: inherit;
