@@ -22,10 +22,9 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     reducedMotion: 'reduce',
     screenshot: 'only-on-failure',
-    // Kept only for a failed test; CI uploads it with the screenshot (ci.yml).
-    // Actions, console and network only: recording DOM snapshots and frames
-    // made the CI run about a quarter to a third slower. For the full trace of
-    // one spec, use the e2e-repeat workflow.
-    trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },
+    // Off: recording a trace slowed the CI `e2e` job. A failed run keeps the
+    // screenshot and error-context.md (ci.yml); the e2e-repeat workflow
+    // records full traces of one spec.
+    trace: 'off',
   },
 });

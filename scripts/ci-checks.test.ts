@@ -40,7 +40,7 @@ it('the e2e job runs the Playwright suite', () => {
   expect(job).toContain('run: bash scripts/playwright-container.sh run npm run e2e\n');
 });
 
-it('spec: a failed e2e run keeps its screenshots and traces', () => {
+it('spec: a failed e2e run keeps its screenshots and error context', () => {
   const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const job = /^ {2}e2e:\n([\s\S]*?)(?=^ {2}[a-z0-9-]+:\n|(?![\s\S]))/mu.exec(ci)?.[1] ?? '';
   const upload = job.slice(job.indexOf('run npm run e2e\n'));
@@ -51,9 +51,8 @@ it('spec: a failed e2e run keeps its screenshots and traces', () => {
   // A job that failed before any test ran has no files, and must not fail twice.
   expect(upload).toContain('if-no-files-found: ignore\n');
   const config = readFileSync(join(ROOT, 'apps', 'web', 'playwright.config.ts'), 'utf8');
-  expect(config).toContain(
-    "trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },",
-  );
+  expect(config).toContain("screenshot: 'only-on-failure',\n");
+  expect(config).toContain("trace: 'off',\n");
 });
 
 it('spec: the image tag is the locked @playwright/test version, pinned by digest', () => {
