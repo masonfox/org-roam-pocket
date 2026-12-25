@@ -48,4 +48,4 @@ The note header's "…" menu has **Move to…** after the MOC actions (not for t
 
 The item is disabled, with the reason under the menu, while the device is offline ("Moving needs a connection."), while it holds an unsynced draft of the note ("Sync your changes before moving this note.") and while the note is in conflict. Code: `apps/web/src/move/` (`useMoveNote` the action, `MoveSheet` the picker, `folders` the pure helpers); `NoteScreen` adds the item and the sheet.
 
-The entry chunk carries only the menu item and its reasons; the sheet, the write and the toast are one lazy chunk (`MoveController`), requested the first time "Move to…" is chosen. `apps/web/e2e/bundle-size.spec.ts` has the measured allowance.
+The entry chunk carries only the menu item and its reasons; the sheet, the write and the toast are one lazy chunk (`MoveController`), requested the first time "Move to…" is chosen. `apps/web/e2e/bundle-allowances/move-note.json` has the measured allowance.

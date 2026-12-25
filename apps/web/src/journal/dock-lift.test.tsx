@@ -13,6 +13,7 @@ import { liftOntoBar } from './dock-lift';
 /** A controllable `window.visualViewport` (jsdom has none). */
 class FakeVisualViewport extends EventTarget {
   height = 800;
+  offsetTop = 0;
   set(height: number) {
     this.height = height;
     this.dispatchEvent(new Event('resize'));
@@ -80,5 +81,30 @@ describe('dock-lift: restsOnTabBar vs the keyboard being up or down', () => {
     el.style.position = 'static';
     undo = liftOntoBar(el, true);
     expect(el.style.bottom).toBe('');
+    expect(el.style.transform).toBe('');
+  });
+
+  it('follows the keyboard by a transform, and the undo puts the dock back', () => {
+    vv.set(464);
+    const stop = liftOntoBar(el);
+    expect(el.style.bottom).toBe(REST_ON_BAR_ONLY);
+    expect(el.style.transform).toBe('translate3d(0px, -336px, 0px)');
+    stop();
+    expect(el.style.bottom).toBe('');
+    expect(el.style.transform).toBe('');
+  });
+
+  it('lets go of a dock that a rotation turns into one in the page, and lifts it again after', () => {
+    vv.set(464);
+    undo = liftOntoBar(el);
+    // Landscape on an iPad: the dock is in the page now.
+    el.style.position = 'static';
+    window.dispatchEvent(new Event('resize'));
+    expect(el.style.bottom).toBe('');
+    expect(el.style.transform).toBe('');
+    el.style.position = 'fixed';
+    window.dispatchEvent(new Event('resize'));
+    expect(el.style.bottom).toBe(REST_ON_BAR_ONLY);
+    expect(el.style.transform).toBe('translate3d(0px, -336px, 0px)');
   });
 });

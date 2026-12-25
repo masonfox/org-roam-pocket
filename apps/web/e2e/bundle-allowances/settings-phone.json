@@ -1,0 +1,9 @@
+{
+  "bytes": 1700,
+  "why": [
+    "The Settings phone root and sub-screens (settings-reorg L2): the status card, the grouped rows,",
+    "the sub-routes and focus on drill-in and Back. The Settings screen is in the entry chunk already.",
+    "Measured locally: the parent layer 183,947 B gz, with this change 185,494 B (+1,547 B). CI",
+    "measures ~290 B above local, so 1,700 B leaves ~310 B of headroom there."
+  ]
+}

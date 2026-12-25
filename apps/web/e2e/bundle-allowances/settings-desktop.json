@@ -1,0 +1,9 @@
+{
+  "bytes": 1400,
+  "why": [
+    "The Settings desktop page (settings-reorg L3): the section nav (scroll, focus and the current",
+    "section), the section layouts and `#/settings/about`. In the entry chunk with the screen.",
+    "Measured locally: the parent layer 185,490 B gz, with this change 186,815 B (+1,325 B). CI",
+    "measures ~290 B above local, so 1,400 B leaves ~390 B of headroom there."
+  ]
+}

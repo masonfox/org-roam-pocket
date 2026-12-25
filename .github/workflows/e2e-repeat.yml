@@ -1,0 +1,134 @@
+name: e2e-repeat
+
+# Manual only: repeat one Playwright spec N times in the same image and build as
+# the CI `e2e` job, to reproduce a flake. It reads the repository and nothing
+# else: no publish, no push, no cache write (ci-pipeline spec, "Repeat one e2e
+# test on demand").
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: 'Test file, for example e2e/date-picker.spec.ts'
+        required: true
+        type: string
+      grep:
+        description: 'Only tests whose title contains this text'
+        required: false
+        type: string
+      project:
+        description: 'Only this device group, for example Pixel 7 Chromium (matched in the title)'
+        required: false
+        type: string
+      repeat:
+        description: 'Times to run each test (1 to 500)'
+        required: false
+        type: string
+        default: '50'
+      ref:
+        description: 'Branch, tag or commit to test (default: the ref you dispatch from)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+run-name: 'e2e-repeat ${{ inputs.spec }} x${{ inputs.repeat }}'
+
+# Actions are pinned to full commit SHAs; the comment names the release.
+jobs:
+  repeat:
+    name: repeat
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # First the dispatching ref, for this workflow's own script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Refuses bad input before anything is fetched, installed or run. Inputs
+      # reach scripts through the environment, never through `${{ }}` in a shell.
+      - name: Check the inputs
+        id: inputs
+        env:
+          INPUT_SPEC: ${{ inputs.spec }}
+          INPUT_GREP: ${{ inputs.grep }}
+          INPUT_PROJECT: ${{ inputs.project }}
+          INPUT_REPEAT: ${{ inputs.repeat }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          cp scripts/e2e-repeat.mjs "$RUNNER_TEMP/e2e-repeat.mjs"
+          node "$RUNNER_TEMP/e2e-repeat.mjs" validate
+
+      - name: Check out the ref under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A commit id can name a fork's pull request commit: only run this
+      # repository's own history.
+      - name: Check the ref, the spec and the image
+        id: prepare
+        env:
+          SPEC_PATH: ${{ steps.inputs.outputs.path }}
+        run: |
+          if [ -z "$(git for-each-ref --count=1 --contains HEAD refs/remotes/origin refs/tags)" ]; then
+            echo "::error::$(git rev-parse HEAD) is not on a branch or tag of this repository"
+            exit 1
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          node "$RUNNER_TEMP/e2e-repeat.mjs" prepare
+
+      # No `cache:`: a run of another ref must not write a cache that CI reads.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci
+      - name: Pull the Playwright image
+        timeout-minutes: 8
+        env:
+          PLAYWRIGHT_IMAGE: ${{ steps.prepare.outputs.image }}
+        run: bash scripts/playwright-container.sh pull
+
+      # The same `vite build && playwright test` as `npm run e2e`, narrowed.
+      # --global-timeout ends a long run early enough that the report, the
+      # summary and the artifact are still written.
+      - name: Repeat the test
+        id: run
+        timeout-minutes: 100
+        env:
+          PLAYWRIGHT_IMAGE: ${{ steps.prepare.outputs.image }}
+          SPEC: ${{ steps.inputs.outputs.spec }}
+          REPEAT: ${{ steps.inputs.outputs.repeat }}
+          PATTERN: ${{ steps.inputs.outputs.pattern }}
+        run: |
+          bash scripts/playwright-container.sh run \
+            env "PLAYWRIGHT_JSON_OUTPUT_NAME=$PWD/e2e-repeat-results.json" \
+            npm run e2e -w @org-roam-pocket/web -- "$SPEC" ${PATTERN:+"--grep=$PATTERN"} \
+            --repeat-each="$REPEAT" --retries=0 --trace=retain-on-failure \
+            --reporter=list,html,json --global-timeout=5400000
+
+      - name: Write the job summary
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          REPORT: e2e-repeat-results.json
+          CONTEXT: >-
+            ref `${{ steps.prepare.outputs.sha }}`, repeat
+            ${{ steps.inputs.outputs.repeat }}. Report and failure traces: artifact
+            `e2e-repeat-report`.
+        run: node "$RUNNER_TEMP/e2e-repeat.mjs" summary
+
+      - name: Upload the report and traces
+        if: always() && steps.prepare.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-repeat-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+            e2e-repeat-results.json
+          if-no-files-found: warn
+          retention-days: 14

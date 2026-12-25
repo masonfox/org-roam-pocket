@@ -1,5 +1,5 @@
 /**
- * Section actions (`section-actions`): the `⋯` menu's Move up, Move down and
+ * Section actions (`section-actions`): the `⋯` menu's Move and
  * Delete, shared by Today (`TodayScreen`'s `DayBody`) and the Note view
  * (`NoteScreen`). Add under keeps living in `useSectionEdit` (`openUnder`);
  * this hook only adds the three actions the write layer in `packages/org`
@@ -20,10 +20,12 @@
  * right now, not what Delete loaded.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
+  dayOutline,
   deleteSubtree,
   headingHasOwnId,
+  moveOrder,
   moveSubtree,
   siblingPosition,
   subtreeNodeIds,
@@ -35,9 +37,11 @@ import {
 import type { BacklinkRowData, NotesApi, SaveResult } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { currentDevice } from '../editor/device';
+import { defaultStorage, deleteDraftIf, onlyAwaitedPush, readDraft } from '../editor/drafts';
 import { beginSave } from '../editor/pending-saves';
 import type { LoadedNote } from './useSectionEdit';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
+import { PUSH_FAILED } from '../sync/useSync';
 import type { ToastRequest } from '../tasks/completion';
 
 /** Undo's toast when the file no longer holds the bytes the delete wrote. */
@@ -81,14 +85,34 @@ export interface MoveMode {
   current: TopicTarget;
   busy: boolean;
   /**
-   * The direction of the step that started move mode, when that step came
-   * from the keyboard (Alt+Up/Down on the pencil or `⋯`); null for a mouse
-   * or menu start. `SectionMoveControls` reads this once, at its own mount,
-   * to put focus on the matching new arrow (or, when that direction is
-   * itself disabled, the other one) — UI-only state the hook otherwise
-   * ignores.
+   * The arrow that takes focus: the last step's direction, down before any
+   * step (`SectionMoveControls`).
    */
-  keyboardEntryDir: 1 | -1 | null;
+  focusDir: 1 | -1;
+}
+
+/** The note as move mode shows it: the moved text, and each section's starting place. */
+export interface MovePreview {
+  text: string;
+  /** A stable key for the section at `ordinal` of `text`: its starting line. */
+  keyOf: (ordinal: number) => string | undefined;
+}
+
+export function movePreview(
+  move: Pick<MoveMode, 'baseText' | 'origin' | 'steps'>,
+): MovePreview | null {
+  const moved = moveSubtree(move.baseText, move.origin, move.steps);
+  const order = moveOrder(move.baseText, move.origin, move.steps);
+  if (!moved || !order) return null;
+  const heads = dayOutline(move.baseText).heads;
+  return {
+    text: moved.text,
+    keyOf: (ordinal) => {
+      const from = order[ordinal];
+      const head = from === undefined ? undefined : heads[from];
+      return head && `${head.lineNo}`;
+    },
+  };
 }
 
 export interface DeleteConfirm {
@@ -115,6 +139,8 @@ export interface UseSectionActionsOptions {
   online: boolean;
   showToast: (t: ToastRequest) => void;
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
+  /** A move or delete of `name` did not land: its draft may now be on this device. */
+  onKept?: ((noteId: string, name: string) => void) | undefined;
 }
 
 function dedupeBacklinks(rows: BacklinkRowData[]): BacklinkRowData[] {
@@ -155,49 +181,107 @@ function focusAfterDelete(ordinal: number): void {
   }, 0);
 }
 
+interface SaveOutcome {
+  status: SyncStatus;
+  committed?: { rev: string; text: string };
+}
+
 /**
  * Runs `text` through the note's ordinary save flow, one-shot: the loaded
  * `rev` is the `baseRev`, so a stale save merges or conflicts server-side
  * exactly as a section save's would, a conflict or a network failure keeps a
  * local draft and commits nothing more, and a clean save leaves no draft
- * behind. Resolves with the flow's final status.
+ * behind. Resolves with the flow's final status, and for a 202 that was read
+ * back, the commit and its text (`committed`).
  */
 async function saveThroughFlow(
   api: NotesApi,
   note: { id: string; file: string; rev: string; text: string },
   text: string,
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined,
-): Promise<SyncStatus> {
+): Promise<SaveOutcome> {
   // SaveController's module pulls in `@codemirror/merge` and `@codemirror/state`
   // (the remote-merge engine), which no other code path on this screen needs
   // until a move or delete actually saves — a dynamic import here keeps that
   // weight out of the entry chunk, in a chunk CodeMirror's own editor (lazy
   // already) shares.
   const { SaveController } = await import('../editor/useSaveFlow');
+  // What the server merged in is part of the text from then on: without it a
+  // draft (or a merged, saved result) would later undo the upstream edit.
+  let current = text;
+  // An earlier 202's draft only waits for the push: its commit is on the
+  // server, so this save may replace it. The controller would otherwise keep
+  // another writer's draft, and drop this change if it fails. Any other draft
+  // stays.
+  const storage = defaultStorage();
+  const left = readDraft(storage, note.id);
+  if (left && onlyAwaitedPush(left)) deleteDraftIf(storage, left);
   const controller = new SaveController({
     note,
     api,
-    getText: () => text,
-    applyRemote: () => undefined,
+    getText: () => current,
+    applyRemote: (_changes, merged) => {
+      current = merged;
+    },
     manual: true,
     onStatus: (status, message) => onStatus?.(status, message),
   });
   try {
     await controller.saveNow();
-    return controller.getState().status;
+    const { status } = controller.getState();
+    const d = controller.snapshot();
+    return d && onlyAwaitedPush(d)
+      ? { status, committed: { rev: d.baseRev, text: d.baseText } }
+      : { status };
   } finally {
     controller.dispose();
   }
 }
 
 export function useSectionActions(opts: UseSectionActionsOptions) {
-  const { api, online, showToast, onStatus } = opts;
+  const { api, online, showToast, onStatus, onKept } = opts;
   const queryClient = useQueryClient();
   const [move, setMove] = useState<MoveMode | null>(null);
   const [confirm, setConfirm] = useState<DeleteConfirm | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
   /** Guards a move mode session against a stale Done/Cancel firing after it ended. */
   const moveSession = useRef(0);
+  /** A Done is being saved: a second Enter or tap before the re-render saves nothing. */
+  const saving = useRef(false);
+  /** The place of the heading whose pencil takes focus once move mode has ended. */
+  const focusPlace = useRef<number | null>(null);
+  // By place, not name: two headings can share one. Runs after each render
+  // until that pencil is there and enabled, unless something else took focus.
+  useLayoutEffect(() => {
+    const place = focusPlace.current;
+    if (place === null || move !== null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) {
+      focusPlace.current = null;
+      return;
+    }
+    const pencil = document.querySelector<HTMLButtonElement>(
+      `[data-section="${place}"] [aria-label^="Edit "]`,
+    );
+    if (!pencil || pencil.disabled) return;
+    focusPlace.current = null;
+    pencil.focus({ preventScroll: true });
+  });
+
+  /**
+   * A 202's commit is the note now. Cached at once, so an action started
+   * before the refetch lands is computed against it, not against the text
+   * from before the commit.
+   */
+  const cacheCommitted = useCallback(
+    (noteId: string, committed: SaveOutcome['committed']) => {
+      if (!committed) return;
+      queryClient.setQueryData(queryKeys.note(noteId), (n: LoadedNote | undefined) =>
+        n ? { ...n, ...committed } : n,
+      );
+    },
+    [queryClient],
+  );
 
   /**
    * After a move or delete's own save settles (useSectionEdit's `close` does
@@ -225,22 +309,19 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
   );
 
   /**
-   * Enters move mode at `target`, or (already in it) takes one more step.
-   * Synchronous and pure over the text move mode loaded (`baseText`): never
-   * fetches, so rapid taps cannot lose a step to a stale async read, and a
-   * file with two identical heading lines is never confused (the target is
-   * matched by ordinal within `baseText`, not re-found by line in fresh text).
+   * Enters move mode at `target` (`dir` 0: nothing moves yet), or takes one
+   * step. Synchronous and pure over the text move mode loaded (`baseText`):
+   * never fetches, so rapid taps cannot lose a step to a stale async read,
+   * and a file with two identical heading lines is never confused (the target
+   * is matched by ordinal within `baseText`, not re-found by line in fresh text).
    */
-  const step = useCallback(
-    (
-      note: NoteRef,
-      target: TopicTarget,
-      name: string,
-      dir: 1 | -1,
-      opts?: { keyboard?: boolean },
-    ) => {
+  const advance = useCallback(
+    (note: NoteRef, target: TopicTarget, name: string, dir: -1 | 0 | 1) => {
+      focusPlace.current = null;
       setMove((cur) => {
         const sameNote = cur !== null && cur.noteId === note.id;
+        // A save is out: what it wrote is what the screen must keep showing.
+        if (sameNote && cur.busy) return cur;
         const baseText = sameNote ? cur.baseText : note.text;
         const baseRev = sameNote ? cur.baseRev : note.rev;
         const file = sameNote ? cur.file : (note.file ?? '');
@@ -259,23 +340,45 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
           steps,
           current: moved.target,
           busy: false,
-          keyboardEntryDir: sameNote ? cur.keyboardEntryDir : opts?.keyboard ? dir : null,
+          focusDir: dir || 1,
         };
       });
     },
     [],
   );
 
+  /** The menu's Move: move mode, with nothing moved. */
+  const start = useCallback(
+    (note: NoteRef, target: TopicTarget, name: string) => advance(note, target, name, 0),
+    [advance],
+  );
+
+  /** One place up or down, entering move mode first if needed. */
+  const step = useCallback(
+    (note: NoteRef, target: TopicTarget, name: string, dir: 1 | -1) =>
+      advance(note, target, name, dir),
+    [advance],
+  );
+
+  /** Leaves move mode without writing (Cancel, or the screen moving on). */
   const cancelMove = useCallback(() => {
     moveSession.current += 1;
     setMove(null);
   }, []);
 
+  /** Cancel by the bar or Escape: nothing once Done is saving; focus returns to the row. */
+  const userCancelMove = useCallback(() => {
+    if (!move || move.busy) return;
+    cancelMove();
+    focusPlace.current = move.origin.ordinal;
+  }, [move, cancelMove]);
+
   /** Done: one save of the net steps, computed from the text move mode loaded. Nothing when net is zero. */
   const doneMove = useCallback(async () => {
-    if (!move) return;
+    if (!move || move.busy || saving.current) return;
     if (move.steps === 0) {
       cancelMove();
+      focusPlace.current = move.origin.ordinal;
       return;
     }
     const moved = moveSubtree(move.baseText, move.origin, move.steps);
@@ -283,24 +386,40 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
       // Refused (should not happen: every step already checked this against
       // the same `baseText`), but never apply a stale offset or target.
       showToast({ message: ACTION_CONFLICT });
-      moveSession.current += 1;
-      setMove(null);
+      cancelMove();
       return;
     }
     const session = moveSession.current;
+    saving.current = true;
     setMove((cur) => (cur ? { ...cur, busy: true } : cur));
-    const status = await saveThroughFlow(
-      api,
-      { id: move.noteId, file: move.file, rev: move.baseRev, text: move.baseText },
-      moved.text,
-      onStatus,
-    );
-    if (moveSession.current !== session) return;
-    syncNoteCache(move.noteId, status, moved.text);
-    if (status.kind !== 'saved') showToast({ message: actionSaveFailedMessage(status) });
-    moveSession.current += 1;
-    setMove(null);
-  }, [api, move, onStatus, showToast, cancelMove, syncNoteCache]);
+    try {
+      const { status, committed } = await saveThroughFlow(
+        api,
+        { id: move.noteId, file: move.file, rev: move.baseRev, text: move.baseText },
+        moved.text,
+        onStatus,
+      );
+      cacheCommitted(move.noteId, committed);
+      if (status.kind !== 'saved') onKept?.(move.noteId, move.name);
+      // The save happened whether or not move mode is still open.
+      syncNoteCache(move.noteId, status, moved.text);
+      // The query cache tells its readers a tick later: leaving move mode
+      // before that would show the old order for a frame.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (moveSession.current !== session) return;
+      // A 202 that was read back is the note now: the shell's push toast (with
+      // Retry) already says what is left to do.
+      if (status.kind !== 'saved' && !committed) {
+        showToast({ message: actionSaveFailedMessage(status) });
+      }
+      cancelMove();
+      // A 202 that was read back shows the new order too.
+      const landed = status.kind === 'saved' || committed !== undefined;
+      focusPlace.current = landed ? moved.target.ordinal : move.origin.ordinal;
+    } finally {
+      saving.current = false;
+    }
+  }, [api, move, onStatus, onKept, showToast, cancelMove, cacheCommitted, syncNoteCache]);
 
   const runDelete = useCallback(
     async (
@@ -310,21 +429,27 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     ) => {
       setBusyDelete(true);
       try {
-        const status = await saveThroughFlow(api, note, edit.after, onStatus);
+        const { status, committed } = await saveThroughFlow(api, note, edit.after, onStatus);
+        cacheCommitted(note.id, committed);
         syncNoteCache(note.id, status, edit.after);
-        if (status.kind !== 'saved') {
+        const name = target.line.replace(/^\*+\s*/u, '');
+        if (status.kind !== 'saved') onKept?.(note.id, name);
+        // Committed: saved, or a 202 that was read back (only the push is left).
+        if (status.kind !== 'saved' && !committed) {
           showToast({ message: actionSaveFailedMessage(status) });
           return;
         }
-        const name = target.line.replace(/^\*+\s*/u, '');
         const subtopics = edit.subtopics;
+        const deleted =
+          subtopics > 0
+            ? `Deleted "${name}" and ${subtopics} subtopic${subtopics === 1 ? '' : 's'}`
+            : `Deleted "${name}"`;
         focusAfterDelete(target.ordinal);
         let settled = false;
         showToast({
-          message:
-            subtopics > 0
-              ? `Deleted "${name}" and ${subtopics} subtopic${subtopics === 1 ? '' : 's'}`
-              : `Deleted "${name}"`,
+          // One toast slot: this one replaces the shell's push toast, so it says
+          // both. Retry stays under Not synced.
+          message: committed ? `${deleted}. ${PUSH_FAILED}` : deleted,
           action: {
             label: 'Undo',
             onAction: () => {
@@ -352,7 +477,18 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
                   end();
                 }
                 syncNoteCache(note.id, undoRes, text);
-                if (undoRes.kind !== 'saved') showToast({ message: UNDO_DELETE_REFUSED });
+                // A 202 is committed too; the shell's push toast says the rest.
+                if (undoRes.kind !== 'saved' && undoRes.kind !== 'not-synced') {
+                  showToast({ message: UNDO_DELETE_REFUSED });
+                  return;
+                }
+                // The delete's draft only awaited its push: undone, it must not
+                // be offered or sent again.
+                const storage = defaultStorage();
+                const left = readDraft(storage, note.id);
+                if (left && onlyAwaitedPush(left) && left.committed === committed?.rev) {
+                  deleteDraftIf(storage, left);
+                }
               })();
             },
           },
@@ -361,7 +497,7 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         setBusyDelete(false);
       }
     },
-    [api, onStatus, showToast, syncNoteCache],
+    [api, onStatus, onKept, showToast, cacheCommitted, syncNoteCache],
   );
 
   /**
@@ -437,8 +573,10 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
     busyDelete,
     online,
     siblingsOf,
+    start,
     step,
     cancelMove,
+    userCancelMove,
     doneMove,
     requestDelete,
     confirmDelete,
