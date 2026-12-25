@@ -63,6 +63,29 @@ for (const engine of ['chromium', 'webkit'] as const) {
     await page.context().close();
   });
 
+  // The card above the rows must not grow when the sync details arrive: a tap that
+  // spans that moment would miss its row (the WebKit flake on the title test below).
+  test(`the rows stay put while the sync details load (${engine})`, async () => {
+    for (const width of [320, 390, 430]) {
+      const page = await open(engine, '#/today');
+      await page.setViewportSize({ width, height: 844 });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/api/sync', async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto(`${h.base}/#/settings`);
+      await page.reload();
+      await expect(page.getByText('Last synced —')).toBeVisible();
+      const before = await row(page, 'sidebar').boundingBox();
+      release();
+      await expect(page.getByText(/^Last synced (?!—)/u)).toBeVisible();
+      expect((await row(page, 'sidebar').boundingBox())?.y, `at ${width}px`).toBe(before?.y);
+      await page.context().close();
+    }
+  });
+
   test(`drill in, back link and browser Back (${engine})`, async () => {
     const page = await open(engine, '#/settings');
     const tab = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', {

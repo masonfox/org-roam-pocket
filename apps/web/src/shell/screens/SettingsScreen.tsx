@@ -38,6 +38,9 @@ function when(iso: string | null | undefined): string {
     : t.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** A time about as long as `when` writes one, to hold room for one not loaded yet. */
+const WIDEST_TIME = '2000-09-28T22:58:00';
+
 /** A commit id as a short hash, or a dash. */
 const short = (rev: string | null | undefined) => (rev ? rev.slice(0, 7) : '—');
 
@@ -631,7 +634,18 @@ export function SettingsScreen({
               className="px-0"
               {...(onOpenStatus ? { onOpen: onOpenStatus } : {})}
             />
-            <p className="type-ui m-0 text-muted">Last synced {when(lastSynced(details))}</p>
+            {/* As wide as a full time from the first paint: if the line grew when the details
+                arrived, "Sync now" would wrap and move the rows under a tap. */}
+            <p className="type-ui m-0 grid text-muted">
+              <span className="col-start-1 row-start-1">
+                Last synced {when(lastSynced(details))}
+              </span>
+              <span
+                aria-hidden="true"
+                data-sizer={`Last synced ${when(WIDEST_TIME)}`}
+                className="invisible col-start-1 row-start-1 after:content-[attr(data-sizer)]"
+              />
+            </p>
           </div>
           <SyncNow onSyncNow={onSyncNow} syncing={syncing} offline={!online} />
         </div>
