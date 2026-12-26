@@ -406,7 +406,11 @@ test('OLED is dark only: chosen it persists across a reload, and Light shows poc
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
-  await page.getByRole('radio', { name: 'OLED (dark only)' }).check({ force: true });
+  // The last tile: scroll it clear of the tab bar, then tap without force, so a
+  // covered tile fails here.
+  const oled = page.getByRole('radio', { name: 'OLED (dark only)' });
+  await oled.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await oled.check();
   await expect.poll(() => html(page)).toBe('oled-dark');
   expect(await stored(page, FAMILY_KEY)).toBe('oled');
   await page.getByRole('radio', { name: 'Light', exact: true }).check({ force: true });
