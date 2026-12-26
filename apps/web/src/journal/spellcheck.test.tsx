@@ -49,6 +49,7 @@ async function expectSpellcheck(name: string) {
   const content = await screen.findByRole('textbox', { name }, WAIT);
   expect(content.classList.contains('cm-content')).toBe(true);
   expect(content.getAttribute('spellcheck')).toBe('true');
+  // CodeMirror's default, not set by the app: this catches an upgrade that changes it.
   expect(content.getAttribute('autocorrect')).toBe('off');
 }
 
