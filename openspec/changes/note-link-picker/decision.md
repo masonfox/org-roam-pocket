@@ -10,7 +10,7 @@ Classification: `user-facing` (bug fix). Card t_fe1ed8a7.
 ## Decisions
 
 1. Cause: `NoteScreen` called `useSectionEdit()` without `toolbar`, so its section and Add under fields had no index and the link picker stayed on "Loading notes…". It now passes the same four values Today does. The tag prompt in those fields gets the existing tags as a result.
-2. Stacked on `t_dd075146/writing-full-screen` (PR #139): the e2e spec that skipped the pick exists only there.
+2. Built on `main` after PR #139, which added the e2e spec that skipped the pick.
 3. No delta spec: the picker already is specified to list notes; this makes the note view match.
 
 ## Acceptance criteria
