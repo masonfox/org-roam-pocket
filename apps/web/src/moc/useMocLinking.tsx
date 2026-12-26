@@ -27,6 +27,7 @@ const MocPicker = lazy(() => import('./MocPicker'));
 /** Spec "Cannot be its own parent". */
 export const LINK_SELF = "A note can't be its own MOC";
 export const LINK_NEEDS_CONNECTION = 'Linking notes needs a connection';
+export const LINK_DRAFT_WAITS = 'Sync your changes before linking this note.';
 export const LINK_ONE_AT_A_TIME =
   'Another note is still being created or linked. Nothing was sent. Try again when it is done.';
 export const LINK_UNDONE = 'Link undone.';
@@ -49,6 +50,8 @@ export interface MocLinkingInput {
   onRetryIndex?: () => void;
   viewed: readonly Viewed[];
   online: boolean;
+  /** Why linking waits on this device (a section field open); null when it need not. */
+  waitReason?: string | null;
   claimStatus?: ClaimStatus | undefined;
   onOpen: (id: string) => void;
   /**
@@ -97,7 +100,9 @@ export function useMocLinking(input: MocLinkingInput): {
   });
 
   const canSend = online && !!api.linkToMoc;
-  const why = canSend ? null : LINK_NEEDS_CONNECTION;
+  const why = canSend ? (input.waitReason ?? null) : LINK_NEEDS_CONNECTION;
+  // A field opened while the picker's chunk loaded: no write under an open field.
+  if (picker !== null && input.waitReason) setPicker(null);
 
   /** One write (a link or an undo) with the status claim; null when nothing was sent. */
   const write = useCallback(
@@ -194,14 +199,14 @@ export function useMocLinking(input: MocLinkingInput): {
           label: 'Link to MOC',
           // Spec "Already linked": with a parent, the parent opens.
           onSelect: () => (parentId ? onOpen(parentId) : setPicker('parent')),
-          disabled: !parentId && !canSend,
+          disabled: !parentId && why !== null,
         },
         ...(parentId
           ? [
               {
                 label: 'Choose a different MOC',
                 onSelect: () => setPicker('parent'),
-                disabled: !canSend,
+                disabled: why !== null,
               },
             ]
           : []),
