@@ -262,7 +262,12 @@ export function NoteScreen({
   showToast,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
-  const noteLoad = useQuery(noteQuery(api, id));
+  // "Open as note" edits a fresh read, never the copy the day screen loaded.
+  const [readAgain] = useState(editOnOpen);
+  const noteLoad = useQuery({
+    ...noteQuery(api, id),
+    ...(readAgain ? { refetchOnMount: 'always' as const } : {}),
+  });
   const [mode, setMode] = useState<NoteMode>('read');
   const [missing, setMissing] = useState<(MissingRoamLink & { text: string }) | null>(null);
   // Read once, when the screen mounts: a note just created opens in Edit.
@@ -389,7 +394,7 @@ export function NoteScreen({
   // on this device opens in Edit, offered for saving. Handled while rendering,
   // so the screen never shows Read first; the shell hears of it before paint.
   const [arrived, setArrived] = useState<NoteResponse | null>(null);
-  const fetched = noteLoad.data;
+  const fetched = readAgain && !noteLoad.isFetchedAfterMount ? undefined : noteLoad.data;
   if (fetched && !arrived) {
     setArrived(fetched);
     // The device's copy is shown, never verified: no editing base (PC).

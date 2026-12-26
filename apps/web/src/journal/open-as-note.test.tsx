@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexNode, IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
+import { DayNav } from './DayNav';
 import { App, createApp } from '../App';
 import { writeDraft } from '../editor/drafts';
 import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
@@ -145,6 +146,25 @@ describe('Open as note', () => {
     server.note = { ...NOTE, rev: 'r2', text: `${TEXT}* Added elsewhere\n` };
     await user().click(await openAsNote());
     expect((await editor()).state.doc.toString()).toBe(server.note.text);
+  });
+
+  it('a held link only says so: nothing is asked to open in Edit', () => {
+    const onHeld = vi.fn();
+    const onOpenNote = vi.fn();
+    render(
+      <DayNav
+        day={DAY}
+        isToday
+        onDay={() => undefined}
+        noteHref="#/note/day-a"
+        held
+        onHeld={onHeld}
+        onOpenNote={onOpenNote}
+      />,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Open as note' }));
+    expect(onHeld).toHaveBeenCalledOnce();
+    expect(onOpenNote).not.toHaveBeenCalled();
   });
 
   it('leaves every other way to the note in Read', async () => {

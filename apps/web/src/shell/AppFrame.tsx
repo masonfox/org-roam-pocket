@@ -538,16 +538,7 @@ export function AppFrame() {
   const createdOpened = useCallback(() => setCreatedNote(null), []);
   // The journal's "Open as note" asks for Edit; its link does the navigation.
   const [editNote, setEditNote] = useState<string | null>(null);
-  const openAsNote = useCallback(
-    (id: string) => {
-      // Edit starts from the server's text, not the copy the day screen loaded.
-      // Offline that copy is all there is, so it stays.
-      if (navigator.onLine)
-        queryClient.removeQueries({ queryKey: queryKeys.note(id), exact: true });
-      setEditNote(id);
-    },
-    [queryClient],
-  );
+  const openAsNote = useCallback((id: string) => setEditNote(id), []);
   const editNoteTaken = useCallback(() => setEditNote(null), []);
   // Day stepping and the date picker replace the entry: Back leaves the
   // journal rather than walking back through every day looked at.

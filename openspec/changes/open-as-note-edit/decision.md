@@ -30,8 +30,9 @@ file is shown in Edit; note whether the keyboard comes up on its own.
   screen on a long day. Cost: Done and Read/Edit are at the top of the page.
 - A separate one-shot request rather than the new-note flag, which also changes
   the load-error wording and would open Edit offline or over a save.
-- The day screen's loaded copy of the note is dropped (when online) so Edit
-  starts from a fresh read.
+- The note screen reads the note again before entering Edit, so it does not
+  edit the copy the day screen loaded. The day screen's copy is left alone.
+- The editor takes focus, as for a new note.
 - A later tap on Edit on the same screen starts at the top, as for any note.
 - No version bump: the README makes releases separate, version-only pull
   requests. The card asked for a bump.
