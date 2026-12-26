@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The CI browser jobs (`e2e`, `web-shell`) run inside the Playwright image, which
+# The CI browser jobs (`e2e-shard`, `web-shell-shard`) run inside the Playwright image, which
 # already holds the browsers and their system packages: no apt and no browser
 # download on the runner (ci-pipeline spec, "Browser jobs use the pinned image").
 #

@@ -1,5 +1,5 @@
 /**
- * The Playwright suite (`npm run e2e`, CI job `e2e`): the built app in
+ * The Playwright suite (`npm run e2e`, CI jobs `e2e-shard`): the built app in
  * Chromium against the real API over a temporary local bare remote. Batch 13
  * adds the accessibility, layout and keyboard tests and the smoke path
  * (e2e/a11y.spec.ts, e2e/smoke.spec.ts); batch 11 adds the offline tests. One
