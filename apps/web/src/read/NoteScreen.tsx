@@ -65,8 +65,13 @@ import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
-import { useMocLinking } from '../moc/useMocLinking';
-import { deletedMessage, useDeleteNote, type DeletedNote } from './useDeleteNote';
+import { LINK_DRAFT_WAITS, useMocLinking } from '../moc/useMocLinking';
+import {
+  DELETE_DRAFT_WAITS,
+  deletedMessage,
+  useDeleteNote,
+  type DeletedNote,
+} from './useDeleteNote';
 import { moveWaitReason, useMoveNote } from '../move/useMoveNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
@@ -519,6 +524,14 @@ export function NoteScreen({
     },
     [id, justCreated, queryClient, reload],
   );
+  // A field's Save changes the note: read the server's copy again, or move,
+  // delete and link go on refusing it as still saving. Not when the field kept
+  // its draft (conflict, not synced): that waits on this device.
+  const hadField = useRef(false);
+  useEffect(() => {
+    if (hadField.current && !section.editing && !section.notice && mode === 'read') reload();
+    hadField.current = section.editing !== null;
+  }, [section.editing, section.notice, mode, reload]);
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
   const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
   const noteSaving = useNoteSaving(note?.id ?? null);
@@ -557,6 +570,8 @@ export function NoteScreen({
     setEditorDraft((was) => (was?.kind === next?.kind ? was : next));
   }, [mode, draftNoteId, draftText, draftFromCache, sectionFieldOpen, noteSaving]);
 
+  // The note's own writes (link, move, delete) wait while a section field is
+  // open: what it holds is not on the server, and a delete would orphan its draft.
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
   // the file (a heading node's file); only from the server's copy (draft guard).
   const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
@@ -577,6 +592,7 @@ export function NoteScreen({
     ...(onRetryIndex ? { onRetryIndex } : {}),
     viewed: viewed ?? NO_VIEWED,
     online,
+    waitReason: sectionFieldOpen ? LINK_DRAFT_WAITS : null,
     claimStatus,
     onOpen,
     reload,
@@ -587,6 +603,7 @@ export function NoteScreen({
   const moveWait = moveWaitReason({
     draft: editorDraft?.kind ?? null,
     sectionNotice: section.notice !== null,
+    fieldOpen: sectionFieldOpen,
     saving: noteSaving,
     fromCache: !!note?.fromCache,
   });
@@ -605,6 +622,7 @@ export function NoteScreen({
     online,
     serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
     waitReason: moveWait,
+    fieldOpen: sectionFieldOpen,
     claimStatus,
     reload,
   });
@@ -625,6 +643,7 @@ export function NoteScreen({
     serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
     linkCount: note?.level === 0 ? note.backlinks.length : null,
     online,
+    waitReason: sectionFieldOpen ? DELETE_DRAFT_WAITS : null,
     claimStatus,
     onDeleted: (d) => (onDeleted ? onDeleted(d) : setToast(deletedMessage(d.title))),
     reload,
