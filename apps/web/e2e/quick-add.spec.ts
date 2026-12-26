@@ -335,6 +335,20 @@ test('on a day with no file, + adds its first topic', async ({ browser }) => {
   await page.context().close();
 });
 
+test('an Add the server cannot confirm keeps Quick Add open with the text and says why', async ({
+  browser,
+}) => {
+  const page = await open(browser);
+  await page.route('**/api/journal', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await openQuick(page);
+  await field(page).fill('Lime the brassica bed');
+  await send(page).click();
+  await expect(column(page).getByRole('alert')).toBeVisible();
+  await expect(field(page)).toHaveValue('Lime the brassica bed');
+  await expect(send(page)).toBeEnabled();
+  await page.context().close();
+});
+
 test('offline, Add queues the text and returns to the day', async ({ browser }) => {
   const page = await open(browser);
   await openQuick(page);
