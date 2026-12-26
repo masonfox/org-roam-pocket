@@ -46,8 +46,6 @@ interface MoveNoteInput {
   serverRev: string | null;
   /** Why moving waits on this device (an unsynced draft, a conflict): the menu says so. */
   waitReason: string | null;
-  /** A section field is open: a sheet still on its way (lazy chunk) is dropped. */
-  fieldOpen?: boolean;
   claimStatus?: ClaimStatus | undefined;
   /** Reads the note on screen again (its file path changed). */
   reload: () => void;
@@ -63,7 +61,8 @@ export function useMoveNote(input: MoveNoteInput): {
   const [open, setOpen] = useState(false);
   /** The overlay's chunk is requested from the first time the item is chosen, and stays mounted. */
   const [opened, setOpened] = useState(false);
-  if (open && input.fieldOpen) setOpen(false);
+  // A wait that began under the sheet, or while its chunk loaded: nothing is sent from it.
+  if (open && waitReason) setOpen(false);
 
   const canMove = !!api.moveNote && note !== null && !isRoot;
   const why = !online ? MOVE_NEEDS_CONNECTION : waitReason;

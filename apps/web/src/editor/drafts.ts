@@ -70,6 +70,26 @@ export const KEPT_PREFIX = 'orp-kept:';
 export const keptKey = (d: Pick<Draft, 'noteId' | 'conflictId'>): string =>
   `${KEPT_PREFIX}${d.noteId}:${d.conflictId ?? ''}`;
 
+const changeListeners = new Set<() => void>();
+
+/** Tells the listeners, later: storage is also written while a screen renders. */
+function changed(): void {
+  for (const fn of changeListeners) queueMicrotask(fn);
+}
+
+/**
+ * `fn` runs after a stored draft is written or removed, by this page or by
+ * another tab; the returned function unregisters it.
+ */
+export function onDraftsChanged(fn: () => void): () => void {
+  changeListeners.add(fn);
+  window.addEventListener('storage', fn);
+  return () => {
+    changeListeners.delete(fn);
+    window.removeEventListener('storage', fn);
+  };
+}
+
 /** `window.localStorage`, or null where it is missing or blocked. */
 export function defaultStorage(): DraftStorage | null {
   try {
@@ -173,6 +193,7 @@ export function writeDraft(storage: DraftStorage | null, draft: Draft): StorageR
   if (!storage) return { ok: false, error: new Error('no storage') };
   try {
     storage.setItem(draftKey(draft.noteId), JSON.stringify(draft));
+    changed();
     return { ok: true };
   } catch (error) {
     return { ok: false, error };
@@ -206,6 +227,7 @@ export function deleteDraftIf(storage: DraftStorage | null, expected: Draft): bo
   if (!storage || slot === null) return false;
   try {
     storage.removeItem(slot);
+    changed();
     return true;
   } catch {
     return false;
@@ -249,6 +271,7 @@ export function setAside(storage: DraftStorage | null, draft: Draft): boolean {
   try {
     storage.setItem(keptKey(draft), JSON.stringify(draft));
     storage.removeItem(slot);
+    changed();
     return true;
   } catch {
     return false;
@@ -274,6 +297,7 @@ export function deleteDraft(storage: DraftStorage | null, noteId: string): Stora
   if (!storage) return { ok: true };
   try {
     storage.removeItem(draftKey(noteId));
+    changed();
     return { ok: true };
   } catch (error) {
     return { ok: false, error };
@@ -393,6 +417,14 @@ export function isPending(draft: Draft): boolean {
 }
 
 /**
+ * True when `d` still matters to a note whose file holds `text`: it is a
+ * conflict, its save is owed, or it holds other text.
+ */
+export function draftWaits(d: Draft, text: string): boolean {
+  return d.conflictId !== undefined || isPending(d) || d.text !== text;
+}
+
+/**
  * On opening a note: a draft whose text equals the server text is deleted
  * silently, unless its save is still pending (`isPending`: after a 202 the
  * server serves its own unpushed commit, so equal text proves nothing);
@@ -409,7 +441,7 @@ export function classifyDraft(
 ): DraftRestore {
   const draft = readDraft(storage, note.id);
   if (!draft) return { kind: 'none' };
-  if (draft.text === note.text && draft.conflictId === undefined && !isPending(draft)) {
+  if (!draftWaits(draft, note.text)) {
     if (note.fromCache !== undefined) return { kind: 'none' };
     deleteDraft(storage, note.id);
     return { kind: 'identical' };
