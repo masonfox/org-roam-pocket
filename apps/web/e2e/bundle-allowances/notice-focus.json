@@ -1,0 +1,8 @@
+{
+  "bytes": 250,
+  "why": [
+    "A wait notice removed while it has the focus hands the focus on and says the wait is",
+    "over. Measured locally against ddefb872: 197,984 B gz without, 198,205 B with (221 B).",
+    "CI's number runs about 350 B above local."
+  ]
+}

@@ -15,6 +15,7 @@ import {
   type Section,
 } from '@org-roam-pocket/org';
 import {
+  type HTMLAttributes,
   lazy,
   Suspense,
   useCallback,
@@ -27,6 +28,7 @@ import {
   type KeyboardEvent,
   type MutableRefObject,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
@@ -213,6 +215,32 @@ function otherViewDraft(note: { id: string; file: string; text: string }): Other
     kind: d.conflictId === undefined ? 'elsewhere' : 'conflict',
     pushOnly: onlyAwaitedPush(d),
   };
+}
+
+/** Said when a notice goes away with the focus in it and nothing of the note waits. */
+export const WAIT_OVER = 'The change kept on this device is no longer waiting.';
+
+/**
+ * A part of a wait notice. Removed with the focus in it, it says so, so the
+ * screen can give the focus a new place.
+ */
+function HoldsFocus({
+  as: Tag,
+  left,
+  ...props
+}: {
+  as: 'p' | 'span';
+  left: MutableRefObject<boolean>;
+} & HTMLAttributes<HTMLElement>) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    // Runs before the node leaves the document, while it still has the focus.
+    return () => {
+      if (node?.contains(document.activeElement)) left.current = true;
+    };
+  }, [left]);
+  return <Tag ref={ref as Ref<HTMLParagraphElement>} {...props} />;
 }
 
 const NO_TAGS: readonly string[] = [];
@@ -656,6 +684,25 @@ export function NoteScreen({
       reload();
     hadKeptWait.current = keptWait;
   }, [keptWait, mode, sectionFieldOpen, noteSaving, reload]);
+  // A wait notice (or its button) can go from a change in storage, not from
+  // anything done here. If it had the focus, the focus goes to the notice that
+  // took its place, else to the note's title; focus elsewhere is never taken.
+  const noticeFocusLeft = useRef(false);
+  const waitOver = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const region = waitOver.current;
+    if (region && keptWait) region.textContent = '';
+    const left = noticeFocusLeft.current;
+    noticeFocusLeft.current = false;
+    if (!left || !isFocusLost()) return;
+    const target = article.current?.querySelector<HTMLElement>(
+      keptWait ? '[data-section-notice]' : '[data-note-header] h1',
+    );
+    if (!target) return;
+    target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+    if (region && moveWait === null) region.textContent = WAIT_OVER;
+  });
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
   // the file (a heading node's file); only from the server's copy (draft guard).
   const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
@@ -1191,6 +1238,8 @@ export function NoteScreen({
                   />
                 ) : undefined,
               )}
+              {/* Outside the note body: its elements match Today’s. */}
+              <p ref={waitOver} aria-live="polite" className="sr-only" />
               {note.fromCache && (
                 <p data-from-cache className="type-ui m-0 mb-4 text-muted">
                   From cache · saved on this device{' '}
@@ -1209,22 +1258,38 @@ export function NoteScreen({
                     </p>
                   )}
                   {!waitingNotice && otherDraft && (
-                    <p data-section-notice role="status" className="type-ui m-0 mb-3 text-muted">
+                    <HoldsFocus
+                      key="other"
+                      as="p"
+                      left={noticeFocusLeft}
+                      data-section-notice
+                      role="status"
+                      className="type-ui m-0 mb-3 text-muted"
+                    >
                       {OTHER_VIEW_NOTICE[otherDraft.kind]}{' '}
                       {!otherDraft.pushOnly && (
-                        <Button variant="quiet" onClick={() => onOpen(otherDraft.id)}>
-                          Open it
-                        </Button>
+                        <HoldsFocus as="span" left={noticeFocusLeft}>
+                          <Button variant="quiet" onClick={() => onOpen(otherDraft.id)}>
+                            Open it
+                          </Button>
+                        </HoldsFocus>
                       )}
-                    </p>
+                    </HoldsFocus>
                   )}
                   {waitingNotice && (
-                    <p data-section-notice role="status" className="type-ui m-0 mb-3 text-muted">
+                    <HoldsFocus
+                      key="own"
+                      as="p"
+                      left={noticeFocusLeft}
+                      data-section-notice
+                      role="status"
+                      className="type-ui m-0 mb-3 text-muted"
+                    >
                       {SECTION_NOTICE[waitingNotice.kind]}{' '}
                       <Button variant="quiet" onClick={() => changeMode('edit')}>
                         Open in Edit
                       </Button>
-                    </p>
+                    </HoldsFocus>
                   )}
                   <OrgBlocks
                     blocks={(shownDoc ?? doc).blocks}
