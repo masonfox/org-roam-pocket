@@ -28,5 +28,5 @@ button's offsets.
 | --- | --- |
 | AC1 | `apps/web/e2e/quick-add.spec.ts`, "at rest a + button sits above the tab bar…" (failed before the change: 16, not 24) |
 | AC2 | Same test (44px or more, square); measured 56px before and after |
-| AC3 | Same test, scrolled to the end; measured in a 480px-tall viewport that overflows |
+| AC3 | Same test, in a 480px-tall viewport where the day overflows, scrolled to the end |
 | AC4 | Only the resting button's two offset classes change; `e2e/quick-add.spec.ts` keyboard tests and `TodayScreen.composer.test.tsx` "elsewhere" |

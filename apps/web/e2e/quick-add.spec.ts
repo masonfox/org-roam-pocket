@@ -106,7 +106,10 @@ test('at rest a + button sits above the tab bar, and the day ends clear of it', 
   // tab bar's 1px top rule is inside that space.
   expect(Math.round(390 - (b.x + b.width))).toBe(24);
   expect(Math.round(tabs.y - (b.y + b.height))).toBe(23);
+  // Short enough that the day overflows, so its end has to scroll clear.
+  await page.setViewportSize({ width: 390, height: 480 });
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   const last = await box(page.locator('[data-today] p').last());
   expect(last.y + last.height).toBeLessThanOrEqual((await box(plus(page))).y);
   await page.context().close();
