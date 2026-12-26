@@ -1,0 +1,8 @@
+{
+  "bytes": 250,
+  "why": [
+    "The full formatting toolbar (t_863404c9): the new-entry validator in packages/org (quote",
+    "blocks, heading levels, ID lines), which the composers need before any lazy chunk, and the",
+    "quote icon. Measured +193 B gz over main at 2a8079b (196,570 B there, 196,763 B with this)."
+  ]
+}

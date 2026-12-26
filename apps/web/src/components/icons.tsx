@@ -28,6 +28,8 @@ const PATHS = {
   /** Section actions: move a heading (up and down), and delete it. */
   move: 'M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+  /** Block quote: a rule beside lines of text. */
+  quote: 'M5 5v14M10 8h10M10 12h10M10 16h7',
   /** A folder (the move sheet's rows). */
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
   /** The selected-tile marker in the theme picker (a mark, not color alone). */

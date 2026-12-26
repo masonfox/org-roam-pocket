@@ -198,7 +198,7 @@ describe('section pencil and ⋯ menu on a plain note', () => {
     const user = userEvent.setup();
     await addUnder(user, 'Wildlife');
     typeAtEnd(await field('Add under Wildlife'), 'Frogs\n* Not a child');
-    expect(await screen.findByText(/cannot start with “\* ”/u)).toBeTruthy();
+    expect(await screen.findByText(/would change the outline/u)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
     expect(saves).toHaveLength(0);
   });
@@ -362,7 +362,7 @@ describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
       .find((el) => el.closest('[data-section-editor]')) as HTMLElement;
     expect(status.textContent).toBe('');
     typeAtEnd(view, 'Frogs\n#+begin_src');
-    await waitFor(() => expect(status.textContent).toMatch(/cannot start with/u));
+    await waitFor(() => expect(status.textContent).toMatch(/would change the outline/u));
   });
 
   it('a draft kept on this device opens in the note editor when the note is opened again', async () => {

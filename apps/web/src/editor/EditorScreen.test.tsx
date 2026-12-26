@@ -168,6 +168,9 @@ describe('editor screen', () => {
       'List item',
       'Toggle TODO',
       'Add tag',
+      'Bold',
+      'Italic',
+      'Block quote',
     ]);
     const aside = screen.getByRole('complementary', { name: 'About this note' });
     expect(within(aside).getByRole('navigation', { name: 'Outline' })).toBeTruthy();

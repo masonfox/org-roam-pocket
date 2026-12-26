@@ -33,6 +33,8 @@ import { recentAndRelated, type PickerRow } from './picker-model';
 export const LINK_IN_ID_LINE = "Links can't go in the ID line";
 /** The toast when an edit of a link could not be applied (the lock refused it, or the link moved). */
 export const LINK_NOT_CHANGED = "Couldn't change that link";
+/** The toast for H− or H+ on a new entry's first line. */
+export const ENTRY_LEVEL_FIXED = "The first line's level is set when it is added";
 
 /** The open link picker: its initial query, where it sits, and its "Recent and related" rows. */
 interface PickerOpen {
@@ -77,16 +79,18 @@ export interface EditorToolbarOptions {
   viewed?: readonly Viewed[];
   createNote?: CreateNoteHandler;
   now?: () => Date;
-  /**
-   * The actions on offer (all seven when omitted). A section field passes
-   * `SECTION_ACTIONS` (no heading moves).
-   */
+  /** The actions on offer (all when omitted). Offline fields pass `OFFLINE_ACTIONS`. */
   actions?: readonly ActionId[];
   /**
    * A tag never goes to `#+filetags:`: with no heading line in the text,
    * nothing changes. Set by a section field.
    */
   headingOnly?: boolean;
+  /**
+   * A composer or Add under: the first line is the new heading, whose level is
+   * not in the text, so H− and H+ there only say so.
+   */
+  newEntry?: boolean;
   /**
    * A section field: on a phone its bar (with Save and Cancel) is shown
    * whether or not the text has focus.
@@ -120,6 +124,7 @@ export function useEditorToolbar({
   now = () => new Date(),
   actions,
   headingOnly = false,
+  newEntry = false,
   docked = false,
 }: EditorToolbarOptions) {
   const [picker, setPicker] = useState<PickerOpen | null>(null);
@@ -247,9 +252,17 @@ export function useEditorToolbar({
       const v = view.current;
       if (!v || isReadOnly()) return;
       if (actions && !actions.includes(id)) return;
+      if (
+        newEntry &&
+        (id === 'headingDown' || id === 'headingUp') &&
+        v.state.doc.lineAt(v.state.selection.main.head).number === 1
+      ) {
+        setToast(ENTRY_LEVEL_FIXED);
+        return;
+      }
       runAction(v, id, { onLink: () => openLink('', null), onTag: () => setTagOpen(true) });
     },
-    [view, isReadOnly, openLink, actions],
+    [view, isReadOnly, openLink, actions, newEntry],
   );
 
   /** Moves the typed `[[` through changes folded in while the picker is open. */

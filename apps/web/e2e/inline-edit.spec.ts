@@ -26,8 +26,19 @@ const PLAIN = 'permanent/compost_basics.org';
 const WIDTHS = [390, 820, 1280] as const;
 const DEVICE = { 390: 'phone', 820: 'ipad', 1280: 'desktop' } as const;
 const THEMES = ['light', 'sepia', 'dark'] as const;
-/** The four actions a section field offers (no heading moves: the heading is not in the field). */
-const TOOLBAR = ['Insert link', 'List item', 'Toggle TODO', 'Add tag'];
+/** Every action, as on every formatting toolbar. */
+const TOOLBAR = [
+  'Insert link',
+  'H−, heading level down',
+  'H+, heading level up',
+  'New sibling heading',
+  'List item',
+  'Toggle TODO',
+  'Add tag',
+  'Bold',
+  'Italic',
+  'Block quote',
+];
 
 const KEYBOARD = 336;
 /** Safari's form bar (up/down/done, autofill) above the keyboard: outside the visual viewport, not ours to remove. */

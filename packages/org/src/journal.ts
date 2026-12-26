@@ -33,9 +33,11 @@
  *   heading of the same or a higher level; existing children keep their order.
  * - New lines use the file's line ending: CRLF when the file's first line
  *   break is CRLF, else LF.
- * - A line of the new text that would change the file's structure (a heading,
- *   `* ` at the start; a keyword or block line, `#+` after optional
- *   indentation) is refused, not escaped.
+ * - A line of the new text that would change what is already in the file is
+ *   refused, not escaped: a heading shallower than the entry's own heading,
+ *   and a keyword or block line (`#+` after optional indentation) that is not
+ *   part of a complete quote block with no heading inside; so is an `:ID:`
+ *   line anywhere in the entry.
  */
 import { parseOrgDocument, type OrgDoc } from './render';
 import { idDrawer, weekday } from './templates';
@@ -154,7 +156,7 @@ export const JOURNAL_PROBLEMS: Readonly<Record<JournalProblem, string>> = {
   control: 'The text cannot hold control characters.',
   'empty-text': 'Type a subtopic.',
   structure:
-    'A line cannot start with “* ” or “#+”: it would change the outline of the day. Nothing was added.',
+    'A heading above this entry’s level, or a “#+” line outside a whole quote block, would change the outline of the day. Nothing was added.',
 };
 
 /**
@@ -207,9 +209,13 @@ const HEADING_CONTROL = /[\u0000-\u001f\u007f]/u;
 // eslint-disable-next-line no-control-regex -- tabs are fine in body text, other controls are not
 const BODY_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/u;
 /** A line the parser reads as a heading (stars, then a space). */
-const HEADING_LINE = /^\*+ /u;
+const HEADING_LINE = /^(\*+) /u;
 /** A keyword, block or dynamic-block line. */
 const KEYWORD_LINE = /^[ \t]*#\+/u;
+const BEGIN_QUOTE = /^[ \t]*#\+begin_quote[ \t]*$/iu;
+const END_QUOTE = /^[ \t]*#\+end_quote[ \t]*$/iu;
+/** A property that gives the heading above it an ID. */
+const ID_LINE = /^[ \t]*:ID\+?:/iu;
 
 /**
  * The typed text as lines: line breaks normalised (any of CRLF, CR, LF),
@@ -227,21 +233,30 @@ export function cleanHeading(heading: string): string {
   return heading.trim();
 }
 
-function bodyProblem(lines: readonly string[]): JournalProblem | null {
+/** `level` is the entry's own heading level: deeper or equal headings may follow it. */
+function bodyProblem(lines: readonly string[], level: number): JournalProblem | null {
+  let quoting = false;
   for (const l of lines) {
     if (BODY_CONTROL.test(l)) return 'control';
-    if (HEADING_LINE.test(l) || KEYWORD_LINE.test(l)) return 'structure';
+    const stars = HEADING_LINE.exec(l)?.[1]?.length;
+    if (stars !== undefined && (quoting || stars < level)) return 'structure';
+    // A new entry never brings an ID with it: it could repeat another note's.
+    if (ID_LINE.test(l)) return 'structure';
+    if (!KEYWORD_LINE.test(l)) continue;
+    if (!(quoting ? END_QUOTE : BEGIN_QUOTE).test(l)) return 'structure';
+    quoting = !quoting;
   }
-  return null;
+  return quoting ? 'structure' : null;
 }
 
-/** Why a new topic cannot be added, or null when it can. */
-export function topicProblem(entry: TopicEntry): JournalProblem | null {
+/** Why a new heading of `level` stars cannot be added, or null when it can. */
+export function topicProblem(entry: TopicEntry, level = 1): JournalProblem | null {
   if (/[\r\n\u2028\u2029]/u.test(entry.heading.trim())) return 'heading-line-break';
   const h = cleanHeading(entry.heading);
-  if (h === '') return 'empty-heading';
+  // Stars alone, or a typed heading as the first line, name nothing.
+  if (h === '' || /^\*+(?: |$)/u.test(h)) return 'empty-heading';
   if (HEADING_CONTROL.test(h)) return 'control';
-  return bodyProblem(entryLines(entry.body ?? ''));
+  return bodyProblem(entryLines(entry.body ?? ''), level);
 }
 
 /**
@@ -253,10 +268,13 @@ export function subtopicOf(text: string): TopicEntry {
   return { heading, body: body.join('\n') };
 }
 
-/** Why a subtopic cannot be added under a topic, or null when it can. */
-export function underProblem(text: string): JournalProblem | null {
+/**
+ * Why a subtopic of `level` stars cannot be added, or null when it can. The
+ * default, 2, is the shallowest a subtopic can be.
+ */
+export function underProblem(text: string, level = 2): JournalProblem | null {
   if (entryLines(text).length === 0) return 'empty-text';
-  return topicProblem(subtopicOf(text));
+  return topicProblem(subtopicOf(text), level);
 }
 
 // ---------------------------------------------------------------------------
@@ -499,10 +517,10 @@ export function relocateTopic(
  * children, with a blank line on each side. Null when the file has no such topic. Every other byte is kept.
  */
 export function appendUnderTopic(text: string, target: TopicTarget, add: string): string | null {
-  const problem = underProblem(add);
-  if (problem) throw new Error(`invalid entry: ${problem}`);
   const site = findTopic(text, target);
   if (!site) return null;
+  const problem = underProblem(add, site.level + 1);
+  if (problem) throw new Error(`invalid entry: ${problem}`);
   const lines = sourceLines(text);
   let last = site.lineNo;
   for (let n = site.endLine - 1; n > site.lineNo; n--) {

@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { addTag, listItem, runAction, runTransform } from './commands';
 import { editLink, insertLink, linkEditAt } from './link-insert';
-import { TextareaView, VIRTUAL_HEADING } from './textarea-view';
+import { TextareaView, virtualHeading } from './textarea-view';
 
 let field: HTMLTextAreaElement;
 
@@ -43,7 +43,7 @@ describe('TextareaView', () => {
   it('shows the editor the text behind a virtual heading, with the field’s selection', () => {
     const { view } = make('Buy milk', 3, 8);
     const { state } = view;
-    expect(state.doc.toString()).toBe(`${VIRTUAL_HEADING}Buy milk`);
+    expect(state.doc.toString()).toBe(`${virtualHeading(1)}Buy milk`);
     expect(state.selection.main.from).toBe(5);
     expect(state.selection.main.to).toBe(10);
     expect(state.readOnly).toBe(false);
@@ -93,7 +93,7 @@ describe('TextareaView', () => {
     runTransform(view.asEditorView(), listItem);
     runAction(view.asEditorView(), 'todo', { onLink: () => undefined });
     expect(host.text.startsWith('*')).toBe(false);
-    expect(host.text).not.toContain(VIRTUAL_HEADING.trim() + ' Title');
+    expect(host.text).not.toContain(virtualHeading(1).trim() + ' Title');
   });
 
   it('drops a change that would reach the virtual heading', () => {

@@ -85,7 +85,7 @@ const follows = (a: Node, b: Node) =>
   !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('the section field on a phone', () => {
-  it('one bar, keyboard up or down: the four actions, then Cancel and Save, after the text', async () => {
+  it('one bar, keyboard up or down: the actions, then Cancel and Save, after the text', async () => {
     const { content, form } = await openField();
     for (const height of [800, 464]) {
       act(() => vv.set(height));
@@ -93,10 +93,10 @@ describe('the section field on a phone', () => {
       expect(document.querySelectorAll('[data-accessory-bar]')).toHaveLength(1);
       const toolbar = screen.getByRole('toolbar', { name: 'Formatting' });
       expect(bar().contains(toolbar)).toBe(true);
-      expect(toolbar.querySelectorAll('button')).toHaveLength(4);
+      expect(toolbar.querySelectorAll('button')).toHaveLength(10);
       expect(
         [...bar().querySelectorAll('button')]
-          .slice(4)
+          .slice(10)
           .map((b) => b.getAttribute('aria-label') ?? b.textContent),
       ).toEqual(['Full screen', 'Cancel', 'Save']);
       expect(follows(content, bar())).toBe(true);

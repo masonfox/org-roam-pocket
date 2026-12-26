@@ -17,6 +17,18 @@ import { CLOCK } from './screens.ts';
 const KEYBOARD = 336;
 const BAR = 53;
 const QUICK = 'New topic for today';
+const ALL = [
+  'Insert link',
+  'H−, heading level down',
+  'H+, heading level up',
+  'New sibling heading',
+  'List item',
+  'Toggle TODO',
+  'Add tag',
+  'Bold',
+  'Italic',
+  'Block quote',
+];
 
 let h: AppHarness;
 test.beforeAll(async () => {
@@ -71,7 +83,7 @@ test('AC1 phone: Quick Add shows the toolbar on the keyboard, and the field rest
   await expect(bar(page)).toHaveCount(0);
   const field = await openQuick(page);
   await expect(bar(page)).toBeVisible();
-  expect(await names(page)).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
+  expect(await names(page)).toEqual(ALL);
   const viewport = page.viewportSize() as { width: number; height: number };
   const b = await box(page.locator('[data-accessory-bar]'));
   // The bar's bottom edge is the keyboard's top; it is the editor's 53px bar.
@@ -186,7 +198,7 @@ test('AC2 phone: the subtopic field has the same toolbar; TODO and list item act
   const field = page.getByRole('textbox', { name: 'New subtopic under Frost' });
   await expect(field).toBeFocused();
   await expect(bar(page)).toBeVisible();
-  expect(await names(page)).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
+  expect(await names(page)).toEqual(ALL);
   const viewport = page.viewportSize() as { width: number; height: number };
   // The whole bar (chips, Cancel, Add); the toolbar role is its chips only.
   const whole = page.locator('[data-accessory-bar]');
