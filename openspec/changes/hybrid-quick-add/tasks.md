@@ -6,5 +6,5 @@
 ## 2. Verify
 - [x] 2.1 Browser coverage (`quick-add.spec.ts`) replacing the dock specs
 - [x] 2.2 Star alignment measured; captures in light and dark
-- [ ] 2.3 Multi Review clean; CI green
+- [x] 2.3 Multi Review clean; CI green (receipts on the PR)
 - [ ] 2.4 Mason's iPhone check (AC8)
