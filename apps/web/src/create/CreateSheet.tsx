@@ -1,5 +1,6 @@
 import type { NotesApi } from '../api/client';
 import { Sheet } from '../components/Sheet';
+import { useBarBottom } from '../editor/keyboard';
 import type { ClaimStatus } from '../sync/status-owner';
 import { CreateFlow } from './CreateFlow';
 import type { Created } from './useCreateNote';
@@ -14,6 +15,8 @@ interface CreateSheetProps {
   onOpenExisting: (id: string, title: string) => void;
   /** The duplicate's action wording (the link picker: "Link to", Q76). */
   existingVerb?: 'Open' | 'Link to';
+  /** The file being written in a field: refused as the parent. */
+  openFile?: string | undefined;
   onClose: () => void;
 }
 
@@ -23,8 +26,16 @@ interface CreateSheetProps {
  * stay where they are while the note is created.
  */
 export function CreateSheet({ title, onClose, ...rest }: CreateSheetProps) {
+  // A phone's keyboard covers the page bottom: the sheet sits on it.
+  const keyboard = useBarBottom();
   return (
-    <Sheet open={title !== null} onClose={onClose} title="New note" adaptive>
+    <Sheet
+      open={title !== null}
+      onClose={onClose}
+      title="New note"
+      adaptive
+      keyboardInset={keyboard}
+    >
       {title !== null && <CreateFlow initialTitle={title} {...rest} />}
     </Sheet>
   );

@@ -370,7 +370,13 @@ export function TodayScreen(props: TodayScreenProps) {
     unkeptDrafts: drafts.sections,
     keep: keepSection,
     beforeOpen: () => closeUnder(),
-    toolbar: { index, indexError, onRetryIndex, viewed: props.viewed },
+    toolbar: {
+      index,
+      indexError,
+      onRetryIndex,
+      viewed: props.viewed,
+      claimStatus: props.claimStatus,
+    },
   });
   const { editing } = section;
   const actions = useSectionActions({
@@ -726,6 +732,8 @@ export function TodayScreen(props: TodayScreenProps) {
 
   /** What both composers' toolbars take besides their own field (touch devices only). */
   const toolbarProps = {
+    api,
+    claimStatus: props.claimStatus,
     noteId: node?.id ?? '',
     file: node?.file ?? '',
     index,

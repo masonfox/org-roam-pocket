@@ -34,8 +34,8 @@ import {
 import type { IndexSnapshot, NotesApi } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
+import { useCreateFromPicker } from '../create/useCreateFromPicker';
 import { entryLevel, OFFLINE_ACTIONS } from '../editor/commands';
-import type { CreateNoteHandler } from '../editor/create-note';
 import type { Draft } from '../editor/drafts';
 import { CONFLICT_PLACEHOLDER, conflictHref } from '../editor/EditorScreen';
 import { EditorToolbar } from '../editor/EditorToolbar';
@@ -57,6 +57,7 @@ import { REMOTE } from '../editor/id-lock';
 import { createEditorState } from '../editor/setup';
 import { DRAFT_NOT_KEPT, useSaveFlow } from '../editor/useSaveFlow';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
+import type { ClaimStatus } from '../sync/status-owner';
 
 export interface SectionEditorProps {
   api: NotesApi;
@@ -107,15 +108,9 @@ export interface SectionEditorProps {
   onRetryIndex?: (() => void) | undefined;
   /** Notes opened on this device, newest first (the picker's recent rows). */
   viewed?: readonly Viewed[] | undefined;
+  /** The shell's status claim (one create at a time). */
+  claimStatus?: ClaimStatus | undefined;
 }
-
-/**
- * Creating a note from the link picker is not offered in a section field (v1):
- * the picker says so instead.
- */
-export const SECTION_CREATE_UNAVAILABLE = 'Create the note first, then link it here';
-const noCreate: CreateNoteHandler = () =>
-  Promise.resolve({ kind: 'unavailable', message: SECTION_CREATE_UNAVAILABLE });
 
 const NO_TAGS: readonly string[] = [];
 
@@ -155,6 +150,7 @@ export default function SectionEditor({
   indexError = false,
   onRetryIndex,
   viewed,
+  claimStatus,
 }: SectionEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -252,6 +248,7 @@ export default function SectionEditor({
     [index],
   );
   const isReadOnly = useCallback(() => flowRef.current.current().readOnly, []);
+  const fromPicker = useCreateFromPicker({ api, online, claimStatus, openFile: note.file });
   const toolbar = useEditorToolbar({
     view,
     isReadOnly,
@@ -264,7 +261,7 @@ export default function SectionEditor({
     indexError,
     ...(onRetryIndex ? { onRetryIndex } : {}),
     ...(viewed ? { viewed } : {}),
-    createNote: noCreate,
+    createNote: fromPicker.createNote,
     ...(online ? {} : { actions: OFFLINE_ACTIONS }),
     headingOnly: true,
     newEntry: under,
@@ -275,11 +272,13 @@ export default function SectionEditor({
   useLayoutEffect(() => {
     actionRef.current = toolbar.onAction;
   });
-  // Dropping offline with the link picker open closes it (it is online-only).
+  // Dropping offline with the link picker open closes it (it is online-only),
+  // but not under the New note sheet: the picker inserts that note's link.
   const pickerOpen = toolbar.picker !== null;
+  const { creating } = fromPicker;
   useEffect(() => {
-    if (!online && pickerOpen) closePicker();
-  }, [online, pickerOpen, closePicker]);
+    if (!online && pickerOpen && !creating) closePicker();
+  }, [online, pickerOpen, creating, closePicker]);
   const onlineRef = useRef(online);
   useLayoutEffect(() => {
     onlineRef.current = online;
@@ -546,6 +545,7 @@ export default function SectionEditor({
           </p>
         )}
       </EditorToolbar>
+      {fromPicker.sheet}
     </form>
   );
 }

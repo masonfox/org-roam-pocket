@@ -181,7 +181,16 @@ export interface TitleStepProps {
   /** Device-local clock; injectable for tests. */
   now?: () => Date;
   autoFocus?: boolean;
+  /**
+   * The file open in the field the link goes into. As a parent it would be
+   * rewritten under that unsaved text, so it is refused.
+   */
+  openFile?: string | undefined;
 }
+
+/** The parent refusal, naming the note. */
+export const parentIsOpen = (title: string) =>
+  `You are writing in “${title}”, so it can't be the parent here. Choose another, or link them after you save.`;
 
 /** The title field, the preview of path and text, and Create. */
 export function TitleStep({
@@ -198,11 +207,13 @@ export function TitleStep({
   autoFocus = true,
   existingVerb = 'Open',
   offerParent = !roam,
+  openFile,
 }: TitleStepProps) {
   const t = templateOf(kind);
   const [title, setTitle] = useState(initialTitle);
   const [parent, setParent] = useState<{ id: string; title: string } | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
   // The index (already loaded by the shell): who can be a parent, and the root note.
   const indexLoad = useQuery({ ...indexQuery(api), enabled: offerParent && choosing });
   const rootId = indexLoad.data?.root ?? null;
@@ -291,7 +302,10 @@ export function TitleStep({
           <button
             type="button"
             data-parent-row
-            onClick={() => setChoosing(true)}
+            onClick={() => {
+              setRefused(null);
+              setChoosing(true);
+            }}
             disabled={pending}
             // Named by its text, then what it does (batch 12's words):
             // "Parent MOC None Choose a parent MOC", "Parent MOC <map> Change".
@@ -325,6 +339,11 @@ export function TitleStep({
               Remove
             </Button>
           )}
+          {refused !== null && (
+            <p role="alert" className="type-ui m-0 text-ink">
+              {parentIsOpen(refused)}
+            </p>
+          )}
           {choosing && (
             <Suspense fallback={null}>
               <MocPicker
@@ -336,7 +355,8 @@ export function TitleStep({
                 indexError={indexLoad.isError}
                 onRetryIndex={() => void indexLoad.refetch()}
                 onPick={(node) => {
-                  setParent({ id: node.id, title: node.title });
+                  if (openFile && node.file === openFile) setRefused(node.title);
+                  else setParent({ id: node.id, title: node.title });
                   setChoosing(false);
                 }}
                 onClose={() => setChoosing(false)}
