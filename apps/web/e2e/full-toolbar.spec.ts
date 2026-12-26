@@ -262,3 +262,16 @@ test('a quote and a child heading from Quick Add reach the file', async () => {
     .toBe(`${before}\n* Weather\n#+begin_quote\nClear and cold\n#+end_quote\n\n`);
   await page.context().close();
 });
+
+test('Add under: the heading shortcuts on the first line say why they do nothing', async () => {
+  const page = await open(wk, 1280, 'note');
+  await chooseSectionAction(page, 'Shed', 'Add under');
+  const field = page.getByRole('textbox', { name: 'Add under Shed' });
+  await field.pressSequentially('Tools');
+  for (const key of ['Alt+ArrowRight', 'Alt+ArrowLeft']) {
+    await field.press(key);
+    await expect(page.getByText("The first line's level is set when it is added")).toBeVisible();
+    await expect(field).toHaveText('Tools');
+  }
+  await page.context().close();
+});

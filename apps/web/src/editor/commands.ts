@@ -505,25 +505,52 @@ function emphasis(m: string): Transform {
       while (e > s && /\s/.test(content[e - 1] ?? '')) e--;
       if (s >= e) return [];
       // The markers to remove, when this part is already emphasised.
+      const all = spans(content, m, range.start);
       // Inside a span, its markers included (a selection may take one of them in).
-      const found = spans(content, m, range.start).find((x) => x.open <= s && e <= x.close + 1);
-      const beside = s - 1 >= range.start && content[s - 1] === m && content[e] === m;
-      const marks = beside ? { open: s - 1, close: e } : found;
-      return [{ from, s, e, marks }];
+      const inside = all.find((x) => x.open <= s && e <= x.close + 1);
+      // A word's own markers beside the selection, where org reads no span.
+      const beside =
+        s - 1 >= range.start &&
+        content[s - 1] === m &&
+        content[e] === m &&
+        !content.slice(s, e).includes(m);
+      if (inside || beside) {
+        return [{ from, s, e, marks: inside ?? { open: s - 1, close: e }, within: [] }];
+      }
+      // Spans the selection only cuts into are taken whole, their markers
+      // replaced by the one new pair.
+      const within = all.filter((x) => x.open < e && x.close >= s);
+      s = Math.min(s, ...within.map((x) => x.open));
+      e = Math.max(e, ...within.map((x) => x.close + 1));
+      return [{ from, s, e, marks: undefined, within }];
     });
     if (parts.length === 0) return unchanged(sel);
     const off = parts.every((p) => p.marks);
-    const changes = parts.flatMap((p) => {
+    const changes = parts.flatMap((p): TextChange[] => {
       if (off) {
         return p.marks ? [unmark(p.from + p.marks.open), unmark(p.from + p.marks.close)] : [];
       }
-      return p.marks ? [] : [mark(p.from + p.s, m), mark(p.from + p.e, m)];
+      if (p.marks) return [];
+      // The new pair around the part; markers of the spans inside it go.
+      const inner = p.within
+        .flatMap((x) => [x.open, x.close])
+        .filter((at) => at !== p.s && at !== p.e - 1);
+      const outer = new Set(p.within.flatMap((x) => [x.open, x.close]));
+      return [
+        ...(outer.has(p.s) ? [] : [mark(p.from + p.s, m)]),
+        ...inner.map((at) => unmark(p.from + at)),
+        ...(outer.has(p.e - 1) ? [] : [mark(p.from + p.e, m)]),
+      ];
     });
     // The selection ends up on the text alone, so a second press undoes it.
     const first = get(parts, 0);
     const last = get(parts, parts.length - 1);
-    const a = mapPos(first.from + first.s, changes, 1);
-    const b = mapPos(last.from + last.e, changes, -1);
+    const opens = !off && first.within.some((x) => x.open === first.s);
+    const closes = !off && last.within.some((x) => x.close === last.e - 1);
+    const lo2 = first.from + first.s + (opens ? 1 : 0);
+    const hi2 = last.from + last.e - (closes ? 1 : 0);
+    const a = mapPos(lo2, changes, 1);
+    const b = mapPos(hi2, changes, -1);
     return {
       changes,
       selection: sel.anchor <= sel.head ? { anchor: a, head: b } : { anchor: b, head: a },
@@ -581,10 +608,13 @@ function wholeBlocks(lines: Line[], first: number, last: number): [number, numbe
   for (let i = 0; i < lines.length; i++) {
     const name = BEGIN_BLOCK.exec(get(lines, i).content)?.[1]?.toLowerCase();
     if (!name) continue;
+    // A heading ends the search: org reads no block across one.
     const end = lines.findIndex(
-      (l, j) => j > i && l.content.trim().toLowerCase() === `#+end_${name}`,
+      (l, j) =>
+        j > i &&
+        (headingLevel(l.content) > 0 || l.content.trim().toLowerCase() === `#+end_${name}`),
     );
-    if (end < 0) continue;
+    if (end < 0 || headingLevel(get(lines, end).content) > 0) continue;
     if (i <= b && end >= a) {
       a = Math.min(a, i);
       b = Math.max(b, end);
@@ -836,6 +866,8 @@ export function runAction(view: EditorView, id: ActionId, handlers: ActionHandle
 export interface KeymapHandlers {
   onLink: () => void;
   onSave: () => void;
+  /** Takes over the H− and H+ shortcuts (a new entry, which may have to say why not). */
+  onHeading?: ((id: 'headingDown' | 'headingUp') => void) | undefined;
   /** The actions whose shortcuts are bound (all when omitted); the rest keep CodeMirror's keys. */
   actions?: readonly ActionId[] | undefined;
 }
@@ -858,7 +890,14 @@ export function editorKeymap(handlers: KeymapHandlers): Extension {
     .map((b) => ({
       key: b.key,
       preventDefault: true,
-      run: (v: EditorView) => runTransform(v, b.fn),
+      run: (v: EditorView) => {
+        const { onHeading } = handlers;
+        if (onHeading && (b.id === 'headingDown' || b.id === 'headingUp')) {
+          onHeading(b.id);
+          return true;
+        }
+        return runTransform(v, b.fn);
+      },
     }));
   return Prec.high(
     keymap.of([

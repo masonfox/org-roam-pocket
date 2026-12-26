@@ -66,7 +66,7 @@ const VIEWS: View[] = [
     height: 844,
     phone: true,
     slug: 'keyboard',
-    shows: `Edit on a phone with an emulated ${KEYBOARD} px on-screen keyboard (grey block): raw org text with highlighting, muted ID line with "ID locked", the accessory bar (link, H−, H+, *, -, TODO, :#:) on the keyboard, cursor line above the bar`,
+    shows: `Edit on a phone with an emulated ${KEYBOARD} px on-screen keyboard (grey block): raw org text with highlighting, muted ID line with "ID locked", the accessory bar (link, H−, H+, *, -, TODO, :#:, B, I, quote; it scrolls sideways) on the keyboard, cursor line above the bar`,
   },
   {
     width: 820,

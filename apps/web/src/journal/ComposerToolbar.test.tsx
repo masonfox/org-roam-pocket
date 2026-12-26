@@ -133,6 +133,8 @@ describe('ComposerToolbar', () => {
     await user.click(screen.getByRole('button', { name: 'H−, heading level down' }));
     expect(field().value).toBe('Buy *milk*\n#+begin_quote\n\n#+end_quote');
     expect(screen.getByText("The first line's level is set when it is added")).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'H+, heading level up' }));
+    expect(field().value).toBe('Buy *milk*\n#+begin_quote\n\n#+end_quote');
   });
 
   it('shows the bar with every action while focused with the keyboard up', async () => {

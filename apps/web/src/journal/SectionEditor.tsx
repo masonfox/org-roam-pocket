@@ -271,6 +271,10 @@ export default function SectionEditor({
     docked: true,
   });
   const { openLink, mapTrigger, trackFocus, closePicker } = toolbar;
+  const actionRef = useRef(toolbar.onAction);
+  useLayoutEffect(() => {
+    actionRef.current = toolbar.onAction;
+  });
   // Dropping offline with the link picker open closes it (it is online-only).
   const pickerOpen = toolbar.picker !== null;
   useEffect(() => {
@@ -365,6 +369,7 @@ export default function SectionEditor({
         // A phone's bar is over the page: the cursor line stays above it.
         barHeight: ACCESSORY_BAR_HEIGHT + 8,
         onSave: () => save(),
+        ...(under ? { onHeading: (id: 'headingDown' | 'headingUp') => actionRef.current(id) } : {}),
         extra: [
           under ? entryLevel.of(levelUnder(target)) : sectionHeading,
           editable.current.of(editableExt(!flowRef.current.readOnly)),

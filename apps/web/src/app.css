@@ -509,3 +509,8 @@ h4.org-heading {
     transparent
   );
 }
+@media (forced-colors: active) {
+  [data-scroll-row][data-scroll-row] {
+    mask-image: none;
+  }
+}

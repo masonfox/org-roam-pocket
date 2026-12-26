@@ -427,8 +427,11 @@ describe('emphasis is not fooled by other markers', () => {
   it('a slash in a URL is not italic', () => {
     expect(mark(italic, 'https://exa|mple.org/a')).toBe('https://exa/|/mple.org/a');
   });
-  it('two bold words selected together are wrapped, not mangled', () => {
-    expect(mark(bold, s('*a* and *b*'))).not.toBe(s('a* and *b'));
+  it('a selection cutting into two spans makes one, with no stray markers', () => {
+    expect(mark(bold, `*a${s('aa* x *bb')}b*`)).toBe(`*${s('aaa x bbb')}*`);
+    expect(mark(bold, s('*a* and *b*'))).toBe(`*${s('a and b')}*`);
+    expect(mark(italic, `/a${s('a/ x')} y`)).toBe(`/${s('aa x')}/ y`);
+    expect(mark(italic, `y ${s('x /a')}a/`)).toBe(`y /${s('x aa')}/`);
   });
 });
 
@@ -475,6 +478,12 @@ describe('block quote', () => {
   it('takes a whole other block with it', () => {
     expect(mark(blockQuote, '#+begin_src\nx|\n#+end_src\n')).toContain(
       '#+begin_quote\n#+begin_src\n',
+    );
+  });
+
+  it('never widens over a heading to close another block', () => {
+    expect(mark(blockQuote, '#+begin_src\ncode|\n* B\nmore\n#+end_src\n')).toBe(
+      '#+begin_src\n#+begin_quote\ncode|\n#+end_quote\n* B\nmore\n#+end_src\n',
     );
   });
 
