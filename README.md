@@ -78,7 +78,7 @@ Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conforma
 
 ### Diagnosing a failed e2e run
 
-A failed `e2e` job uploads `apps/web/test-results/` as `e2e-test-results-<attempt>`, kept 14 days: for each failed test a screenshot and `error-context.md`. There is no trace from this job; for one, repeat the test with `e2e-repeat` (below), which records a trace for each failure. `gh run download <run id> -n e2e-test-results-1`.
+A failed `e2e-shard` job uploads `apps/web/test-results/` as `e2e-test-results-<lane>-<attempt>` (lane: `a11y-1`, `a11y-2`, `rest-1` to `rest-3`), kept 14 days: for each failed test a screenshot and `error-context.md`. There is no trace from this job; for one, repeat the test with `e2e-repeat` (below), which records a trace for each failure. `gh run download <run id> -p 'e2e-test-results-*'`.
 
 ### Reproducing a flaky e2e test
 

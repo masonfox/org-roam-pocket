@@ -49,31 +49,57 @@ it('the e2e shards run the Playwright suite, and every test is in one lane', () 
   const job = jobBody('e2e-shard');
   expect(job).toContain(`${E2E_RUN}\${{ matrix.args }}\n`);
   expect(job).toContain('\n      fail-fast: false\n');
-  const lanes = [...job.matchAll(/^ {12}args: (.+)$/gmu)].map((m) => m[1]!);
-  const shards = (prefix: string) => {
-    const found = lanes.filter((a) => a.startsWith(prefix)).map((a) => a.slice(prefix.length));
-    expect(found.length).toBeGreaterThan(0);
-    expect(found).toEqual(found.map((_, i) => ` --shard=${i + 1}/${found.length}`));
-    return found.length;
-  };
-  // One lane set for a11y.spec.ts and one for exactly every other file.
-  const a11y = shards('e2e/a11y.spec.ts --fully-parallel');
-  const rest = shards('--grep-invert=a11y.spec.ts');
-  expect(a11y + rest).toBe(lanes.length);
-  expect(existsSync(join(ROOT, 'apps', 'web', 'e2e', 'a11y.spec.ts'))).toBe(true);
-  // No other file may match the filter that takes a11y.spec.ts out of `rest`.
-  const matching = readdirSync(join(ROOT, 'apps', 'web', 'e2e')).filter((f) =>
-    /a11y.spec.ts/u.test(f),
-  );
-  expect(matching).toEqual(['a11y.spec.ts']);
+  // Each `args` is a quoted file filter (a regular expression on the path, as
+  // Playwright reads it) followed by options.
+  const lanes = [...job.matchAll(/^ {12}args: "'([^']+)' (.+)"$/gmu)].map((m) => ({
+    filter: m[1]!,
+    options: m[2]!,
+  }));
+  expect(lanes.length).toBe([...job.matchAll(/^ {10}- lane: /gmu)].length);
+  const filters = [...new Set(lanes.map((l) => l.filter))];
+  // Every spec file matches exactly one filter: none is left out or run by two sets.
+  const specs = readdirSync(join(ROOT, 'apps', 'web', 'e2e'), { recursive: true })
+    .map((f) => `/repo/apps/web/e2e/${String(f).replaceAll('\\', '/')}`)
+    .filter((f) => f.endsWith('.spec.ts'));
+  for (const spec of [...specs, '/repo/apps/web/e2e/keyboard-a11y.spec.ts']) {
+    expect(
+      filters.filter((f) => new RegExp(f, 'iu').test(spec)),
+      spec,
+    ).toHaveLength(1);
+  }
+  expect(specs.some((s) => s.endsWith('/e2e/a11y.spec.ts'))).toBe(true);
+  // And each filter's shards are 1..n of n, so each of its tests runs once.
+  for (const filter of filters) {
+    const shards = lanes
+      .filter((l) => l.filter === filter)
+      .map((l) => /--shard=(\S+)$/u.exec(l.options)?.[1]);
+    expect(shards).toEqual(shards.map((_, i) => `${i + 1}/${shards.length}`));
+  }
+});
+
+it.each(['e2e-shard', 'web-shell-shard'])('%s cannot pass over a failed step', (name) => {
+  expect(jobBody(name)).not.toContain('continue-on-error');
+  expect(jobBody(name)).toContain('\n      fail-fast: false\n');
 });
 
 it.each(['e2e', 'web-shell'])('the %s gate fails unless every shard passed', (name) => {
-  const gate = jobBody(name);
-  expect(gate).toContain(`\n    needs: [${name}-shard]\n    if: always()\n`);
-  expect(gate).toContain(`RESULT: \${{ needs.${name}-shard.result }}\n`);
-  expect(gate).toMatch(/\n {10}test "\$RESULT" = success\n/u);
-  expect(gate).not.toContain('continue-on-error');
+  // The whole job, so no condition or setting can slip in around the comparison.
+  expect(jobBody(name).replace(/(\n\s*(#.*)?)+$/u, '')).toBe(
+    [
+      `    name: ${name}`,
+      `    needs: [${name}-shard]`,
+      '    if: always()',
+      '    runs-on: ubuntu-24.04',
+      '    timeout-minutes: 5',
+      '    steps:',
+      `      - name: Every ${name} shard passed`,
+      '        env:',
+      `          RESULT: \${{ needs.${name}-shard.result }}`,
+      '        run: |',
+      `          echo "${name}-shard: $RESULT"`,
+      '          test "$RESULT" = success',
+    ].join('\n'),
+  );
 });
 
 it('every screenshot script runs in exactly one web-shell group', () => {
@@ -93,6 +119,16 @@ it('every screenshot script runs in exactly one web-shell group', () => {
     .filter((f) => /^screenshots.*\.ts$/u.test(f))
     .map((f) => `tsx scripts/${f}`);
   expect([...run].sort()).toEqual(files.sort());
+  // The workflow builds the stories, then runs the matrix group, and no other.
+  expect(
+    [...jobBody('web-shell-shard').matchAll(/run npm run (screenshots\S*) (.*)$/gmu)].map((m) => [
+      m[1],
+      m[2],
+    ]),
+  ).toEqual([
+    ['screenshots:build', '-w @org-roam-pocket/web'],
+    ['screenshots:${{', 'matrix.group }} -w @org-roam-pocket/web'],
+  ]);
 });
 
 it('spec: a failed e2e run keeps its screenshots and error context', () => {
