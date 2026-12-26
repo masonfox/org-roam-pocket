@@ -175,7 +175,7 @@ a link picker that works from the cached index, or goes without one.
 
 | Case                               | What happens                                                                                                                                                       | Loss?                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| Same section edited in Emacs       | Nothing committed; conflict view with both                                                                                                                         | No. After PR 1, "Keep mine" replaces only the overlapping lines                |
+| Same section edited in Emacs       | Nothing committed; conflict view with both                                                                                                                         | No. After PR 1, "Keep mine" replaces only the lines where the two collide      |
 | Neighbouring lines edited in Emacs | Also a conflict, though the edits differ                                                                                                                           | No, but it will look surprising                                                |
 | Note moved or renamed              | Merged into the file at its new path (`sync-and-conflict` "Saves made before a move")                                                                              | No                                                                             |
 | Note deleted                       | Conflict if the server had not pulled; otherwise 404                                                                                                               | No after PR 1: route both to the deletion view (`sync/ConflictScreen.tsx:154`) |
@@ -224,7 +224,9 @@ edit.
 
 - View and copy any kept text from the Not synced screen.
 - A save refused because the note is gone opens the existing deletion view.
-- "Keep mine" merges with your side winning only where the two overlap. `git merge-file --ours`
+- "Keep mine" merges with your side winning only where the two collide (the same or adjacent
+  lines). With no common base, as after a move plus a rewrite, it still replaces the file, and the
+  view should say so. `git merge-file --ours`
   does this (checked with plain git on a small invented file, not through the app). This changes
   `sync-and-conflict` "Keep mine", so it is your call.
 
