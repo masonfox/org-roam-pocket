@@ -5,5 +5,5 @@
 ## 2. Verify
 - [x] 2.1 `e2e/full-screen.spec.ts`, Chromium and WebKit
 - [x] 2.2 Light and dark captures in `docs/screenshots/full-screen/`
-- [ ] 2.3 Multi Review
+- [x] 2.3 Multi Review: correctness, test quality with mutations, accessibility; findings fixed
 - [ ] 2.4 Mason, on an iPhone
