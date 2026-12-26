@@ -3,6 +3,6 @@
   "why": [
     "Delete note and the MOC links wait while a section field is open, as Move does (t_25ee1d34):",
     "two reason strings and the wiring. Measured locally: 196,947 B gz without, 197,030 B with",
-    "(+83 B). CI measured 197,382 B with it, 34 B past the limit before this file."
+    "(+83 B), 197,056 B with the sheet and picker dropped on an opened field. CI measured 197,382 B with it, 34 B past the limit before this file."
   ]
 }

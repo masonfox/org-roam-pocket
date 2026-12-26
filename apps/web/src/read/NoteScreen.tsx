@@ -614,6 +614,7 @@ export function NoteScreen({
     online,
     serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
     waitReason: moveWait,
+    fieldOpen: sectionFieldOpen,
     claimStatus,
     reload,
   });

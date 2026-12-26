@@ -18,6 +18,10 @@ typed text, not saved. Every "…" item was enabled.
 All of them wait, as Move already does for other unsynced text, whether or not anything was
 typed yet. Each action keeps its own sentence, as offline does.
 
+The Move sheet and MOC picker load on first use, so a field can be opened between the menu
+tap and the sheet. Opening a field drops them; nothing is sent from under an open field
+(`NoteScreen.fieldWait.test.tsx` "chosen just before a field opens").
+
 Not changed: after a field closes with its draft kept (Not synced, conflict), Move waits but
 Delete and the MOC links do not. That is a separate gap, followed up on its own card.
 

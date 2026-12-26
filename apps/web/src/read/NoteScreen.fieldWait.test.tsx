@@ -41,7 +41,7 @@ async function setup(note: NoteResponse, parents: NoteResponse[] = []) {
     search: unused,
     createNote: unused,
     saveNote: unused,
-    listFolders: unused,
+    listFolders: () => Promise.resolve({ rev: note.rev, folders: ['archive'] }),
     moveNote: unused,
     deleteNote: unused,
     linkToMoc: unused,
@@ -114,6 +114,20 @@ describe('the note’s actions wait while a section field is open', () => {
     menu();
     expect(item('Choose a different MOC').getAttribute('aria-disabled')).toBeNull();
   });
+
+  // The sheet and the picker are lazy chunks: a field can open before they show.
+  it.each(['Move to…', 'Link to MOC'])(
+    '%s chosen just before a field opens shows nothing to send from',
+    async (name) => {
+      await setup(NOTE);
+      menu();
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+      await openField();
+      // Time for the chunk to arrive.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    },
+  );
 
   it('Add a note to this map waits too, and works once the field is closed', async () => {
     await setup({ ...NOTE, type: 'moc', tags: ['moc'] });

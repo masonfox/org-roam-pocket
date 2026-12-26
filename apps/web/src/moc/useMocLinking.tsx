@@ -101,6 +101,8 @@ export function useMocLinking(input: MocLinkingInput): {
 
   const canSend = online && !!api.linkToMoc;
   const why = canSend ? (input.waitReason ?? null) : LINK_NEEDS_CONNECTION;
+  // A field opened while the picker's chunk loaded: no write under an open field.
+  if (picker !== null && input.waitReason) setPicker(null);
 
   /** One write (a link or an undo) with the status claim; null when nothing was sent. */
   const write = useCallback(
