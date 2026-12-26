@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi, SaveRequest, SaveResult } from '../api/client';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
+import { LOADING_NOTES } from '../editor/LinkPicker';
 import { SECTION_NOTICE, NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE, TEXT } from './note-fixture';
@@ -59,13 +60,18 @@ function memoryApi(initial: NoteResponse, answer?: SaveResult) {
   return { api, saves, current: () => note };
 }
 
-async function renderIt(note: NoteResponse, api: NotesApi) {
+async function renderIt(
+  note: NoteResponse,
+  api: NotesApi,
+  extra: Partial<Parameters<typeof NoteScreen>[0]> = {},
+) {
   render(
     <NoteScreen
       id={note.id}
       api={api}
       lookup={buildLookup({ nodes: [note] })}
       onOpen={() => undefined}
+      {...extra}
     />,
   );
   await screen.findByRole('heading', { level: 1, name: note.title });
@@ -383,5 +389,64 @@ describe('review round 1 (Multi Review): focus, announcements, drafts', () => {
     await renderIt(empty, api);
     expect(screen.getByRole('heading', { level: 2, name: 'Notes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'More actions for “Notes”' })).toBeTruthy();
+  });
+});
+
+/** The section field's toolbar gets the note view's index (link picker and tags). */
+describe('link picker from a note-view section field (t_fe1ed8a7)', () => {
+  const index = {
+    rev: 'r1',
+    builtAt: '2026-12-25T00:00:00Z',
+    links: [],
+    nodes: [
+      {
+        id: 'pat-1',
+        title: 'Pat Sample',
+        aliases: [],
+        file: 'people/pat_sample.org',
+        level: 0,
+        olp: null,
+        tags: [],
+        type: 'person' as const,
+      },
+    ],
+  };
+
+  async function openPicker(extra: Partial<Parameters<typeof NoteScreen>[0]>) {
+    const { api } = memoryApi(NOTE);
+    await renderIt(NOTE, api, extra);
+    const user = userEvent.setup();
+    const edit = screen.getAllByRole('button', { name: /^Edit “/u })[0] as HTMLElement;
+    const name = edit.getAttribute('aria-label') as string;
+    await user.click(edit);
+    const view = await field(name);
+    act(() => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+    });
+    await user.click(screen.getByRole('button', { name: 'Insert link' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    return { user, view, dialog };
+  }
+
+  it('lists notes, and a pick inserts the link into the field', async () => {
+    const { user, view, dialog } = await openPicker({ index });
+    const before = view.state.doc.toString();
+    await user.type(within(dialog).getByRole('combobox'), 'Pat');
+    await user.click(await within(dialog).findByRole('option', { name: /Pat Sample/u }, WAIT));
+    expect(view.state.doc.toString()).toBe(`${before}[[id:pat-1][Pat Sample]]`);
+  });
+
+  it('offers a note opened on this device before anything is typed', async () => {
+    const { dialog } = await openPicker({ index, viewed: [{ id: 'pat-1', at: null }] });
+    const row = await within(dialog).findByRole('option', { name: /Pat Sample/u }, WAIT);
+    expect(row.dataset.reason).toBe('recent');
+  });
+
+  it('a failed index says so, and Retry asks for it again', async () => {
+    const onRetryIndex = vi.fn();
+    const { user, dialog } = await openPicker({ indexError: true, onRetryIndex });
+    expect(within(dialog).queryAllByText(LOADING_NOTES)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    expect(onRetryIndex).toHaveBeenCalledTimes(1);
   });
 });

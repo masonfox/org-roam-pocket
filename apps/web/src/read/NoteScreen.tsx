@@ -302,6 +302,7 @@ export function NoteScreen({
     online,
     onStatus,
     unkeptDrafts,
+    toolbar: { index, indexError, onRetryIndex, viewed },
     keep: (noteId, draft) =>
       setUnkeptDrafts((d) => {
         if (draft === null && !(noteId in d)) return d;
