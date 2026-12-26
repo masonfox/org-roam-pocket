@@ -8,6 +8,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACTIONS } from '../editor/commands';
 import type { IndexSnapshot } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
 import ComposerToolbar from './ComposerToolbar';
@@ -119,12 +120,27 @@ async function focusField(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('ComposerToolbar', () => {
-  it('shows the bar with the four section actions while focused with the keyboard up', async () => {
+  it('bold and quote change the field; H− on the first line says why it does nothing', async () => {
+    const user = userEvent.setup();
+    render(<Host initial="Buy milk" />);
+    await focusField(user);
+    field().setSelectionRange(4, 8);
+    await user.click(screen.getByRole('button', { name: 'Bold' }));
+    expect(field().value).toBe('Buy *milk*');
+    await user.click(screen.getByRole('button', { name: 'Block quote' }));
+    expect(field().value).toBe('Buy *milk*\n#+begin_quote\n\n#+end_quote');
+    field().setSelectionRange(0, 0);
+    await user.click(screen.getByRole('button', { name: 'H−, heading level down' }));
+    expect(field().value).toBe('Buy *milk*\n#+begin_quote\n\n#+end_quote');
+    expect(screen.getByText("The first line's level is set when it is added")).toBeTruthy();
+  });
+
+  it('shows the bar with every action while focused with the keyboard up', async () => {
     const user = userEvent.setup();
     render(<Host />);
     expect(bar()).toBeNull();
     await focusField(user);
-    expect(names()).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
+    expect(names()).toEqual(ACTIONS.map((a) => a.name));
     // It sits on the keyboard, like the editor's.
     // The anchor writes the transform in the next frame.
     await waitFor(() => expect(bar()!.style.transform).toBe('translate3d(0px, -336px, 0px)'));
@@ -223,12 +239,12 @@ describe('ComposerToolbar', () => {
     await screen.findByRole('dialog', { name: 'Edit link' });
   });
 
-  it('offline: no link button, the other three stay', async () => {
+  it('offline: no link button, the rest stay', async () => {
     const user = userEvent.setup();
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     render(<Host />);
     await focusField(user);
-    expect(names()).toEqual(['List item', 'Toggle TODO', 'Add tag']);
+    expect(names()).toEqual(ACTIONS.slice(1).map((a) => a.name));
   });
 
   it('read-only (its send is out): the actions change nothing', async () => {

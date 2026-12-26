@@ -5,10 +5,9 @@
  * the tag prompt) driven through a textarea adapter. It is a lazy chunk, so
  * Today loads none of it until a composer is used on a touch device.
  *
- * Its actions are the section field's (link, list item, TODO, tag): the
- * composer's text is one heading's text, so no heading moves and no new
- * sibling heading. Offline the link button is left out (the picker needs the
- * index), as in the section field.
+ * Every action is offered. The first line is the new heading, so H− and H+
+ * there only say its level is set on adding. Offline the link button is left
+ * out (the picker needs the index), as in the section field.
  */
 import {
   useCallback,
@@ -21,7 +20,7 @@ import {
 } from 'react';
 import type { IndexSnapshot } from '../api/client';
 import { useOnline } from '../api/useOnline';
-import { SECTION_ACTIONS, type ActionId } from '../editor/commands';
+import { OFFLINE_ACTIONS } from '../editor/commands';
 import type { CreateNoteHandler } from '../editor/create-note';
 import { EditorToolbar } from '../editor/EditorToolbar';
 import { ACCESSORY_BAR_HEIGHT } from '../editor/keyboard';
@@ -33,7 +32,6 @@ import { SECTION_CREATE_UNAVAILABLE } from './SectionEditor';
 const noCreate: CreateNoteHandler = () =>
   Promise.resolve({ kind: 'unavailable', message: SECTION_CREATE_UNAVAILABLE });
 const NO_TAGS: readonly string[] = [];
-const OFFLINE_ACTIONS: readonly ActionId[] = SECTION_ACTIONS.filter((a) => a !== 'link');
 
 export interface ComposerToolbarProps {
   /** The composer's text field. */
@@ -43,6 +41,8 @@ export interface ComposerToolbarProps {
   onText: (text: string) => void;
   /** Its send is out: nothing changes the text. */
   readOnly: boolean;
+  /** The stars its heading will have: 1 for a topic, more for a subtopic. */
+  level?: number;
   /** The day's note (left out of the link picker's results); empty when it has none yet. */
   noteId: string;
   file: string;
@@ -74,6 +74,7 @@ export default function ComposerToolbar({
   text,
   onText,
   readOnly,
+  level = 1,
   noteId,
   file,
   index,
@@ -85,7 +86,6 @@ export default function ComposerToolbar({
   framed = false,
 }: ComposerToolbarProps) {
   const online = useOnline();
-  const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
   const tags = useMemo(
     () =>
       index
@@ -94,9 +94,9 @@ export default function ComposerToolbar({
     [index],
   );
   // What the adapter reads: the latest of each, whatever render it was made in.
-  const live = useRef({ text, onText, readOnly });
+  const live = useRef({ text, onText, readOnly, level });
   useLayoutEffect(() => {
-    live.current = { text, onText, readOnly };
+    live.current = { text, onText, readOnly, level };
   });
   const adapter = useRef<TextareaView | null>(null);
   const view = useRef<ReturnType<TextareaView['asEditorView']> | null>(null);
@@ -114,7 +114,8 @@ export default function ComposerToolbar({
     onRetryIndex,
     ...(viewed ? { viewed } : {}),
     createNote: noCreate,
-    actions,
+    ...(online ? {} : { actions: OFFLINE_ACTIONS }),
+    newEntry: true,
     docked: footer !== undefined,
   });
   const { trackFocus, closePicker, showDocked, keyboardHeight } = toolbar;
@@ -132,6 +133,7 @@ export default function ComposerToolbar({
       field: el,
       text: () => live.current.text,
       readOnly: () => live.current.readOnly,
+      level: () => live.current.level,
       setText: (t) => live.current.onText(t),
     });
     adapter.current = v;

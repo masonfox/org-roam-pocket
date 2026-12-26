@@ -1134,7 +1134,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const problem =
         entry.kind === 'topic'
           ? topicProblem(entry.entry)
-          : (underProblem(entry.text) ??
+          : (underProblem(entry.text, (/^\*+/u.exec(entry.target.line)?.[0].length ?? 1) + 1) ??
             (entry.fallback !== undefined ? topicProblem({ heading: entry.fallback }) : null));
       if (problem) {
         return reply.code(400).send({ error: 'invalid entry', message: JOURNAL_PROBLEMS[problem] });

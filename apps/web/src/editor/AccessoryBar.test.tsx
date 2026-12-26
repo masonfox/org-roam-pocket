@@ -182,7 +182,7 @@ describe('AccessoryBar', () => {
   it('44px targets', () => {
     render(<AccessoryBar onAction={() => undefined} />);
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(7);
+    expect(buttons).toHaveLength(10);
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(ACTIONS.map((a) => a.name));
     for (const b of buttons) {
       // min-h-11 / min-w-11 are 2.75rem = 44px.
@@ -351,11 +351,11 @@ describe('cursorAboveBar', () => {
 });
 
 describe('InlineToolbar', () => {
-  it('same seven actions with shortcut tooltips', () => {
+  it('same actions with shortcut tooltips', () => {
     const onAction = vi.fn();
     render(<InlineToolbar onAction={onAction} />);
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(7);
+    expect(buttons).toHaveLength(10);
     expect(screen.getByRole('button', { name: 'Toggle TODO' }).title).toBe(
       'Toggle TODO (Ctrl+Alt+T)',
     );

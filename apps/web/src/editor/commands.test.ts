@@ -6,6 +6,11 @@ import {
   ACTIONS,
   addTag,
   applyChanges,
+  behindHeading,
+  blockQuote,
+  bold,
+  italic,
+  OFFLINE_ACTIONS,
   cycleTodo,
   editorKeymap,
   headingDown,
@@ -216,8 +221,19 @@ describe('CRLF', () => {
 });
 
 describe('actions metadata', () => {
-  it('lists the seven bar actions in order with names', () => {
-    expect(ACTIONS.map((a) => a.label)).toEqual(['[[ ]]', 'H−', 'H+', '*', '-', 'TODO', ':#:']);
+  it('lists the bar actions in order with names', () => {
+    expect(ACTIONS.map((a) => a.id)).toEqual([
+      'link',
+      'headingDown',
+      'headingUp',
+      'sibling',
+      'list',
+      'todo',
+      'tag',
+      'bold',
+      'italic',
+      'quote',
+    ]);
     expect(ACTIONS.every((a) => a.name.length > 0)).toBe(true);
     expect(shortcutText('Mod-k', true)).toBe('⌘K');
     expect(shortcutText('Mod-Alt-t', false)).toBe('Ctrl+Alt+T');
@@ -347,4 +363,143 @@ describe('CodeMirror wrappers', () => {
     runAction(v, 'todo', { onLink, onTag });
     expect(v.state.doc.toString()).toBe('* TODO Task');
   });
+});
+
+/** Runs `fn` on a text with the selection between `[` and `]` (or a cursor at `|`). */
+function mark(fn: Transform, input: string): string {
+  const cursor = input.indexOf('|');
+  const from = cursor >= 0 ? cursor : input.indexOf('[[sel]]');
+  const to = cursor >= 0 ? cursor : input.indexOf('[[/sel]]') - '[[sel]]'.length;
+  const doc = input.replace('|', '').replace('[[sel]]', '').replace('[[/sel]]', '');
+  const result = fn(doc, { anchor: from, head: to });
+  const out = applyChanges(doc, result.changes);
+  const { anchor, head } = result.selection;
+  const a = Math.min(anchor, head);
+  const b = Math.max(anchor, head);
+  if (a === b) return `${out.slice(0, a)}|${out.slice(a)}`;
+  return `${out.slice(0, a)}[[sel]]${out.slice(a, b)}[[/sel]]${out.slice(b)}`;
+}
+const s = (text: string) => `[[sel]]${text}[[/sel]]`;
+
+describe.each([
+  ['bold', bold, '*'],
+  ['italic', italic, '/'],
+])('%s', (_name, fn, m) => {
+  it('wraps a selection and unwraps it again, byte for byte', () => {
+    for (const nl of ['\n', '\r\n']) {
+      const plain = `* T${nl}Water ${s('early')} today.${nl}`;
+      const wrapped = `* T${nl}Water ${m}${s('early')}${m} today.${nl}`;
+      expect(mark(fn, plain)).toBe(wrapped);
+      expect(mark(fn, wrapped)).toBe(plain);
+    }
+  });
+
+  it('unwraps when the markers are selected too', () => {
+    expect(mark(fn, `a ${s(`${m}b c${m}`)} d`)).toBe(`a ${s('b c')} d`);
+  });
+
+  it('inserts a pair at the cursor, and removes it again', () => {
+    expect(mark(fn, 'a |')).toBe(`a ${m}|${m}`);
+    expect(mark(fn, `a ${m}|${m}`)).toBe('a |');
+    expect(mark(fn, '|')).toBe(`${m}|${m}`);
+    expect(mark(fn, `${m}|${m}`)).toBe('|');
+  });
+
+  it('unwraps the word the cursor is in', () => {
+    expect(mark(fn, `a ${m}fro|st${m} b`)).toBe('a fro|st b');
+  });
+
+  it('keeps outer spaces, stars, keywords, bullets and tags outside', () => {
+    expect(mark(fn, `a${s(' b ')}c`)).toBe(`a ${m}${s('b')}${m} c`);
+    expect(mark(fn, s('** TODO Plot :garden:'))).toBe(`** TODO ${m}${s('Plot')}${m} :garden:`);
+    expect(mark(fn, s('- [ ] seed'))).toBe(`- [ ] ${m}${s('seed')}${m}`);
+  });
+
+  it('marks each selected line on its own, and unmarks them together', () => {
+    const plain = `${s('- one\n- two')}\n`;
+    const wrapped = `- ${m}${s(`one${m}\n- ${m}two`)}${m}\n`;
+    expect(mark(fn, plain)).toBe(wrapped);
+    expect(mark(fn, wrapped)).toBe(`- ${s('one\n- two')}\n`);
+  });
+});
+
+describe('emphasis is not fooled by other markers', () => {
+  it('a slash in a URL is not italic', () => {
+    expect(mark(italic, 'https://exa|mple.org/a')).toBe('https://exa/|/mple.org/a');
+  });
+  it('two bold words selected together are wrapped, not mangled', () => {
+    expect(mark(bold, s('*a* and *b*'))).not.toBe(s('a* and *b'));
+  });
+});
+
+describe('block quote', () => {
+  it('quotes the selected lines and takes the quote off again, byte for byte', () => {
+    for (const nl of ['\n', '\r\n']) {
+      for (const end of [nl, '']) {
+        const plain = `* T${nl}Water early.${nl}Then mulch.${end}`;
+        const at = plain.indexOf('Water');
+        const sel = { anchor: at, head: plain.indexOf('mulch') };
+        const on = blockQuote(plain, sel);
+        const quoted = applyChanges(plain, on.changes);
+        expect(quoted).toBe(
+          `* T${nl}#+begin_quote${nl}Water early.${nl}Then mulch.${nl}#+end_quote${end}`,
+        );
+        const off = blockQuote(quoted, on.selection);
+        expect(applyChanges(quoted, off.changes)).toBe(plain);
+        expect(off.selection).toEqual(sel);
+      }
+    }
+  });
+
+  it('on an empty line leaves the cursor inside', () => {
+    expect(mark(blockQuote, 'a\n|')).toBe('a\n#+begin_quote\n|\n#+end_quote');
+  });
+
+  it('on a heading goes below it and its planning and drawer', () => {
+    expect(mark(blockQuote, '* T|')).toBe('* T\n#+begin_quote\n|\n#+end_quote');
+    expect(mark(blockQuote, '* T|\n:PROPERTIES:\n:ID: x\n:END:\nbody\n')).toBe(
+      '* T\n:PROPERTIES:\n:ID: x\n:END:\n#+begin_quote\n|\n#+end_quote\nbody\n',
+    );
+  });
+
+  it('never goes around a heading in the selection', () => {
+    expect(mark(blockQuote, `${s('* A\none\n** B\ntwo')}\n`)).toContain(
+      `* A\n#+begin_quote\n${s('one')}\n#+end_quote\n** B\ntwo\n`,
+    );
+  });
+
+  it('a selection ending at a line start leaves that line out', () => {
+    expect(mark(blockQuote, `${s('one\n')}two`)).toContain('#+end_quote\ntwo');
+  });
+
+  it('takes a whole other block with it', () => {
+    expect(mark(blockQuote, '#+begin_src\nx|\n#+end_src\n')).toContain(
+      '#+begin_quote\n#+begin_src\n',
+    );
+  });
+
+  it('toggles off from a marker line', () => {
+    expect(mark(blockQuote, '#+BEGIN_QUOTE|\nq\n#+END_QUOTE\n')).toBe('|q\n');
+  });
+});
+
+describe('a new entry (behind a virtual heading)', () => {
+  const at = (fn: Transform, input: string, level = 2) => mark(behindHeading(fn, level), input);
+  it('TODO and tag go on the first line, a list item below it', () => {
+    expect(at(cycleTodo, 'Frogs|')).toBe('TODO Frogs|');
+    expect(at(addTag('pond'), 'Frogs|')).toBe('Frogs :pond:|');
+    expect(at(listItem, 'Frogs|')).toBe('Frogs\n- |');
+  });
+  it('a new sibling is at the entry level, H− on a body line makes a child', () => {
+    expect(at(newSiblingHeading, 'Frogs|')).toBe('Frogs\n** |');
+    expect(at(headingDown, 'Frogs\nspawn|')).toBe('Frogs\n*** spawn|');
+  });
+  it('the first line keeps its level', () => {
+    expect(at(headingDown, 'Frogs|')).toBe('Frogs|');
+    expect(at(headingUp, 'Frogs|')).toBe('Frogs|');
+  });
+});
+
+it('offline drops only the link', () => {
+  expect(OFFLINE_ACTIONS).toEqual(ACTIONS.map((a) => a.id).slice(1));
 });

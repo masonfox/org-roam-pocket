@@ -34,7 +34,7 @@ import {
 import type { IndexSnapshot, NotesApi } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { Button } from '../components/Button';
-import { SECTION_ACTIONS, type ActionId } from '../editor/commands';
+import { entryLevel, OFFLINE_ACTIONS } from '../editor/commands';
 import type { CreateNoteHandler } from '../editor/create-note';
 import type { Draft } from '../editor/drafts';
 import { CONFLICT_PLACEHOLDER, conflictHref } from '../editor/EditorScreen';
@@ -118,8 +118,6 @@ const noCreate: CreateNoteHandler = () =>
   Promise.resolve({ kind: 'unavailable', message: SECTION_CREATE_UNAVAILABLE });
 
 const NO_TAGS: readonly string[] = [];
-/** Without a connection the field has no link button or shortcut (the picker needs the index). */
-const OFFLINE_ACTIONS: readonly ActionId[] = SECTION_ACTIONS.filter((a) => a !== 'link');
 
 /**
  * How the field closed: `saved` with the note's whole text as the server took
@@ -134,6 +132,8 @@ export type SectionClose =
 const ACTIONS_ROW = 'flex flex-wrap items-center justify-end gap-1';
 
 const levelOf = (text: string) => /^\*+/.exec(text)?.[0].length ?? 1;
+/** The level of the subtopic added under `target`. */
+const levelUnder = (target: TopicTarget | undefined) => levelOf(target?.line ?? '') + 1;
 
 const editableExt = (on: boolean) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
 
@@ -179,11 +179,11 @@ export default function SectionEditor({
     if (under) {
       const f = field();
       // Nothing valid typed, or no heading to go under: the text as it is.
-      if (!where.current || underProblem(f) !== null) return full.current;
+      if (!where.current || underProblem(f, levelUnder(target)) !== null) return full.current;
       return appendUnderTopic(full.current, where.current, f) ?? full.current;
     }
     return full.current.slice(0, at.current.from) + field() + full.current.slice(at.current.end);
-  }, [under]);
+  }, [under, target]);
   const applySection = useCallback((changes: ChangeSet, text: string) => {
     const from = changes.mapPos(at.current.from, 1);
     const end = Math.max(from, changes.mapPos(at.current.from + field().length, -1));
@@ -242,10 +242,8 @@ export default function SectionEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The toolbar: link, list, TODO and tag. No heading moves (the field is one
-  // heading's text), and the link picker is online-only.
+  // The toolbar: every action; the link picker is online-only.
   const online = useOnline();
-  const actions = online ? SECTION_ACTIONS : OFFLINE_ACTIONS;
   const tags = useMemo(
     () =>
       index
@@ -267,8 +265,9 @@ export default function SectionEditor({
     ...(onRetryIndex ? { onRetryIndex } : {}),
     ...(viewed ? { viewed } : {}),
     createNote: noCreate,
-    actions,
+    ...(online ? {} : { actions: OFFLINE_ACTIONS }),
     headingOnly: true,
+    newEntry: under,
     docked: true,
   });
   const { openLink, mapTrigger, trackFocus, closePicker } = toolbar;
@@ -363,13 +362,11 @@ export default function SectionEditor({
         onLink: (q, at) => {
           if (onlineRef.current) openLink(q, at);
         },
-        // Keymap: no heading shortcuts. (Mod-k is gated by `onLink` above, not by this.)
-        actions: SECTION_ACTIONS,
         // A phone's bar is over the page: the cursor line stays above it.
         barHeight: ACCESSORY_BAR_HEIGHT + 8,
         onSave: () => save(),
         extra: [
-          under ? [] : sectionHeading,
+          under ? entryLevel.of(levelUnder(target)) : sectionHeading,
           editable.current.of(editableExt(!flowRef.current.readOnly)),
           // Highest: the shared setup labels the field "Note text"; this one names the heading.
           Prec.highest(
@@ -386,7 +383,7 @@ export default function SectionEditor({
         if (trs.some((t) => t.docChanged)) mapTrigger(trs);
         if (trs.some((t) => t.docChanged)) setLevel(levelOf(ed.state.doc.line(1).text));
         if (under && trs.some((t) => t.docChanged))
-          setProblem(underProblem(ed.state.doc.toString()));
+          setProblem(underProblem(ed.state.doc.toString(), levelUnder(target)));
         if (trs.some((t) => t.docChanged && !t.annotation(REMOTE))) flowRef.current.onChange();
       },
     });
