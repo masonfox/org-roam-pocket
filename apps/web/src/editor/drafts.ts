@@ -253,6 +253,7 @@ export function replaceDraftIf(
       storage.getItem(draftKey(next.noteId)) === null ? draftKey(next.noteId) : keptKey(next);
     storage.setItem(target, JSON.stringify(next));
     if (target !== slot) storage.removeItem(slot);
+    changed();
     return true;
   } catch {
     return false;

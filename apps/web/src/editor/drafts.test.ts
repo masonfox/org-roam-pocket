@@ -7,7 +7,10 @@ import {
   type Draft,
   type DraftStorage,
   draftKey,
+  onDraftsChanged,
   readDraft,
+  replaceDraftIf,
+  setAside,
   writeDraft,
 } from './drafts';
 import { deviceLabel } from './device';
@@ -52,6 +55,21 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.useRealTimers());
 
 describe('draft storage', () => {
+  it('tells listeners when a set-aside draft is rewritten into another slot', async () => {
+    const kept = draft('two\n', { conflictId: 'c1' });
+    writeDraft(localStorage, kept);
+    expect(setAside(localStorage, kept)).toBe(true);
+    await Promise.resolve();
+    const heard = vi.fn();
+    const stop = onDraftsChanged(heard);
+
+    expect(replaceDraftIf(localStorage, kept, { ...kept, conflictId: 'c2' })).toBe(true);
+    await Promise.resolve();
+    stop();
+
+    expect(heard).toHaveBeenCalled();
+  });
+
   it('round-trips under orp-draft:<noteId>', () => {
     expect(writeDraft(localStorage, draft('two\n'))).toEqual({ ok: true });
     expect(localStorage.getItem('orp-draft:note-1')).not.toBeNull();
