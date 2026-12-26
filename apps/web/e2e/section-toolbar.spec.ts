@@ -215,19 +215,19 @@ test('phone: Save is the rightmost action, Cancel just left of it (DOM order = v
   expect(Math.abs(g.save.y - g.cancel.y)).toBeLessThanOrEqual(1);
   const order = await page
     .locator('[data-section-actions] button')
-    .evaluateAll((els) => els.map((e) => e.textContent));
-  expect(order).toEqual(['Cancel', 'Save']);
+    .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent));
+  expect(order).toEqual(['Full screen', 'Cancel', 'Save']);
   await page.context().close();
 });
 
-test('phone: Tab goes text, the four toolbar buttons, Cancel, Save; Escape in the toolbar returns to the text', async ({
+test('phone: Tab goes text, the four toolbar buttons, Full screen, Cancel, Save; Escape in the toolbar returns to the text', async ({
   browser,
 }) => {
   const page = await openSection(browser, { phone: true, theme: 'light' });
   const field = page.getByRole('textbox', { name: 'Edit “Garden”' });
   await field.focus();
   const seen: string[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     await page.keyboard.press('Tab');
     seen.push(
       await page.evaluate(
@@ -238,7 +238,8 @@ test('phone: Tab goes text, the four toolbar buttons, Cancel, Save; Escape in th
       ),
     );
   }
-  expect(seen).toEqual([...NAMES, 'Cancel', 'Save']);
+  expect(seen).toEqual([...NAMES, 'Full screen', 'Cancel', 'Save']);
+  await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
