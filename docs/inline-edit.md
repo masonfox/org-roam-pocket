@@ -17,12 +17,25 @@ every note (plain notes and maps).
   further lines are its text. It goes after the last line under the heading,
   after any nested subheadings. On a map, the `* Notes` heading takes the new
   subtopic and its pill sits beside the title and count.
-- The field has the shared toolbar: **Insert link**, **List item**, **Toggle
-  TODO**, **Add tag**. Heading promote, demote and new-sibling actions are left
-  out so a section edit cannot change the outline. On a phone the toolbar is a
-  row of chips in a bar at the bottom of the screen (offline the link chip is
-  left out); on iPad and desktop (no on-screen keyboard) it is the inline
-  toolbar above the field. Ctrl/Cmd-K opens the link picker.
+- The field has the shared toolbar, the same actions as everywhere: **Insert
+  link**, **H−**, **H+**, **New sibling heading**, **List item**, **Toggle
+  TODO**, **Add tag**, **Bold**, **Italic**, **Block quote**. It is one row that
+  scrolls sideways and fades where there is more; Cancel, Save (or Add) and Full
+  screen do not scroll. On a phone it is a row of chips in a bar at the bottom
+  of the screen (offline the link chip is left out); on iPad and desktop (no
+  on-screen keyboard) it is the inline toolbar above the field. Ctrl/Cmd-K opens
+  the link picker.
+- Saving writes exactly what the field shows, so the heading actions change the
+  outline. **New sibling heading** goes after the heading's own text: children,
+  which the field does not show, then belong to the new sibling.
+- Under **Add under** (and in Today's composers) the first line is the new
+  heading. Its level is set when it is added, so H− and H+ on that line only say
+  so; on later lines they work. A later line may be a heading at that level or
+  deeper, or part of a whole `#+begin_quote` block; anything else that would
+  change the outline is refused with its reason.
+- **Bold** and **Italic** wrap the selection (`*text*`, `/text/`), or insert the
+  pair with the cursor inside; pressed again they unwrap. **Block quote** puts
+  `#+begin_quote` and `#+end_quote` around the selected lines, or removes them.
 - The field sits in the section's own place, at its indent and in its type,
   with the stars in the margin and a rule at its left.
 - **Cancel and Save** are at the end of the phone's bar, Save furthest right;
