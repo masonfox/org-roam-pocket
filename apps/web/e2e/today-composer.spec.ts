@@ -231,25 +231,32 @@ test('no composer hint: typing moves neither the composer nor the day under it, 
     const field = page.getByRole('textbox', { name: 'New topic for today' });
     const hint = page.getByText(/Enter adds|starts its text/u);
     const day = page.getByRole('heading', { name: /^Frost/u });
+    // A phone has the + button and its column; elsewhere the pill under or over the day.
     const boxes = async () => [
-      await box(page.locator('[data-composer-dock]')),
-      await box(page.locator('[data-composer-field]')),
+      await box(touch ? field : page.locator('[data-composer-dock]')),
+      await box(touch ? field : page.locator('[data-composer-field]')),
       await box(day),
     ];
-    const resting = await boxes();
-    await field.click();
-    // On touch the keyboard bar loads on focus and the dock is lifted onto it.
-    if (touch) await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
-    await settle(page);
-    const focused = await boxes();
-    if (touch) expect(focused[2], what).toEqual(resting[2]);
-    else expect(focused, what).toEqual(resting);
+    let focused;
+    if (touch) {
+      await page.locator('[data-quick-add-open]').click();
+      await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
+      await settle(page);
+      focused = await boxes();
+    } else {
+      const resting = await boxes();
+      await field.click();
+      await settle(page);
+      focused = await boxes();
+      expect(focused, what).toEqual(resting);
+    }
     await expect(hint).toHaveCount(0);
     await page.keyboard.type('Seed order');
     await settle(page);
     expect(await boxes(), what).toEqual(focused);
     await expect(hint).toHaveCount(0);
     // The subtopic composer has none either, and points at no missing description.
+    if (touch) await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await openAddUnder(page, 'Beds');
     const under = page.getByRole('textbox', { name: 'New subtopic under Beds' });
     await expect(under).toBeFocused();

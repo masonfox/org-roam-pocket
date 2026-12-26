@@ -30,6 +30,8 @@ interface EditorToolbarProps {
   /** Passed straight through to `AccessoryBar` (see there): this host's screen
    * keeps the shell's tab bar showing beneath the bar on a phone. */
   restsOnTabBar?: boolean;
+  /** See `AccessoryBar`. */
+  inline?: boolean;
 }
 
 /**
@@ -44,6 +46,7 @@ export function EditorToolbar({
   footer,
   chips = false,
   restsOnTabBar = false,
+  inline = false,
 }: EditorToolbarProps) {
   const t = toolbar;
   return (
@@ -73,6 +76,7 @@ export function EditorToolbar({
             chips
             end={footer}
             restsOnTabBar={restsOnTabBar}
+            inline={inline}
           />
         </div>
       ) : (

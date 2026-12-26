@@ -32,7 +32,6 @@ import {
   Suspense,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -76,10 +75,11 @@ import type { ToastRequest } from '../tasks/completion';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useKeyboardOpen } from '../editor/keyboard';
+import { useWide } from '../shell/wide';
 import { useAutoGrow } from './auto-grow';
 import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
-import { liftOntoBar } from './dock-lift';
+import { QuickAdd, type QuickAddMode } from './QuickAdd';
 import {
   captureDay,
   fallbackName,
@@ -109,11 +109,19 @@ const ComposerToolbar = lazy(() => import('./ComposerToolbar'));
 
 /**
  * A composer's toolbar. While its chunk loads, only the actions it was given
- * show (so a subtopic composer is never without Add and Cancel).
+ * show (so a subtopic composer is never without Add and Cancel), in Quick
+ * Add's column at the bar's own height, so nothing moves when it arrives.
  */
 function ComposerToolbarSlot(props: ComponentProps<typeof ComposerToolbar>) {
+  const pending = props.framed ? (
+    <div className="flex min-h-[53px] shrink-0 items-center justify-end border-0 border-t border-solid border-border bg-raised px-2">
+      {props.footer}
+    </div>
+  ) : (
+    (props.footer ?? null)
+  );
   return (
-    <Suspense fallback={props.footer ?? null}>
+    <Suspense fallback={pending}>
       <ComposerToolbar {...props} />
     </Suspense>
   );
@@ -383,6 +391,9 @@ export function TodayScreen(props: TodayScreenProps) {
   /** The day an entry is captured on: the day shown when pinned, else D12's. */
   const captureTarget = () => (pinned ? day : captureDay(clock, date));
   const touch = useKeyboardOpen();
+  const wide = useWide();
+  /** Quick Add is the + button and its column; elsewhere the field under the header or pinned. */
+  const floating = touch && !wide;
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
   // Back online while the day shows from the device: read the server's (PE).
@@ -430,23 +441,18 @@ export function TodayScreen(props: TodayScreenProps) {
     if (navigator.onLine) props.onQueued?.();
     return null;
   };
-  const [topicFocused, onTopicFocus, onTopicBlur] = useFocusedAfterPress();
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
   const underRef = useRef<HTMLTextAreaElement | null>(null);
   useAutoGrow(topicRef, topicText);
   useAutoGrow(underRef, underText);
-  // The toolbar (touch only) is loaded once Quick Add has had the focus; the
-  // subtopic field loads it as it opens. Its bar sits on the keyboard, so
-  // Quick Add's dock is lifted above it while the field has the focus: here and
-  // at once, not in the toolbar's chunk, or the dock (and Add on it) would
-  // jump when that chunk arrives, from under a finger already on its way.
+  // Quick Add's view on a touch device, and where the page was before composing.
+  const [quickMode, setQuickMode] = useState<QuickAddMode>('rest');
+  const pageY = useRef(0);
+  // The wide layout's toolbar (a touch device from 1024 px) is loaded once
+  // Quick Add has had the focus; the subtopic field loads it as it opens.
   const [topicToolbar, setTopicToolbar] = useState(false);
-  const dockRef = useRef<HTMLDivElement | null>(null);
-  const liftDock = touch && topicToolbar && topicFocused;
-  useLayoutEffect(() => {
-    const el = dockRef.current;
-    return el && liftDock ? liftOntoBar(el, true) : undefined;
-  }, [liftDock]);
+  // Another layout (a rotation across 1024 px) starts at rest, with the draft kept.
+  if (!floating && quickMode !== 'rest') setQuickMode('rest');
   // Which composer the last write came from (its message shows there).
   const [sentFrom, setSentFrom] = useState<'topic' | 'under' | null>(null);
   // Another day: the open section closes (its draft stays on this device,
@@ -534,6 +540,7 @@ export function TodayScreen(props: TodayScreenProps) {
     } finally {
       setTopic((t) => settleSend(t, sent, written, NO_TOPIC) ?? NO_TOPIC);
     }
+    return written;
   };
   /** Typing into (or the toolbar changing) Quick Add's text. */
   const changeTopic = (text: string) => {
@@ -557,7 +564,37 @@ export function TodayScreen(props: TodayScreenProps) {
   };
   /** Focuses the composer in the same tap (iOS opens the keyboard only inside the gesture). */
   const focusTopic = () => {
-    topicRef.current?.focus();
+    if (!floating) {
+      topicRef.current?.focus();
+      return;
+    }
+    if (quickMode === 'rest') pageY.current = window.scrollY;
+    // Shown before it is focused, in the same tap.
+    flushSync(() => setQuickMode((m) => (m === 'rest' ? 'place' : m)));
+    topicRef.current?.focus({ preventScroll: true });
+  };
+  /**
+   * Back to the day, on the + button. The text stays as a draft for the next
+   * time. `ring`: a key closed it, so the focus shows; after a tap it would
+   * only look like a stray outline.
+   */
+  const closeQuick = (ring = false) => {
+    topicRef.current?.blur();
+    flushSync(() => setQuickMode('rest'));
+    const options: FocusOptions & { focusVisible: boolean } = {
+      preventScroll: true,
+      focusVisible: ring,
+    };
+    document.querySelector<HTMLElement>('[data-quick-add-open]')?.focus(options);
+  };
+  const addQuick = async () => {
+    if (!(await submitTopic())) return;
+    // The day just read is rendered first (its update is a timer away).
+    await new Promise((done) => window.setTimeout(done, 0));
+    if (!topicRef.current?.isConnected) return;
+    closeQuick();
+    // To the new entry, after the page's old position came back.
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
   };
 
   // The New tab's shortcut: focus the composer once on arrival.
@@ -577,7 +614,10 @@ export function TodayScreen(props: TodayScreenProps) {
       return;
     }
     arrived.current = true;
-    (under ? underRef : topicRef).current?.focus();
+    if (under) underRef.current?.focus();
+    // Quick Add is shown before it is focused, which an effect cannot render
+    // in its own step: just after it.
+    else queueMicrotask(focusTopic);
   });
 
   // The subtopic composer.
@@ -920,20 +960,28 @@ export function TodayScreen(props: TodayScreenProps) {
   /** Move mode's bar takes the same place. Nothing is being typed, so only the dock gives way. */
   const moveShown = actions.move !== null && actions.move.noteId === node?.id;
   const dockHidden = barOpen || (touch && moveShown);
+  // A draft restored while composing (the day read again) takes the screen.
+  if (dockHidden && quickMode !== 'rest') setQuickMode('rest');
   const topicHint =
     topicDay !== null && (topicDay !== day || pinned) ? `Adds to ${journalTitle(topicDay)}.` : null;
   const topicShown = problemText(topicProblemNow);
+  const topicNotes = (
+    <>
+      {(topicShown || topicHint) && (
+        <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint}</p>
+      )}
+      {writeError('topic')}
+    </>
+  );
   const composer = (
-    // Phones and tablets (below 1024 px, with the tab bar): pinned just above
-    // the tab bar, safe-area aware, under a 1px `--border` rule (C12). From 1024 px: under the day header, the
-    // width of the content.
+    // A mouse or a touch device from 1024 px: under the day header, the width of
+    // the content. A narrow window with a mouse: pinned just above the tab bar,
+    // safe-area aware, under a 1px `--border` rule (C12). A touch device below
+    // 1024 px has the + button instead (`QuickAdd`).
     <div
       data-composer-dock
-      // While the bar is on the keyboard this dock is lifted onto it (styles
-      // written by liftOntoBar), so the bar never covers the field.
-      ref={dockRef}
-      // While a section is edited, a subtopic typed or a heading moved on a
-      // phone, that bar has the bottom of the screen.
+      // While a section is edited, a subtopic typed or a heading moved, that
+      // bar has the bottom of the screen.
       className={`fixed inset-x-0 bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] z-10 border-0 border-t border-solid border-border bg-surface pt-2 pr-[max(var(--space-4),env(safe-area-inset-right))] pb-2 pl-[max(var(--space-4),env(safe-area-inset-left))] lg:static lg:z-auto lg:mb-6 lg:border-0 lg:bg-transparent lg:p-0 ${
         dockHidden ? 'max-lg:invisible' : ''
       }`}
@@ -947,10 +995,7 @@ export function TodayScreen(props: TodayScreenProps) {
         }}
         className="mx-auto flex max-w-2xl flex-col gap-1.5 lg:max-w-none"
       >
-        {(topicShown || topicHint) && (
-          <p className="type-ui m-0 fs-13 text-muted">{topicShown ?? topicHint}</p>
-        )}
-        {writeError('topic')}
+        {topicNotes}
         {/* One pill, the same box resting and focused: only its border's colour changes. */}
         <div
           data-composer-field
@@ -971,10 +1016,8 @@ export function TodayScreen(props: TodayScreenProps) {
             value={topicText}
             onChange={(e) => changeTopic(e.target.value)}
             onFocus={() => {
-              onTopicFocus();
               if (touch) setTopicToolbar(true);
             }}
-            onBlur={onTopicBlur}
             onKeyDown={composerKeys(
               () => void submitTopic(),
               (field) => field.blur(),
@@ -1003,9 +1046,8 @@ export function TodayScreen(props: TodayScreenProps) {
     </div>
   );
   // Outside the form (the tag prompt's own form must not submit it) and outside
-  // the dock (the dock is moved by a transform, which would make the fixed bar
-  // position itself against the dock).
-  const composerToolbar = touch && topicToolbar && (
+  // the dock.
+  const composerToolbar = touch && !floating && topicToolbar && (
     <ComposerToolbarSlot
       field={topicRef}
       text={topicText}
@@ -1026,131 +1068,127 @@ export function TodayScreen(props: TodayScreenProps) {
       }}
     >
       <div data-today={day}>
-        {/* The day header, the same at every width (Mason, 2026-12-16): the
-            kicker, the title (never wrapping for a control), one compact row.
-            The kicker is the page's h1 and, below 1024px, the screen's header
-            row with the sync status at its right (no title bar, C01). */}
-        <ScreenRow className="lg:min-h-0">
-          <h1 className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</h1>
-          <ShellStatus />
-        </ScreenRow>
-        <p data-day-title className="type-display mt-1 mb-3 text-ink">
-          {journalTitle(day)}
-        </p>
-        <DayNav
-          day={day}
-          isToday={isToday}
-          onDay={goDay}
-          noteHref={node ? `#/note/${encodeURIComponent(node.id)}` : null}
-          held={sectionHeld}
-          onHeld={showHeld}
-        />
-        {composer}
-        {composerToolbar}
-        {!online && (
-          <p id={whyId} data-why data-offline className="type-ui -mt-2 mb-6 text-muted">
-            {TODAY_OFFLINE}
-            {node && <span className="block">{TODAY_EDIT_OFFLINE}</span>}
+        <QuickAdd
+          active={floating}
+          hidden={dockHidden}
+          mode={quickMode}
+          onMode={setQuickMode}
+          pageYRef={pageY}
+          fieldRef={topicRef}
+          text={topicText}
+          onText={changeTopic}
+          onKeyDown={(e) =>
+            composerKeys(
+              () => void addQuick(),
+              () => closeQuick(true),
+              touch,
+              topicSending,
+            )(e)
+          }
+          sending={topicSending}
+          canSend={canSendTopic}
+          blocked={editing !== null || underHeld}
+          label={topicLabel}
+          placeholder={topicPlaceholder}
+          dayName={shortDay(day)}
+          openLabel={isToday ? 'Add to today' : `Add to ${shortDay(day)}`}
+          notes={
+            <>
+              {topicNotes}
+              {!online && <p className="type-ui m-0 fs-13 text-muted">{QUEUE_HINT}</p>}
+            </>
+          }
+          toolbar={(end) => (
+            <ComposerToolbarSlot
+              field={topicRef}
+              text={topicText}
+              onText={changeTopic}
+              readOnly={topicSending}
+              footer={end}
+              framed
+              {...toolbarProps}
+            />
+          )}
+          onOpen={focusTopic}
+          onCancel={() => closeQuick()}
+          onAdd={() => void addQuick()}
+        >
+          {/* The day header, the same at every width (Mason, 2026-12-16): the
+              kicker, the title (never wrapping for a control), one compact row.
+              The kicker is the page's h1 and, below 1024px, the screen's header
+              row with the sync status at its right (no title bar, C01). */}
+          <ScreenRow className="lg:min-h-0">
+            <h1 className="type-label m-0 text-muted uppercase">{isToday ? 'Today' : 'Journal'}</h1>
+            <ShellStatus />
+          </ScreenRow>
+          <p data-day-title className="type-display mt-1 mb-3 text-ink">
+            {journalTitle(day)}
           </p>
-        )}
-        {blockedBy && (
-          <p
-            data-why
-            // On a phone nothing may push the open field down, and the composer is out of sight.
-            className={`type-ui -mt-2 mb-6 text-muted ${barOpen ? 'max-lg:hidden' : ''}`}
-          >
-            {blockedBy}
-          </p>
-        )}
-        {daySaving && !editing && !actions.move && node && (
-          <p role="status" className="type-ui -mt-2 mb-6 text-muted">
-            {NOTE_STILL_SAVING}
-          </p>
-        )}
-        {draftNotice && node && (
-          <p role="status" className="type-ui -mt-2 mb-6 text-muted">
-            {draftNotice.kind === 'conflict'
-              ? DAY_DRAFT_CONFLICT
-              : draftNotice.kind === 'unsaved'
-                ? sectionUnsaved(draftNotice.name)
-                : DAY_DRAFT_ELSEWHERE}
-          </p>
-        )}
-        {strandedComposer}
-        {content}
-        {queuedAfter.length > 0 && (
-          <section aria-label="Queued for this day" data-queued-list className="org-body mt-6">
-            {queuedAfter.map((e) => (
-              <QueuedItem key={e.id} entry={e} level={1} />
-            ))}
-          </section>
-        )}
-        {actions.confirm && node && actions.confirm.noteId === node.id && (
-          <DeleteSubtreeConfirm
-            name={actions.confirm.name}
-            ownNote={actions.confirm.ownNote}
-            descendantNoteCount={actions.confirm.descendantNoteCount}
-            subtopics={actions.confirm.subtopics}
-            linking={actions.confirm.linking}
-            fetchFailed={actions.confirm.fetchFailed}
-            busy={actions.busyDelete}
-            onCancel={actions.cancelDelete}
-            onConfirm={() => void actions.confirmDelete()}
+          <DayNav
+            day={day}
+            isToday={isToday}
+            onDay={goDay}
+            noteHref={node ? `#/note/${encodeURIComponent(node.id)}` : null}
+            held={sectionHeld}
+            onHeld={showHeld}
           />
-        )}
+          {!floating && composer}
+          {composerToolbar}
+          {!online && (
+            <p id={whyId} data-why data-offline className="type-ui -mt-2 mb-6 text-muted">
+              {TODAY_OFFLINE}
+              {node && <span className="block">{TODAY_EDIT_OFFLINE}</span>}
+            </p>
+          )}
+          {blockedBy && (
+            <p
+              data-why
+              // On a phone nothing may push the open field down, and the composer is out of sight.
+              className={`type-ui -mt-2 mb-6 text-muted ${barOpen ? 'max-lg:hidden' : ''}`}
+            >
+              {blockedBy}
+            </p>
+          )}
+          {daySaving && !editing && !actions.move && node && (
+            <p role="status" className="type-ui -mt-2 mb-6 text-muted">
+              {NOTE_STILL_SAVING}
+            </p>
+          )}
+          {draftNotice && node && (
+            <p role="status" className="type-ui -mt-2 mb-6 text-muted">
+              {draftNotice.kind === 'conflict'
+                ? DAY_DRAFT_CONFLICT
+                : draftNotice.kind === 'unsaved'
+                  ? sectionUnsaved(draftNotice.name)
+                  : DAY_DRAFT_ELSEWHERE}
+            </p>
+          )}
+          {strandedComposer}
+          {content}
+          {queuedAfter.length > 0 && (
+            <section aria-label="Queued for this day" data-queued-list className="org-body mt-6">
+              {queuedAfter.map((e) => (
+                <QueuedItem key={e.id} entry={e} level={1} />
+              ))}
+            </section>
+          )}
+          {actions.confirm && node && actions.confirm.noteId === node.id && (
+            <DeleteSubtreeConfirm
+              name={actions.confirm.name}
+              ownNote={actions.confirm.ownNote}
+              descendantNoteCount={actions.confirm.descendantNoteCount}
+              subtopics={actions.confirm.subtopics}
+              linking={actions.confirm.linking}
+              fetchFailed={actions.confirm.fetchFailed}
+              busy={actions.busyDelete}
+              onCancel={actions.cancelDelete}
+              onConfirm={() => void actions.confirmDelete()}
+            />
+          )}
+        </QuickAdd>
       </div>
     </OrgProvider>
   );
-}
-
-/**
- * The composer's focus, for lifting its dock onto the toolbar. When a press
- * (mouse, pen or touch) takes the focus away, the dock drops only once that
- * press is over: dropping at once moved whatever was pressed (Add, a plus)
- * from under the pointer before its click, so the click did nothing (found
- * by the batch 11 browser tests). A touch tap takes the focus after its
- * pointerup, in the task that then clicks, so a blur outside a press drops
- * the dock a task later too.
- */
-function useFocusedAfterPress(): [boolean, () => void, () => void] {
-  const [focused, setFocused] = useState(false);
-  const pressing = useRef(false);
-  const waiting = useRef(false);
-  const dropping = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(dropping.current), []);
-  useEffect(() => {
-    const down = () => {
-      pressing.current = true;
-    };
-    const up = () => {
-      // After this press's click, which the browser sends in the same task.
-      setTimeout(() => {
-        pressing.current = false;
-        if (waiting.current) {
-          waiting.current = false;
-          setFocused(false);
-        }
-      }, 0);
-    };
-    document.addEventListener('pointerdown', down, true);
-    document.addEventListener('pointerup', up, true);
-    document.addEventListener('pointercancel', up, true);
-    return () => {
-      document.removeEventListener('pointerdown', down, true);
-      document.removeEventListener('pointerup', up, true);
-      document.removeEventListener('pointercancel', up, true);
-    };
-  }, []);
-  const onFocus = () => {
-    window.clearTimeout(dropping.current);
-    waiting.current = false;
-    setFocused(true);
-  };
-  const onBlur = () => {
-    if (pressing.current) waiting.current = true;
-    else dropping.current = window.setTimeout(() => setFocused(false), 0);
-  };
-  return [focused, onFocus, onBlur];
 }
 
 /**

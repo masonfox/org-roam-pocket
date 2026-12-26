@@ -96,8 +96,18 @@ function contrast(text: Locator): Promise<number> {
   });
 }
 
+/**
+ * Themed palettes keep their authentic colours under the floor tier (status 3:1,
+ * `npm run contrast`), so axe's 4.5:1 applies to pocket only, as in
+ * theme-families.spec.ts. Gruvbox dark's red on the sheet is 3.81:1.
+ */
 async function seriousViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).include('dialog').analyze();
+  const themed = await page.evaluate(
+    (key) => !['pocket', null].includes(window.localStorage.getItem(key)),
+    FAMILY_KEY,
+  );
+  const axe = new AxeBuilder({ page }).include('dialog');
+  const { violations } = await (themed ? axe.disableRules(['color-contrast']) : axe).analyze();
   return violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);

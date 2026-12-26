@@ -52,21 +52,26 @@ const note = (title: string) => (ctx: Ctx) => `#/note/${encodeURIComponent(ctx.h
 const file = (path: string) => (ctx: Ctx) => `#/note/${encodeURIComponent(ctx.h.idOfFile(path))}`;
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name }).waitFor();
 
+/** Today's new-topic field (a phone's opens from its + button), filled and added. */
+async function addTopic(page: Page, text: string): Promise<void> {
+  const plus = page.locator('[data-quick-add-open]');
+  const phone = (await plus.count()) > 0;
+  if (phone) await plus.click();
+  await page.getByRole('textbox', { name: 'New topic for today' }).fill(text);
+  await page.getByRole('button', { name: phone ? 'Add' : 'Add to today', exact: true }).click();
+}
+
 /** Offline on Today: one topic queued. */
 async function queueOne(page: Page): Promise<void> {
   await page.getByText(/Hard frost overnight/u).waitFor();
-  await page.getByRole('textbox', { name: 'New topic for today' }).fill('Seed order');
-  await page.getByRole('button', { name: 'Add to today' }).click();
+  await addTopic(page, 'Seed order');
   await page.locator('[data-queued]').first().waitFor();
 }
 
 /** Offline on Today: two entries queued, a topic and a line under Frost. */
 async function queueTwo(page: Page): Promise<void> {
   await page.getByText(/Hard frost overnight/u).waitFor();
-  await page
-    .getByRole('textbox', { name: 'New topic for today' })
-    .fill('Seed order\nOnions, leeks and broad beans.');
-  await page.getByRole('button', { name: 'Add to today' }).click();
+  await addTopic(page, 'Seed order\nOnions, leeks and broad beans.');
   await page.locator('[data-queued]').first().waitFor();
   await openAddUnder(page, 'Frost');
   await page
@@ -100,7 +105,8 @@ export const SCREENS: Screen[] = [
     state: 'clean',
     hash: () => '#/today',
     open: async (page) => {
-      await page.getByRole('textbox', { name: /^New topic for /u }).waitFor();
+      // Quick Add: the pinned field, or a phone's + button.
+      await page.locator('[data-composer-dock], [data-quick-add-open]').first().waitFor();
     },
   },
   {

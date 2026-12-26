@@ -150,6 +150,8 @@ export async function layoutProblems(page: Page): Promise<string[]> {
       for (let e: Element | null = el; e; e = e.parentElement) {
         const s = getComputedStyle(e);
         if (s.visibility === 'hidden' || s.display === 'none') return false;
+        // Out of reach behind Quick Add's column, as behind a modal dialog.
+        if (e.hasAttribute('inert')) return false;
         // A transparent overlay (the native date input over "Pick a date") is not drawn.
         if (s.opacity === '0') return false;
         const positioned = s.position === 'absolute' || s.position === 'fixed';

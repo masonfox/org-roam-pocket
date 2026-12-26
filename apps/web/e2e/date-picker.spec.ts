@@ -155,10 +155,12 @@ for (const [label, engine, device] of DEVICES) {
       expect(h.blob(file)).toBeNull();
 
       const head = h.head();
+      // A phone: the + button opens the field.
+      await page.getByRole('button', { name: `Add to ${day.short}` }).tap();
       await page
         .getByRole('textbox', { name: `New topic for ${day.title}` })
         .fill('Picked day topic');
-      await page.getByRole('button', { name: `Add to ${day.short}` }).tap();
+      await page.getByRole('button', { name: 'Add', exact: true }).tap();
       await expect(page.getByRole('heading', { name: 'Picked day topic' })).toBeVisible();
       await expect.poll(() => h.head()).not.toBe(head);
       expect(h.blob(file)).toContain('* Picked day topic');

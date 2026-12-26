@@ -1,8 +1,0 @@
-{
-  "bytes": 420,
-  "why": [
-    "Lifting Quick Add's dock as the field takes the focus (t_80406b62): dock-lift, bar-anchor and",
-    "keyboard are now in the entry chunk, not the lazy toolbar's. Measured +417 B gz locally",
-    "(194,196 B on main at 1f0bc14, 194,613 B with this)."
-  ]
-}

@@ -65,11 +65,18 @@ async function offlineAt(page: Page, ctx: BrowserContext, h: Harness, hash: stri
   await page.reload();
 }
 
+/** Today's new-topic field (a phone's opens from its + button), filled and added. */
+async function addTopic(page: Page, text: string) {
+  const plus = page.locator('[data-quick-add-open]');
+  const phone = (await plus.count()) > 0;
+  if (phone) await plus.click();
+  await page.getByRole('textbox', { name: 'New topic for today' }).fill(text);
+  await page.getByRole('button', { name: phone ? 'Add' : 'Add to today', exact: true }).click();
+}
+
 /** Two entries queued on Today offline: a topic, and a line under Frost. */
 async function queueTwo(page: Page) {
-  const field = page.getByRole('textbox', { name: 'New topic for today' });
-  await field.fill('Seed order\nOnions, leeks and broad beans.');
-  await page.getByRole('button', { name: 'Add to today' }).click();
+  await addTopic(page, 'Seed order\nOnions, leeks and broad beans.');
   await page.locator('[data-queued]').first().waitFor();
   await page.getByRole('button', { name: 'More actions for “Frost”' }).click();
   await page
@@ -144,9 +151,7 @@ const STATES: State[] = [
     run: async (page, ctx, h) => {
       await offlineAt(page, ctx, h, '#/');
       await page.getByText(/Hard frost overnight/u).waitFor();
-      const field = page.getByRole('textbox', { name: 'New topic for today' });
-      await field.fill('Seed order');
-      await page.getByRole('button', { name: 'Add to today' }).click();
+      await addTopic(page, 'Seed order');
       await page.locator('[data-queued]').first().waitFor();
       await page.goto(`${h.base}/#/settings/offline`);
       await page.locator('[data-persistence]').waitFor();
@@ -207,9 +212,7 @@ const STATES: State[] = [
     run: async (page, ctx, h) => {
       await offlineAt(page, ctx, h, '#/');
       await page.getByText(/Hard frost overnight/u).waitFor();
-      const field = page.getByRole('textbox', { name: 'New topic for today' });
-      await field.fill('Seed order');
-      await page.getByRole('button', { name: 'Add to today' }).click();
+      await addTopic(page, 'Seed order');
       await page.locator('[data-queued]').first().waitFor();
       h.refusePushes(true);
       try {

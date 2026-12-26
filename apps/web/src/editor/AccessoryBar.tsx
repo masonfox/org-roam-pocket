@@ -48,6 +48,8 @@ export function cursorAboveBar(barHeight = ACCESSORY_BAR_HEIGHT): Extension {
   ];
 }
 
+const NOT_ANCHORED = { current: null };
+
 /** Keeps focus (and the caret) in the editor when a bar button is pressed. */
 function keepFocus(e: PointerEvent | MouseEvent) {
   e.preventDefault();
@@ -127,6 +129,8 @@ interface AccessoryBarProps {
    * keyboard session, not just a test harness).
    */
   restsOnTabBar?: boolean;
+  /** A row of its host's own column (Quick Add's), not fixed to the keyboard. */
+  inline?: boolean;
 }
 
 /**
@@ -143,13 +147,14 @@ export function AccessoryBar({
   chips = false,
   end,
   restsOnTabBar = false,
+  inline = false,
 }: AccessoryBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const keyboardUp = useKeyboardUp();
   const resting = (end !== undefined || restsOnTabBar) && !keyboardUp;
   // Position and safe-area padding are written to the element, not rendered
   // from state (see `anchorToKeyboard`), so a pan never re-renders the bar.
-  useKeyboardAnchor(ref, !resting);
+  useKeyboardAnchor(inline ? NOT_ANCHORED : ref, !resting);
   const buttons = actionsFor(actions).map((a) => (
     <ActionButton key={a.id} action={a} onAction={onAction} chip={chips} />
   ));
@@ -159,11 +164,15 @@ export function AccessoryBar({
       ref={ref}
       {...(end === undefined ? named : {})}
       data-accessory-bar
-      className={`fixed inset-x-0 z-30 border-0 border-t border-solid border-border bg-raised pr-safe pl-safe will-change-transform ${
-        resting
-          ? 'bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] lg:bottom-0'
-          : 'bottom-0'
-      }`}
+      className={
+        inline
+          ? `shrink-0 touch-pan-x border-0 border-t border-solid border-border bg-raised pr-safe pl-safe ${keyboardUp ? '' : 'pb-safe'}`
+          : `fixed inset-x-0 z-30 border-0 border-t border-solid border-border bg-raised pr-safe pl-safe will-change-transform ${
+              resting
+                ? 'bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom))] lg:bottom-0'
+                : 'bottom-0'
+            }`
+      }
     >
       <div
         className={`mx-auto flex max-w-xl items-center gap-1 px-2 py-1 ${

@@ -261,6 +261,22 @@ h4.org-heading {
   white-space: nowrap;
   user-select: none;
 }
+/* Quick Add's star, its ink on the middle of the field's first line: below the
+ * field's 8px (0.5rem) padding, and a hair lower for typed text. The
+ * placeholder is a smaller face and sits higher on the same line. Measured from
+ * iOS pixels. Here and not a utility: `.org-stars` is unlayered, so its `top`
+ * beats one. */
+.org-stars.composer-stars {
+  top: calc(0.5rem + 0.1em);
+}
+.org-stars.composer-stars:has(+ textarea:placeholder-shown) {
+  top: 0.5rem;
+}
+/* Full screen holds the one field, so it has no rule at its left (Mason
+ * 2026-12-25). In place, among the day's topics, it keeps it. */
+[data-quick-add='full'] .section-edit::before {
+  content: none;
+}
 /* A heading with controls after it (Today's and a note's pencil and add-under;
  * Mason 2026-12-16, ghost icons 2026-12-20): a flex row. The heading takes the
  * remaining width and wraps inside it, so a long title never runs under the

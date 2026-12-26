@@ -466,12 +466,6 @@ export default function SectionEditor({
       }}
       className="section-edit flex flex-col gap-2"
     >
-      {under && (
-        <p className="type-ui m-0 flex-none fs-13 text-muted">
-          The first line is the new heading; further lines are its text. It goes after the last line
-          under “{name}”.
-        </p>
-      )}
       {restored && !conflict && (
         <p className="type-ui m-0 flex-none text-muted">Unsaved changes from this device.</p>
       )}

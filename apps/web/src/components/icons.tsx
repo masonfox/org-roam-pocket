@@ -21,6 +21,8 @@ const PATHS = {
   edit: 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4',
   /** Send what was typed: an arrow up. */
   send: 'M12 19V5M6 11l6-6 6 6',
+  expand: 'M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6',
+  collapse: 'M20 4l-6 6M14 5v5h5M4 20l6-6M5 14h5v5',
   /** Add a child entry: an indent arrow (down, then right), so it is not another "+". */
   addChild: 'M5 5v8h9M10 9l4 4-4 4',
   /** Section actions: move a heading (up and down), and delete it. */
