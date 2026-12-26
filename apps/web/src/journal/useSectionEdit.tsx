@@ -51,7 +51,8 @@ export interface Editing {
   /** The heading as named in the text the field started from. */
   target: { ordinal: number; line: string };
   name: string;
-  note: { id: string; file: string; rev: string; text: string };
+  /** The note as it was when the field opened: what the screen shows while it is open (`pinned`). */
+  note: LoadedNote;
   range: { from: number; end: number };
   initial: string;
   restored: Draft | null;
@@ -111,6 +112,18 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     setNotice(null);
     setCheckedFor(null);
   };
+
+  /**
+   * The note the screen renders: while a field is open on it, the text the
+   * field opened on. Where the field sits comes from that text (the sections'
+   * keys are offsets, and a heading is found by its line), so a reload of the
+   * note under an open field (a pull, the reload after a conflict, the queue's
+   * replay) would mount it again with its first text, and the next keystroke
+   * would replace the typed text in the draft. The reload is shown once the
+   * field closes; the save flow merges server changes by itself.
+   */
+  const pinned = <N extends LoadedNote>(shown: N | undefined): N | LoadedNote | undefined =>
+    editing && shown && editing.note.id === shown.id ? editing.note : shown;
 
   /**
    * Each note's draft, once loaded: a draft of it on this device (the editor's
@@ -310,6 +323,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     held,
     notice,
     reset,
+    pinned,
     restore,
     noteKept,
     open,

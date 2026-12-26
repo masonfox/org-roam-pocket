@@ -455,7 +455,8 @@ export function NoteScreen({
 
   // The cached note, or the editor's text after Done until the reload lands
   // (a failed reload leaves it, as a failed refetch never replaces the note).
-  const note = arrived ? (fetched ?? null) : null;
+  // While a section field is open, the text it opened on stays (`pinned`).
+  const note = arrived ? (section.pinned(fetched) ?? null) : null;
 
   // A pull moved the server's HEAD (batch 10): Read follows it, once per
   // head, without user action. Edit is left alone (its save flow folds
