@@ -209,15 +209,18 @@ test('a swipe on the bar scrolls it: nothing fires and the field keeps the focus
   const b = await row.boundingBox();
   if (!b) throw new Error('not visible');
   const cdp = await page.context().newCDPSession(page);
-  // The finger starts on a button and moves left.
-  await cdp.send('Input.synthesizeScrollGesture', {
-    x: b.x + b.width - 10,
-    y: b.y + b.height / 2,
-    xDistance: -150,
-    yDistance: 0,
-    gestureSourceType: 'touch',
-    speed: 400,
-  });
+  // The finger starts on a button and moves left. Raw touch events: the
+  // synthetic scroll gesture moves nothing in CI's Linux Chromium.
+  const y = b.y + b.height / 2;
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: x === undefined ? [] : [{ x, y }],
+    });
+  const from = b.x + b.width - 20;
+  await touch('touchStart', from);
+  for (let i = 1; i <= 10; i++) await touch('touchMove', from - i * 15);
+  await touch('touchEnd');
   await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBeGreaterThan(20);
   await expect(field).toBeFocused();
   expect(await field.textContent()).toBe(before);
