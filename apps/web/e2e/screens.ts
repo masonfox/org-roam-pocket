@@ -649,13 +649,26 @@ export async function load(page: Page, screen: Screen, ctx: Ctx): Promise<void> 
   const base = ctx.h.base;
   if (!screen.offline) {
     await page.goto(`${base}/${screen.hash(ctx)}`);
-    return;
+  } else {
+    await page.goto(`${base}/${screen.offline.warm(ctx)}`);
+    await deviceReady(page);
+    await page.context().setOffline(true);
+    await page.goto(`${base}/${screen.hash(ctx)}`);
+    await page.reload();
   }
-  await page.goto(`${base}/${screen.offline.warm(ctx)}`);
-  await deviceReady(page);
-  await page.context().setOffline(true);
-  await page.goto(`${base}/${screen.hash(ctx)}`);
-  await page.reload();
+  await loadFonts(page);
+}
+
+/**
+ * Loads every web font before the first tap. A font that swaps in between a
+ * tap's press and release reflows the text, the release lands beside the
+ * control, and no click happens. `document.fonts.ready` alone is not enough
+ * here: it can resolve before the app has rendered the text that asks for one.
+ */
+async function loadFonts(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await Promise.allSettled(Array.from(document.fonts, (font) => font.load()));
+  });
 }
 
 /** The service worker controls the page and the device holds a copy of the notes. */
