@@ -91,7 +91,12 @@ export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
     cursorAboveBar(opts.barHeight),
     EditorView.lineWrapping,
     editorTheme,
-    EditorView.contentAttributes.of({ 'aria-label': 'Note text', autocapitalize: 'sentences' }),
+    // Spellcheck on, autocorrect left at CodeMirror's "off": it would rewrite org syntax.
+    EditorView.contentAttributes.of({
+      'aria-label': 'Note text',
+      autocapitalize: 'sentences',
+      spellcheck: 'true',
+    }),
     opts.extra ?? [],
     EditorView.updateListener.of((u) => {
       if (u.docChanged) opts.onChange?.(u.state.doc.toString());
