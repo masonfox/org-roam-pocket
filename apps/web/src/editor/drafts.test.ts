@@ -12,6 +12,7 @@ import {
   replaceDraftIf,
   setAside,
   writeDraft,
+  onlyAwaitedPush,
 } from './drafts';
 import { deviceLabel } from './device';
 import { SaveController } from './useSaveFlow';
@@ -233,5 +234,27 @@ describe('device label', () => {
     expect(deviceLabel(mac, 5)).toBe('iPad');
     expect(deviceLabel(mac)).toBe('Browser');
     expect(deviceLabel(win)).toBe('Browser');
+  });
+});
+
+describe('onlyAwaitedPush', () => {
+  const awaiting: Draft = {
+    v: 1,
+    noteId: 'n-1',
+    file: 'permanent/sample.org',
+    baseRev: 'r2',
+    baseText: '* Pond\n',
+    text: '* Pond\n',
+    updatedAt: 0,
+    notSynced: true,
+    committed: 'r2',
+  };
+
+  it('is true for a committed save that nothing was typed after', () => {
+    expect(onlyAwaitedPush(awaiting)).toBe(true);
+  });
+
+  it('is false when text was typed after the commit', () => {
+    expect(onlyAwaitedPush({ ...awaiting, text: '* Pond\nHerons.\n' })).toBe(false);
   });
 });

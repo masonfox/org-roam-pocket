@@ -9,11 +9,12 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi, SaveResult } from '../api/client';
 import { defaultStorage, deleteDraftIf, readDraft, writeDraft, type Draft } from '../editor/drafts';
+import { beginSave } from '../editor/pending-saves';
 import { MOVE_DRAFT_WAITS, MOVE_IN_CONFLICT } from '../move/useMoveNote';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import { buildLookup } from './lookup';
 import { NOTE } from './note-fixture';
-import { NoteScreen, OTHER_VIEW_NOTICE } from './NoteScreen';
+import { NoteScreen, OTHER_VIEW_NOTICE, SECTION_NOTICE, WAIT_OVER } from './NoteScreen';
 
 let restoreDialog: () => void;
 beforeAll(() => {
@@ -25,8 +26,16 @@ beforeEach(() => {
   localStorage.clear();
   restoreDialog = installDialogPolyfill();
 });
+let endSave: (() => void) | null = null;
+/** A save of this note stays out until the test is over. */
+const holdSave = () =>
+  act(() => {
+    endSave = beginSave(NOTE.id);
+  });
 afterEach(() => {
   cleanup();
+  endSave?.();
+  endSave = null;
   restoreDialog();
   vi.restoreAllMocks();
 });
@@ -228,6 +237,39 @@ describe('a draft another view of the file keeps', () => {
     expect(pencil().disabled).toBe(false);
   });
 
+  it('a conflict there outranks this view’s unsynced change', async () => {
+    setup();
+    await loaded();
+    await saveWildlifeField();
+    expect(notice()?.textContent).toContain(SECTION_NOTICE.unsaved);
+    act(() => {
+      writeDraft(defaultStorage(), draftOf({ conflictId: 'c-1' }));
+    });
+    openMenu();
+    const why = (name: string) =>
+      document.getElementById(menuItem(name).getAttribute('aria-describedby') ?? '')?.textContent;
+    await waitFor(
+      () => expect(ACTIONS.map(why)).toEqual(ACTIONS.map(() => MOVE_IN_CONFLICT)),
+      WAIT,
+    );
+  });
+
+  it('does not read the file again while a save of this note is out', async () => {
+    writeDraft(localStorage, draftOf());
+    const getNote = vi.fn(() => Promise.resolve(NOTE));
+    const api = { getNote } as unknown as NotesApi;
+    render(
+      <NoteScreen id="note-1" api={api} lookup={buildLookup({ nodes: [NOTE] })} onOpen={() => 0} />,
+    );
+    await loaded();
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    const reads = getNote.mock.calls.length;
+    holdSave();
+    confirmPush(HEADING.id);
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expect(getNote).toHaveBeenCalledTimes(reads);
+  });
+
   it('a draft of another file, or one that changes nothing, does not wait', async () => {
     writeDraft(localStorage, draftOf({ noteId: 'h-other', file: 'permanent/other.org' }));
     writeDraft(localStorage, draftOf({ text: NOTE.text }));
@@ -254,5 +296,130 @@ describe('a draft another view of the file keeps', () => {
     expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
       MOVE_DRAFT_WAITS,
     );
+  });
+});
+
+describe('a notice removed by a change in storage while it has the focus', () => {
+  const title = () => screen.getByRole('heading', { level: 1, name: 'Sample Pond' });
+  const announced = () => screen.queryByText(WAIT_OVER) !== null;
+  const otherTabClears = () => {
+    localStorage.clear();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+  };
+  const focusOn = async (name: string) => {
+    const button = await screen.findByRole('button', { name }, WAIT);
+    act(() => button.focus());
+    expect(document.activeElement).toBe(button);
+    return button;
+  };
+  it('from “Open it”, moves it to the title and says why', async () => {
+    writeDraft(localStorage, draftOf());
+    setup();
+    await loaded();
+    await focusOn('Open it');
+    expect(announced()).toBe(false);
+    otherTabClears();
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expect(document.activeElement).toBe(title());
+    expect(announced()).toBe(true);
+  });
+
+  it('from “Open in Edit”, moves it to the title and says why', async () => {
+    setup();
+    await loaded();
+    await saveWildlifeField();
+    await focusOn('Open in Edit');
+    confirmPush();
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expect(document.activeElement).toBe(title());
+    expect(announced()).toBe(true);
+  });
+
+  it('leaves focus that is elsewhere where it is, and says nothing', async () => {
+    writeDraft(localStorage, draftOf());
+    setup();
+    await loaded();
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    const elsewhere = await focusOn('More actions');
+    otherTabClears();
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expect(document.activeElement).toBe(elsewhere);
+    expect(announced()).toBe(false);
+  });
+
+  it('does not take focus that was nowhere', async () => {
+    writeDraft(localStorage, draftOf());
+    setup();
+    await loaded();
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    otherTabClears();
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expect(document.activeElement).toBe(document.body);
+    expect(announced()).toBe(false);
+  });
+
+  it('moves it to the notice that takes its place', async () => {
+    setup();
+    await loaded();
+    await saveWildlifeField();
+    act(() => {
+      writeDraft(defaultStorage(), draftOf());
+    });
+    await focusOn('Open in Edit');
+    confirmPush();
+    await waitFor(() => expect(notice()?.textContent).toContain(OTHER_VIEW_NOTICE.elsewhere), WAIT);
+    expect(document.activeElement).toBe(notice());
+    expect(announced()).toBe(false);
+    // And on to the title when that one goes too.
+    confirmPush(HEADING.id);
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expect(document.activeElement).toBe(title());
+    expect(announced()).toBe(true);
+  });
+
+  it('moves it to the notice when only the button goes', async () => {
+    writeDraft(localStorage, draftOf());
+    setup();
+    await loaded();
+    await focusOn('Open it');
+    const text = NOTE.text.replace('* Wildlife', '* Herons');
+    act(() => {
+      writeDraft(
+        defaultStorage(),
+        draftOf({ notSynced: true, committed: 'r2', baseRev: 'r2', baseText: text, text }),
+      );
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open it' })).toBeNull(), WAIT);
+    expect(document.activeElement).toBe(notice());
+    expect(announced()).toBe(false);
+  });
+
+  it('does not say the wait is over while a save of this note is out', async () => {
+    writeDraft(localStorage, draftOf());
+    setup();
+    await loaded();
+    await focusOn('Open it');
+    holdSave();
+    confirmPush(HEADING.id);
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expect(document.activeElement).toBe(title());
+    expect(announced()).toBe(false);
+  });
+
+  it('takes the announcement back when a wait begins again', async () => {
+    writeDraft(localStorage, draftOf());
+    setup();
+    await loaded();
+    await focusOn('Open it');
+    otherTabClears();
+    await waitFor(() => expect(announced()).toBe(true), WAIT);
+    act(() => {
+      writeDraft(defaultStorage(), draftOf());
+    });
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    expect(announced()).toBe(false);
   });
 });
