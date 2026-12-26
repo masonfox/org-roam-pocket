@@ -426,7 +426,11 @@ describe('what may be typed (open item 4)', () => {
     expect(() => appendTopic('', { heading: 'A', body: '#+title: B' })).toThrow();
   });
 
-  it('a typed heading cannot bring an ID with it', () => {
+  it('a new entry cannot bring an ID with it', () => {
+    // Directly under the entry's own heading, too.
+    const own = ':PROPERTIES:\n:ID: taken\n:END:';
+    expect(topicProblem({ heading: 'A', body: own })).toBe('structure');
+    expect(underProblem(`Sub\n${own.toLowerCase()}`)).toBe('structure');
     for (const id of [':ID: taken', '  :id:  taken', ':ID+: taken']) {
       const text = `Sub\n** Other\n:PROPERTIES:\n${id}\n:END:`;
       expect(underProblem(text), id).toBe('structure');

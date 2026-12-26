@@ -13,7 +13,7 @@ Base: `bfdc902d` (main).
   and H+ on that line change nothing and say why. On later lines they work.
 - New entries: heading lines are accepted only at the entry's level or deeper, so nothing
   already in the file can move under them. Shallower headings, and any `#+` line that is not
-  part of a complete quote block, are still refused. So is an `:ID:` line under a heading line
+  part of a complete quote block, are still refused. So is any `:ID:` line in a new entry
   (found in review: it could repeat another note's ID).
 - Bold and italic wrap each selected line's text (never its stars, bullet or outer spaces).
 - Quote wraps body lines only, never a heading, planning line or drawer.

@@ -37,7 +37,7 @@
  *   refused, not escaped: a heading shallower than the entry's own heading,
  *   and a keyword or block line (`#+` after optional indentation) that is not
  *   part of a complete quote block with no heading inside; so is an `:ID:`
- *   line under a typed heading.
+ *   line anywhere in the entry.
  */
 import { parseOrgDocument, type OrgDoc } from './render';
 import { idDrawer, weekday } from './templates';
@@ -236,14 +236,12 @@ export function cleanHeading(heading: string): string {
 /** `level` is the entry's own heading level: deeper or equal headings may follow it. */
 function bodyProblem(lines: readonly string[], level: number): JournalProblem | null {
   let quoting = false;
-  let headed = false;
   for (const l of lines) {
     if (BODY_CONTROL.test(l)) return 'control';
     const stars = HEADING_LINE.exec(l)?.[1]?.length;
     if (stars !== undefined && (quoting || stars < level)) return 'structure';
-    // A typed heading never brings an ID with it: it could repeat another note's.
-    if (stars !== undefined) headed = true;
-    else if (headed && ID_LINE.test(l)) return 'structure';
+    // A new entry never brings an ID with it: it could repeat another note's.
+    if (ID_LINE.test(l)) return 'structure';
     if (!KEYWORD_LINE.test(l)) continue;
     if (!(quoting ? END_QUOTE : BEGIN_QUOTE).test(l)) return 'structure';
     quoting = !quoting;

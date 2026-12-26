@@ -510,7 +510,8 @@ h4.org-heading {
   );
 }
 @media (forced-colors: active) {
-  [data-scroll-row][data-scroll-row] {
+  /* As specific as the two-sided fade, and after it. */
+  [data-scroll-row][data-scroll-row][data-scroll-row] {
     mask-image: none;
   }
 }
