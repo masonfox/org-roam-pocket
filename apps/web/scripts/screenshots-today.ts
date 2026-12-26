@@ -80,6 +80,8 @@ const dayTitle = (page: Page, title: string) =>
   page.locator('[data-day-title]', { hasText: title }).waitFor();
 /** The "Add to today…" composer's field. */
 const composerField = (page: Page) => page.getByRole('textbox', { name: 'New topic for today' });
+/** A phone's + button (the field is behind it); absent elsewhere. */
+const plus = (page: Page) => page.locator('[data-quick-add-open]');
 
 const STATES: State[] = [
   {
@@ -110,7 +112,8 @@ const STATES: State[] = [
     hash: '#/',
     run: async (page) => {
       await dayTitle(page, 'December, 14 2026 (Mon)');
-      await composerField(page).click();
+      if (await plus(page).count()) await plus(page).click();
+      else await composerField(page).click();
       await page.keyboard.type('Seed order');
       await page.keyboard.press('Shift+Enter');
       await page.keyboard.type('Onions, leeks and broad beans.');
@@ -342,17 +345,17 @@ async function countTaps(
     const focused = () =>
       page.evaluate(() => {
         const el = document.activeElement;
-        return el instanceof HTMLTextAreaElement && el.closest('[data-composer]') !== null;
+        return el instanceof HTMLTextAreaElement && el.closest('[data-quick-add]') !== null;
       });
-    // Tap 1: the "Add to today…" composer, pinned above the tab bar.
-    await composerField(page).tap();
+    // Tap 1: the + button above the tab bar.
+    await plus(page).tap();
     taps++;
     if (!(await focused())) throw new Error('tap count: the composer has no focus after one tap');
     await page.keyboard.type('Q');
     const typed = await composerField(page).inputValue();
     if (typed !== 'Q') throw new Error(`tap count: typing went elsewhere (field holds "${typed}")`);
     if (taps > 2) throw new Error(`tap count: ${taps} taps, the spec allows two`);
-    TAPS.note = `launch at \`/\` (Today), then ${taps} tap on the "Add to today…" composer pinned above the tab bar: it has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.`;
+    TAPS.note = `launch at \`/\` (Today), then ${taps} tap on the + button above the tab bar: the new-topic field has focus and a typed key lands in it (spec: at most two taps). The harness fails when it takes more.`;
     console.log(`tap count ok: ${taps} tap from launch to a focused new-topic field`);
   } finally {
     await ctx.close();
@@ -372,7 +375,8 @@ async function checkLayout(page: Page, view: View, file: string): Promise<void> 
     const rect = (el: Element | null | undefined) => el?.getBoundingClientRect() ?? null;
     const title = document.querySelector<HTMLElement>('[data-day-title]');
     const nav = document.querySelector('nav[aria-label="Day"]');
-    const dock = document.querySelector('[data-composer-dock]');
+    // The pinned or in-page field; on a phone, the + button.
+    const dock = document.querySelector('[data-composer-dock], [data-quick-add-open]');
     const tabbar = [...document.querySelectorAll('nav[aria-label="Primary"]')].find(
       (n) => n.closest('aside') === null,
     );
@@ -410,7 +414,11 @@ async function checkLayout(page: Page, view: View, file: string): Promise<void> 
   if (m.dateInputs.length !== 1 || m.dateInputs[0]?.opacity !== '0')
     problems.push('a visible date input remains');
   if (!m.dock) problems.push('no composer');
-  else if (view.width < 1024) {
+  else if (view.phone) {
+    if (m.dockPosition !== 'fixed') problems.push('the + button is not pinned');
+    if (m.tabTop === null) problems.push('no tab bar');
+    else if (m.dock.bottom > m.tabTop) problems.push('the + button covers the tab bar');
+  } else if (view.width < 1024) {
     if (m.dockPosition !== 'fixed') problems.push('the composer is not pinned');
     if (m.tabTop === null) problems.push('no tab bar');
     else if (Math.abs(m.dock.bottom - m.tabTop) > 1)

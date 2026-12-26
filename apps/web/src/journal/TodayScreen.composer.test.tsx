@@ -106,9 +106,8 @@ describe('Today: Quick Add on a phone', () => {
     // Behind the column nothing scrolls or can be reached; the day is to read.
     expect(document.documentElement.style.overflow).toBe('hidden');
     expect(inertNavs()).toEqual([true, true]);
-    expect(
-      screen.getByRole('button', { name: 'Edit “Kitchen”' }).closest('[inert]'),
-    ).not.toBeNull();
+    const day = screen.getByText(/^(TODAY|Today)$/u, { selector: 'h1' });
+    expect(day.closest('[inert]')).not.toBeNull();
   });
 
   it('the column follows the visual viewport on its own events', async () => {

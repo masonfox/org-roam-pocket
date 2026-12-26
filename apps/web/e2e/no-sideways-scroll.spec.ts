@@ -135,7 +135,7 @@ const EXTRA: Record<string, { from: string; act: (page: Page) => Promise<unknown
   'today-tag-prompt': {
     from: 'today',
     act: async (page) => {
-      await page.getByRole('textbox', { name: /^New topic for /u }).click();
+      await page.locator('[data-quick-add-open]').click();
       await page.getByRole('button', { name: 'Add tag' }).click();
       await page.getByRole('dialog', { name: 'Add tag' }).waitFor();
     },

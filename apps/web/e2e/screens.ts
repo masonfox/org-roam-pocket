@@ -100,7 +100,8 @@ export const SCREENS: Screen[] = [
     state: 'clean',
     hash: () => '#/today',
     open: async (page) => {
-      await page.getByRole('textbox', { name: /^New topic for /u }).waitFor();
+      // Quick Add: the pinned field, or a phone's + button.
+      await page.locator('[data-composer-dock], [data-quick-add-open]').first().waitFor();
     },
   },
   {

@@ -296,37 +296,34 @@ for (const [label, engine, device] of ENGINES) {
         test('Quick Add is hidden while a heading moves, and comes back with its text', async () => {
           const original = h.blob(view.file);
           const { browser, page } = await open();
-          const dock = page.locator('[data-composer-dock]');
-          const field = dock.locator('textarea');
+          const plus = page.locator('[data-quick-add-open]');
+          const field = page.getByRole('textbox', { name: /^New topic for /u });
           const text = 'Unsent entry\nwith a second line\nand a third';
-          const focusTakes = () =>
-            field.evaluate((el: HTMLTextAreaElement) => {
-              el.focus();
-              const took = document.activeElement === el;
-              el.blur();
-              return took;
-            });
+          const openWith = async (value: string) => {
+            await plus.tap();
+            await expect(field).toBeFocused();
+            await expect(field).toHaveValue(value);
+          };
+          const close = () => page.getByRole('button', { name: 'Cancel', exact: true }).tap();
           const expectBack = async () => {
             await expect(bar(page)).toHaveCount(0);
-            await expect(dock).toBeVisible();
-            await expect(field).toHaveValue(text);
-            await field.tap();
-            await expect(field).toBeFocused();
-            await field.blur();
+            await openWith(text);
+            await close();
           };
+          await openWith('');
           await field.fill(text);
-          await field.blur();
+          await close();
 
           await chooseSectionAction(page, 'Bravo', /^Move$/u);
           await expect(bar(page)).toBeVisible();
-          await expect(dock).toBeHidden();
-          expect(await focusTakes()).toBe(false);
+          await expect(plus).toHaveCount(0);
+          await expect(field).toBeHidden();
           await bar(page).getByRole('button', { name: 'Cancel' }).tap();
           await expectBack();
 
           await chooseSectionAction(page, 'Bravo', /^Move$/u);
           await arrow(page, 'Bravo', 'up').tap();
-          await expect(dock).toBeHidden();
+          await expect(plus).toHaveCount(0);
           await done(page).tap();
           await expectBack();
 

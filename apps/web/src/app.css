@@ -261,6 +261,12 @@ h4.org-heading {
   white-space: nowrap;
   user-select: none;
 }
+/* Quick Add's star, on the field's first line: below the field's 8px (0.5rem)
+ * padding, and a hair lower for the glyph, which sits high in its box. Here and
+ * not a utility: `.org-stars` is unlayered, so its `top` beats one. */
+.org-stars.composer-stars {
+  top: calc(0.5rem + 0.12em);
+}
 /* A heading with controls after it (Today's and a note's pencil and add-under;
  * Mason 2026-12-16, ghost icons 2026-12-20): a flex row. The heading takes the
  * remaining width and wraps inside it, so a long title never runs under the

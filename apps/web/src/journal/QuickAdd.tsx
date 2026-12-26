@@ -104,6 +104,8 @@ function useColumn(
             if (text && text.selectionEnd === text.value.length) box.scrollTop = box.scrollHeight;
           });
     if (fieldRef.current) sizes?.observe(fieldRef.current);
+    // And when the bar under it changes height (its chunk arriving, a wrap).
+    sizes?.observe(box);
     return () => {
       sizes?.disconnect();
       vv?.removeEventListener('resize', fit);
@@ -226,7 +228,7 @@ export function QuickAdd(props: QuickAddProps) {
                     <div className={full ? 'relative flex min-h-0 flex-1 flex-col' : 'relative'}>
                       <span
                         aria-hidden="true"
-                        className="org-stars composer-stars top-2"
+                        className="org-stars composer-stars"
                         data-org="stars"
                         style={
                           { '--org-line': 'calc(17 * var(--type-unit) * 1.4)' } as CSSProperties
@@ -247,7 +249,7 @@ export function QuickAdd(props: QuickAddProps) {
                         value={props.text}
                         onChange={(e) => props.onText(e.target.value)}
                         onKeyDown={props.onKeyDown}
-                        className={`touch-field resize-none border-0 bg-transparent px-0 py-2 font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:text-muted focus-visible:outline-none ${
+                        className={`touch-field resize-none border-0 bg-transparent px-0 py-2 font-reading fs-17 leading-[1.4] text-ink placeholder:font-ui placeholder:fs-15 placeholder:leading-[calc(17*var(--type-unit)*1.4)] placeholder:text-muted focus-visible:outline-none ${
                           full
                             ? 'h-full! min-h-0 w-full flex-1 overflow-y-auto'
                             : 'auto-grow block min-h-11 w-full'

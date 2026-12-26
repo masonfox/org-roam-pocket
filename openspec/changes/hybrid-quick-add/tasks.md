@@ -1,0 +1,9 @@
+## 1. Build
+- [x] 1.1 `QuickAdd` (+ button, column, full screen) and Today's wiring
+- [x] 1.2 Bar as a row of the column; remove the lifted dock
+- [x] 1.3 Unit coverage for the three views, draft, wide and mouse layouts
+
+## 2. Verify
+- [ ] 2.1 Browser coverage (`quick-add.spec.ts`) replacing the dock specs
+- [ ] 2.2 Star alignment measured; captures in light and dark
+- [ ] 2.3 Multi Review clean; CI green

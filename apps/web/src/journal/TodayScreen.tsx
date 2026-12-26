@@ -604,9 +604,15 @@ export function TodayScreen(props: TodayScreenProps) {
       setUnderOn(day, () => null);
       return;
     }
+    // Quick Add opens first and is focused once rendered (an effect cannot
+    // render in the same step, as a tap's handler does).
+    if (!under && floating && quickMode === 'rest') {
+      pageY.current = window.scrollY;
+      setQuickMode('place');
+      return;
+    }
     arrived.current = true;
-    if (under) underRef.current?.focus();
-    else focusTopic();
+    (under ? underRef : topicRef).current?.focus({ preventScroll: floating });
   });
 
   // The subtopic composer.

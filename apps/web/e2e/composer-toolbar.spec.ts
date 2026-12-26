@@ -3,7 +3,8 @@
  * field), in a real browser against the real API and a temporary git remote.
  * A phone (touch, with an emulated 336px keyboard): the editor's accessory bar
  * sits on the keyboard, the field is above it, and the actions work on the
- * text (first line = heading). Wide, non-touch layouts keep the composers as
+ * text (first line = heading). Quick Add opens from its + button (its column
+ * and full screen: e2e/quick-add.spec.ts). Wide, non-touch layouts keep the composers as
  * they were. The test that writes to the remote runs last.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
@@ -36,11 +37,19 @@ async function open(browser: Browser, width = 390) {
   if (touch) await context.addInitScript(emulateKeyboard(KEYBOARD));
   const page = await context.newPage();
   await page.goto(`${h.base}/#/today`);
-  await page.getByRole('textbox', { name: /^New topic for /u }).waitFor();
   await page.getByText(/Hard frost overnight/u).waitFor();
   await settle(page);
   return page;
 }
+
+/** Quick Add on a phone: its + button, then the field. */
+async function openQuick(page: Page) {
+  await page.getByRole('button', { name: 'Add to today' }).click();
+  const field = page.getByRole('textbox', { name: QUICK });
+  await expect(field).toBeFocused();
+  return field;
+}
+const send = (page: Page) => page.getByRole('button', { name: 'Add', exact: true });
 
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'Formatting' });
 const names = (page: Page) =>
@@ -59,13 +68,12 @@ test('AC1 phone: Quick Add shows the toolbar on the keyboard, and the field rest
   browser,
 }) => {
   const page = await open(browser);
-  const field = page.getByRole('textbox', { name: QUICK });
   await expect(bar(page)).toHaveCount(0);
-  await field.click();
+  const field = await openQuick(page);
   await expect(bar(page)).toBeVisible();
   expect(await names(page)).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
   const viewport = page.viewportSize() as { width: number; height: number };
-  const b = await box(bar(page));
+  const b = await box(page.locator('[data-accessory-bar]'));
   // The bar's bottom edge is the keyboard's top; it is the editor's 53px bar.
   expect(Math.abs(b.y + b.height - (viewport.height - KEYBOARD))).toBeLessThanOrEqual(1);
   expect(Math.abs(b.height - BAR)).toBeLessThanOrEqual(1);
@@ -73,16 +81,16 @@ test('AC1 phone: Quick Add shows the toolbar on the keyboard, and the field rest
   for (const btn of await bar(page).getByRole('button').all()) {
     expect((await box(btn)).height).toBeGreaterThanOrEqual(44);
   }
-  // The dock (field and Add) rests on the bar, so the bar never covers them.
-  const dock = await box(page.locator('[data-composer-dock]'));
-  expect(dock.y + dock.height).toBeLessThanOrEqual(b.y + 1);
+  // The field ends above the bar, so the bar never covers it; Add is in the bar.
   const f = await box(field);
-  expect(f.y + f.height).toBeLessThanOrEqual(b.y);
-  const add = await box(page.locator('[data-composer-add]'));
-  expect(add.y + add.height).toBeLessThanOrEqual(b.y);
-  // Blur: the bar goes and the dock returns to the tab bar.
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(f.y + f.height).toBeLessThanOrEqual(b.y + 1);
+  const add = await box(send(page));
+  expect(add.y).toBeGreaterThanOrEqual(b.y);
+  expect(add.y + add.height).toBeLessThanOrEqual(viewport.height - KEYBOARD);
+  // Cancel: the bar goes and the + button is back.
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(bar(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add to today' })).toBeVisible();
   await page.context().close();
 });
 
@@ -110,8 +118,8 @@ test('phone: Add does not move when the toolbar arrives after the field has the 
   await page.goto(`${h.base}/#/today`);
   await page.getByText(/Hard frost overnight/u).waitFor();
   await settle(page);
-  await page.getByRole('textbox', { name: QUICK }).click();
-  const add = page.locator('[data-composer-add]');
+  await openQuick(page);
+  const add = send(page);
   await settle(page);
   const before = await box(add);
   await expect(bar(page)).toHaveCount(0);
@@ -126,8 +134,7 @@ test('AC3 AC4 AC5 phone: TODO, tag and list item work on Quick Add text and keep
   browser,
 }) => {
   const page = await open(browser);
-  const field = page.getByRole('textbox', { name: QUICK });
-  await field.click();
+  const field = await openQuick(page);
   await field.fill('Buy milk');
   await bar(page).getByRole('button', { name: 'Toggle TODO' }).click();
   await expect(field).toHaveValue('TODO Buy milk');
@@ -160,8 +167,7 @@ test('AC6 phone: Insert link writes a link to the picked note at the caret in Qu
   browser,
 }) => {
   const page = await open(browser);
-  const field = page.getByRole('textbox', { name: QUICK });
-  await field.click();
+  const field = await openQuick(page);
   await field.fill('See ');
   await bar(page).getByRole('button', { name: 'Insert link' }).click();
   const picker = page.getByRole('dialog', { name: 'Insert link' });
@@ -190,8 +196,8 @@ test('AC2 phone: the subtopic field has the same toolbar; TODO and list item act
   const actions = page.locator('[data-accessory-bar] [data-composer-actions]');
   await expect(actions.getByRole('button')).toHaveText(['Cancel', 'Add']);
   await expect(page.locator('[data-journal-form="under"] button')).toHaveCount(0);
-  // Quick Add's dock is out of the way, as beside a section field.
-  await expect(page.locator('[data-composer-dock]')).toBeHidden();
+  // Quick Add's + button is out of the way, as beside a section field.
+  await expect(page.getByRole('button', { name: 'Add to today' })).toHaveCount(0);
 
   // The keyboard rising under the focused field leaves it above the bar.
   await setKeyboard(page, 0);
@@ -255,16 +261,16 @@ test('AC5 phone: what Add sends is the typed text, with no virtual heading and t
   browser,
 }) => {
   const page = await open(browser);
-  const field = page.getByRole('textbox', { name: QUICK });
-  await field.click();
+  const field = await openQuick(page);
   await field.fill('Order seed');
   await bar(page).getByRole('button', { name: 'Toggle TODO' }).click();
   await bar(page).getByRole('button', { name: 'List item' }).click();
   await page.keyboard.type('beans');
   await expect(field).toHaveValue('TODO Order seed\n- beans');
-  await page.getByRole('button', { name: 'Add to today' }).click();
+  await send(page).click();
   await expect(page.getByRole('heading', { name: /Order seed/u })).toBeVisible();
-  await expect(field).toHaveValue('');
+  await expect(await openQuick(page)).toHaveValue('');
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByText('beans')).toBeVisible();
   await page.context().close();
 });
@@ -294,12 +300,12 @@ test('phone: Add in the bar writes the subtopic; Cancel closes and brings Quick 
   await openAddUnder(page, 'Frost');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(bar(page)).toHaveCount(0);
-  await expect(page.locator('[data-composer-dock]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to today' })).toBeVisible();
   await openAddUnder(page, 'Frost');
   await page.getByRole('textbox', { name: 'New subtopic under Frost' }).fill('Bar added topic');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^Bar added topic/u })).toBeVisible();
   await expect(page.locator('[data-journal-form="under"]')).toHaveCount(0);
-  await expect(page.locator('[data-composer-dock]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to today' })).toBeVisible();
   await page.context().close();
 });

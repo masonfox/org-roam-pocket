@@ -1,0 +1,9 @@
+{
+  "bytes": 1450,
+  "why": [
+    "Quick Add on touch devices (t_daf29fbf): the + button, the column over the visual viewport and",
+    "full screen. In the entry chunk because the field must be focused in the + button's own tap.",
+    "Replaces dock-lift.json (420 B, the lifted dock is gone). Measured +1011 B gz over main at",
+    "0f86724 (194,848 B there, 195,859 B with this)."
+  ]
+}
