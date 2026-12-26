@@ -282,11 +282,11 @@ for (const engine of ['chromium', 'webkit'] as const) {
       }));
       console.log(`settings page at ${width}x800 (${engine}): ${size.height}px tall`);
       expect(size.width).toBe(width);
-      // Four tiles a row, three rows.
+      // Sixteen families, four tiles a row.
       const tiles = await page
         .locator('[role="radiogroup"] label')
         .evaluateAll((all) => all.map((l) => Math.round(l.getBoundingClientRect().top)));
-      expect(new Set(tiles).size).toBe(3);
+      expect(new Set(tiles).size).toBe(4);
       // Two columns of details, the last error across both.
       const box = (term: string) =>
         boxOf(region(page, 'Sync').getByText(term, { exact: true }).locator('..'));

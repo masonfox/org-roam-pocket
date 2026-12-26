@@ -6,7 +6,7 @@ export type Half = 'light' | 'dark';
 export interface FamilyInfo {
   id: string;
   label: string;
-  /** The theme id of each half; Sepia has no dark half. */
+  /** The theme id of each half; Sepia has no dark half and OLED no light one. */
   halves: { light?: string; dark?: string };
 }
 
@@ -33,6 +33,11 @@ export const FAMILIES: readonly FamilyInfo[] = [
   { id: "rose-pine", label: "Rosé Pine", halves: { light: "rose-pine-light", dark: "rose-pine-dark" } },
   { id: "everforest", label: "Everforest", halves: { light: "everforest-light", dark: "everforest-dark" } },
   { id: "modus", label: "Modus", halves: { light: "modus-light", dark: "modus-dark" } },
+  { id: "flexoki", label: "Flexoki", halves: { light: "flexoki-light", dark: "flexoki-dark" } },
+  { id: "kanagawa", label: "Kanagawa", halves: { light: "kanagawa-light", dark: "kanagawa-dark" } },
+  { id: "material", label: "Material", halves: { light: "material-light", dark: "material-dark" } },
+  { id: "dracula", label: "Dracula", halves: { light: "dracula-light", dark: "dracula-dark" } },
+  { id: "oled", label: "OLED", halves: { dark: "oled-dark" } },
 ];
 
 export const THEMES: Readonly<Record<string, ThemeInfo>> = {
@@ -57,4 +62,13 @@ export const THEMES: Readonly<Record<string, ThemeInfo>> = {
   "everforest-dark": { family: "everforest", half: "dark", name: "Everforest Dark", colorScheme: "dark", surface: "#2D353B" },
   "modus-light": { family: "modus", half: "light", name: "Modus Operandi", colorScheme: "light", surface: "#FFFFFF" },
   "modus-dark": { family: "modus", half: "dark", name: "Modus Vivendi", colorScheme: "dark", surface: "#000000" },
+  "flexoki-light": { family: "flexoki", half: "light", name: "Flexoki Light", colorScheme: "light", surface: "#FFFCF0" },
+  "flexoki-dark": { family: "flexoki", half: "dark", name: "Flexoki Dark", colorScheme: "dark", surface: "#100F0F" },
+  "kanagawa-light": { family: "kanagawa", half: "light", name: "Kanagawa Lotus", colorScheme: "light", surface: "#F2ECBC" },
+  "kanagawa-dark": { family: "kanagawa", half: "dark", name: "Kanagawa Wave", colorScheme: "dark", surface: "#1F1F28" },
+  "material-light": { family: "material", half: "light", name: "Material Lighter", colorScheme: "light", surface: "#FAFAFA" },
+  "material-dark": { family: "material", half: "dark", name: "Material", colorScheme: "dark", surface: "#263238" },
+  "dracula-light": { family: "dracula", half: "light", name: "Alucard", colorScheme: "light", surface: "#FFFBEB" },
+  "dracula-dark": { family: "dracula", half: "dark", name: "Dracula", colorScheme: "dark", surface: "#282A36" },
+  "oled-dark": { family: "oled", half: "dark", name: "OLED", colorScheme: "dark", surface: "#000000" },
 };

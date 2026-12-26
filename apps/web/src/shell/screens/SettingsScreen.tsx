@@ -443,6 +443,7 @@ export function SettingsScreen({
   const note = (
     <p className="type-ui mt-2 mb-0 text-muted">
       System follows your device. Sepia is light only: with Dark in effect it shows Pocket Dark.
+      OLED is dark only: with Light in effect it shows Pocket Light.
     </p>
   );
   const appearanceBlock = (

@@ -5,7 +5,7 @@
  * load with every app script blocked; System following the OS; and Sepia's
  * light-only fallback to pocket Dark.
  */
-import { devices, expect, test, webkit, type Page } from '@playwright/test';
+import { chromium, devices, expect, test, webkit, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import {
   HEIGHTS,
@@ -136,7 +136,7 @@ for (const [width, big] of [
       await settle(page);
     }
     const tiles = await tileBoxes(page);
-    expect(tiles.length).toBe(11);
+    expect(tiles.length).toBe(16);
     expect(new Set(tiles.map((t) => t.height)).size).toBe(1);
     for (const tile of tiles) {
       // Every preview in a row starts at the same place (captions move nothing).
@@ -279,6 +279,25 @@ test.describe('no flash on load', () => {
       'dark',
     ],
     ['Sepia + Dark', { [APPEARANCE_KEY]: 'dark', [FAMILY_KEY]: 'sepia' }, 'light', 'dark'],
+    ['OLED + Light', { [APPEARANCE_KEY]: 'light', [FAMILY_KEY]: 'oled' }, 'dark', 'light'],
+    [
+      'OLED + System, OS light',
+      { [APPEARANCE_KEY]: 'system', [FAMILY_KEY]: 'oled' },
+      'light',
+      'light',
+    ],
+    [
+      'OLED + System, OS dark',
+      { [APPEARANCE_KEY]: 'system', [FAMILY_KEY]: 'oled' },
+      'dark',
+      'oled-dark',
+    ],
+    [
+      'Dracula + Light',
+      { [APPEARANCE_KEY]: 'light', [FAMILY_KEY]: 'dracula' },
+      'dark',
+      'dracula-light',
+    ],
     ['legacy sepia', { [LEGACY_THEME_KEY]: 'sepia' }, 'dark', 'sepia'],
     ['legacy dark', { [LEGACY_THEME_KEY]: 'dark' }, 'light', 'dark'],
   ];
@@ -378,3 +397,55 @@ test('Sepia is light only: Dark (chosen or from the OS) shows pocket Dark, previ
   expect(await html(page)).toBe('sepia');
   await expect(page.getByRole('radio', { name: 'Sepia (light only)' })).toBeChecked();
 });
+
+test('OLED is dark only: chosen it persists across a reload, and Light shows pocket Light', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openSettings(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  // The last tile: scroll it clear of the tab bar, then tap without force, so a
+  // covered tile fails here.
+  const oled = page.getByRole('radio', { name: 'OLED (dark only)' });
+  await oled.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await oled.check();
+  await expect.poll(() => html(page)).toBe('oled-dark');
+  expect(await stored(page, FAMILY_KEY)).toBe('oled');
+  await page.getByRole('radio', { name: 'Light', exact: true }).check({ force: true });
+  await expect.poll(() => html(page)).toBe('light');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'OLED (dark only)' })).toBeChecked();
+  expect(await html(page)).toBe('light');
+});
+
+// Sixteen tiles run past a phone screen: keyboard focus must not end up under the tab bar.
+for (const engine of [chromium, webkit]) {
+  test(`arrowing to the last tile keeps it clear of the tab bar (${engine.name()})`, async () => {
+    const browser = await engine.launch();
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        reducedMotion: 'reduce',
+      });
+      const page = await context.newPage();
+      await page.goto(`${h.base}/#/settings/appearance`);
+      await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+      await settle(page);
+      await page.getByRole('radio', { name: 'Pocket', exact: true }).focus();
+      for (let i = 0; i < 15; i += 1) await page.keyboard.press('ArrowRight');
+      const last = page.getByRole('radio', { name: 'OLED (dark only)' });
+      await expect(last).toBeFocused();
+      const bar = await page.getByRole('navigation').last().boundingBox();
+      await expect
+        .poll(async () => {
+          const box = await last.boundingBox();
+          return (box?.y ?? 0) + (box?.height ?? 0);
+        })
+        .toBeLessThanOrEqual(bar?.y ?? 0);
+    } finally {
+      await browser.close();
+    }
+  });
+}
