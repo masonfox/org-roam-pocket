@@ -356,7 +356,7 @@ describe('POST /api/journal: refusals', () => {
     const bad = [
       { date: '2026-02-30', topic: { heading: 'x' } },
       { date: '2026-2-03', topic: { heading: 'x' } },
-      { date: '2026-12-13', topic: { heading: 'x', body: 'ok\n* not ok' } },
+      { date: '2026-12-13', topic: { heading: 'x', body: 'ok\n#+title: not ok' } },
       { date: '2026-12-13', topic: { heading: '  ' } },
       { date: '2026-12-13' },
       {
@@ -378,8 +378,19 @@ describe('POST /api/journal: refusals', () => {
       const res = await post(payload);
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
     }
-    const structure = await post({ date: '2026-12-13', topic: { heading: 'x', body: '* y' } });
-    expect(structure.json().message).toMatch(/cannot start with “\* ” or “#\+”/u);
+    // A heading shallower than the subtopic's own: "*" under a "*" topic, and "**" under
+    // a "**" heading (which the minimum level alone would let through).
+    for (const [line, text] of [
+      ['* Sample topic', 'Sub\n* y'],
+      ['** Sample topic', 'Sub\n** y'],
+    ]) {
+      const res = await post({
+        date: '2026-12-13',
+        under: { ordinal: 0, line, baseRev: before, text },
+      });
+      expect(res.statusCode, text).toBe(400);
+      expect(res.json().message).toMatch(/would change the outline/u);
+    }
     await nothingWritten(before);
   });
 

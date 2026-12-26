@@ -488,3 +488,30 @@ h4.org-heading {
   color: var(--org-star);
   font-weight: 400;
 }
+
+/* The toolbar's sideways row (ScrollRow): no scrollbar; a side with more to
+   scroll to fades out (a mask reads only the alpha, so any opaque token). */
+[data-scroll-row] {
+  scrollbar-width: none;
+}
+[data-scroll-row][data-more-right] {
+  mask-image: linear-gradient(to left, transparent, var(--ink) 2rem);
+}
+[data-scroll-row][data-more-left] {
+  mask-image: linear-gradient(to right, transparent, var(--ink) 2rem);
+}
+[data-scroll-row][data-more-left][data-more-right] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--ink) 2rem,
+    var(--ink) calc(100% - 2rem),
+    transparent
+  );
+}
+@media (forced-colors: active) {
+  /* As specific as the two-sided fade, and after it. */
+  [data-scroll-row][data-scroll-row][data-scroll-row] {
+    mask-image: none;
+  }
+}

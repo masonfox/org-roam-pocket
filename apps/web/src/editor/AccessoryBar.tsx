@@ -3,6 +3,7 @@ import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { Icon } from '../components/icons';
 import { actionsFor, shortcutText, type ActionId, type ActionMeta } from './commands';
+import { ScrollRow } from './ScrollRow';
 import { useKeyboardAnchor } from './bar-anchor';
 import { ACCESSORY_BAR_HEIGHT, keyboardInset, useKeyboardUp } from './keyboard';
 
@@ -74,7 +75,16 @@ export function ActionButton({
   tooltip = false,
   chip = false,
 }: ActionButtonProps) {
-  const label = action.id === 'link' ? <Icon name="link" size={chip ? 18 : 22} /> : action.label;
+  const label =
+    action.id === 'link' || action.id === 'quote' ? (
+      <Icon name={action.id} size={chip ? 18 : 22} />
+    ) : action.id === 'bold' ? (
+      <span className="font-bold">{action.label}</span>
+    ) : action.id === 'italic' ? (
+      <span className="italic">{action.label}</span>
+    ) : (
+      action.label
+    );
   const shortcut = action.key ? shortcutText(action.key) : undefined;
   return (
     <button
@@ -110,7 +120,7 @@ function ariaKeys(key: string): string {
 
 interface AccessoryBarProps {
   onAction: (id: ActionId) => void;
-  /** The actions to show (all seven when omitted). */
+  /** The actions to show (all when omitted). */
   actions?: readonly ActionId[] | undefined;
   /** Chips at the start of the row (composers and section fields). */
   chips?: boolean;
@@ -179,20 +189,28 @@ export function AccessoryBar({
     >
       <div
         className={`mx-auto flex max-w-xl items-center gap-1 px-2 py-1 ${
-          end === undefined ? `overflow-x-auto ${chips ? '' : 'justify-between'}` : 'flex-wrap'
+          end === undefined ? '' : 'flex-wrap'
         }`}
       >
         {end === undefined ? (
-          buttons
+          <ScrollRow
+            className={`flex min-w-0 flex-1 items-center gap-1 ${chips ? '' : 'justify-between'}`}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+          >
+            {buttons}
+          </ScrollRow>
         ) : (
           <>
             {buttons.length > 0 && (
-              <div
+              <ScrollRow
                 {...named}
-                className="flex min-w-11 flex-1 basis-0 items-center gap-1 overflow-x-auto"
+                className="flex min-w-11 flex-1 basis-0 items-center gap-1"
+                onPointerDown={keepFocus}
+                onMouseDown={keepFocus}
               >
                 {buttons}
-              </div>
+              </ScrollRow>
             )}
             {/* Pressing them must not blur the text: iOS would drop the
                 keyboard and move the bar before the click lands. */}

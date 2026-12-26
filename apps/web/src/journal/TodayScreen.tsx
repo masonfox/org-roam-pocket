@@ -515,7 +515,7 @@ export function TodayScreen(props: TodayScreenProps) {
 
   // The "Add to today…" composer.
   const topicEntry = subtopicOf(topicText);
-  const topicProblemNow = underProblem(topicText);
+  const topicProblemNow = underProblem(topicText, 1);
   const topicLabel = isToday ? 'New topic for today' : `New topic for ${journalTitle(day)}`;
   const topicPlaceholder = isToday ? 'Add to today…' : `Add to ${shortDay(day)}…`;
   const canSendTopic = !pending && editing === null && topicProblemNow === null;
@@ -649,7 +649,7 @@ export function TodayScreen(props: TodayScreenProps) {
     field?.focus();
     field?.closest('form')?.scrollIntoView?.({ block: 'nearest' });
   };
-  const underProblemNow = under ? underProblem(underText) : null;
+  const underProblemNow = under ? underProblem(underText, under.site.level + 1) : null;
   const submitUnder = async () => {
     if (!under || pending || underProblemNow !== null) return;
     const from = under;
@@ -862,6 +862,7 @@ export function TodayScreen(props: TodayScreenProps) {
               text={underText}
               onText={setUnderText}
               readOnly={underSending}
+              level={site.level + 1}
               footer={actions}
               framed={full}
               {...toolbarProps}
