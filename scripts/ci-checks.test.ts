@@ -68,6 +68,12 @@ it('the e2e shards run the Playwright suite, and every test is in one lane', () 
     ).toHaveLength(1);
   }
   expect(specs.some((s) => s.endsWith('/e2e/a11y.spec.ts'))).toBe(true);
+  // Without --fully-parallel, one a11y shard would take the whole file.
+  for (const { filter, options } of lanes) {
+    expect(options.includes('--fully-parallel'), filter).toBe(
+      filter.endsWith('/a11y[.]spec[.]ts$'),
+    );
+  }
   // And each filter's shards are 1..n of n, so each of its tests runs once.
   for (const filter of filters) {
     const shards = lanes
