@@ -141,6 +141,11 @@ export interface UseSectionActionsOptions {
   onStatus?: ((status: StatusUpdate, message: string | null) => void) | undefined;
   /** A move or delete of `name` did not land: its draft may now be on this device. */
   onKept?: ((noteId: string, name: string) => void) | undefined;
+  /**
+   * A move, delete or undo may have committed: a screen that keeps its own
+   * verified copy of the note reads it again.
+   */
+  onWritten?: (() => void) | undefined;
 }
 
 function dedupeBacklinks(rows: BacklinkRowData[]): BacklinkRowData[] {
@@ -239,7 +244,7 @@ async function saveThroughFlow(
 }
 
 export function useSectionActions(opts: UseSectionActionsOptions) {
-  const { api, online, showToast, onStatus, onKept } = opts;
+  const { api, online, showToast, onStatus, onKept, onWritten } = opts;
   const queryClient = useQueryClient();
   const [move, setMove] = useState<MoveMode | null>(null);
   const [confirm, setConfirm] = useState<DeleteConfirm | null>(null);
@@ -299,8 +304,10 @@ export function useSectionActions(opts: UseSectionActionsOptions) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.note(noteId), exact: true });
+      // A 202 is committed too; a conflict commits nothing.
+      if (saved.kind === 'saved' || saved.kind === 'not-synced') onWritten?.();
     },
-    [queryClient],
+    [queryClient, onWritten],
   );
 
   const siblingsOf = useCallback(

@@ -65,13 +65,8 @@ import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
-import { LINK_DRAFT_WAITS, useMocLinking } from '../moc/useMocLinking';
-import {
-  DELETE_DRAFT_WAITS,
-  deletedMessage,
-  useDeleteNote,
-  type DeletedNote,
-} from './useDeleteNote';
+import { useMocLinking } from '../moc/useMocLinking';
+import { deletedMessage, useDeleteNote, type DeletedNote } from './useDeleteNote';
 import { moveWaitReason, useMoveNote } from '../move/useMoveNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
@@ -341,6 +336,9 @@ export function NoteScreen({
     online,
     showToast: showToast ?? (() => undefined),
     onStatus,
+    // A heading moved or deleted: read the verified copy again, or move, delete
+    // and link refuse it as still saving.
+    onWritten: () => reload(),
   });
   // A field holding text this device could not keep holds in-note navigation too.
   const onOpen = section.guarded(openNote);
@@ -570,8 +568,17 @@ export function NoteScreen({
     setEditorDraft((was) => (was?.kind === next?.kind ? was : next));
   }, [mode, draftNoteId, draftText, draftFromCache, sectionFieldOpen, noteSaving]);
 
-  // The note's own writes (link, move, delete) wait while a section field is
-  // open: what it holds is not on the server, and a delete would orphan its draft.
+  // The note's own writes (link, move, delete) share one wait: while this device
+  // holds unsettled text of the note (a section field open, a kept section or
+  // editor draft, a save out, the device's copy) or the note is in conflict.
+  // A delete would orphan that draft; the server refuses the rest.
+  const moveWait = moveWaitReason({
+    draft: editorDraft?.kind ?? null,
+    sectionNotice: section.notice !== null,
+    fieldOpen: sectionFieldOpen,
+    saving: noteSaving,
+    fromCache: !!note?.fromCache,
+  });
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
   // the file (a heading node's file); only from the server's copy (draft guard).
   const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
@@ -592,21 +599,12 @@ export function NoteScreen({
     ...(onRetryIndex ? { onRetryIndex } : {}),
     viewed: viewed ?? NO_VIEWED,
     online,
-    waitReason: sectionFieldOpen ? LINK_DRAFT_WAITS : null,
+    waitReason: moveWait,
     claimStatus,
     onOpen,
     reload,
   });
-  // Move to… (move-note): the file note's menu item and sheet. It waits while this
-  // device holds unsynced text of the note (a draft, a kept section text, a save
-  // out), and while the note is in conflict; the server refuses the rest.
-  const moveWait = moveWaitReason({
-    draft: editorDraft?.kind ?? null,
-    sectionNotice: section.notice !== null,
-    fieldOpen: sectionFieldOpen,
-    saving: noteSaving,
-    fromCache: !!note?.fromCache,
-  });
+  // Move to… (move-note): the file note's menu item and sheet.
   const moving = useMoveNote({
     api,
     note: linkFile
@@ -626,7 +624,10 @@ export function NoteScreen({
     claimStatus,
     reload,
   });
-  const menuNotes = [mocLinking.menuNote, moving.menuNote].filter((n): n is string => !!n);
+  // Linking and moving usually wait for the same reason: it is said once.
+  const menuNotes = [...new Set([mocLinking.menuNote, moving.menuNote])].filter(
+    (n): n is string => !!n,
+  );
   const menuNote =
     menuNotes.length > 1
       ? menuNotes.map((n) => n.replace(/\.$/u, '')).join('. ') + '.'
@@ -643,7 +644,7 @@ export function NoteScreen({
     serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
     linkCount: note?.level === 0 ? note.backlinks.length : null,
     online,
-    waitReason: sectionFieldOpen ? DELETE_DRAFT_WAITS : null,
+    waitReason: moveWait,
     claimStatus,
     onDeleted: (d) => (onDeleted ? onDeleted(d) : setToast(deletedMessage(d.title))),
     reload,

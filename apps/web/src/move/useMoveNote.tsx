@@ -16,7 +16,8 @@ export const MOVE_DRAFT_WAITS = 'Sync your changes before moving this note.';
 export const MOVE_IN_CONFLICT = 'This note has an unresolved sync conflict. Resolve it first.';
 
 /**
- * Why moving waits on this device, or null: the note is in conflict, or this
+ * Why the note's writes (move, link, delete) wait on this device, or null: the
+ * note is in conflict, or this
  * device holds text of it the server may not have (a draft the note's editor
  * keeps, a section field open, a section's kept text, a save out, or only the
  * device's copy on screen).
