@@ -336,6 +336,9 @@ export function NoteScreen({
     online,
     showToast: showToast ?? (() => undefined),
     onStatus,
+    // A heading moved or deleted: read the verified copy again, or move, delete
+    // and link refuse it as still saving.
+    onWritten: () => reload(),
   });
   // A field holding text this device could not keep holds in-note navigation too.
   const onOpen = section.guarded(openNote);
