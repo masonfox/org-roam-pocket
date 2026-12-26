@@ -136,7 +136,7 @@ for (const [width, big] of [
       await settle(page);
     }
     const tiles = await tileBoxes(page);
-    expect(tiles.length).toBe(11);
+    expect(tiles.length).toBe(16);
     expect(new Set(tiles.map((t) => t.height)).size).toBe(1);
     for (const tile of tiles) {
       // Every preview in a row starts at the same place (captions move nothing).
@@ -279,6 +279,25 @@ test.describe('no flash on load', () => {
       'dark',
     ],
     ['Sepia + Dark', { [APPEARANCE_KEY]: 'dark', [FAMILY_KEY]: 'sepia' }, 'light', 'dark'],
+    ['OLED + Light', { [APPEARANCE_KEY]: 'light', [FAMILY_KEY]: 'oled' }, 'dark', 'light'],
+    [
+      'OLED + System, OS light',
+      { [APPEARANCE_KEY]: 'system', [FAMILY_KEY]: 'oled' },
+      'light',
+      'light',
+    ],
+    [
+      'OLED + System, OS dark',
+      { [APPEARANCE_KEY]: 'system', [FAMILY_KEY]: 'oled' },
+      'dark',
+      'oled-dark',
+    ],
+    [
+      'Dracula + Light',
+      { [APPEARANCE_KEY]: 'light', [FAMILY_KEY]: 'dracula' },
+      'dark',
+      'dracula-light',
+    ],
     ['legacy sepia', { [LEGACY_THEME_KEY]: 'sepia' }, 'dark', 'sepia'],
     ['legacy dark', { [LEGACY_THEME_KEY]: 'dark' }, 'light', 'dark'],
   ];
@@ -377,4 +396,22 @@ test('Sepia is light only: Dark (chosen or from the OS) shows pocket Dark, previ
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
   expect(await html(page)).toBe('sepia');
   await expect(page.getByRole('radio', { name: 'Sepia (light only)' })).toBeChecked();
+});
+
+test('OLED is dark only: chosen it persists across a reload, and Light shows pocket Light', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openSettings(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  await page.getByRole('radio', { name: 'OLED (dark only)' }).check({ force: true });
+  await expect.poll(() => html(page)).toBe('oled-dark');
+  expect(await stored(page, FAMILY_KEY)).toBe('oled');
+  await page.getByRole('radio', { name: 'Light', exact: true }).check({ force: true });
+  await expect.poll(() => html(page)).toBe('light');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'OLED (dark only)' })).toBeChecked();
+  expect(await html(page)).toBe('light');
 });

@@ -56,7 +56,7 @@ export const PREPAINT_SCRIPT = `(function () {
     }
   } catch (e1) {}
   var half = ap === 'system' ? (dark ? 'dark' : 'light') : ap;
-  var t = halves[fam][half] || 'dark';
+  var t = halves[fam][half] || half;
   d.setAttribute('data-theme', t);
   try {
     var color = surfaces[t] || surfaces.light, q = ${JSON.stringify(THEME_COLOR_SELECTOR)};

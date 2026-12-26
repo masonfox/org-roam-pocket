@@ -52,6 +52,13 @@ describe('resolveTheme (family x appearance x OS)', () => {
     expect(resolveTheme('system', 'sepia', true)).toBe('dark');
   });
 
+  it('OLED is dark only: with Light in effect (chosen or from the OS) it shows pocket Light', () => {
+    expect(resolveTheme('light', 'oled', true)).toBe('light');
+    expect(resolveTheme('system', 'oled', false)).toBe('light');
+    expect(resolveTheme('system', 'oled', true)).toBe('oled-dark');
+    expect(resolveTheme('dark', 'oled', false)).toBe('oled-dark');
+  });
+
   it('an unknown family resolves to Pocket', () => {
     expect(resolveTheme('light', 'neon', false)).toBe('light');
     expect(resolveTheme('dark', 'neon', false)).toBe('dark');

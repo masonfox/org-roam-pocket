@@ -48,6 +48,23 @@ const SHOTS: { name: string; saved: [string, string][] }[] = [
       [FAMILY_KEY, id.replace(/-(light|dark)$/, '')],
     ] as [string, string][],
   })),
+  // Phase 4: each new family selected, plus OLED chosen with Light in effect (pocket Light).
+  ...(
+    [
+      ['flexoki', 'light'],
+      ['kanagawa', 'dark'],
+      ['material', 'light'],
+      ['dracula', 'dark'],
+      ['oled', 'dark'],
+      ['oled', 'light'],
+    ] as const
+  ).map(([family, appearance]) => ({
+    name: `${family}-${appearance}`,
+    saved: [
+      [APPEARANCE_KEY, appearance],
+      [FAMILY_KEY, family],
+    ] as [string, string][],
+  })),
 ];
 
 for (const width of [390, 1280]) {

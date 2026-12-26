@@ -40,9 +40,19 @@ function palettesWith(edit: (data: PaletteData) => void): string {
 const hash = (hex: string) => `#${hex}`;
 
 describe('generateThemes', () => {
+  it('accepts a dark-only family (OLED) and rejects a family with no half', () => {
+    expect(fresh.ts).toContain('{ id: "oled", label: "OLED", halves: { dark: "oled-dark" } }');
+    expect(fresh.css).not.toContain('oled-light');
+    const none = palettesWith((d) => {
+      delete (d.families[0] as { light?: unknown }).light;
+      delete (d.families[0] as { dark?: unknown }).dark;
+    });
+    expect(() => generateThemes({ ...inputs, palettes: none })).toThrow(/gruvbox has no half/);
+  });
+
   it('emits one block per themed half, complete, each with its own color-scheme', () => {
     const blocks = [...fresh.css.matchAll(/\[data-theme="([\w-]+)"\] \{([^}]*)\}/g)];
-    expect(blocks).toHaveLength(18);
+    expect(blocks).toHaveLength(27);
     for (const [, id, body] of blocks) {
       const half = id!.endsWith('-dark') ? 'dark' : 'light';
       expect(body, id).toContain(`color-scheme: ${half};`);

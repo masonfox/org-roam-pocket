@@ -9,9 +9,11 @@ const OPTIONS = APPEARANCES.map((value) => ({ value, label: APPEARANCE_LABELS[va
 /** One-line positioning under a tile. Modus is the high-contrast choice (theme-families slice 7). */
 const CAPTIONS: Record<string, string> = { modus: 'High contrast' };
 
-/** A family's name as the tiles show it: only Sepia lacks a dark half, and says so. */
+/** A family's name as the tiles show it: a one-half family (Sepia, OLED) says so. */
 export function familyLabel(f: (typeof FAMILIES)[number]): string {
-  return f.halves.dark === undefined ? `${f.label} (light only)` : f.label;
+  if (f.halves.dark === undefined) return `${f.label} (light only)`;
+  if (f.halves.light === undefined) return `${f.label} (dark only)`;
+  return f.label;
 }
 
 /**
