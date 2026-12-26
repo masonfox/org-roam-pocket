@@ -69,6 +69,8 @@ export interface DeleteNoteInput {
   /** Notes linking to it, when the screen is the file's own; null reads the file note first. */
   linkCount: number | null;
   online: boolean;
+  /** Why deleting waits on this device (`moveWaitReason`); null when it need not. */
+  waitReason: string | null;
   claimStatus?: ClaimStatus | undefined;
   /** The note is gone: go back, drop the device's copies, say so (with Undo). */
   onDeleted: (deleted: DeletedNote) => void;
@@ -81,6 +83,7 @@ export function useDeleteNote(input: DeleteNoteInput): {
   overlay: ReactNode;
 } {
   const { api, note, isRoot, online } = input;
+  const why = !online ? DELETE_NEEDS_CONNECTION : input.waitReason;
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -144,6 +147,12 @@ export function useDeleteNote(input: DeleteNoteInput): {
       say(NOTE_STILL_SAVING);
       return;
     }
+    // A wait that began under the open dialog (a draft another save kept).
+    if (input.waitReason !== null) {
+      setConfirming(false);
+      say(input.waitReason);
+      return;
+    }
     const claim = input.claimStatus?.({ kind: 'saving' });
     if (claim === null) {
       setConfirming(false);
@@ -202,8 +211,8 @@ export function useDeleteNote(input: DeleteNoteInput): {
           {
             label: 'Delete note',
             onSelect: begin,
-            disabled: !online,
-            why: DELETE_NEEDS_CONNECTION,
+            disabled: why !== null,
+            ...(why ? { why } : {}),
             destructive: true,
           },
         ]

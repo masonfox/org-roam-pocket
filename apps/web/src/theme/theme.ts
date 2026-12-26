@@ -7,10 +7,10 @@
  * in `styles/tokens.css` or `styles/themes.generated.css`:
  *
  *     half  = appearance === 'system' ? (prefersDark ? 'dark' : 'light') : appearance
- *     theme = family.halves[half] ?? 'dark'
+ *     theme = family.halves[half] ?? pocket's half
  *
- * Only Sepia lacks a half (it is light only), so Sepia with Dark in effect
- * shows pocket Dark. The legacy single `orp-theme` key migrates once, while
+ * Sepia is light only, so with Dark in effect it shows pocket Dark; OLED is
+ * dark only, so with Light in effect it shows pocket Light. The legacy single `orp-theme` key migrates once, while
  * neither new key exists.
  */
 
@@ -54,8 +54,8 @@ export function resolveHalf(appearance: Appearance, prefersDark: boolean): Half 
 
 /**
  * The theme id for an appearance and family. An unknown family resolves to
- * Pocket; a family without that half (Sepia has no dark) falls back to the
- * literal id `dark`, pocket Dark.
+ * Pocket; a family without that half (Sepia has no dark, OLED no light) falls
+ * back to pocket's theme for that half, whose id is the half itself.
  */
 export function resolveTheme(
   appearance: Appearance,
@@ -64,7 +64,8 @@ export function resolveTheme(
 ): string {
   const info =
     FAMILIES.find((f) => f.id === family) ?? FAMILIES.find((f) => f.id === DEFAULT_FAMILY);
-  return info?.halves[resolveHalf(appearance, prefersDark)] ?? 'dark';
+  const half = resolveHalf(appearance, prefersDark);
+  return info?.halves[half] ?? half;
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;

@@ -15,6 +15,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { FAMILIES, THEMES } from '../src/styles/themes.generated.ts';
+import { familyLabel } from './family-label.ts';
 import { APPEARANCE_KEY, FAMILY_KEY } from '../src/theme/prepaint.ts';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import { HEIGHTS, axeProblems, settle } from './audit.ts';
@@ -107,7 +108,7 @@ async function shot(page: Page, name: string, id: string): Promise<void> {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${id}.png`), fullPage: true });
 }
 
-test('the launch set offers the Tier 1 and Tier 2 families and Modus, eighteen halves', () => {
+test('the launch set offers every themed family, twenty-seven halves', () => {
   expect(HALVES.map((x) => x.id).sort()).toEqual(
     [
       'solarized-light',
@@ -120,6 +121,15 @@ test('the launch set offers the Tier 1 and Tier 2 families and Modus, eighteen h
       'everforest-dark',
       'modus-light',
       'modus-dark',
+      'flexoki-light',
+      'flexoki-dark',
+      'kanagawa-light',
+      'kanagawa-dark',
+      'material-light',
+      'material-dark',
+      'dracula-light',
+      'dracula-dark',
+      'oled-dark',
       'catppuccin-dark',
       'catppuccin-light',
       'github-dark',
@@ -159,7 +169,10 @@ for (const half of HALVES) {
       const group = page.getByRole('radiogroup', { name: 'Theme' });
       await expect(group).toBeVisible();
       const family = FAMILIES.find((f) => f.id === half.family);
-      const tile = group.getByRole('radio', { name: family?.label ?? half.family, exact: true });
+      const tile = group.getByRole('radio', {
+        name: family ? familyLabel(family) : half.family,
+        exact: true,
+      });
       await expect(tile).toBeChecked();
       expect(await group.getByRole('radio').count()).toBe(FAMILIES.length);
       await expectHalf(page, half);

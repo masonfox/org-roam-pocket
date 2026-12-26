@@ -49,6 +49,8 @@ export interface MocLinkingInput {
   onRetryIndex?: () => void;
   viewed: readonly Viewed[];
   online: boolean;
+  /** Why linking waits on this device (`moveWaitReason`); null when it need not. */
+  waitReason?: string | null;
   claimStatus?: ClaimStatus | undefined;
   onOpen: (id: string) => void;
   /**
@@ -97,7 +99,9 @@ export function useMocLinking(input: MocLinkingInput): {
   });
 
   const canSend = online && !!api.linkToMoc;
-  const why = canSend ? null : LINK_NEEDS_CONNECTION;
+  const why = canSend ? (input.waitReason ?? null) : LINK_NEEDS_CONNECTION;
+  // A wait that began while the picker's chunk loaded: nothing is sent from it.
+  if (picker !== null && input.waitReason) setPicker(null);
 
   /** One write (a link or an undo) with the status claim; null when nothing was sent. */
   const write = useCallback(
@@ -194,14 +198,14 @@ export function useMocLinking(input: MocLinkingInput): {
           label: 'Link to MOC',
           // Spec "Already linked": with a parent, the parent opens.
           onSelect: () => (parentId ? onOpen(parentId) : setPicker('parent')),
-          disabled: !parentId && !canSend,
+          disabled: !parentId && why !== null,
         },
         ...(parentId
           ? [
               {
                 label: 'Choose a different MOC',
                 onSelect: () => setPicker('parent'),
-                disabled: !canSend,
+                disabled: why !== null,
               },
             ]
           : []),

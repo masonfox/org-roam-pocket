@@ -19,8 +19,8 @@ const palettes = JSON.parse(
   families: {
     id: string;
     phase: number;
-    light: Half;
-    dark: Half;
+    light?: Half;
+    dark?: Half;
   }[];
 };
 interface Half {
@@ -53,7 +53,8 @@ function tightest(h: Half, name: string): { min: number; floor: number } {
 }
 
 const ENABLED = palettes.families.filter((f) => f.phase <= palettes.enabledPhase);
-const halves = ENABLED.flatMap((f) => [f.light, f.dark]);
+// OLED is dark only, so a family may carry one half.
+const halves = ENABLED.flatMap((f) => [f.light, f.dark].filter((h) => h !== undefined));
 
 /**
  * Per the design sheet and tasks.md 5.2 (Tier 1) and 6.1 (Tier 2); Modus (slice 7) lifts nothing.
@@ -78,6 +79,15 @@ const TIER1_LIFTED: Record<string, string[]> = {
   'catppuccin-dark': [],
   'nord-light': ['saved', 'queued', 'conflict'],
   'nord-dark': ['error'],
+  'flexoki-light': [],
+  'flexoki-dark': [],
+  'kanagawa-light': ['saved', 'queued', 'conflict'],
+  'kanagawa-dark': [],
+  'material-light': ['saved', 'queued', 'conflict'],
+  'material-dark': [],
+  'dracula-light': [],
+  'dracula-dark': [],
+  'oled-dark': [],
 };
 
 describe('floorLifted', () => {
@@ -99,7 +109,7 @@ describe('floorLifted', () => {
     expect(palettes.enabledPhase).toBeGreaterThanOrEqual(3);
     expect(ENABLED.map((f) => f.id)).toContain('modus');
     const modus = ENABLED.find((f) => f.id === 'modus');
-    expect([modus?.light.floorLifted, modus?.dark.floorLifted]).toEqual([[], []]);
+    expect([modus?.light?.floorLifted, modus?.dark?.floorLifted]).toEqual([[], []]);
   });
 
   for (const [id, lifted] of Object.entries(TIER1_LIFTED)) {
@@ -109,6 +119,38 @@ describe('floorLifted', () => {
       expect([...half!.floorLifted].sort()).toEqual([...lifted].sort());
     });
   }
+
+  it('lists every enabled half, so a new one cannot skip the check', () => {
+    expect(halves.map((h) => h.id).sort()).toEqual(Object.keys(TIER1_LIFTED).sort());
+  });
+
+  it('OLED is black, carries Pocket Dark foregrounds, and differs from Modus Vivendi', () => {
+    const oled = halves.find((h) => h.id === 'oled-dark')!.tokens;
+    const modus = halves.find((h) => h.id === 'modus-dark')!.tokens;
+    const css = readFileSync(join(ROOT, 'apps/web/src/styles/tokens.css'), 'utf8');
+    const dark = /\[data-theme="dark"\] \{([^}]*)\}/.exec(css)![1]!;
+    const pocket = (name: string) =>
+      new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(dark)![1]!.toUpperCase();
+    // Built at run time: the color-literal lint rule applies to tests too.
+    expect(oled.surface).toBe(`#${'0'.repeat(6)}`);
+    for (const name of [
+      'ink',
+      'muted',
+      'accent',
+      'on-accent',
+      ...STATUS.map((s) => `status-${s}`),
+    ]) {
+      expect(oled[name], name).toBe(pocket(name));
+    }
+    // raised and sunken stay near black, yet apart from the surface and each other.
+    const [raised, sunken] = [oled.raised!, oled.sunken!];
+    expect(ratio(raised, oled.surface!)).toBeGreaterThan(1.05);
+    expect(ratio(sunken, raised)).toBeGreaterThan(1.05);
+    expect(luminance(sunken)).toBeLessThan(0.015);
+    for (const name of ['ink', 'muted', 'accent', 'raised', 'sunken', 'border']) {
+      expect(oled[name], name).not.toBe(modus[name]);
+    }
+  });
 
   for (const half of halves.filter((h) => h.id in TIER1_LIFTED)) {
     it(`${half.id}: every floor-tier token passes, and each lifted one sits just above its floor`, () => {
