@@ -450,8 +450,8 @@ function textRange(content: string): { start: number; end: number } {
 }
 
 /** The emphasised spans of a line for `mark`, as the offsets of both markers. */
-function spans(content: string, mark: string, start: number): { open: number; close: number }[] {
-  const out: { open: number; close: number }[] = [];
+function spans(content: string, mark: string, start: number): Span[] {
+  const out: Span[] = [];
   for (let i = start; i < content.length; i++) {
     if (content[i] !== mark || (i > start && !BEFORE_MARK.test(content[i - 1] ?? ''))) continue;
     if (/\s/.test(content[i + 1] ?? ' ')) continue;
@@ -468,6 +468,22 @@ function spans(content: string, mark: string, start: number): { open: number; cl
 
 const unmark = (at: number): TextChange => ({ from: at, to: at + 1, insert: '' });
 const mark = (at: number, insert: string): TextChange => ({ from: at, to: at, insert });
+
+interface Span {
+  open: number;
+  close: number;
+}
+
+/** One line's share of a selection: the text to wrap, and the markers there. */
+interface EmphasisPart {
+  from: number;
+  s: number;
+  e: number;
+  /** The markers to remove, when this part is already emphasised. */
+  marks: Span | undefined;
+  /** Spans the selection only cuts into. */
+  within: Span[];
+}
 
 /** Bold or italic at the cursor: unwraps the span it is in, else inserts a pair around it. */
 function emphasisAtCursor(line: Line, sel: Selection, m: string): TransformResult {
@@ -495,7 +511,7 @@ function emphasis(m: string): Transform {
     const lo = Math.min(sel.anchor, sel.head);
     const hi = Math.max(sel.anchor, sel.head);
     if (lo === hi) return emphasisAtCursor(lineAt(lines, sel.head), sel, m);
-    const parts = lines.flatMap((line) => {
+    const parts = lines.flatMap((line): EmphasisPart[] => {
       if (line.contentEnd <= lo || line.from >= hi) return [];
       const { content, from } = line;
       const range = textRange(content);

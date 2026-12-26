@@ -426,6 +426,15 @@ describe('what may be typed (open item 4)', () => {
     expect(() => appendTopic('', { heading: 'A', body: '#+title: B' })).toThrow();
   });
 
+  it('a typed heading cannot bring an ID with it', () => {
+    for (const id of [':ID: taken', '  :id:  taken', ':ID+: taken']) {
+      const text = `Sub\n** Other\n:PROPERTIES:\n${id}\n:END:`;
+      expect(underProblem(text), id).toBe('structure');
+      expect(topicProblem({ heading: 'A', body: `* B\nwords\n${id}` }), id).toBe('structure');
+    }
+    expect(underProblem('Sub\n** Other\nthe :ID: of it')).toBeNull();
+  });
+
   it('a whole quote block and headings at the entry level or deeper are written as typed', () => {
     const quote = 'Subtopic\n#+begin_quote\nStill water.\n#+END_QUOTE';
     expect(underProblem(quote)).toBeNull();

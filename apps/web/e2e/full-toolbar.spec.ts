@@ -134,8 +134,9 @@ async function check(page: Page, fixed: readonly string[], name: string) {
   for (const label of fixed) {
     const b = await button(page, label).boundingBox();
     expect(b, label).not.toBeNull();
-    expect(b!.x, label).toBeGreaterThanOrEqual(0);
-    expect(b!.x + b!.width, label).toBeLessThanOrEqual(found.view);
+    const { x = -1, width = found.view } = b ?? {};
+    expect(x, label).toBeGreaterThanOrEqual(0);
+    expect(x + width, label).toBeLessThanOrEqual(found.view);
   }
 }
 
@@ -205,7 +206,8 @@ test('a swipe on the bar scrolls it: nothing fires and the field keeps the focus
   await expect(field).toBeFocused();
   const before = await field.textContent();
   const row = toolbar(page);
-  const b = (await row.boundingBox())!;
+  const b = await row.boundingBox();
+  if (!b) throw new Error('not visible');
   const cdp = await page.context().newCDPSession(page);
   // The finger starts on a button and moves left.
   await cdp.send('Input.synthesizeScrollGesture', {

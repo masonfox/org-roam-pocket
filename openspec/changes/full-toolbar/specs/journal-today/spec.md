@@ -14,7 +14,7 @@ The system SHALL add a topic as a new top-level `* <heading>` at the end of the 
 ## ADDED Requirements
 
 ### Requirement: Quote blocks and headings in new entries
-The text of a new topic or subtopic (first line its heading) SHALL accept a complete `#+begin_quote` / `#+end_quote` block with no heading line inside, and heading lines at the new heading's level or deeper. The app and the server SHALL refuse a shallower heading line, any other `#+` line and a first line that is only stars. In a composer or Add under field, H− and H+ on the first line SHALL change nothing and SHALL say that its level is set when added.
+The text of a new topic or subtopic (first line its heading) SHALL accept a complete `#+begin_quote` / `#+end_quote` block with no heading line inside, and heading lines at the new heading's level or deeper. The app and the server SHALL refuse a shallower heading line, any other `#+` line, an `:ID:` line under a heading line, and a first line that is only stars. In a composer or Add under field, H− and H+ on the first line SHALL change nothing and SHALL say that its level is set when added.
 
 #### Scenario: A quote in a subtopic
 - **WHEN** the user adds a subtopic whose body is a quote block

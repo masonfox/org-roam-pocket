@@ -36,7 +36,8 @@
  * - A line of the new text that would change what is already in the file is
  *   refused, not escaped: a heading shallower than the entry's own heading,
  *   and a keyword or block line (`#+` after optional indentation) that is not
- *   part of a complete quote block with no heading inside.
+ *   part of a complete quote block with no heading inside; so is an `:ID:`
+ *   line under a typed heading.
  */
 import { parseOrgDocument, type OrgDoc } from './render';
 import { idDrawer, weekday } from './templates';
@@ -213,6 +214,8 @@ const HEADING_LINE = /^(\*+) /u;
 const KEYWORD_LINE = /^[ \t]*#\+/u;
 const BEGIN_QUOTE = /^[ \t]*#\+begin_quote[ \t]*$/iu;
 const END_QUOTE = /^[ \t]*#\+end_quote[ \t]*$/iu;
+/** A property that gives the heading above it an ID. */
+const ID_LINE = /^[ \t]*:ID\+?:/iu;
 
 /**
  * The typed text as lines: line breaks normalised (any of CRLF, CR, LF),
@@ -233,10 +236,14 @@ export function cleanHeading(heading: string): string {
 /** `level` is the entry's own heading level: deeper or equal headings may follow it. */
 function bodyProblem(lines: readonly string[], level: number): JournalProblem | null {
   let quoting = false;
+  let headed = false;
   for (const l of lines) {
     if (BODY_CONTROL.test(l)) return 'control';
     const stars = HEADING_LINE.exec(l)?.[1]?.length;
     if (stars !== undefined && (quoting || stars < level)) return 'structure';
+    // A typed heading never brings an ID with it: it could repeat another note's.
+    if (stars !== undefined) headed = true;
+    else if (headed && ID_LINE.test(l)) return 'structure';
     if (!KEYWORD_LINE.test(l)) continue;
     if (!(quoting ? END_QUOTE : BEGIN_QUOTE).test(l)) return 'structure';
     quoting = !quoting;
