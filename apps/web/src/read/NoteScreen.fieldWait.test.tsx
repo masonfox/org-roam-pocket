@@ -4,6 +4,7 @@
  * map) wait while a section field is open: the field holds text of the note the
  * server does not have, and a delete would leave its draft behind.
  */
+import { EditorView } from '@codemirror/view';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
@@ -33,14 +34,18 @@ afterEach(() => {
 
 const WAIT = { timeout: 4000 };
 
-async function setup(note: NoteResponse, parents: NoteResponse[] = []) {
+async function setup(first: NoteResponse, parents: NoteResponse[] = []) {
+  let note = first;
   const unused = () => Promise.reject(new Error('unused'));
   const api = {
     getIndex: unused,
     getNote: () => Promise.resolve(note),
     search: unused,
     createNote: unused,
-    saveNote: unused,
+    saveNote: (_id: string, body: { text: string }) => {
+      note = { ...note, rev: 'r2', text: body.text };
+      return Promise.resolve({ kind: 'saved' as const, rev: 'r2', changed: true });
+    },
     listFolders: () => Promise.resolve({ rev: note.rev, folders: ['archive'] }),
     moveNote: unused,
     deleteNote: unused,
@@ -113,6 +118,20 @@ describe('the note’s actions wait while a section field is open', () => {
     await cancelField();
     menu();
     expect(item('Choose a different MOC').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('after the field is saved, Delete note asks, not "still saving"', async () => {
+    await setup(NOTE);
+    await openField();
+    const field = screen.getByRole('textbox', { name: 'Edit “Wildlife”' });
+    EditorView.findFromDOM(field)!.dispatch({ changes: { from: 0, to: 0, insert: '* Herons\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull(), WAIT);
+    // Time for the screen to read the note again (not `waitFor`: clicking in it never settles).
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    menu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   // The sheet and the picker are lazy chunks: a field can open before they show.

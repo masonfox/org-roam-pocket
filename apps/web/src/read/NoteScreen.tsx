@@ -524,6 +524,13 @@ export function NoteScreen({
     },
     [id, justCreated, queryClient, reload],
   );
+  // A field's Save changes the note: read the server's copy again, or move,
+  // delete and link go on refusing it as still saving.
+  const hadField = useRef(false);
+  useEffect(() => {
+    if (hadField.current && !section.editing && mode === 'read') reload();
+    hadField.current = section.editing !== null;
+  }, [section.editing, mode, reload]);
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
   const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
   const noteSaving = useNoteSaving(note?.id ?? null);

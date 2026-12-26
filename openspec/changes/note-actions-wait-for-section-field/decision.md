@@ -22,6 +22,11 @@ The Move sheet and MOC picker load on first use, so a field can be opened betwee
 tap and the sheet. Opening a field drops them; nothing is sent from under an open field
 (`NoteScreen.fieldWait.test.tsx` "chosen just before a field opens").
 
+Also fixed, found by QA and present on `main` before this change: after a section field's
+Save, Delete note and the MOC links answered "This note is still saving" until a reload, because
+the screen never read its verified copy again. It now does when the field closes, so AC3 holds
+after Save as well as Cancel.
+
 Not changed: after a field closes with its draft kept (Not synced, conflict), Move waits but
 Delete and the MOC links do not. That is a separate gap, followed up on its own card.
 
