@@ -18,6 +18,13 @@ Base: `4d3373fe` (PR #150, on PR #146). Archive those two changes first.
 - It needs its own notice, or the actions would be disabled with no way to find the draft. It
   reuses the existing notice line. "Open it" is left out when only the push is owed.
 
+## Flaky "Open in Edit" (found in CI)
+
+`NoteScreen.keptDraft.test.tsx` "saved from the note editor" failed once in CI, and also on the
+base under load: the section field's "save is out" hold was cleared only by its unmount effect,
+so a click just after the notice appeared was refused. The hold is now released in the update
+that closes the field. Under load: 24 of 256 clicks refused before, 0 of 244 after.
+
 ## Known limit
 
 A never-saved draft of a heading view whose heading was since removed elsewhere keeps the

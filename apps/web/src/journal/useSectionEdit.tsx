@@ -265,7 +265,12 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
   const close = (from: Editing, how: SectionClose) => {
     const id = from.note.id;
     const current = openSession.current === from.session;
-    if (current) setEditing(null);
+    if (current) {
+      setEditing(null);
+      // With the field, not in its unmount effect: the notice's "Open in Edit"
+      // is on screen before that runs, and would still be refused.
+      setHeld(false);
+    }
     if (how.kind === 'kept') {
       if (current) {
         setWaiting({
