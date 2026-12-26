@@ -70,6 +70,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
     if (!browser) throw new Error(`no ${engine}`);
     // A December time: its month is written longer than September's in some locales.
     const late = '2030-12-28T10:58:00';
+    const earlier = '2029-12-28T10:58:00';
     for (const locale of ['en-US', 'zh-CN']) {
       // 768px has the time beside "Sync now", where any growth of the line shows as width.
       for (const width of [320, 390, 430, 768]) {
@@ -81,11 +82,26 @@ for (const engine of ['chromium', 'webkit'] as const) {
         const page = await context.newPage();
         let release!: () => void;
         const held = new Promise<void>((resolve) => (release = resolve));
+        let served!: () => void;
+        const detailsServed = new Promise<void>((resolve) => (served = resolve));
+        // Two requests land here: the details (GET) and the pull on open (POST), which
+        // answers with the details nested and overwrites what the GET showed. The pull
+        // is always answered last, and only its time is in 2030, so 2030 shows both are in.
         await page.route('**/api/sync', async (route) => {
           await held;
+          const pull = route.request().method() === 'POST';
           const response = await route.fetch();
-          const json = (await response.json()) as object;
-          await route.fulfill({ response, json: { ...json, lastPullAt: late, lastPushAt: late } });
+          const json = (await response.json()) as { details?: object };
+          const time = pull ? late : earlier;
+          const times = { lastPullAt: time, lastPushAt: time };
+          if (pull) await detailsServed;
+          await route.fulfill({
+            response,
+            json: pull
+              ? { ...json, details: { ...json.details, ...times } }
+              : { ...json, ...times },
+          });
+          if (!pull) served();
         });
         await page.goto(`${h.base}/#/settings`);
         const line = page.locator('[data-status-card] p', { hasText: 'Last synced' });
@@ -98,7 +114,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
         release();
         await expect(line).toContainText('2030');
         expect(await boxes(), `${locale} at ${width}px`).toEqual(before);
-        // A second request (the pull on open) may still be on its way.
+        // A later request may still be on its way.
         await page.unrouteAll({ behavior: 'ignoreErrors' });
         await context.close();
       }
