@@ -784,7 +784,7 @@ export function TodayScreen(props: TodayScreenProps) {
       );
       return (
         <>
-          <FullHeader shown={full} cancel={cancel} title={label} primary={add} />
+          <FullHeader shown={full} cancel={cancel} title={label} primary={add} clip />
           <form
             id={formId}
             onSubmit={(e: FormEvent) => {

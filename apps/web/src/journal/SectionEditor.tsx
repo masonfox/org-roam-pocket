@@ -491,6 +491,12 @@ export default function SectionEditor({
       data-full-screen={fullScreen || undefined}
       role={fullScreen ? 'dialog' : undefined}
       aria-modal={fullScreen || undefined}
+      onKeyDown={(e) => {
+        // A modal's way out: Escape in the text goes back to the page. (Not from
+        // the bar, which returns to the text, nor from a sheet over the column.)
+        if (!fullScreen || e.key !== 'Escape' || e.defaultPrevented) return;
+        if (e.target instanceof Element && e.target.closest('[data-editor]')) toggle();
+      }}
       data-section-editor
       data-section-editor-kind={under ? 'under' : 'section'}
       aria-label={label}
@@ -504,7 +510,7 @@ export default function SectionEditor({
       }}
       className={`section-edit flex flex-col gap-2 ${fullScreen ? FULL_FRAME : ''}`}
     >
-      <FullHeader shown={fullScreen} cancel={quiet} title={label} primary={primary} />
+      <FullHeader shown={fullScreen} cancel={quiet} title={label} primary={primary} clip />
       {restored && !conflict && (
         <p className="type-ui m-0 flex-none text-muted">Unsaved changes from this device.</p>
       )}

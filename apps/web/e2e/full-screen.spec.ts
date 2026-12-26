@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
-import { axeProblems, HEIGHTS, settle, textAt200, themeInit } from './audit.ts';
+import { axeProblems, HEIGHTS, settle, smallTargets, textAt200, themeInit } from './audit.ts';
 import { emulateKeyboard, setKeyboard } from './keyboard-emulation.ts';
 import { CLOCK } from './screens.ts';
 import { chooseSectionAction } from './section-actions-helpers.ts';
@@ -101,29 +101,34 @@ async function openField(page: Page, kind: Kind, name: string) {
 const textOf = (f: Locator) =>
   f.evaluate((el) => (el instanceof HTMLTextAreaElement ? el.value : (el.textContent ?? '')));
 
-/** Where the frame, its text and its bar are on each of 20 frames, and how often the page moved. */
+/** The page's position and the column's boxes on each of 20 frames, and any scroll off the top. */
 const watch = (page: Page) =>
   page.evaluate(
     () =>
       new Promise<{ positions: string[]; scrolls: number }>((resolve) => {
         const positions = new Set<string>();
         let scrolls = 0;
-        const count = () => scrolls++;
+        // Only a scroll away from the top: under load the event of the column's
+        // own `scrollTo(0)` can arrive late, with nothing having moved.
+        const count = () => {
+          if (window.scrollY !== 0) scrolls++;
+        };
         window.addEventListener('scroll', count);
         let n = 0;
         const tick = () => {
           const parts = ['[data-full-screen]', '[data-accessory-bar]', '[data-full-header]'];
           positions.add(
-            parts
-              .map((s) =>
-                [...document.querySelectorAll(s)]
-                  .filter((e) => e.getClientRects().length > 0)
-                  .map((e) => {
-                    const r = e.getBoundingClientRect();
-                    return `${r.top},${r.height}`;
-                  }),
-              )
-              .join('|'),
+            `${window.scrollY};` +
+              parts
+                .map((s) =>
+                  [...document.querySelectorAll(s)]
+                    .filter((e) => e.getClientRects().length > 0)
+                    .map((e) => {
+                      const r = e.getBoundingClientRect();
+                      return `${r.top},${r.height}`;
+                    }),
+                )
+                .join('|'),
           );
           if (++n < 20) requestAnimationFrame(tick);
           else {
@@ -180,6 +185,18 @@ for (const view of VIEWS) {
           return at;
         }, above(page));
         expect(outside).toEqual([]);
+        // Nor can the keyboard or a screen reader reach it.
+        const reachable = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              'a[href], button, input, textarea, [contenteditable="true"]',
+            ),
+          ]
+            .filter((e) => !e.closest('[data-full-screen]') && !e.closest('[inert]'))
+            .filter((e) => e.getClientRects().length > 0)
+            .map((e) => e.outerHTML.slice(0, 80)),
+        );
+        expect(reachable).toEqual([]);
         // Typing lands at the kept caret.
         await page.keyboard.type('X');
         expect(await textOf(f)).toContain('Mulch Xit');
@@ -222,6 +239,10 @@ for (const view of VIEWS) {
         await expect(frame(page)).toHaveCount(0);
         await expect(f).toHaveCount(0);
         await settle(page);
+        const end = await page.evaluate(
+          () => document.documentElement.scrollHeight - window.innerHeight,
+        );
+        expect(Math.abs((await scrollY(page)) - Math.min(y, end))).toBeLessThanOrEqual(80);
         expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
         expect(await page.locator('[inert]').count()).toBe(0);
         await expect.poll(() => page.evaluate(() => document.body.style.minHeight)).toBe('');
@@ -291,6 +312,7 @@ for (const view of VIEWS) {
         await button(page, 'Full screen').click();
         await shot('full');
         expect((await axeProblems(page)).problems).toEqual([]);
+        expect(await smallTargets(page)).toEqual([]);
         await page.context().close();
       });
     }
@@ -323,6 +345,79 @@ for (const view of VIEWS) {
     });
   }
 }
+
+test('turned to 1024px, full screen ends and does not come back on its own', async ({
+  browser,
+}) => {
+  for (const [view, kind] of [
+    ['note', 'edit'],
+    ['today', 'under'],
+  ] as const) {
+    const page = await open(browser, view);
+    const f = await openField(page, kind, TOP);
+    await page.keyboard.type('Sow');
+    await button(page, 'Full screen').click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(frame(page)).toHaveCount(0);
+    await expect(page.locator('[inert]')).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(button(page, 'Full screen')).toBeVisible();
+    await expect(frame(page)).toHaveCount(0);
+    expect(await textOf(f)).toContain('Sow');
+    await page.context().close();
+  }
+});
+
+test('Escape in the text leaves full screen and keeps the field', async ({ browser }) => {
+  const page = await open(browser, 'note');
+  const f = await openField(page, 'edit', TOP);
+  await button(page, 'Full screen').click();
+  await page.keyboard.press('Escape');
+  await expect(frame(page)).toHaveCount(0);
+  await expect(f).toBeFocused();
+  await page.context().close();
+});
+
+test('closed and opened again within one frame, the page keeps its height', async ({ browser }) => {
+  const page = await open(browser, 'today');
+  await openField(page, 'edit', BOTTOM);
+  await button(page, 'Full screen').click();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const click = (name: string) =>
+          document.querySelector<HTMLElement>(`[aria-label="${name}"]`)?.click();
+        requestAnimationFrame(() => {
+          click('Back to the page');
+          queueMicrotask(() => {
+            click('Full screen');
+            resolve();
+          });
+        });
+      }),
+  );
+  await expect(frame(page)).toHaveCount(1);
+  await settle(page);
+  expect(await page.evaluate(() => document.body.style.minHeight)).not.toBe('');
+  await page.context().close();
+});
+
+test('a long field in full screen keeps its caret just above the bar', async ({ browser }) => {
+  const page = await open(browser, 'note');
+  await openField(page, 'edit', TOP);
+  await button(page, 'Full screen').click();
+  for (let i = 0; i < 30; i++) await page.keyboard.press('Enter');
+  await page.keyboard.type('the last line');
+  await settle(page);
+  const gap = await page.evaluate(() => {
+    const caret = window.getSelection()?.getRangeAt(0).getBoundingClientRect();
+    const top = document.querySelector('[data-accessory-bar]')?.getBoundingClientRect().top;
+    return (top ?? 0) - (caret?.bottom ?? 0);
+  });
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(48);
+  await page.context().close();
+});
 
 test('a mouse, and a touch device from 1024px, have no full screen', async ({ browser }) => {
   for (const options of [

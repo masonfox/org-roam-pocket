@@ -122,15 +122,18 @@ export function useFullScreen(available: boolean) {
   const frameRef = useRef<HTMLElement | null>(null);
   const pageY = useRef(0);
   const pageHeight = useRef(0);
+  const release = useRef(0);
   useColumn(full, frameRef, pageY);
   useLayoutEffect(() => {
     if (!full || !frameRef.current) return;
+    // Open again within the frame: the last close's release must not undo this.
+    cancelAnimationFrame(release.current);
     document.body.style.minHeight = `${pageHeight.current}px`;
     const undo = isolate(frameRef.current);
     return () => {
       undo();
       // After the frame is back in the page, or gone and replaced.
-      requestAnimationFrame(() => (document.body.style.minHeight = ''));
+      release.current = requestAnimationFrame(() => (document.body.style.minHeight = ''));
     };
   }, [full]);
   const toggle = () => {
@@ -197,7 +200,9 @@ export function FullHeader({
   cancel,
   title,
   primary,
+  clip = false,
 }: {
+  clip?: boolean;
   shown: boolean;
   cancel: ReactNode;
   title: string;
@@ -215,7 +220,7 @@ export function FullHeader({
       onMouseDown={keepFocus}
     >
       {shown && cancel}
-      <span className="type-ui min-w-0 truncate text-ink">{title}</span>
+      <span className={`type-ui text-ink ${clip ? 'min-w-0 truncate' : ''}`}>{title}</span>
       {shown && primary}
     </div>
   );
