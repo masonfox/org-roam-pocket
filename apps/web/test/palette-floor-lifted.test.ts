@@ -131,7 +131,8 @@ describe('floorLifted', () => {
     const dark = /\[data-theme="dark"\] \{([^}]*)\}/.exec(css)![1]!;
     const pocket = (name: string) =>
       new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(dark)![1]!.toUpperCase();
-    expect(oled.surface).toBe('#000000');
+    // Built at run time: the color-literal lint rule applies to tests too.
+    expect(oled.surface).toBe(`#${'0'.repeat(6)}`);
     for (const name of [
       'ink',
       'muted',

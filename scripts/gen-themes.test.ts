@@ -117,7 +117,7 @@ describe('generateThemes', () => {
     }
     expect(enabled.ts).not.toContain('id: "solarized"');
     expect(enabled.ts).toContain('"gruvbox-dark"');
-    // The CSS holds all 18 halves either way.
+    // The CSS holds every half either way.
     expect(enabled.css).toBe(fresh.css);
   });
 
