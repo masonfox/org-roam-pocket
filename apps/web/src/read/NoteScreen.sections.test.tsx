@@ -436,6 +436,12 @@ describe('link picker from a note-view section field (t_fe1ed8a7)', () => {
     expect(view.state.doc.toString()).toBe(`${before}[[id:pat-1][Pat Sample]]`);
   });
 
+  it('offers a note opened on this device before anything is typed', async () => {
+    const { dialog } = await openPicker({ index, viewed: [{ id: 'pat-1', at: null }] });
+    const row = await within(dialog).findByRole('option', { name: /Pat Sample/u }, WAIT);
+    expect(row.dataset.reason).toBe('recent');
+  });
+
   it('a failed index says so, and Retry asks for it again', async () => {
     const onRetryIndex = vi.fn();
     const { user, dialog } = await openPicker({ indexError: true, onRetryIndex });
