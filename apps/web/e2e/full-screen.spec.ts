@@ -268,17 +268,11 @@ for (const view of VIEWS) {
       const search = page.getByRole('combobox');
       await expect(search).toBeFocused();
       await search.fill('raised');
-      // The note view hands its section field no index, so its picker lists
-      // nothing (on main too, not this change): there only that it opens over
-      // the column and closes is checked.
-      if (view === 'note') await search.press('Escape');
-      else {
-        await page
-          .getByRole('option', { name: /raised/iu })
-          .first()
-          .click();
-        await expect.poll(() => textOf(f)).toContain('Raised');
-      }
+      await page
+        .getByRole('option', { name: /raised/iu })
+        .first()
+        .click();
+      await expect.poll(() => textOf(f)).toContain('Raised');
       await expect(frame(page)).toHaveCount(1);
       await page.context().close();
     });
