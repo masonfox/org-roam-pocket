@@ -132,7 +132,7 @@ test('+ writes in place: one column above the keyboard, nothing behind it scroll
   expect(long.y + long.height).toBeLessThanOrEqual((await box(bar(page))).y + 1);
   // Keyboard down: the column takes the whole screen, the bar at its end.
   await setKeyboard(page, 0);
-  await expect.poll(async () => (await box(column(page))).height).toBe(page.viewportSize()!.height);
+  await expect.poll(async () => (await box(column(page))).height).toBe(page.viewportSize()?.height);
   await setKeyboard(page, KEYBOARD);
   await field(page).fill('Buy milk');
   await button(page, 'Cancel').click();
@@ -158,7 +158,7 @@ test('full screen keeps the text, the caret and the star', async ({ browser }) =
   await expect(dialog).toBeVisible();
   await expect(field(page)).toBeFocused();
   expect(
-    await node!.evaluate((el: HTMLTextAreaElement) => [el.isConnected, el.selectionStart]),
+    await node?.evaluate((el: HTMLTextAreaElement) => [el.isConnected, el.selectionStart]),
   ).toEqual([true, 3]);
   expect(await css(stars(page), 'color')).toBe(await token(page, '--org-star'));
   // The text does not move sideways, and the star keeps its place on the line.
@@ -189,16 +189,16 @@ async function inkCentre(
     const canvas = document.createElement('canvas');
     canvas.width = img.width;
     canvas.height = img.height;
-    const g = canvas.getContext('2d')!;
+    const g = canvas.getContext('2d') as CanvasRenderingContext2D;
     g.drawImage(img, 0, 0);
     const d = g.getImageData(0, 0, img.width, img.height).data;
     const painted: number[] = [];
     for (let i = 0; i < d.length; i += 4)
-      if (Math.abs(d[i]! - d[0]!) + Math.abs(d[i + 1]! - d[1]!) + Math.abs(d[i + 2]! - d[2]!) > 60)
+      if ([0, 1, 2].reduce((sum, c) => sum + Math.abs(Number(d[i + c]) - Number(d[c])), 0) > 60)
         painted.push(Math.floor(i / 4 / img.width));
-    return [painted[0]!, painted.at(-1)!, img.height];
+    return [Number(painted[0]), Number(painted.at(-1)), img.height];
   }, png);
-  return clip.y + ((top! + bottom! + 1) / 2) * (clip.height / height!);
+  return clip.y + ((Number(top) + Number(bottom) + 1) / 2) * (clip.height / Number(height));
 }
 
 for (const kind of ['typed', 'placeholder'] as const) {
@@ -224,7 +224,8 @@ for (const kind of ['typed', 'placeholder'] as const) {
       }
       const s = await box(stars(page));
       const star = await inkCentre(page, { ...s, y: s.y - 4, height: s.height + 8 });
-      const middle = (centres[0]! + centres[1]!) / 2;
+      const [small = 0, capital = 0] = centres;
+      const middle = (small + capital) / 2;
       expect(Math.abs(star - middle), view).toBeLessThanOrEqual(2.5);
     }
     await page.context().close();
