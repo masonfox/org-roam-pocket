@@ -33,7 +33,7 @@ afterEach(() => {
 
 const WAIT = { timeout: 4000 };
 
-async function setup(note: NoteResponse) {
+async function setup(note: NoteResponse, parents: NoteResponse[] = []) {
   const unused = () => Promise.reject(new Error('unused'));
   const api = {
     getIndex: unused,
@@ -46,7 +46,7 @@ async function setup(note: NoteResponse) {
     deleteNote: unused,
     linkToMoc: unused,
   } as unknown as NotesApi;
-  const lookup = buildLookup({ nodes: [note] });
+  const lookup = buildLookup({ nodes: [note, ...parents] });
   const index = { rev: note.rev, root: 'another-note', nodes: [note] } as unknown as IndexSnapshot;
   render(
     <NoteScreen id="note-1" api={api} lookup={lookup} index={index} onOpen={() => undefined} />,
@@ -97,6 +97,22 @@ describe('the note’s actions wait while a section field is open', () => {
     await openField();
     await cancelField();
     for (const { item } of menu()) expect(item.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('with a parent: "Choose a different MOC" waits, "Link to MOC" still opens the parent', async () => {
+    const parent: NoteResponse = { ...NOTE, id: 'map-1', title: 'Sample Map', tags: ['moc'] };
+    const text = NOTE.text.replace('#+created', '#+parent: [[id:map-1][Sample Map]]\n#+created');
+    await setup({ ...NOTE, text }, [parent]);
+    const item = (name: string) => screen.getByRole('menuitem', { name });
+    await openField();
+    menu();
+    expect(item('Choose a different MOC').getAttribute('aria-disabled')).toBe('true');
+    expect(describedBy(item('Choose a different MOC'))).toContain('before linking this note');
+    expect(item('Link to MOC').getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    await cancelField();
+    menu();
+    expect(item('Choose a different MOC').getAttribute('aria-disabled')).toBeNull();
   });
 
   it('Add a note to this map waits too, and works once the field is closed', async () => {
