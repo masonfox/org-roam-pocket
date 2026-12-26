@@ -8,7 +8,13 @@ import { EditorView } from '@codemirror/view';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IndexNode, IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
+import {
+  ApiError,
+  type IndexNode,
+  type IndexSnapshot,
+  type NoteResponse,
+  type NotesApi,
+} from '../api/client';
 import { DayNav } from './DayNav';
 import { App, createApp } from '../App';
 import { writeDraft } from '../editor/drafts';
@@ -68,13 +74,15 @@ afterEach(() => {
 
 /** The app on the day's journal screen, over an in-memory server. */
 async function openDay() {
-  const server = { note: NOTE, offline: false };
+  const server = { note: NOTE, offline: false, failing: false };
   const api: NotesApi = {
     getIndex: () => Promise.resolve(INDEX),
     getNote: () =>
-      server.offline
-        ? Promise.reject(new TypeError('Failed to fetch'))
-        : Promise.resolve(server.note),
+      server.failing
+        ? Promise.reject(new ApiError(500, 'Failed.'))
+        : server.offline
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Promise.resolve(server.note),
     search: () => Promise.reject(new Error('unused')),
     createNote: () => Promise.reject(new Error('unused')),
     saveNote: () => Promise.reject(new Error('unused')),
@@ -165,6 +173,19 @@ describe('Open as note', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Open as note' }));
     expect(onHeld).toHaveBeenCalledOnce();
     expect(onOpenNote).not.toHaveBeenCalled();
+  });
+
+  it('a server error on the fresh read: the error, never the day screen copy; Retry edits', async () => {
+    const server = await openDay();
+    server.failing = true;
+    await user().click(await openAsNote());
+    await screen.findByText('Could not load this note.');
+    expect(screen.queryByText('Cover the beds.')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
+    server.failing = false;
+    server.note = { ...NOTE, rev: 'r2', text: `${TEXT}* Added elsewhere\n` };
+    await user().click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await editor()).state.doc.toString()).toBe(server.note.text);
   });
 
   it('leaves every other way to the note in Read', async () => {

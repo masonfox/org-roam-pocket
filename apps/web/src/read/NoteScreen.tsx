@@ -394,7 +394,15 @@ export function NoteScreen({
   // on this device opens in Edit, offered for saving. Handled while rendering,
   // so the screen never shows Read first; the shell hears of it before paint.
   const [arrived, setArrived] = useState<NoteResponse | null>(null);
-  const fetched = readAgain && !noteLoad.isFetchedAfterMount ? undefined : noteLoad.data;
+  // The copy already there is skipped until a read succeeds (a failed one shows
+  // the error, not the copy) or the copy is gone (none, or Retry dropped it).
+  const [fresh, setFresh] = useState(!readAgain);
+  if (
+    !fresh &&
+    (noteLoad.data === undefined || (noteLoad.isFetchedAfterMount && !noteLoad.isError))
+  )
+    setFresh(true);
+  const fetched = fresh ? noteLoad.data : undefined;
   if (fetched && !arrived) {
     setArrived(fetched);
     // The device's copy is shown, never verified: no editing base (PC).
@@ -704,6 +712,11 @@ export function NoteScreen({
     );
   }
   if (!note || !doc) {
+    // The reset drops any old copy, so what arrives next is a new read.
+    const retry = () => {
+      void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+      setFresh(true);
+    };
     const err = noteLoad.error;
     const restarting = err instanceof ApiError && err.status === 503 && err.code === 'restarting';
     // Just created: anything but a 404 is the server restarting (or its
@@ -719,15 +732,7 @@ export function NoteScreen({
             heading
             message={NOT_CACHED}
             detail={NOT_CACHED_DETAIL}
-            action={
-              <Button
-                onClick={() => {
-                  void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-                }}
-              >
-                Retry
-              </Button>
-            }
+            action={<Button onClick={retry}>Retry</Button>}
           />
         </>
       );
@@ -749,15 +754,7 @@ export function NoteScreen({
           {...(reconnecting || restarting
             ? {}
             : { detail: online ? 'Check the connection and try again.' : 'You are offline.' })}
-          action={
-            <Button
-              onClick={() => {
-                void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-              }}
-            >
-              Retry
-            </Button>
-          }
+          action={<Button onClick={retry}>Retry</Button>}
         />
       </>
     );

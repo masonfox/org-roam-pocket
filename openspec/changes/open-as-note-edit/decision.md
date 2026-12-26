@@ -32,6 +32,9 @@ file is shown in Edit; note whether the keyboard comes up on its own.
   the load-error wording and would open Edit offline or over a save.
 - The note screen reads the note again before entering Edit, so it does not
   edit the copy the day screen loaded. The day screen's copy is left alone.
+- If that read fails with a server error, the usual "Could not load this note"
+  screen shows, never the older copy; Retry then opens in Edit
+  (`journal/open-as-note.test.tsx`).
 - The editor takes focus, as for a new note.
 - A later tap on Edit on the same screen starts at the top, as for any note.
 - No version bump: the README makes releases separate, version-only pull
