@@ -482,8 +482,10 @@ export function TodayScreen(props: TodayScreenProps) {
   // A draft that changes one section opens in that section's field; any other
   // is left to the note view, and the pencils wait.
   const loaded = note.data;
+  // What the day renders: under an open section field, the text it opened on (`pinned`).
+  const shown = section.pinned(loaded);
   // The shown text read once per text (every keystroke in a composer re-renders the day).
-  const loadedText = loaded?.text;
+  const loadedText = shown?.text;
   const outline = useMemo(
     () => (loadedText === undefined ? null : dayOutline(loadedText)),
     [loadedText],
@@ -915,6 +917,7 @@ export function TodayScreen(props: TodayScreenProps) {
       </div>
     );
   } else {
+    const data = shown ?? note.data;
     // The open section in this text (a restored draft names it in its own base).
     const placed =
       editing !== null &&
@@ -928,11 +931,11 @@ export function TodayScreen(props: TodayScreenProps) {
       <>
         {editing && !placed && section.editor(null)}
         <DayBody
-          outline={outline ?? dayOutline(note.data.text)}
-          rev={note.data.rev}
-          noteId={note.data.id}
-          text={note.data.text}
-          file={note.data.file}
+          outline={outline ?? dayOutline(data.text)}
+          rev={data.rev}
+          noteId={data.id}
+          text={data.text}
+          file={data.file}
           composer={(site) => (
             <>
               {placedQueued(site).map((e) => (
