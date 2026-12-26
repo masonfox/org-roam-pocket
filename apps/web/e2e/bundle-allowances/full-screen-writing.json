@@ -1,0 +1,8 @@
+{
+  "bytes": 650,
+  "why": [
+    "Full screen for a section field and Add under (t_dd075146): Today's subtopic composer is in the",
+    "entry chunk, so its frame, header and the page-behind handling are too. Measured +640 B gz over",
+    "main at 2df8f608 (195,914 B there, 196,554 B with this)."
+  ]
+}

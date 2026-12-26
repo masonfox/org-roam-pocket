@@ -42,6 +42,16 @@ import { EditorToolbar } from '../editor/EditorToolbar';
 import { sectionHeading } from './section-decorations';
 import { ACCESSORY_BAR_HEIGHT } from '../editor/keyboard';
 import { useEditorToolbar } from '../editor/useEditorToolbar';
+import { useWide } from '../shell/wide';
+import {
+  COMPACT,
+  ExpandButton,
+  FULL_FRAME,
+  FullHeader,
+  TIGHT_PRIMARY,
+  TIGHT_QUIET,
+  useFullScreen,
+} from './full-screen';
 import type { Viewed } from '../read/recent';
 import { REMOTE } from '../editor/id-lock';
 import { createEditorState } from '../editor/setup';
@@ -413,6 +423,18 @@ export default function SectionEditor({
       document.body.style.paddingBottom = '';
     };
   }, [showDocked, keyboardHeight]);
+  // Full screen, where Quick Add has it: a touch device below 1024 px.
+  const wide = useWide();
+  const expandable = showDocked && !wide;
+  const { full: fullScreen, frameRef, toggle } = useFullScreen(expandable);
+  // The text's room changed: the caret back into view, once.
+  const wasFull = useRef(false);
+  useEffect(() => {
+    if (wasFull.current === fullScreen) return;
+    wasFull.current = fullScreen;
+    view.current?.dispatch({ scrollIntoView: true });
+  }, [fullScreen]);
+
   const conflict = flow.status.kind === 'conflict';
   const messageId = useId();
   const label = under ? `Add under ${name}` : `Edit “${name}”`;
@@ -420,39 +442,61 @@ export default function SectionEditor({
     under && problem !== null && problem !== 'empty-text' && problem !== 'empty-heading'
       ? JOURNAL_PROBLEMS[problem as keyof typeof JOURNAL_PROBLEMS]
       : null;
-  const actionsRow = flow.draftFailed ? (
-    <div data-section-actions="" className={ACTIONS_ROW}>
-      <Button variant="quiet" onClick={discard} disabled={busy}>
-        Discard
-      </Button>
-      <Button type="submit" variant="primary" disabled={busy || blocked}>
-        {busy ? 'Saving…' : 'Save again'}
-      </Button>
-    </div>
+  // In the header as Quick Add's; in the bar tighter, beside Full screen.
+  const pad = (tight: string) => (!expandable ? '' : fullScreen ? COMPACT : tight);
+  const quiet = flow.draftFailed ? (
+    <Button variant="quiet" className={pad(TIGHT_QUIET)} onClick={discard} disabled={busy}>
+      Discard
+    </Button>
   ) : (
-    <div data-section-actions="" className={ACTIONS_ROW}>
-      <Button variant="quiet" onClick={cancel} disabled={busy}>
-        {conflict ? 'Close' : 'Cancel'}
+    <Button variant="quiet" className={pad(TIGHT_QUIET)} onClick={cancel} disabled={busy}>
+      {conflict ? 'Close' : 'Cancel'}
+    </Button>
+  );
+  const primary =
+    conflict && !flow.draftFailed ? (
+      <a
+        href={conflictHref(note.id, flow.conflictId)}
+        className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 type-ui text-on-accent no-underline"
+      >
+        Open the conflict
+      </a>
+    ) : (
+      <Button
+        type="submit"
+        variant="primary"
+        className={pad(TIGHT_PRIMARY)}
+        disabled={busy || blocked}
+      >
+        {busy ? 'Saving…' : flow.draftFailed ? 'Save again' : under ? 'Add' : 'Save'}
       </Button>
-      {conflict && (
-        <a
-          href={conflictHref(note.id, flow.conflictId)}
-          className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 type-ui text-on-accent no-underline"
-        >
-          Open the conflict
-        </a>
+    );
+  // Full screen has them in its header; the bar keeps the way back.
+  const actionsRow = (
+    <div data-section-actions="" className={`${ACTIONS_ROW} ${expandable ? 'gap-0!' : ''}`}>
+      {expandable && (
+        <ExpandButton full={fullScreen} backLabel="Back to the page" onClick={toggle} />
       )}
-      {!conflict && (
-        <Button type="submit" variant="primary" disabled={busy || blocked}>
-          {busy ? 'Saving…' : under ? 'Add' : 'Save'}
-        </Button>
-      )}
+      {!fullScreen && quiet}
+      {!fullScreen && primary}
     </div>
   );
   return (
     // In the section's own place and at its indent: the text is the only thing
     // that changes, and a rule at its left is the only chrome.
     <form
+      ref={(el) => {
+        frameRef.current = el;
+      }}
+      data-full-screen={fullScreen || undefined}
+      role={fullScreen ? 'dialog' : undefined}
+      aria-modal={fullScreen || undefined}
+      onKeyDown={(e) => {
+        // A modal's way out: Escape in the text goes back to the page. (Not from
+        // the bar, which returns to the text, nor from a sheet over the column.)
+        if (!fullScreen || e.key !== 'Escape' || e.defaultPrevented) return;
+        if (e.target instanceof Element && e.target.closest('[data-editor]')) toggle();
+      }}
       data-section-editor
       data-section-editor-kind={under ? 'under' : 'section'}
       aria-label={label}
@@ -464,12 +508,13 @@ export default function SectionEditor({
         if (e.target !== e.currentTarget) return;
         save();
       }}
-      className="section-edit flex flex-col gap-2"
+      className={`section-edit flex flex-col gap-2 ${fullScreen ? FULL_FRAME : ''}`}
     >
+      <FullHeader shown={fullScreen} cancel={quiet} title={label} primary={primary} clip />
       {restored && !conflict && (
         <p className="type-ui m-0 flex-none text-muted">Unsaved changes from this device.</p>
       )}
-      <EditorToolbar toolbar={toolbar} footer={actionsRow}>
+      <EditorToolbar toolbar={toolbar} footer={actionsRow} inline={fullScreen}>
         <div ref={host} data-editor />
         {under && (
           // Always there, so a reason that appears is announced (the field's Add waits for it).

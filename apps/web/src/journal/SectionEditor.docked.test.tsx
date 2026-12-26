@@ -94,10 +94,11 @@ describe('the section field on a phone', () => {
       const toolbar = screen.getByRole('toolbar', { name: 'Formatting' });
       expect(bar().contains(toolbar)).toBe(true);
       expect(toolbar.querySelectorAll('button')).toHaveLength(4);
-      expect([...bar().querySelectorAll('button')].slice(4).map((b) => b.textContent)).toEqual([
-        'Cancel',
-        'Save',
-      ]);
+      expect(
+        [...bar().querySelectorAll('button')]
+          .slice(4)
+          .map((b) => b.getAttribute('aria-label') ?? b.textContent),
+      ).toEqual(['Full screen', 'Cancel', 'Save']);
       expect(follows(content, bar())).toBe(true);
     }
   });
