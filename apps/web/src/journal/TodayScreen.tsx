@@ -173,6 +173,8 @@ export interface TodayScreenProps {
   claimStatus?: ClaimStatus | undefined;
   /** Opens a note (the day as a note). */
   onOpen: (id: string) => void;
+  /** "Open as note" is being followed: the day's note is to open in Edit. */
+  onOpenAsNote?: (id: string) => void;
   /** Shows another day; null is Today. */
   onDay: (date: string | null) => void;
   /** Open the new-topic field at once (the New tab's journal shortcut), used once. */
@@ -1131,6 +1133,7 @@ export function TodayScreen(props: TodayScreenProps) {
             noteHref={node ? `#/note/${encodeURIComponent(node.id)}` : null}
             held={sectionHeld}
             onHeld={showHeld}
+            onOpenNote={() => node && props.onOpenAsNote?.(node.id)}
           />
           {!floating && composer}
           {composerToolbar}

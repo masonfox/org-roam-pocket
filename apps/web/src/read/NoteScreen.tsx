@@ -136,6 +136,12 @@ interface NoteScreenProps {
   /** Just created (batch 8): open in Edit with the cursor in the body, once. */
   openInEdit?: boolean;
   onOpenedInEdit?: () => void;
+  /**
+   * The journal's "Open as note": open in Edit with the cursor at the end,
+   * once, when there is a server copy to edit and no save of it is out.
+   */
+  editOnOpen?: boolean;
+  onEditOnOpenTaken?: () => void;
   /** A note was created from the missing-link sheet: open it. */
   onCreated?: (note: Created) => void;
   /**
@@ -247,6 +253,8 @@ export function NoteScreen({
   createNote,
   openInEdit = false,
   onOpenedInEdit,
+  editOnOpen = false,
+  onEditOnOpenTaken,
   onCreated,
   pullHead = null,
   onAddToToday,
@@ -260,6 +268,14 @@ export function NoteScreen({
   // Read once, when the screen mounts: a note just created opens in Edit.
   const [justCreated] = useState(openInEdit);
   const [cursorAtEnd, setCursorAtEnd] = useState(false);
+  // Read once too; dropped when the note first arrives, whatever it decides.
+  const [editAsked, setEditAsked] = useState(editOnOpen);
+  // Taken at mount, so a load that fails and is left never carries it over.
+  useEffect(() => {
+    if (editOnOpen) onEditOnOpenTaken?.();
+    // A notification only, once per screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The link picker's "Create note": the template choice in a sheet over the
   // editor; the promise settles when it closes or the note exists.
   const [pickerCreate, setPickerCreate] = useState<{
@@ -390,7 +406,14 @@ export function NoteScreen({
     } else if (justCreated && !cursorAtEnd) {
       setMode('edit');
       setCursorAtEnd(true);
+    } else if (editAsked) {
+      if (saving) setToast(NOTE_STILL_SAVING);
+      else if (online && !fetched.fromCache) {
+        setMode('edit');
+        setCursorAtEnd(true);
+      }
     }
+    if (editAsked) setEditAsked(false);
   } else if (fetched && arrived?.fromCache && !fetched.fromCache) {
     // Back online: the server's note replaces the device's copy as the verified one (PC).
     setArrived(fetched);
@@ -472,12 +495,14 @@ export function NoteScreen({
       if (!alive.current) return;
       focusToggle.current = true;
       setRestored(null);
+      // Only a new note keeps the cursor at the end for a later Edit.
+      if (!justCreated) setCursorAtEnd(false);
       setMode('read');
       setServerNote(null);
       queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
       reload(saved);
     },
-    [id, queryClient, reload],
+    [id, justCreated, queryClient, reload],
   );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
   const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
