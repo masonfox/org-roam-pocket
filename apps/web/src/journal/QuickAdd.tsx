@@ -15,6 +15,7 @@
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
+import { COMPACT, ExpandButton, FULL_FRAME, FullHeader, useColumn } from './full-screen';
 
 export type QuickAddMode = 'rest' | 'place' | 'full';
 
@@ -51,82 +52,6 @@ interface QuickAddProps {
   onAdd: () => void;
 }
 
-/** A press must not take focus from the text (iOS would drop the keyboard). */
-const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
-
-/** Tighter than the shared button's own, so the bar fits a narrow phone. */
-const COMPACT = 'px-2.5!';
-
-/**
- * While composing: the column covers exactly the visual viewport (moved only on
- * its resize and scroll events), the page and the tab bar behind are out of
- * reach, and the inner scroller goes to its end on open and when the column or
- * the field changes size. The page's scroll position comes back on close.
- */
-function useColumn(
-  open: boolean,
-  full: boolean,
-  frameRef: RefObject<HTMLDivElement | null>,
-  scrollRef: RefObject<HTMLDivElement | null>,
-  fieldRef: RefObject<HTMLTextAreaElement | null>,
-  pageYRef: RefObject<number>,
-) {
-  useLayoutEffect(() => {
-    const el = frameRef.current;
-    const box = scrollRef.current;
-    if (!open || !el || !box) return;
-    const vv = window.visualViewport;
-    let height = '';
-    const fit = () => {
-      el.style.top = `${vv?.offsetTop ?? 0}px`;
-      const next = `${vv?.height ?? window.innerHeight}px`;
-      if (next === height) return;
-      height = next;
-      el.style.height = next;
-      // In the same step as the resize, so no frame shows the bar moved and the text not.
-      box.scrollTop = box.scrollHeight;
-    };
-    const at = window.location.hash;
-    const pageY = pageYRef.current;
-    const navs = document.querySelectorAll('nav[aria-label="Primary"]');
-    navs.forEach((n) => n.setAttribute('inert', ''));
-    document.documentElement.style.overflow = 'hidden';
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    fit();
-    vv?.addEventListener('resize', fit);
-    vv?.addEventListener('scroll', fit);
-    const sizes =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver(() => {
-            const text = fieldRef.current;
-            // Text growing under a caret in the middle must not jump to the end.
-            if (text && text.selectionEnd === text.value.length) box.scrollTop = box.scrollHeight;
-          });
-    if (fieldRef.current) sizes?.observe(fieldRef.current);
-    // And when the bar under it changes height (its chunk arriving, a wrap).
-    sizes?.observe(box);
-    return () => {
-      sizes?.disconnect();
-      vv?.removeEventListener('resize', fit);
-      vv?.removeEventListener('scroll', fit);
-      el.style.top = '';
-      el.style.height = '';
-      navs.forEach((n) => n.removeAttribute('inert'));
-      document.documentElement.style.overflow = '';
-      // The classes are the page's again, so it is tall enough to go back.
-      // Not after leaving the screen: that position belongs to this one.
-      if (window.location.hash === at) window.scrollTo({ top: pageY, behavior: 'instant' });
-    };
-  }, [open, frameRef, scrollRef, fieldRef, pageYRef]);
-
-  // To the end as it opens (before the focus) and on the way back from full screen.
-  useLayoutEffect(() => {
-    const box = scrollRef.current;
-    if (open && !full && box) box.scrollTop = box.scrollHeight;
-  }, [open, full, scrollRef]);
-}
-
 export function QuickAdd(props: QuickAddProps) {
   const { active, mode, fieldRef, sending, onMode } = props;
   const full = active && mode === 'full';
@@ -134,7 +59,12 @@ export function QuickAdd(props: QuickAddProps) {
 
   const frameRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  useColumn(open, full, frameRef, scrollRef, fieldRef, props.pageYRef);
+  useColumn(open, frameRef, props.pageYRef, scrollRef, fieldRef);
+  // To the end as it opens (before the focus) and on the way back from full screen.
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (open && !full && box) box.scrollTop = box.scrollHeight;
+  }, [open, full]);
 
   const cancel = (
     <Button variant="quiet" className={COMPACT} onClick={props.onCancel} disabled={sending}>
@@ -154,14 +84,11 @@ export function QuickAdd(props: QuickAddProps) {
   );
   const end = (
     <div data-composer-actions className="flex items-center justify-end gap-0.5">
-      <Button
-        variant="quiet"
-        className={COMPACT}
-        aria-label={full ? 'Back to the day' : 'Full screen'}
+      <ExpandButton
+        full={full}
+        backLabel="Back to the day"
         onClick={() => onMode(full ? 'place' : 'full')}
-      >
-        <Icon name={full ? 'collapse' : 'expand'} size={20} />
-      </Button>
+      />
       {!full && cancel}
       {!full && add}
     </div>
@@ -172,7 +99,7 @@ export function QuickAdd(props: QuickAddProps) {
     <div
       ref={frameRef}
       data-quick-add={open ? mode : undefined}
-      className={open ? 'fixed inset-x-0 top-0 z-[25] flex h-dvh flex-col bg-surface' : 'contents'}
+      className={open ? FULL_FRAME : 'contents'}
     >
       <div
         ref={scrollRef}
@@ -197,19 +124,7 @@ export function QuickAdd(props: QuickAddProps) {
               aria-label={full ? props.label : undefined}
               className={!open || props.hidden ? 'hidden' : full ? 'flex h-full flex-col' : 'pb-2'}
             >
-              <div
-                className={
-                  full
-                    ? 'flex shrink-0 touch-none items-center justify-between gap-2 border-0 border-b border-solid border-border px-3 pt-[calc(env(safe-area-inset-top,0px)+4px)] pb-1'
-                    : 'hidden'
-                }
-                onPointerDown={keepFocus}
-                onMouseDown={keepFocus}
-              >
-                {full && cancel}
-                <span className="type-ui text-ink">{props.dayName}</span>
-                {full && add}
-              </div>
+              <FullHeader shown={full} cancel={cancel} title={props.dayName} primary={add} />
               {/* The same indent in both views: the text does not move sideways. */}
               <div
                 className={

@@ -192,9 +192,10 @@ test('AC2 phone: the subtopic field has the same toolbar; TODO and list item act
   const whole = page.locator('[data-accessory-bar]');
   const b = await box(whole);
   expect(Math.abs(b.y + b.height - (viewport.height - KEYBOARD))).toBeLessThanOrEqual(1);
-  // Cancel and Add are at the end of that bar, not in the form; Add is furthest right.
+  // Full screen (an icon), Cancel and Add are at the end of that bar, not in the
+  // form; Add is furthest right.
   const actions = page.locator('[data-accessory-bar] [data-composer-actions]');
-  await expect(actions.getByRole('button')).toHaveText(['Cancel', 'Add']);
+  await expect(actions.getByRole('button')).toHaveText(['', 'Cancel', 'Add']);
   await expect(page.locator('[data-journal-form="under"] button')).toHaveCount(0);
   // Quick Add's + button is out of the way, as beside a section field.
   await expect(page.getByRole('button', { name: 'Add to today' })).toHaveCount(0);
