@@ -65,7 +65,7 @@ Running against a real notes repository: see [Deployment](#deployment).
 
 ## Development (web app)
 
-Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`. `web-shell` runs too but is not required.
+Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conformance`, `contrast`, `hygiene`, `docker-build` and `e2e`. `web-shell` runs too but is not required. `e2e` and `web-shell` are gates over sharded jobs (`e2e-shard`, `web-shell-shard`).
 
 - `npm run dev -w @org-roam-pocket/web`: bare Vite dev server (no API), for component work; `/stories.html` is the component story page (dev only: the production build and the image ship the app page alone).
 - `npm run build -w @org-roam-pocket/web`: production build into `apps/web/dist/`.
@@ -78,7 +78,7 @@ Required checks on `main` (CI job names): `lint`, `typecheck`, `unit`, `conforma
 
 ### Diagnosing a failed e2e run
 
-A failed `e2e` job uploads `apps/web/test-results/` as `e2e-test-results-<attempt>`, kept 14 days: for each failed test a screenshot and `error-context.md`. There is no trace from this job; for one, repeat the test with `e2e-repeat` (below), which records a trace for each failure. `gh run download <run id> -n e2e-test-results-1`.
+A failed `e2e-shard` job uploads `apps/web/test-results/` as `e2e-test-results-<lane>-<attempt>` (lane: `a11y-1`, `a11y-2`, `rest-1` to `rest-3`), kept 14 days: for each failed test a screenshot and `error-context.md`. There is no trace from this job; for one, repeat the test with `e2e-repeat` (below), which records a trace for each failure. `gh run download <run id> -p 'e2e-test-results-*'`.
 
 ### Reproducing a flaky e2e test
 

@@ -9,7 +9,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
-    "screenshots": "vite build --mode stories && tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts && tsx scripts/screenshots-picker.ts && tsx scripts/screenshots-create.ts && tsx scripts/screenshots-today.ts && tsx scripts/screenshots-moc.ts && tsx scripts/screenshots-sync.ts && tsx scripts/screenshots-offline.ts && tsx scripts/screenshots-batch13.ts && tsx scripts/screenshots-tasks.ts && tsx scripts/screenshots-cmdk.ts",
+    "screenshots": "npm run screenshots:build && npm run screenshots:1 && npm run screenshots:2 && npm run screenshots:3",
+    "screenshots:build": "vite build --mode stories",
+    "screenshots:1": "tsx scripts/screenshots.ts && tsx scripts/screenshots-read.ts && tsx scripts/screenshots-find.ts && tsx scripts/screenshots-edit.ts && tsx scripts/screenshots-picker.ts && tsx scripts/screenshots-create.ts && tsx scripts/screenshots-today.ts && tsx scripts/screenshots-moc.ts",
+    "screenshots:2": "tsx scripts/screenshots-sync.ts && tsx scripts/screenshots-offline.ts && tsx scripts/screenshots-tasks.ts && tsx scripts/screenshots-cmdk.ts",
+    "screenshots:3": "tsx scripts/screenshots-batch13.ts",
     "e2e": "vite build && playwright test",
     "review": "node --import tsx scripts/review.ts"
   },
