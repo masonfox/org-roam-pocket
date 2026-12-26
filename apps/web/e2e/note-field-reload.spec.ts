@@ -75,7 +75,11 @@ const draft = (page: Page) =>
     };
   });
 
-/** Time for a response just received to reach the screen. */
+/**
+ * Time for a response just received to reach the screen. Nothing on screen may
+ * change then, so there is no signal to wait for; a slow run can only miss the
+ * bug here, never fail a fixed build (the unit tests have no such wait).
+ */
 const rendered = (page: Page) => page.waitForTimeout(1000);
 
 for (const [what, change] of Object.entries(UPSTREAM)) {

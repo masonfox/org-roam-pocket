@@ -44,6 +44,7 @@ of the body so the rest can refresh around it (much larger, and the heading may 
 | AC1 | `apps/web/e2e/note-field-reload.spec.ts`, "a conflicting Save keeps…"    |
 | AC2 | `apps/web/e2e/note-field-reload.spec.ts`, "a pull under an open field…"  |
 | AC3 | `apps/web/src/journal/TodayScreen.reload.test.tsx`                       |
+| AC1 | `apps/web/src/read/NoteScreen.reload.test.tsx`                           |
 | AC4 | Both files: the last steps after Close or Cancel                         |
 
 ## Classification

@@ -46,10 +46,15 @@ const clock: Clock = () => new Date(`${DAY}T12:00:00`);
 
 describe('a reload of the day under an open section field', () => {
   it.each([
-    ['the heading line changes', '* Frost theirs\n* Beds\n', 'Frost theirs'],
-    ['a line is added above the heading', 'Added.\n* Frost\n* Beds\n', 'Added.'],
-  ])('keeps the typed text when %s', async (_what, upstream, shownAfter) => {
-    let note: NoteResponse = { ...NODE, rev: 'r1', text: '* Frost\n* Beds\n', backlinks: [] };
+    ['the heading line changes', '* Frost theirs\n* Beds\nNew bed text.\n'],
+    ['a line is added above the heading', 'Added.\n* Frost\n* Beds\nNew bed text.\n'],
+  ])('keeps the typed text and the day when %s', async (_what, upstream) => {
+    let note: NoteResponse = {
+      ...NODE,
+      rev: 'r1',
+      text: '* Frost\n* Beds\nOld bed text.\n',
+      backlinks: [],
+    };
     let reads = 0;
     const api: NotesApi = {
       getIndex: () => Promise.reject(new Error('unused')),
@@ -94,8 +99,10 @@ describe('a reload of the day under an open section field', () => {
 
     expect(view.dom.isConnected).toBe(true);
     expect(view.state.doc.toString()).toBe('* Frost mine');
+    expect(document.body.textContent).toContain('Old bed text.');
+    expect(document.body.textContent).not.toContain('New bed text.');
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(document.body.textContent).toContain(shownAfter), WAIT);
+    await waitFor(() => expect(document.body.textContent).toContain('New bed text.'), WAIT);
   });
 });
