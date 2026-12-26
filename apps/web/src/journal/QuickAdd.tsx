@@ -271,7 +271,7 @@ export function QuickAdd(props: QuickAddProps) {
           data-quick-add-open
           disabled={props.blocked}
           onClick={props.onOpen}
-          className="fixed right-[max(var(--space-4),env(safe-area-inset-right))] bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+12px)] z-10 size-14 px-0! shadow-sheet"
+          className="fixed right-[max(var(--space-4),env(safe-area-inset-right))] bottom-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+12px)] z-10 size-14 px-0!"
         >
           <Icon name="new" size={26} />
         </Button>
