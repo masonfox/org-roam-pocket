@@ -163,7 +163,7 @@ export async function layoutProblems(page: Page): Promise<string[]> {
         }
       }
       // A modal dialog is open: only its content is in reach.
-      const modal = document.querySelector('dialog[open]:modal');
+      const modal = [...document.querySelectorAll('dialog[open]:modal')].at(-1);
       return !modal || modal.contains(el);
     };
     const controls = [
@@ -286,7 +286,7 @@ export async function smallTargets(page: Page): Promise<string[]> {
     const out: string[] = [];
     const selector =
       'a[href], button, summary, input:not([type="radio"]), select, textarea, label:has(input[type="radio"])';
-    const modal = document.querySelector('dialog[open]:modal');
+    const modal = [...document.querySelectorAll('dialog[open]:modal')].at(-1);
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
       if (el.matches('[data-inline]')) continue;
       if (modal && !modal.contains(el)) continue;
@@ -322,7 +322,7 @@ export async function textAt200(page: Page): Promise<void> {
 export async function headingProblems(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const out: string[] = [];
-    const modal = document.querySelector('dialog[open]:modal');
+    const modal = [...document.querySelectorAll('dialog[open]:modal')].at(-1);
     const scope = modal ?? document;
     // The page title is the one h1; a sidebar heading may come before it in the DOM.
     let last = 1;

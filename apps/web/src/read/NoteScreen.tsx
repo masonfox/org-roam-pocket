@@ -45,9 +45,9 @@ import { SectionActionsMenu } from '../components/SectionActionsMenu';
 import { SectionMoveControls } from '../components/SectionMoveControls';
 import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { Toast } from '../components/Toast';
-import { CreateSheet } from '../create/CreateSheet';
 import type { Created } from '../create/useCreateNote';
-import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note';
+import { useCreateFromPicker } from '../create/useCreateFromPicker';
+import type { CreateNoteHandler } from '../editor/create-note';
 import {
   classifyDraft,
   defaultStorage,
@@ -346,22 +346,6 @@ export function NoteScreen({
     // A notification only, once per screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // The link picker's "Create note": the template choice in a sheet over the
-  // editor; the promise settles when it closes or the note exists.
-  const [pickerCreate, setPickerCreate] = useState<{
-    title: string;
-    settle: (r: CreateNoteResult) => void;
-  } | null>(null);
-  const createFromPicker = useCallback<CreateNoteHandler>(
-    (title) =>
-      new Promise<CreateNoteResult>((settle) => {
-        setPickerCreate((prev) => {
-          prev?.settle({ kind: 'cancelled' });
-          return { title, settle };
-        });
-      }),
-    [],
-  );
   const [toast, setToast] = useState<string | null>(null);
   const [restored, setRestored] = useState<Draft | null>(null);
   /** The editor is mounted (set while rendering; see `editing` below). */
@@ -380,6 +364,7 @@ export function NoteScreen({
    */
   const [serverNote, setServerNote] = useState<NoteResponse | null>(null);
   const online = useOnline();
+  const fromPicker = useCreateFromPicker({ api, online, claimStatus });
   // The pencils and pluses on headings (T2): one field open at a time, saved
   // through the section field's own save flow (a manual Save, drafts, conflicts).
   const [unkeptDrafts, setUnkeptDrafts] = useState<Readonly<Record<string, Draft>>>({});
@@ -388,7 +373,7 @@ export function NoteScreen({
     online,
     onStatus,
     unkeptDrafts,
-    toolbar: { index, indexError, onRetryIndex, viewed },
+    toolbar: { index, indexError, onRetryIndex, viewed, claimStatus },
     keep: (noteId, draft) =>
       setUnkeptDrafts((d) => {
         if (draft === null && !(noteId in d)) return d;
@@ -1215,7 +1200,7 @@ export function NoteScreen({
               indexError={indexError}
               {...(onRetryIndex ? { onRetryIndex } : {})}
               {...(viewed ? { viewed } : {})}
-              createNote={createNote ?? createFromPicker}
+              createNote={createNote ?? fromPicker.createNote}
               cursorAtEnd={cursorAtEnd}
             />
           </Suspense>
@@ -1363,27 +1348,7 @@ export function NoteScreen({
         }}
         onClose={() => setMissing(null)}
       />
-      <CreateSheet
-        title={pickerCreate?.title ?? null}
-        api={api}
-        online={online}
-        claimStatus={claimStatus}
-        onCreated={(created) => {
-          pickerCreate?.settle({ kind: 'created', id: created.id, title: created.title });
-          setPickerCreate(null);
-        }}
-        // Mason's decision Q76 (batch 12): a duplicate title links the existing
-        // note, `[[id:<id>][X]]`, and stays in the editor.
-        existingVerb="Link to"
-        onOpenExisting={(target, title) => {
-          pickerCreate?.settle({ kind: 'created', id: target, title });
-          setPickerCreate(null);
-        }}
-        onClose={() => {
-          pickerCreate?.settle({ kind: 'cancelled' });
-          setPickerCreate(null);
-        }}
-      />
+      {fromPicker.sheet}
       {mocLinking.overlay}
       {deleting.overlay}
       {moving.overlay}

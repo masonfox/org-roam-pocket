@@ -81,7 +81,10 @@ export interface UseSectionEditOptions {
   /** Runs when a field opens (one composer or section at a time: an empty composer closes). */
   beforeOpen?: () => void;
   /** What the field's toolbar needs: the index (link picker, tags) and recent notes. */
-  toolbar?: Pick<SectionEditorProps, 'index' | 'indexError' | 'onRetryIndex' | 'viewed'>;
+  toolbar?: Pick<
+    SectionEditorProps,
+    'index' | 'indexError' | 'onRetryIndex' | 'viewed' | 'claimStatus'
+  >;
 }
 
 export function useSectionEdit(opts: UseSectionEditOptions) {

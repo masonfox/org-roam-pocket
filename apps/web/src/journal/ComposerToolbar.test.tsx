@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTIONS } from '../editor/commands';
-import type { IndexSnapshot } from '../api/client';
+import type { IndexSnapshot, NotesApi } from '../api/client';
 import { installDialogPolyfill } from '../test-utils';
 import ComposerToolbar from './ComposerToolbar';
 
@@ -63,6 +63,9 @@ const INDEX: IndexSnapshot = {
   links: [],
 };
 
+/** Never called here: creating is in create-from-picker.test.tsx. */
+const API = {} as NotesApi;
+
 /** Quick Add's shape: a controlled textarea with the toolbar next to it, the way TodayScreen mounts it. */
 function Host({
   initial = '',
@@ -91,6 +94,7 @@ function Host({
       </form>
       {withToolbar && (
         <ComposerToolbar
+          api={API}
           field={ref}
           text={text}
           onText={setText}

@@ -18,22 +18,23 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import type { IndexSnapshot } from '../api/client';
+import type { IndexSnapshot, NotesApi } from '../api/client';
 import { useOnline } from '../api/useOnline';
+import { useCreateFromPicker } from '../create/useCreateFromPicker';
 import { OFFLINE_ACTIONS } from '../editor/commands';
-import type { CreateNoteHandler } from '../editor/create-note';
 import { EditorToolbar } from '../editor/EditorToolbar';
 import { ACCESSORY_BAR_HEIGHT } from '../editor/keyboard';
 import { TextareaView } from '../editor/textarea-view';
 import { useEditorToolbar } from '../editor/useEditorToolbar';
 import type { Viewed } from '../read/recent';
-import { SECTION_CREATE_UNAVAILABLE } from './SectionEditor';
+import type { ClaimStatus } from '../sync/status-owner';
 
-const noCreate: CreateNoteHandler = () =>
-  Promise.resolve({ kind: 'unavailable', message: SECTION_CREATE_UNAVAILABLE });
 const NO_TAGS: readonly string[] = [];
 
 export interface ComposerToolbarProps {
+  api: NotesApi;
+  /** The shell's status claim (one create at a time). */
+  claimStatus?: ClaimStatus | undefined;
   /** The composer's text field. */
   field: RefObject<HTMLTextAreaElement | null>;
   /** Its text (the shell's state) and how to change it. */
@@ -70,6 +71,8 @@ export interface ComposerToolbarProps {
 }
 
 export default function ComposerToolbar({
+  api,
+  claimStatus,
   field,
   text,
   onText,
@@ -101,6 +104,7 @@ export default function ComposerToolbar({
   const adapter = useRef<TextareaView | null>(null);
   const view = useRef<ReturnType<TextareaView['asEditorView']> | null>(null);
   const isReadOnly = useCallback(() => live.current.readOnly, []);
+  const fromPicker = useCreateFromPicker({ api, online, claimStatus, openFile: file });
   const toolbar = useEditorToolbar({
     view,
     isReadOnly,
@@ -113,16 +117,18 @@ export default function ComposerToolbar({
     indexError,
     onRetryIndex,
     ...(viewed ? { viewed } : {}),
-    createNote: noCreate,
+    createNote: fromPicker.createNote,
     ...(online ? {} : { actions: OFFLINE_ACTIONS }),
     newEntry: true,
     docked: footer !== undefined,
   });
   const { trackFocus, closePicker, showDocked, keyboardHeight } = toolbar;
   const pickerOpen = toolbar.picker !== null;
+  const { creating } = fromPicker;
+  // Not under the New note sheet: the picker inserts that note's link.
   useEffect(() => {
-    if (!online && pickerOpen) closePicker();
-  }, [online, pickerOpen, closePicker]);
+    if (!online && pickerOpen && !creating) closePicker();
+  }, [online, pickerOpen, creating, closePicker]);
 
   // The adapter lives as long as the toolbar; the field is there from the
   // first render of this component (it is rendered by the composer itself).
@@ -170,14 +176,17 @@ export default function ComposerToolbar({
   }, [showDocked, keyboardHeight, text, field, framed]);
 
   return (
-    <EditorToolbar
-      toolbar={toolbar}
-      chips
-      footer={footer}
-      restsOnTabBar={restsOnTabBar}
-      inline={framed}
-    >
-      {null}
-    </EditorToolbar>
+    <>
+      <EditorToolbar
+        toolbar={toolbar}
+        chips
+        footer={footer}
+        restsOnTabBar={restsOnTabBar}
+        inline={framed}
+      >
+        {null}
+      </EditorToolbar>
+      {fromPicker.sheet}
+    </>
   );
 }
