@@ -7,6 +7,7 @@ Change: user-facing. Variant 1 approved by Mason (design card t_21404d31, PR #13
 - **The open file is refused as Parent MOC**, not proven safe. Creating with a parent writes a line into the parent in the same commit; if that is the file a field is editing, its later Save meets a change it did not make and may end in conflict. Compared by file, so a heading or another view of it counts. All three fields pass it, Quick Add included (the day). The full note editor is unchanged.
 - **Other notes with a kept draft on this device are still accepted as parents**, as on the New tab; the server's three-way merge decides when that draft is sent.
 - **Dismissing the sheet while the create is in flight** creates the note without inserting a link, as in the note editor today.
+- **Leaving the field while the create is in flight** (browser Back, or a tablet rotating across 1024 px in Quick Add) takes the sheet with it: the note is created and no link is inserted, as in the note editor. The modal blocks every in-app control and an open field pins its day, so only those two reach it. Accepted (review, non-blocking).
 - **iOS keyboard after Create:** the create is a network round trip and iOS raises the keyboard only inside a tap, so the caret is restored but the keyboard may need one tap. Not verified on a device.
 
 ## Acceptance criteria

@@ -214,6 +214,8 @@ describe('Today section field', () => {
     expect(picker()).not.toBeNull();
     expect(created).toHaveLength(0);
     expect(view.state.doc.toString()).toBe('* Frost see  end');
+    // Focus stays in the picker.
+    await waitFor(() => expect(picker()!.contains(document.activeElement)).toBe(true));
     // Still usable: the row opens the sheet again.
     await user.click(button('Create note “Mulch”'));
     expect(newNote()).not.toBeNull();
@@ -453,5 +455,6 @@ describe('Add under', () => {
     await createIt(user, sheet);
     await waitFor(() => expect(view.state.doc.toString()).toContain(`see ${LINK}`), WAIT);
     expect(created).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement).toBe(content));
   });
 });
