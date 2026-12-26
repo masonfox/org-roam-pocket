@@ -1,0 +1,229 @@
+/** @vitest-environment jsdom */
+/**
+ * The wait on a kept draft follows storage: it ends when the draft is removed
+ * while the screen is open, and it counts a draft of the same file kept by
+ * another view of it (a heading node's own view, or the file's).
+ */
+import { EditorView } from '@codemirror/view';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IndexSnapshot, NoteResponse, NotesApi, SaveResult } from '../api/client';
+import { defaultStorage, deleteDraftIf, readDraft, writeDraft, type Draft } from '../editor/drafts';
+import { MOVE_DRAFT_WAITS, MOVE_IN_CONFLICT } from '../move/useMoveNote';
+import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
+import { buildLookup } from './lookup';
+import { NOTE } from './note-fixture';
+import { NoteScreen, OTHER_VIEW_NOTICE } from './NoteScreen';
+
+let restoreDialog: () => void;
+beforeAll(() => {
+  const rect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => rect() as DOMRect;
+});
+beforeEach(() => {
+  localStorage.clear();
+  restoreDialog = installDialogPolyfill();
+});
+afterEach(() => {
+  cleanup();
+  restoreDialog();
+  vi.restoreAllMocks();
+});
+
+const WAIT = { timeout: 4000 };
+const NOT_SYNCED: SaveResult = { kind: 'not-synced', rev: 'r2', message: 'Not synced.' };
+
+const HEADING: NoteResponse = { ...NOTE, id: 'h-wild', title: 'Wildlife', level: 1 };
+
+/** A screen on `shown`; a 202 commits, as the server does, but is not pushed. */
+function setup(shown: NoteResponse = NOTE, opened: (id: string) => void = () => undefined) {
+  let note = shown;
+  const unused = () => Promise.reject(new Error('unused'));
+  const api = {
+    getIndex: unused,
+    getNote: () => Promise.resolve(note),
+    search: unused,
+    createNote: unused,
+    saveNote: (_id: string, body: { text: string }) => {
+      note = { ...note, rev: 'r2', text: body.text };
+      return Promise.resolve(NOT_SYNCED);
+    },
+    listFolders: () => Promise.resolve({ rev: note.rev, folders: ['permanent', 'literature'] }),
+    moveNote: unused,
+    deleteNote: unused,
+    linkToMoc: unused,
+  } as unknown as NotesApi;
+  const lookup = buildLookup({ nodes: [NOTE] });
+  const index = { rev: note.rev, root: 'another-note', nodes: [NOTE] } as unknown as IndexSnapshot;
+  return render(
+    <NoteScreen id={shown.id} api={api} lookup={lookup} index={index} onOpen={opened} />,
+  );
+}
+
+const loaded = () => screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+const notice = () => document.querySelector('[data-section-notice]');
+const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+const menuItem = (name: string) => screen.getByRole('menuitem', { name });
+const ACTIONS = ['Link to MOC', 'Move to…', 'Delete note'];
+
+function expectDisabled(disabled: boolean) {
+  openMenu();
+  for (const name of ACTIONS) {
+    expect(menuItem(name).getAttribute('aria-disabled')).toBe(disabled ? 'true' : null);
+  }
+  openMenu();
+}
+
+const pencil = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Edit “Plants”' });
+
+async function deleteWildlife() {
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for “Wildlife”' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+}
+
+async function saveWildlifeField() {
+  fireEvent.click(screen.getByRole('button', { name: 'Edit “Wildlife”' }));
+  const field = await screen.findByRole('textbox', { name: 'Edit “Wildlife”' }, WAIT);
+  act(() => {
+    EditorView.findFromDOM(field)!.dispatch({
+      changes: { from: 0, to: 0, insert: '* Herons\n' },
+      userEvent: 'input.type',
+    });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull(), WAIT);
+  await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+}
+
+/** What `useSync` does once the server has nothing left to push. */
+function confirmPush(id: string = NOTE.id) {
+  const d = readDraft(defaultStorage(), id);
+  expect(d).not.toBeNull();
+  act(() => {
+    expect(deleteDraftIf(defaultStorage(), d as Draft)).toBe(true);
+  });
+}
+
+const draftOf = (extra: Partial<Draft> = {}): Draft => ({
+  v: 1,
+  noteId: HEADING.id,
+  file: NOTE.file,
+  baseRev: NOTE.rev,
+  baseText: NOTE.text,
+  text: NOTE.text.replace('* Wildlife', '* Wildlife\nHerons.'),
+  updatedAt: Date.now(),
+  ...extra,
+});
+
+describe('the wait ends when the draft is removed from storage', () => {
+  const shows = (name: string) => screen.queryByRole('button', { name: `Edit “${name}”` }) !== null;
+
+  it.each([
+    // The screen shows the saved text once the wait is over.
+    ['a heading delete', deleteWildlife, () => !shows('Wildlife')],
+    ['a section field save', saveWildlifeField, () => shows('Herons')],
+  ])('after %s is pushed', async (_name, act202, saved) => {
+    setup();
+    await loaded();
+    await act202();
+    expectDisabled(true);
+    confirmPush();
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    await waitFor(() => expect(pencil().disabled).toBe(false), WAIT);
+    await waitFor(() => expect(saved()).toBe(true), WAIT);
+    expectDisabled(false);
+    // The screen holds the server's copy again, so the delete can be asked for.
+    await waitFor(() => {
+      openMenu();
+      fireEvent.click(menuItem('Delete note'));
+      expect(screen.queryByRole('dialog')).not.toBeNull();
+    }, WAIT);
+  });
+
+  it('when another tab removes it', async () => {
+    writeDraft(localStorage, draftOf());
+    setup();
+    await loaded();
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    localStorage.clear();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expectDisabled(false);
+  });
+});
+
+describe('a draft another view of the file keeps', () => {
+  it('a heading node view’s kept change makes the file view wait', async () => {
+    const view = setup(HEADING);
+    await loaded();
+    await deleteWildlife();
+    view.unmount();
+    expect(readDraft(localStorage, HEADING.id)).not.toBeNull();
+    // The file view reads the commit the heading view made.
+    const d = readDraft(localStorage, HEADING.id) as Draft;
+    setup({ ...NOTE, rev: 'r2', text: d.text });
+    await loaded();
+    expectDisabled(true);
+    expect(notice()?.textContent).toContain(OTHER_VIEW_NOTICE.elsewhere);
+    confirmPush(HEADING.id);
+    await waitFor(() => expect(notice()).toBeNull(), WAIT);
+    expectDisabled(false);
+  });
+
+  it('the file view’s draft makes a heading node view wait', async () => {
+    writeDraft(localStorage, draftOf({ noteId: NOTE.id }));
+    setup(HEADING);
+    await loaded();
+    expectDisabled(true);
+  });
+
+  it('a conflict kept there gives the conflict reason and opens that view', async () => {
+    writeDraft(localStorage, draftOf({ conflictId: 'c-1' }));
+    const opened = vi.fn();
+    setup(NOTE, opened);
+    await loaded();
+    openMenu();
+    const item = menuItem('Delete note');
+    expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      MOVE_IN_CONFLICT,
+    );
+    openMenu();
+    expect(notice()?.textContent).toContain(OTHER_VIEW_NOTICE.conflict);
+    fireEvent.click(screen.getByRole('button', { name: 'Open it' }));
+    expect(opened).toHaveBeenCalledWith(HEADING.id);
+    // Only the note's actions wait: a heading of this view can still be edited.
+    expect(pencil().disabled).toBe(false);
+  });
+
+  it('a draft of another file, or one that changes nothing, does not wait', async () => {
+    writeDraft(localStorage, draftOf({ noteId: 'h-other', file: 'permanent/other.org' }));
+    writeDraft(localStorage, draftOf({ text: NOTE.text }));
+    setup();
+    await loaded();
+    expect(notice()).toBeNull();
+    expectDisabled(false);
+    // It is that view's draft: looked at, never deleted from here.
+    expect(readDraft(localStorage, HEADING.id)).not.toBeNull();
+  });
+
+  it('an open Move sheet closes when a draft is kept', async () => {
+    setup();
+    await loaded();
+    openMenu();
+    fireEvent.click(menuItem('Move to…'));
+    await screen.findByRole('dialog', {}, WAIT);
+    act(() => {
+      writeDraft(defaultStorage(), draftOf());
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), WAIT);
+    openMenu();
+    const item = menuItem('Move to…');
+    expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      MOVE_DRAFT_WAITS,
+    );
+  });
+});

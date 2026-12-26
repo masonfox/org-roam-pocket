@@ -1,0 +1,8 @@
+{
+  "bytes": 550,
+  "why": [
+    "The kept-draft wait follows storage (a change listener) and counts a draft another view of",
+    "the same file keeps, with its notice. Measured locally against 4d3373fe: 197,137 B gz",
+    "without, 197,605 B with (468 B). CI's number runs about 350 B above local."
+  ]
+}

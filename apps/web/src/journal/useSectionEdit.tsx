@@ -18,12 +18,13 @@ import {
   type TopicTarget,
 } from '@org-roam-pocket/org';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import {
   classifyDraft,
   defaultStorage,
+  onDraftsChanged,
   onlyAwaitedPush,
   readDraft,
   type Draft,
@@ -89,7 +90,21 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
   const [editing, setEditing] = useState<Editing | null>(null);
   /** The section field holds text this device could not keep, or its save is out (HC). */
   const [held, setHeld] = useState(false);
-  const [notice, setNotice] = useState<DraftNotice | null>(null);
+  /** The draft the controls wait for, and the note it is of. */
+  const [waiting, setWaiting] = useState<{ id: string; notice: DraftNotice } | null>(null);
+  const notice = waiting?.notice ?? null;
+  // It ends when that draft leaves storage (a confirmed push, a discard in
+  // another tab). A draft storage could not keep was never there.
+  useEffect(() => {
+    if (!waiting) return;
+    const look = () => {
+      const storage = defaultStorage();
+      if (!storage || unkeptDrafts?.[waiting.id]) return;
+      if (readDraft(storage, waiting.id) === null) setWaiting(null);
+    };
+    look();
+    return onDraftsChanged(look);
+  }, [waiting, unkeptDrafts]);
   // The day's draft is looked at once per loaded note.
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   // The check ran on the device's copy: it runs again on the server's day (round 2, QA).
@@ -109,7 +124,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
    */
   const reset = () => {
     setEditing(null);
-    setNotice(null);
+    setWaiting(null);
     setCheckedFor(null);
   };
 
@@ -141,7 +156,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
       !loaded.fromCache &&
       checkedFor !== null
     ) {
-      setNotice(null);
+      setWaiting(null);
       setCheckedFor(null);
     }
     if (loaded && (checkedFor !== loaded.id || (checkedCache && !loaded.fromCache)) && !saving) {
@@ -164,7 +179,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
         // Offline, or the note from the device: the draft waits, shown, not
         // editable (review round 1, PE); it opens once the server's is back.
         if (es && (!online || loaded.fromCache)) {
-          setNotice({ kind: 'unsaved', name, offline: true });
+          setWaiting({ id: loaded.id, notice: { kind: 'unsaved', name, offline: true } });
         } else if (es) {
           setEditing({
             session: newSession(),
@@ -177,7 +192,10 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
             restored: d,
             unkept: unkept !== null,
           });
-        } else setNotice({ kind: d.conflictId === undefined ? 'elsewhere' : 'conflict' });
+        } else {
+          const kind = d.conflictId === undefined ? 'elsewhere' : 'conflict';
+          setWaiting({ id: loaded.id, notice: { kind } });
+        }
       }
     }
   };
@@ -194,7 +212,10 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     if (shownNote.current !== id) return;
     const d = readDraft(defaultStorage(), id);
     if (!d || onlyAwaitedPush(d)) return;
-    setNotice(d.conflictId === undefined ? { kind: 'unsaved', name } : { kind: 'conflict' });
+    setWaiting({
+      id,
+      notice: d.conflictId === undefined ? { kind: 'unsaved', name } : { kind: 'conflict' },
+    });
   };
 
   /** Opens heading section `s` of `loaded` (the pencil). */
@@ -247,7 +268,10 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     if (current) setEditing(null);
     if (how.kind === 'kept') {
       if (current) {
-        setNotice(how.conflict ? { kind: 'conflict' } : { kind: 'unsaved', name: from.name });
+        setWaiting({
+          id,
+          notice: how.conflict ? { kind: 'conflict' } : { kind: 'unsaved', name: from.name },
+        });
       }
       return;
     }
