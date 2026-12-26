@@ -21,6 +21,7 @@ Consequences:
 - Delete and the links now also wait while a save is out or only the device's copy is shown.
   Before, choosing them said "This note is still saving".
 - A change that committed but is not pushed keeps a draft, so the actions wait for the push.
+- Confirming a delete checks the wait again: a draft kept while the dialog was open stops it.
 
 ## Heading Move and Delete
 

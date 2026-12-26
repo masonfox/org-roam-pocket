@@ -147,6 +147,12 @@ export function useDeleteNote(input: DeleteNoteInput): {
       say(NOTE_STILL_SAVING);
       return;
     }
+    // A wait that began under the open dialog (a draft another save kept).
+    if (input.waitReason !== null) {
+      setConfirming(false);
+      say(input.waitReason);
+      return;
+    }
     const claim = input.claimStatus?.({ kind: 'saving' });
     if (claim === null) {
       setConfirming(false);

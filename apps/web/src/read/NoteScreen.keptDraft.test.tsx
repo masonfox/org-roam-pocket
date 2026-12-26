@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi, SaveResult } from '../api/client';
 import { writeDraft, type Draft } from '../editor/drafts';
+import { beginSave } from '../editor/pending-saves';
 import { MOVE_DRAFT_WAITS, MOVE_IN_CONFLICT } from '../move/useMoveNote';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import { buildLookup } from './lookup';
@@ -43,7 +44,11 @@ const WITH_PARENT: NoteResponse = {
 };
 
 /** A screen on `first`; saves answer `server.answer`, or land when it is null. */
-async function setup(first: NoteResponse = NOTE, answer: SaveResult | null = null) {
+async function setup(
+  first: NoteResponse = NOTE,
+  answer: SaveResult | null = null,
+  deleteNote: unknown = () => Promise.reject(new Error('unused')),
+) {
   let note = first;
   const server = { answer };
   const unused = () => Promise.reject(new Error('unused'));
@@ -59,7 +64,7 @@ async function setup(first: NoteResponse = NOTE, answer: SaveResult | null = nul
     },
     listFolders: unused,
     moveNote: unused,
-    deleteNote: unused,
+    deleteNote,
     linkToMoc: unused,
   } as unknown as NotesApi;
   const lookup = buildLookup({ nodes: [note, PARENT] });
@@ -193,6 +198,29 @@ describe('the note’s actions wait on a kept section draft', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await loaded();
     await expectFree();
+  });
+});
+
+describe('a draft kept while the delete confirmation is open', () => {
+  it('confirming gives the reason and sends nothing', async () => {
+    const deleteNote = vi.fn();
+    await setup(NOTE, null, deleteNote);
+    await loaded();
+    openMenu();
+    fireEvent.click(menuItem('Delete note'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    // Another screen's save of this note settles, keeping its draft.
+    writeDraft(localStorage, draftOf());
+    let end: () => void = () => undefined;
+    act(() => {
+      end = beginSave(NOTE.id);
+    });
+    act(() => end());
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(MOVE_DRAFT_WAITS)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(deleteNote).not.toHaveBeenCalled();
   });
 });
 

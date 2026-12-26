@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NotesApi } from '../api/client';
-import { beginSave } from '../editor/pending-saves';
+import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import type { ToastRequest } from '../tasks/completion';
 import { buildLookup } from './lookup';
@@ -32,19 +32,28 @@ async function setup(push: 'pushed' | 'push pending' = 'pushed') {
   let note = NOTE;
   let commits = 1;
   const unused = () => Promise.reject(new Error('unused'));
+  // As on a slow connection: once held, one more read answers (a save's own
+  // read-back), and the screen's reads after it wait.
+  let release: () => void = () => undefined;
+  let held: Promise<void> = Promise.resolve();
+  let free = Infinity;
+  const hold = () => {
+    free = 1;
+    held = new Promise((resolve) => (release = resolve));
+  };
   const deleteNote = vi.fn<NonNullable<NotesApi['deleteNote']>>(() =>
     Promise.resolve({ kind: 'refused', status: 403, code: null, message: 'Writes disabled' }),
   );
   const api = {
     getIndex: unused,
-    getNote: () => Promise.resolve(note),
+    getNote: () => (free-- > 0 ? Promise.resolve(note) : held.then(() => note)),
     search: unused,
     createNote: unused,
     saveNote: (_id: string, body: { text: string }) => {
       note = { ...note, rev: `r${++commits}`, text: body.text };
       return Promise.resolve(
         push === 'pushed'
-          ? { kind: 'saved' as const, rev: note.rev, changed: true }
+          ? { kind: 'saved' as const, rev: note.rev, changed: false }
           : { kind: 'not-synced' as const, rev: note.rev, message: 'Not pushed.' },
       );
     },
@@ -67,7 +76,14 @@ async function setup(push: 'pushed' | 'push pending' = 'pushed') {
     />,
   );
   await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-  return { toasts, deleteNote, text: () => note.text, rev: () => note.rev };
+  return {
+    toasts,
+    deleteNote,
+    text: () => note.text,
+    rev: () => note.rev,
+    hold,
+    release: () => release(),
+  };
 }
 
 async function headingAction(name: string, label: string) {
@@ -93,6 +109,21 @@ describe('the note’s actions after a heading is deleted or moved', () => {
     const made = await setup();
     await headingAction('Wildlife', 'Delete');
     await waitFor(() => expect(made.text()).not.toContain('* Wildlife'), WAIT);
+    await pause();
+    await deletesNote(made);
+  });
+
+  it('before that read answers, Delete note says "still saving" and opens nothing', async () => {
+    const made = await setup();
+    made.hold();
+    await headingAction('Wildlife', 'Delete');
+    await waitFor(() => expect(made.text()).not.toContain('* Wildlife'), WAIT);
+    await pause();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete note' }));
+    expect(screen.getByText(NOTE_STILL_SAVING)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => made.release());
     await pause();
     await deletesNote(made);
   });

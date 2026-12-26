@@ -296,9 +296,9 @@ describe('Link to MOC on a note (moc-linking)', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
-  it('draft guard: while a save of the note is out, nothing is sent', async () => {
+  it('draft guard: while a save of the chosen MOC is out, nothing is sent', async () => {
     await openNote(BASIL);
-    const end = beginSave(BASIL);
+    const end = beginSave(HERB);
     try {
       await chooseAction('Link to MOC');
       const { dialog } = await pickerOptions();
@@ -308,6 +308,24 @@ describe('Link to MOC on a note (moc-linking)', () => {
       expect(posts()).toEqual([]);
     } finally {
       end();
+    }
+  });
+
+  it('draft guard: while a save of the note is out, the item waits and nothing opens', async () => {
+    await openNote(BASIL);
+    let end: () => void = () => undefined;
+    act(() => {
+      end = beginSave(BASIL);
+    });
+    try {
+      const item = await menuItem('Link to MOC');
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+      await userEvent.click(item);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await flushQueued();
+      expect(posts()).toEqual([]);
+    } finally {
+      act(() => end());
     }
   });
 
