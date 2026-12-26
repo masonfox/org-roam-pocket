@@ -33,6 +33,11 @@ FLOOR = (
     "rose-pine-light", "rose-pine-dark",
     "everforest-light", "everforest-dark",
     "modus-light", "modus-dark",
+    "flexoki-light", "flexoki-dark",
+    "kanagawa-light", "kanagawa-dark",
+    "material-light", "material-dark",
+    "dracula-light", "dracula-dark",
+    "oled-dark",
 )
 BACKGROUNDS = ("surface", "raised", "sunken")
 # (foreground token, strict minimum ratio). Text-bearing tokens only; --border is decorative.

@@ -665,3 +665,336 @@
   --toast-accent: #A9BEF5;
   --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
+
+/* Flexoki Light */
+[data-theme="flexoki-light"] {
+  color-scheme: light;
+  --surface: #FFFCF0;
+  --raised: #FFFCF0;
+  --sunken: #F2F0E5;
+  --ink: #100F0F;
+  --muted: #6F6E69;
+  --border: #E6E4D9;
+  --accent: #24837B;
+  --on-accent: #FFFCF0;
+  --status-saved: #66800B;
+  --status-saving: #24837B;
+  --status-queued: #AD8301;
+  --status-conflict: #BC5215;
+  --status-error: #AF3029;
+  --org-todo: #AF3029;
+  --org-done: #6F6E69;
+  --org-tag: #6F6E69;
+  --org-link: #24837B;
+  --org-date: #66800B;
+  --org-meta: #B7B5AC;
+  --org-star: #BC5215;
+  --syn-keyword: #66800B;
+  --syn-string: #24837B;
+  --syn-function: #BC5215;
+  --syn-number: #5E409D;
+  --syn-type: #AD8301;
+  --syn-comment: #B7B5AC;
+
+  /* Derived (design D7): pocket Light's toast and shadow. */
+  --toast-surface: #1F1F1E;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #8DA9F0;
+  --pill-shadow: 0 1px 2px rgba(28, 27, 25, 0.1), 0 1px 4px rgba(28, 27, 25, 0.05);
+}
+
+/* Flexoki Dark */
+[data-theme="flexoki-dark"] {
+  color-scheme: dark;
+  --surface: #100F0F;
+  --raised: #1C1B1A;
+  --sunken: #282726;
+  --ink: #CECDC3;
+  --muted: #878580;
+  --border: #343331;
+  --accent: #3AA99F;
+  --on-accent: #100F0F;
+  --status-saved: #879A39;
+  --status-saving: #3AA99F;
+  --status-queued: #D0A215;
+  --status-conflict: #DA702C;
+  --status-error: #D14D41;
+  --org-todo: #D14D41;
+  --org-done: #878580;
+  --org-tag: #878580;
+  --org-link: #3AA99F;
+  --org-date: #879A39;
+  --org-meta: #575653;
+  --org-star: #DA702C;
+  --syn-keyword: #879A39;
+  --syn-string: #3AA99F;
+  --syn-function: #DA702C;
+  --syn-number: #8B7EC8;
+  --syn-type: #D0A215;
+  --syn-comment: #575653;
+
+  /* Derived (design D7): pocket Dark's toast and shadow. */
+  --toast-surface: #383734;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #A9BEF5;
+  --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Kanagawa Lotus */
+[data-theme="kanagawa-light"] {
+  color-scheme: light;
+  --surface: #F2ECBC;
+  --raised: #F2ECBC;
+  --sunken: #E5DDB0;
+  --ink: #545464;
+  --muted: #766B90;
+  --border: #D5CEA3;
+  --accent: #4D699B;
+  --on-accent: #F2ECBC;
+  --status-saved: #6C854C;
+  --status-saving: #4D699B;
+  --status-queued: #A77300;
+  --status-conflict: #BE6600;
+  --status-error: #E82424;
+  --org-todo: #C84053;
+  --org-done: #766B90;
+  --org-tag: #766B90;
+  --org-link: #4D699B;
+  --org-date: #6F894E;
+  --org-meta: #8A8980;
+  --org-star: #CC6D00;
+  --syn-keyword: #624C83;
+  --syn-string: #6F894E;
+  --syn-function: #4D699B;
+  --syn-number: #B35B79;
+  --syn-type: #597B75;
+  --syn-comment: #8A8980;
+
+  /* Derived (design D7): pocket Light's toast and shadow. */
+  --toast-surface: #1F1F1E;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #8DA9F0;
+  --pill-shadow: 0 1px 2px rgba(28, 27, 25, 0.1), 0 1px 4px rgba(28, 27, 25, 0.05);
+}
+
+/* Kanagawa Wave */
+[data-theme="kanagawa-dark"] {
+  color-scheme: dark;
+  --surface: #1F1F28;
+  --raised: #2A2A37;
+  --sunken: #16161D;
+  --ink: #DCD7BA;
+  --muted: #938AA9;
+  --border: #363646;
+  --accent: #7E9CD8;
+  --on-accent: #1F1F28;
+  --status-saved: #98BB6C;
+  --status-saving: #7E9CD8;
+  --status-queued: #E6C384;
+  --status-conflict: #FFA066;
+  --status-error: #E82424;
+  --org-todo: #E82424;
+  --org-done: #938AA9;
+  --org-tag: #938AA9;
+  --org-link: #7E9CD8;
+  --org-date: #98BB6C;
+  --org-meta: #727169;
+  --org-star: #FFA066;
+  --syn-keyword: #957FB8;
+  --syn-string: #98BB6C;
+  --syn-function: #7E9CD8;
+  --syn-number: #D27E99;
+  --syn-type: #7AA89F;
+  --syn-comment: #727169;
+
+  /* Derived (design D7): pocket Dark's toast and shadow. */
+  --toast-surface: #383734;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #A9BEF5;
+  --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Material Lighter */
+[data-theme="material-light"] {
+  color-scheme: light;
+  --surface: #FAFAFA;
+  --raised: #FFFFFF;
+  --sunken: #EEEEEE;
+  --ink: #546E7A;
+  --muted: #94A7B0;
+  --border: #D3E1E8;
+  --accent: #6182B8;
+  --on-accent: #FFFFFF;
+  --status-saved: #71943F;
+  --status-saving: #6182B8;
+  --status-queued: #C67609;
+  --status-conflict: #F54F21;
+  --status-error: #E53935;
+  --org-todo: #E53935;
+  --org-done: #94A7B0;
+  --org-tag: #94A7B0;
+  --org-link: #6182B8;
+  --org-date: #91B859;
+  --org-meta: #AABFC9;
+  --org-star: #F76D47;
+  --syn-keyword: #7C4DFF;
+  --syn-string: #91B859;
+  --syn-function: #6182B8;
+  --syn-number: #F76D47;
+  --syn-type: #F6A434;
+  --syn-comment: #AABFC9;
+
+  /* Derived (design D7): pocket Light's toast and shadow. */
+  --toast-surface: #1F1F1E;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #8DA9F0;
+  --pill-shadow: 0 1px 2px rgba(28, 27, 25, 0.1), 0 1px 4px rgba(28, 27, 25, 0.05);
+}
+
+/* Material */
+[data-theme="material-dark"] {
+  color-scheme: dark;
+  --surface: #263238;
+  --raised: #32424A;
+  --sunken: #1E272C;
+  --ink: #B0BEC5;
+  --muted: #607D8B;
+  --border: #2A373E;
+  --accent: #82AAFF;
+  --on-accent: #263238;
+  --status-saved: #C3E88D;
+  --status-saving: #82AAFF;
+  --status-queued: #FFCB6B;
+  --status-conflict: #F78C6C;
+  --status-error: #FF5370;
+  --org-todo: #F07178;
+  --org-done: #607D8B;
+  --org-tag: #607D8B;
+  --org-link: #82AAFF;
+  --org-date: #C3E88D;
+  --org-meta: #546E7A;
+  --org-star: #F78C6C;
+  --syn-keyword: #C792EA;
+  --syn-string: #C3E88D;
+  --syn-function: #82AAFF;
+  --syn-number: #F78C6C;
+  --syn-type: #FFCB6B;
+  --syn-comment: #546E7A;
+
+  /* Derived (design D7): pocket Dark's toast and shadow. */
+  --toast-surface: #383734;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #A9BEF5;
+  --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Alucard */
+[data-theme="dracula-light"] {
+  color-scheme: light;
+  --surface: #FFFBEB;
+  --raised: #FFFBEB;
+  --sunken: #EFEDDC;
+  --ink: #1F1F1F;
+  --muted: #6C664B;
+  --border: #DEDCCF;
+  --accent: #644AC9;
+  --on-accent: #FFFBEB;
+  --status-saved: #14710A;
+  --status-saving: #644AC9;
+  --status-queued: #846E15;
+  --status-conflict: #A34D14;
+  --status-error: #CB3A2A;
+  --org-todo: #CB3A2A;
+  --org-done: #6C664B;
+  --org-tag: #6C664B;
+  --org-link: #036A96;
+  --org-date: #14710A;
+  --org-meta: #6C664B;
+  --org-star: #A3144D;
+  --syn-keyword: #A3144D;
+  --syn-string: #846E15;
+  --syn-function: #14710A;
+  --syn-number: #A34D14;
+  --syn-type: #036A96;
+  --syn-comment: #6C664B;
+
+  /* Derived (design D7): pocket Light's toast and shadow. */
+  --toast-surface: #1F1F1E;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #8DA9F0;
+  --pill-shadow: 0 1px 2px rgba(28, 27, 25, 0.1), 0 1px 4px rgba(28, 27, 25, 0.05);
+}
+
+/* Dracula */
+[data-theme="dracula-dark"] {
+  color-scheme: dark;
+  --surface: #282A36;
+  --raised: #343746;
+  --sunken: #21222C;
+  --ink: #F8F8F2;
+  --muted: #6272A4;
+  --border: #44475A;
+  --accent: #BD93F9;
+  --on-accent: #282A36;
+  --status-saved: #50FA7B;
+  --status-saving: #BD93F9;
+  --status-queued: #F1FA8C;
+  --status-conflict: #FFB86C;
+  --status-error: #FF5555;
+  --org-todo: #FF5555;
+  --org-done: #6272A4;
+  --org-tag: #6272A4;
+  --org-link: #8BE9FD;
+  --org-date: #50FA7B;
+  --org-meta: #6272A4;
+  --org-star: #FF79C6;
+  --syn-keyword: #FF79C6;
+  --syn-string: #F1FA8C;
+  --syn-function: #50FA7B;
+  --syn-number: #FFB86C;
+  --syn-type: #8BE9FD;
+  --syn-comment: #6272A4;
+
+  /* Derived (design D7): pocket Dark's toast and shadow. */
+  --toast-surface: #383734;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #A9BEF5;
+  --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* OLED */
+[data-theme="oled-dark"] {
+  color-scheme: dark;
+  --surface: #000000;
+  --raised: #0E0E0D;
+  --sunken: #181716;
+  --ink: #E9E7E2;
+  --muted: #A09C94;
+  --border: #262523;
+  --accent: #8DA9F0;
+  --on-accent: #111111;
+  --status-saved: #7FB88B;
+  --status-saving: #8DA9F0;
+  --status-queued: #E8C15A;
+  --status-conflict: #F0884A;
+  --status-error: #F07878;
+  --org-todo: #F08A6C;
+  --org-done: #A09C94;
+  --org-tag: #A09C94;
+  --org-link: #8DA9F0;
+  --org-date: #B5C46A;
+  --org-meta: #A09C94;
+  --org-star: #D9743A;
+  --syn-keyword: #F08A6C;
+  --syn-string: #B5C46A;
+  --syn-function: #8DA9F0;
+  --syn-number: #F0884A;
+  --syn-type: #E8C15A;
+  --syn-comment: #A09C94;
+
+  /* Derived (design D7): pocket Dark's toast and shadow. */
+  --toast-surface: #383734;
+  --toast-ink: #F4F2ED;
+  --toast-accent: #A9BEF5;
+  --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 5px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
