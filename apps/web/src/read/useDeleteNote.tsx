@@ -23,7 +23,6 @@ import type { ClaimStatus } from '../sync/status-owner';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 
 export const DELETE_NEEDS_CONNECTION = 'Deleting needs a connection.';
-export const DELETE_DRAFT_WAITS = 'Sync your changes before deleting this note.';
 export const DELETE_FAILED = 'Could not delete the note. Nothing was deleted.';
 export const DELETE_ONE_AT_A_TIME =
   'Another note is still being created, linked or deleted. Nothing was deleted. Try again when it is done.';
@@ -70,7 +69,7 @@ export interface DeleteNoteInput {
   /** Notes linking to it, when the screen is the file's own; null reads the file note first. */
   linkCount: number | null;
   online: boolean;
-  /** Why deleting waits on this device (a section field open); null when it need not. */
+  /** Why deleting waits on this device (`moveWaitReason`); null when it need not. */
   waitReason: string | null;
   claimStatus?: ClaimStatus | undefined;
   /** The note is gone: go back, drop the device's copies, say so (with Undo). */

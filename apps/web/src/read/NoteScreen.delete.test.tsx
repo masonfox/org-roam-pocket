@@ -20,6 +20,7 @@ import { NoteScreen } from './NoteScreen';
 import { buildLookup } from './lookup';
 import { NOTE } from './note-fixture';
 import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
+import { MOVE_DRAFT_WAITS } from '../move/useMoveNote';
 import type { SyncStatus } from '../sync/status';
 import type { ClaimStatus, StatusClaim } from '../sync/status-owner';
 import { DELETE_NEEDS_CONNECTION, DELETE_ONE_AT_A_TIME } from './useDeleteNote';
@@ -345,14 +346,21 @@ describe('Delete note: the write', () => {
     expect(onDeleted.mock.calls[0]![0]).toMatchObject({ id: 'note-1', rev: 'd'.repeat(40) });
   });
 
-  it('while a save of the note is out: no dialog on choosing, and nothing sent on confirming', async () => {
+  it('while a save of the note is out: the item waits, and nothing sent on confirming', async () => {
     const first = await renderIt();
-    const end = beginSave(NOTE.id);
-    await first.user.click(first.more);
-    await first.user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
-    expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    end();
+    let end: () => void = () => undefined;
+    act(() => {
+      end = beginSave(NOTE.id);
+    });
+    try {
+      await first.user.click(first.more);
+      const item = screen.getByRole('menuitem', { name: 'Delete note' });
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+      await first.user.click(item);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      act(() => end());
+    }
     cleanup();
     // The save starts after the dialog opened.
     const { user, more, deleteNote, onDeleted } = await renderIt();
@@ -367,14 +375,16 @@ describe('Delete note: the write', () => {
     end2();
   });
 
-  it("the text on screen is the device's copy, not the server's: still saving, no dialog", async () => {
+  it("the text on screen is the device's copy, not the server's: the item waits, no dialog", async () => {
     const cached = { ...NOTE, fromCache: '2026-12-20T09:00:00.000Z' };
     const { user, more, deleteNote } = await renderIt({
       readNote: () => Promise.resolve(cached),
     });
     await user.click(more);
-    await user.click(screen.getByRole('menuitem', { name: 'Delete note' }));
-    expect(await screen.findByText(NOTE_STILL_SAVING)).toBeTruthy();
+    const item = screen.getByRole('menuitem', { name: 'Delete note' });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText(MOVE_DRAFT_WAITS)).toBeTruthy();
+    await user.click(item);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(deleteNote).not.toHaveBeenCalled();
   });
