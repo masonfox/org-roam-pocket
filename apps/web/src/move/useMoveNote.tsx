@@ -18,16 +18,19 @@ export const MOVE_IN_CONFLICT = 'This note has an unresolved sync conflict. Reso
 /**
  * Why moving waits on this device, or null: the note is in conflict, or this
  * device holds text of it the server may not have (a draft the note's editor
- * keeps, a section's kept text, a save out, or only the device's copy on screen).
+ * keeps, a section field open, a section's kept text, a save out, or only the
+ * device's copy on screen).
  */
 export function moveWaitReason(on: {
   draft: 'conflict' | 'elsewhere' | 'unsaved' | null;
   sectionNotice: boolean;
+  fieldOpen: boolean;
   saving: boolean;
   fromCache: boolean;
 }): string | null {
   if (on.draft === 'conflict') return MOVE_IN_CONFLICT;
-  if (on.draft !== null || on.sectionNotice || on.saving || on.fromCache) return MOVE_DRAFT_WAITS;
+  if (on.draft !== null || on.sectionNotice || on.fieldOpen || on.saving || on.fromCache)
+    return MOVE_DRAFT_WAITS;
   return null;
 }
 

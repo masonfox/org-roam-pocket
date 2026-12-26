@@ -517,7 +517,13 @@ describe('Cancel', () => {
 });
 
 describe('moveWaitReason', () => {
-  const none = { draft: null, sectionNotice: false, saving: false, fromCache: false } as const;
+  const none = {
+    draft: null,
+    sectionNotice: false,
+    fieldOpen: false,
+    saving: false,
+    fromCache: false,
+  } as const;
   it('is null when nothing waits on this device', () => {
     expect(moveWaitReason(none)).toBeNull();
   });
@@ -528,6 +534,7 @@ describe('moveWaitReason', () => {
       { draft: 'elsewhere' },
       { draft: 'unsaved' },
       { sectionNotice: true },
+      { fieldOpen: true },
       { saving: true },
       { fromCache: true },
     ] as const) {

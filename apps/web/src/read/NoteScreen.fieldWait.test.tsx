@@ -1,0 +1,113 @@
+/** @vitest-environment jsdom */
+/**
+ * The note's own writes (Link to MOC, Move to…, Delete note, Add a note to this
+ * map) wait while a section field is open: the field holds text of the note the
+ * server does not have, and a delete would leave its draft behind.
+ */
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
+import { LINK_DRAFT_WAITS } from '../moc/useMocLinking';
+import { MOVE_DRAFT_WAITS } from '../move/useMoveNote';
+import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
+import { buildLookup } from './lookup';
+import { NOTE } from './note-fixture';
+import { NoteScreen } from './NoteScreen';
+import { DELETE_DRAFT_WAITS } from './useDeleteNote';
+
+let restoreDialog: () => void;
+beforeAll(() => {
+  const rect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => rect() as DOMRect;
+});
+beforeEach(() => {
+  localStorage.clear();
+  restoreDialog = installDialogPolyfill();
+});
+afterEach(() => {
+  cleanup();
+  restoreDialog();
+  vi.restoreAllMocks();
+});
+
+const WAIT = { timeout: 4000 };
+
+async function setup(note: NoteResponse) {
+  const unused = () => Promise.reject(new Error('unused'));
+  const api = {
+    getIndex: unused,
+    getNote: () => Promise.resolve(note),
+    search: unused,
+    createNote: unused,
+    saveNote: unused,
+    listFolders: unused,
+    moveNote: unused,
+    deleteNote: unused,
+    linkToMoc: unused,
+  } as unknown as NotesApi;
+  const lookup = buildLookup({ nodes: [note] });
+  const index = { rev: note.rev, root: 'another-note', nodes: [note] } as unknown as IndexSnapshot;
+  render(
+    <NoteScreen id="note-1" api={api} lookup={lookup} index={index} onOpen={() => undefined} />,
+  );
+  await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+}
+
+async function openField() {
+  fireEvent.click(screen.getByRole('button', { name: 'Edit “Wildlife”' }));
+  await screen.findByRole('textbox', { name: 'Edit “Wildlife”' }, WAIT);
+}
+
+async function cancelField() {
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull(), WAIT);
+}
+
+const ITEMS = [
+  ['Link to MOC', LINK_DRAFT_WAITS],
+  ['Move to…', MOVE_DRAFT_WAITS],
+  ['Delete note', DELETE_DRAFT_WAITS],
+] as const;
+
+const menu = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  return ITEMS.map(([name, reason]) => ({
+    item: screen.getByRole('menuitem', { name }),
+    reason,
+  }));
+};
+const describedBy = (el: HTMLElement) =>
+  document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent;
+
+describe('the note’s actions wait while a section field is open', () => {
+  it('Link to MOC, Move to… and Delete note give the reason and open nothing', async () => {
+    await setup(NOTE);
+    await openField();
+    for (const { item, reason } of menu()) {
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+      expect(describedBy(item)).toContain(reason.replace(/\.$/u, ''));
+      fireEvent.click(item);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+  });
+
+  it('they work again once the field is closed', async () => {
+    await setup(NOTE);
+    await openField();
+    await cancelField();
+    for (const { item } of menu()) expect(item.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('Add a note to this map waits too, and works once the field is closed', async () => {
+    await setup({ ...NOTE, type: 'moc', tags: ['moc'] });
+    const add = () =>
+      screen.getByRole('button', { name: 'Add a note to this map' }) as HTMLButtonElement;
+    expect(add().disabled).toBe(false);
+    await openField();
+    expect(add().disabled).toBe(true);
+    expect(screen.getByText(LINK_DRAFT_WAITS)).toBeTruthy();
+    await cancelField();
+    expect(add().disabled).toBe(false);
+  });
+});
