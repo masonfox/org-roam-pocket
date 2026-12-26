@@ -348,26 +348,62 @@ async function createInComposer(user: UserEvent, field: HTMLTextAreaElement) {
 }
 
 describe('Quick Add on a phone', () => {
-  const open = async (user: UserEvent) => {
+  const open = async (user: UserEvent, claimStatus?: ClaimStatus) => {
     coarse = true;
-    const { api } = fakeApi();
-    renderToday(api);
+    const fake = fakeApi();
+    renderToday(fake.api, claimStatus);
     await user.click(await screen.findByRole('button', { name: 'Add to today' }, WAIT));
     await screen.findByRole('toolbar', { name: 'Formatting' }, WAIT);
-    return screen.getByRole('textbox', { name: /^New topic for/u }) as HTMLTextAreaElement;
+    const field = screen.getByRole('textbox', { name: /^New topic for/u }) as HTMLTextAreaElement;
+    return { field, created: fake.created };
   };
 
   it('in place', async () => {
     const user = userEvent.setup();
-    await createInComposer(user, await open(user));
+    await createInComposer(user, (await open(user)).field);
   });
 
   it('full screen', async () => {
     const user = userEvent.setup();
-    const field = await open(user);
+    const { field } = await open(user);
     await user.click(button('Full screen'));
     await createInComposer(user, field);
     expect(document.querySelector('[data-quick-add]')!.getAttribute('data-quick-add')).toBe('full');
+  });
+
+  it('dropping offline keeps the sheet and the text; back online the link lands', async () => {
+    const user = userEvent.setup();
+    const { field } = await open(user);
+    await user.type(field, 'see ');
+    const sheet = await askToCreate(user);
+    await user.click(sheet.querySelector<HTMLElement>('[data-template-card="note"]')!);
+    setOnline(false);
+    expect(within(sheet).getByText(CREATE_NEEDS_CONNECTION)).toBeTruthy();
+    expect(field.value).toBe('see ');
+    setOnline(true);
+    await user.click(within(sheet).getByRole('button', { name: 'Create note' }));
+    await waitFor(() => expect(field.value).toBe(`see ${LINK}`), WAIT);
+  });
+
+  it('respects the one-create-at-a-time claim', async () => {
+    const user = userEvent.setup();
+    const { created } = await open(user, () => null);
+    const sheet = await askToCreate(user);
+    await createIt(user, sheet);
+    expect(await within(sheet).findByText(CREATE_ONE_AT_A_TIME)).toBeTruthy();
+    expect(created).toHaveLength(0);
+  });
+
+  it('refuses the day being written to as the parent', async () => {
+    const user = userEvent.setup();
+    await open(user);
+    const sheet = await askToCreate(user);
+    await user.click(sheet.querySelector<HTMLElement>('[data-template-card="note"]')!);
+    await user.click(sheet.querySelector<HTMLElement>('[data-parent-row]')!);
+    const moc = await screen.findByRole('dialog', { name: 'Link to MOC' }, WAIT);
+    await user.click(await within(moc).findByRole('option', { name: /Day A/u }));
+    expect(within(sheet).getByRole('alert').textContent).toBe(parentIsOpen('Day A'));
+    expect(sheet.querySelector('[data-parent-none]')).not.toBeNull();
   });
 });
 
