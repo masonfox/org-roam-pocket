@@ -141,6 +141,10 @@ interface Screens {
   /** The note to open in Edit once loaded (used once). */
   createdNote: string | null;
   createdOpened: () => void;
+  /** "Open as note": the note the next note screen opens in Edit (used once). */
+  openAsNote: (id: string) => void;
+  editNote: string | null;
+  editNoteTaken: () => void;
   /** The device clock (task 9.3). */
   clock: Clock;
   /** Shows a journal day; null is Today (batch 9). */
@@ -532,6 +536,10 @@ export function AppFrame() {
     [navigate],
   );
   const createdOpened = useCallback(() => setCreatedNote(null), []);
+  // The journal's "Open as note" asks for Edit; its link does the navigation.
+  const [editNote, setEditNote] = useState<string | null>(null);
+  const openAsNote = useCallback((id: string) => setEditNote(id), []);
+  const editNoteTaken = useCallback(() => setEditNote(null), []);
   // Day stepping and the date picker replace the entry: Back leaves the
   // journal rather than walking back through every day looked at.
   const openDay = useCallback(
@@ -785,6 +793,9 @@ export function AppFrame() {
     openCreated,
     createdNote,
     createdOpened,
+    openAsNote,
+    editNote,
+    editNoteTaken,
     clock,
     openDay,
     addToToday,
@@ -1066,6 +1077,7 @@ export function TodayArea({ date }: { date: string | null }) {
       viewed={s.viewed}
       claimStatus={s.claimStatus}
       onOpen={s.openNote}
+      onOpenAsNote={s.openAsNote}
       onDay={s.openDay}
       drafts={s.todayDrafts}
       addOnOpen={s.todayAdd}
@@ -1197,6 +1209,8 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       onFocused={s.focused}
       openInEdit={s.createdNote === id}
       onOpenedInEdit={s.createdOpened}
+      editOnOpen={s.editNote === id}
+      onEditOnOpenTaken={s.editNoteTaken}
       onCreated={(note) => s.openCreated(note, false)}
       pullHead={s.sync.details?.head ?? null}
       onAddToToday={(link) => s.addToToday(link)}

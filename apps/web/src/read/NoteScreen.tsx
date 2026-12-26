@@ -136,6 +136,12 @@ interface NoteScreenProps {
   /** Just created (batch 8): open in Edit with the cursor in the body, once. */
   openInEdit?: boolean;
   onOpenedInEdit?: () => void;
+  /**
+   * The journal's "Open as note": open in Edit with the cursor at the end,
+   * once, when there is a server copy to edit and no save of it is out.
+   */
+  editOnOpen?: boolean;
+  onEditOnOpenTaken?: () => void;
   /** A note was created from the missing-link sheet: open it. */
   onCreated?: (note: Created) => void;
   /**
@@ -247,6 +253,8 @@ export function NoteScreen({
   createNote,
   openInEdit = false,
   onOpenedInEdit,
+  editOnOpen = false,
+  onEditOnOpenTaken,
   onCreated,
   pullHead = null,
   onAddToToday,
@@ -254,12 +262,25 @@ export function NoteScreen({
   showToast,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
-  const noteLoad = useQuery(noteQuery(api, id));
+  // "Open as note" edits a fresh read, never the copy the day screen loaded.
+  const [readAgain] = useState(editOnOpen);
+  const noteLoad = useQuery({
+    ...noteQuery(api, id),
+    ...(readAgain ? { refetchOnMount: 'always' as const } : {}),
+  });
   const [mode, setMode] = useState<NoteMode>('read');
   const [missing, setMissing] = useState<(MissingRoamLink & { text: string }) | null>(null);
   // Read once, when the screen mounts: a note just created opens in Edit.
   const [justCreated] = useState(openInEdit);
   const [cursorAtEnd, setCursorAtEnd] = useState(false);
+  // Read once too; dropped when the note first arrives, whatever it decides.
+  const [editAsked, setEditAsked] = useState(editOnOpen);
+  // Taken at mount, so a load that fails and is left never carries it over.
+  useEffect(() => {
+    if (editOnOpen) onEditOnOpenTaken?.();
+    // A notification only, once per screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The link picker's "Create note": the template choice in a sheet over the
   // editor; the promise settles when it closes or the note exists.
   const [pickerCreate, setPickerCreate] = useState<{
@@ -374,7 +395,15 @@ export function NoteScreen({
   // on this device opens in Edit, offered for saving. Handled while rendering,
   // so the screen never shows Read first; the shell hears of it before paint.
   const [arrived, setArrived] = useState<NoteResponse | null>(null);
-  const fetched = noteLoad.data;
+  // The copy already there is skipped until a read succeeds (a failed one shows
+  // the error, not the copy) or the copy is gone (none, or Retry dropped it).
+  const [fresh, setFresh] = useState(!readAgain);
+  if (
+    !fresh &&
+    (noteLoad.data === undefined || (noteLoad.isFetchedAfterMount && !noteLoad.isError))
+  )
+    setFresh(true);
+  const fetched = fresh ? noteLoad.data : undefined;
   if (fetched && !arrived) {
     setArrived(fetched);
     // The device's copy is shown, never verified: no editing base (PC).
@@ -391,7 +420,14 @@ export function NoteScreen({
     } else if (justCreated && !cursorAtEnd) {
       setMode('edit');
       setCursorAtEnd(true);
+    } else if (editAsked) {
+      if (saving) setToast(NOTE_STILL_SAVING);
+      else if (online && !fetched.fromCache) {
+        setMode('edit');
+        setCursorAtEnd(true);
+      }
     }
+    if (editAsked) setEditAsked(false);
   } else if (fetched && arrived?.fromCache && !fetched.fromCache) {
     // Back online: the server's note replaces the device's copy as the verified one (PC).
     setArrived(fetched);
@@ -473,12 +509,14 @@ export function NoteScreen({
       if (!alive.current) return;
       focusToggle.current = true;
       setRestored(null);
+      // Only a new note keeps the cursor at the end for a later Edit.
+      if (!justCreated) setCursorAtEnd(false);
       setMode('read');
       setServerNote(null);
       queryClient.setQueryData(queryKeys.note(id), (n) => (n ? { ...n, text } : n));
       reload(saved);
     },
-    [id, queryClient, reload],
+    [id, justCreated, queryClient, reload],
   );
   const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
   const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
@@ -675,6 +713,11 @@ export function NoteScreen({
     );
   }
   if (!note || !doc) {
+    // The reset drops any old copy, so what arrives next is a new read.
+    const retry = () => {
+      void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+      setFresh(true);
+    };
     const err = noteLoad.error;
     const restarting = err instanceof ApiError && err.status === 503 && err.code === 'restarting';
     // Just created: anything but a 404 is the server restarting (or its
@@ -690,15 +733,7 @@ export function NoteScreen({
             heading
             message={NOT_CACHED}
             detail={NOT_CACHED_DETAIL}
-            action={
-              <Button
-                onClick={() => {
-                  void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-                }}
-              >
-                Retry
-              </Button>
-            }
+            action={<Button onClick={retry}>Retry</Button>}
           />
         </>
       );
@@ -720,15 +755,7 @@ export function NoteScreen({
           {...(reconnecting || restarting
             ? {}
             : { detail: online ? 'Check the connection and try again.' : 'You are offline.' })}
-          action={
-            <Button
-              onClick={() => {
-                void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-              }}
-            >
-              Retry
-            </Button>
-          }
+          action={<Button onClick={retry}>Retry</Button>}
         />
       </>
     );

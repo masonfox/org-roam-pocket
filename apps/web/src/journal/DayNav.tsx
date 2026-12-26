@@ -41,6 +41,7 @@ export function DayNav({
   noteHref,
   held = false,
   onHeld,
+  onOpenNote,
 }: {
   day: string;
   isToday: boolean;
@@ -51,6 +52,8 @@ export function DayNav({
   /** Leaving waits (Today's section field, round 3 HC): the link only calls `onHeld`. */
   held?: boolean;
   onHeld?: () => void;
+  /** The note link was followed here (not held, not opened in another tab). */
+  onOpenNote?: () => void;
 }) {
   const prev = addDays(day, -1);
   const next = addDays(day, 1);
@@ -177,9 +180,13 @@ export function DayNav({
         <a
           href={noteHref}
           onClick={(e) => {
-            if (!held) return;
-            e.preventDefault();
-            onHeld?.();
+            if (held) {
+              e.preventDefault();
+              onHeld?.();
+              return;
+            }
+            if (e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey))
+              onOpenNote?.();
           }}
           aria-label="Open as note"
           className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md type-ui whitespace-nowrap group/note text-muted hover:text-ink sm:px-2"
