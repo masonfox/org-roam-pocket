@@ -100,6 +100,7 @@ test('at rest a + button sits above the tab bar, and the day ends clear of it', 
   const b = await box(plus(page));
   expect(b.width).toBeGreaterThanOrEqual(44);
   expect(b.width).toBe(b.height);
+  expect(await css(plus(page), 'box-shadow')).toBe('none');
   const tabs = await box(page.locator('nav[aria-label="Primary"]:visible'));
   expect(b.y + b.height).toBeLessThanOrEqual(tabs.y);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -148,6 +149,12 @@ test('full screen keeps the text, the caret and the star', async ({ browser }) =
   await openQuick(page);
   const star = css(stars(page), 'color');
   expect(await star).toBe(await token(page, '--org-star'));
+  // The rule at the field's left: in place only.
+  const rule = () =>
+    column(page)
+      .locator('.section-edit')
+      .evaluate((el) => getComputedStyle(el, '::before').content);
+  expect(await rule()).toBe('""');
   await field(page).fill('Buy milk');
   await field(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
   const node = await field(page).elementHandle();
@@ -161,6 +168,7 @@ test('full screen keeps the text, the caret and the star', async ({ browser }) =
     await node?.evaluate((el: HTMLTextAreaElement) => [el.isConnected, el.selectionStart]),
   ).toEqual([true, 3]);
   expect(await css(stars(page), 'color')).toBe(await token(page, '--org-star'));
+  expect(await rule()).toBe('none');
   // The text does not move sideways, and the star keeps its place on the line.
   const full = await box(field(page));
   const starFull = await box(stars(page));
@@ -226,7 +234,7 @@ for (const kind of ['typed', 'placeholder'] as const) {
       const star = await inkCentre(page, { ...s, y: s.y - 4, height: s.height + 8 });
       const [small = 0, capital = 0] = centres;
       const middle = (small + capital) / 2;
-      expect(Math.abs(star - middle), view).toBeLessThanOrEqual(2.5);
+      expect(Math.abs(star - middle), view).toBeLessThanOrEqual(1);
     }
     await page.context().close();
   });
