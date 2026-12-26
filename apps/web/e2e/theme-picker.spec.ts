@@ -5,7 +5,7 @@
  * load with every app script blocked; System following the OS; and Sepia's
  * light-only fallback to pocket Dark.
  */
-import { devices, expect, test, webkit, type Page } from '@playwright/test';
+import { chromium, devices, expect, test, webkit, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
 import {
   HEIGHTS,
@@ -419,3 +419,33 @@ test('OLED is dark only: chosen it persists across a reload, and Light shows poc
   await expect(page.getByRole('radio', { name: 'OLED (dark only)' })).toBeChecked();
   expect(await html(page)).toBe('light');
 });
+
+// Sixteen tiles run past a phone screen: keyboard focus must not end up under the tab bar.
+for (const engine of [chromium, webkit]) {
+  test(`arrowing to the last tile keeps it clear of the tab bar (${engine.name()})`, async () => {
+    const browser = await engine.launch();
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        reducedMotion: 'reduce',
+      });
+      const page = await context.newPage();
+      await page.goto(`${h.base}/#/settings/appearance`);
+      await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+      await settle(page);
+      await page.getByRole('radio', { name: 'Pocket', exact: true }).focus();
+      for (let i = 0; i < 15; i += 1) await page.keyboard.press('ArrowRight');
+      const last = page.getByRole('radio', { name: 'OLED (dark only)' });
+      await expect(last).toBeFocused();
+      const bar = await page.getByRole('navigation').last().boundingBox();
+      await expect
+        .poll(async () => {
+          const box = await last.boundingBox();
+          return (box?.y ?? 0) + (box?.height ?? 0);
+        })
+        .toBeLessThanOrEqual(bar?.y ?? 0);
+    } finally {
+      await browser.close();
+    }
+  });
+}

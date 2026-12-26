@@ -82,6 +82,9 @@ export function ThemeTiles() {
                   CAPTIONS[f.id] === undefined ? undefined : `theme-caption-${f.id}`
                 }
                 onChange={() => setFamily(f.id)}
+                // Keyboard only, so a tap never moves the page. WebKit counts a tile under
+                // the tab bar as on screen; this applies its scroll margin (app.css).
+                onKeyUp={(e) => e.currentTarget.scrollIntoView?.({ block: 'nearest' })}
               />
               <span
                 aria-hidden="true"
