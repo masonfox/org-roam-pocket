@@ -1,11 +1,12 @@
-# Open as note: the flaky long-day e2e
+# Open as note: the flaky long-day e2e (t_22c966bf)
 
 ## Root cause
 
 A test fault, not an app fault. The test made the day long with `page.route` on
 `**/api/notes/*`. The app's service worker takes control of the page part way
 through the test. From then on WebKit sends the page's requests past the route,
-even though the worker itself does not handle `/api`. "Open as note" reads the
+even though the worker itself does not handle `/api` (observed here; Playwright's
+docs advise blocking service workers when routing requests). "Open as note" reads the
 note again, so when that read started under the worker it got the real, short
 fixture note, and the last line did not exist.
 
@@ -26,6 +27,14 @@ The test commits the long day to its temporary remote and drops `page.route`.
 The service worker stays on, as it does for users, and every assertion is
 unchanged. Blocking the worker would also pass, but would test a setup users do
 not run.
+
+## Limits of this test
+
+- Mutation: removing only `scrollIntoView: true`, or only `v.focus()`, leaves the
+  test green, because either one brings the cursor into view. Removing both, or
+  the cursor move, turns it red. Focus itself is not asserted here.
+- It does not tell a fresh read from the day screen's copy (the old test did not
+  either). `apps/web/src/journal/open-as-note.test.tsx` covers that.
 
 ## Acceptance criteria
 
