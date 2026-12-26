@@ -119,6 +119,17 @@ describe('Today: Quick Add on a phone', () => {
     expect(column()!.style.top).toBe('30px');
   });
 
+  it('every way back leaves the focus on the + button', async () => {
+    const user = userEvent.setup();
+    await renderToday();
+    await open(user);
+    await user.click(button('Cancel'));
+    expect(document.activeElement).toBe(plus());
+    await open(user);
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(plus());
+  });
+
   it('Cancel goes back to the day and keeps the text for the next time', async () => {
     const user = userEvent.setup();
     await renderToday();
@@ -199,6 +210,13 @@ describe('Today: Quick Add on a phone', () => {
     expect(document.documentElement.style.overflow).toBe('');
     expect(document.querySelector('[data-composer-dock]')).not.toBeNull();
     expect(field().value).toBe('Buy milk');
+    // And back: at rest, not the column as it was.
+    act(() => {
+      wide = false;
+      widthListeners.forEach((l) => l());
+    });
+    expect(column()).toBeNull();
+    expect(plus()).not.toBeNull();
   });
 });
 

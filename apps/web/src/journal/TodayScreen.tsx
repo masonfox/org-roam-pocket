@@ -573,17 +573,26 @@ export function TodayScreen(props: TodayScreenProps) {
     flushSync(() => setQuickMode((m) => (m === 'rest' ? 'place' : m)));
     topicRef.current?.focus({ preventScroll: true });
   };
-  /** Back to the day. The text stays as a draft for the next time. */
-  const closeQuick = () => {
+  /**
+   * Back to the day, on the + button. The text stays as a draft for the next
+   * time. `ring`: a key closed it, so the focus shows; after a tap it would
+   * only look like a stray outline.
+   */
+  const closeQuick = (ring = false) => {
     topicRef.current?.blur();
-    setQuickMode('rest');
+    flushSync(() => setQuickMode('rest'));
+    const options: FocusOptions & { focusVisible: boolean } = {
+      preventScroll: true,
+      focusVisible: ring,
+    };
+    document.querySelector<HTMLElement>('[data-quick-add-open]')?.focus(options);
   };
   const addQuick = async () => {
     if (!(await submitTopic())) return;
     // The day just read is rendered first (its update is a timer away).
     await new Promise((done) => window.setTimeout(done, 0));
     if (!topicRef.current?.isConnected) return;
-    flushSync(closeQuick);
+    closeQuick();
     // To the new entry, after the page's old position came back.
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
   };
@@ -1068,7 +1077,14 @@ export function TodayScreen(props: TodayScreenProps) {
           fieldRef={topicRef}
           text={topicText}
           onText={changeTopic}
-          onKeyDown={(e) => composerKeys(() => void addQuick(), closeQuick, touch, topicSending)(e)}
+          onKeyDown={(e) =>
+            composerKeys(
+              () => void addQuick(),
+              () => closeQuick(true),
+              touch,
+              topicSending,
+            )(e)
+          }
           sending={topicSending}
           canSend={canSendTopic}
           blocked={editing !== null || underHeld}
@@ -1094,7 +1110,7 @@ export function TodayScreen(props: TodayScreenProps) {
             />
           )}
           onOpen={focusTopic}
-          onCancel={closeQuick}
+          onCancel={() => closeQuick()}
           onAdd={() => void addQuick()}
         >
           {/* The day header, the same at every width (Mason, 2026-12-16): the

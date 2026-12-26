@@ -9,6 +9,7 @@ On a phone the pinned Quick Add field was lifted onto the keyboard bar by follow
 ## Capabilities
 ### Modified Capabilities
 - `journal-today`: the Quick Add composer and its toolbar.
+- `app-shell`: what sits above the tab bar on Today.
 
 ## Impact
 `apps/web`: `journal/QuickAdd.tsx` (new), `TodayScreen`, `ComposerToolbar`, `AccessoryBar`. No API or file-format change. Entry chunk about +1 KB gz.

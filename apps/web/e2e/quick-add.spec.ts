@@ -278,6 +278,25 @@ test('in place and full screen pass axe, and fit 320px at 200% text', async ({ b
   await page.context().close();
 });
 
+test('landscape with the keyboard up: every control stays above it', async ({ browser }) => {
+  const page = await open(browser);
+  await page.setViewportSize({ width: 844, height: 560 });
+  await openQuick(page);
+  await expect.poll(async () => (await box(column(page))).height).toBe(above(page));
+  for (const full of [false, true]) {
+    if (full) await button(page, 'Full screen').click();
+    for (const name of [full ? 'Back to the day' : 'Full screen', 'Cancel', 'Add']) {
+      const b = await box(button(page, name));
+      expect(b.y, name).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.height, name).toBeLessThanOrEqual(above(page) + 0.5);
+    }
+    const f = await box(field(page));
+    expect(f.y).toBeGreaterThanOrEqual(0);
+    expect(f.y + f.height).toBeLessThanOrEqual((await box(bar(page))).y + 1);
+  }
+  await page.context().close();
+});
+
 test('the New tab shortcut opens Quick Add on the field', async ({ browser }) => {
   const page = await open(browser);
   await page
@@ -298,6 +317,7 @@ test('Add writes the topic, returns to the day and shows the new entry', async (
   await field(page).fill('Net the brassicas');
   await send(page).click();
   await expect(column(page)).toHaveCount(0);
+  await expect(plus(page)).toBeFocused();
   await expect(page.getByRole('heading', { name: /^Net the brassicas/u })).toBeInViewport();
   expect(h.blob('journal/2026-12-14.org')).toContain('* Net the brassicas');
   await openQuick(page);

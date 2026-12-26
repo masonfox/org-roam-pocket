@@ -1,6 +1,5 @@
 /**
- * Anchors the accessory bar to the keyboard, and Today's composer dock with it
- * (journal/dock-lift, so this is in the start screen's entry chunk too).
+ * Anchors the accessory bar to the keyboard.
  */
 import { useLayoutEffect, type RefObject } from 'react';
 import { barBottom, keyboardInset } from './keyboard';

@@ -2262,7 +2262,12 @@ describe('the composer without field-sizing, and beside an open section', () => 
       const plus = () => screen.queryByRole('button', { name: 'Add to today' });
       expect(plus()).not.toBeNull();
       const user = userEvent.setup();
-      await user.click(screen.getByRole('button', { name: 'Edit “Kitchen”' }));
+      // Even with Quick Add open (its day is inert to a person, not to the
+      // screen itself: a restored draft opens a section the same way).
+      await user.click(plus()!);
+      expect(document.querySelector('[data-quick-add]')).not.toBeNull();
+      fireEvent.click(document.querySelector('[aria-label="Edit “Kitchen”"]')!);
+      expect(document.querySelector('[data-quick-add]')).toBeNull();
       expect(plus()).toBeNull();
       expect(screen.getByText('Finish editing “Kitchen” first.').className).toContain(
         'max-lg:hidden',

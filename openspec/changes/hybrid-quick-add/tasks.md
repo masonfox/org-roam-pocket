@@ -4,6 +4,7 @@
 - [x] 1.3 Unit coverage for the three views, draft, wide and mouse layouts
 
 ## 2. Verify
-- [ ] 2.1 Browser coverage (`quick-add.spec.ts`) replacing the dock specs
-- [ ] 2.2 Star alignment measured; captures in light and dark
+- [x] 2.1 Browser coverage (`quick-add.spec.ts`) replacing the dock specs
+- [x] 2.2 Star alignment measured; captures in light and dark
 - [ ] 2.3 Multi Review clean; CI green
+- [ ] 2.4 Mason's iPhone check (AC8)
