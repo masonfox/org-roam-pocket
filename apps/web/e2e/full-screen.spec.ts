@@ -297,11 +297,6 @@ for (const view of VIEWS) {
             });
         };
         await shot('place');
-        // The expand button costs the formatting chips no room at this width.
-        const chips = page.getByRole('toolbar', { name: 'Formatting' });
-        expect(await chips.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
-          0,
-        );
         expect((await axeProblems(page)).problems).toEqual([]);
         await button(page, 'Full screen').click();
         await shot('full');

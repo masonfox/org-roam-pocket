@@ -8,8 +8,8 @@
  * the rest its body (the stars are drawn in the margin or added when it is
  * sent). The pure transforms look for a heading line (TODO and tag go on it,
  * a list item goes below it), so the adapter shows them the text behind a
- * virtual `* ` and takes it off again: every position is the textarea's plus
- * two, and no change ever reaches the first two characters. A transform
+ * virtual heading (stars of the entry's level) and takes it off again: every
+ * position is shifted by it, and no change ever reaches it. A transform
  * therefore always finds its heading, so a composer never needs
  * `headingOnly`.
  *
@@ -21,9 +21,8 @@
 import { EditorSelection, EditorState, Transaction, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
-/** What the heading's stars are stood in for while the transforms run. */
-export const VIRTUAL_HEADING = '* ';
-const SHIFT = VIRTUAL_HEADING.length;
+/** What stands in for the heading's stars while the transforms run. */
+export const virtualHeading = (level: number): string => `${'*'.repeat(level)} `;
 
 /** The composer behind the adapter, read live (the text is React state). */
 export interface TextareaHost {
@@ -32,6 +31,8 @@ export interface TextareaHost {
   text: () => string;
   /** The field cannot be changed (its send is out). */
   readOnly: () => boolean;
+  /** The stars the entry's heading will have (1, a topic, when omitted). */
+  level?: () => number;
   /** Replaces the text (state); the field shows it on the next render. */
   setText: (text: string) => void;
 }
@@ -48,6 +49,10 @@ export class TextareaView {
 
   constructor(private readonly host: TextareaHost) {}
 
+  private get heading(): string {
+    return virtualHeading(this.host.level?.() ?? 1);
+  }
+
   /** The field, where the toolbar tracks focus and gives it back. */
   get contentDOM(): HTMLElement {
     return this.host.field;
@@ -62,8 +67,9 @@ export class TextareaView {
     this.settle();
     const { field } = this.host;
     const text = this.pending?.text ?? this.host.text();
-    const doc = VIRTUAL_HEADING + text;
-    const clamp = (n: number) => Math.min(Math.max(n, 0), text.length) + SHIFT;
+    const heading = this.heading;
+    const doc = heading + text;
+    const clamp = (n: number) => Math.min(Math.max(n, 0), text.length) + heading.length;
     const from = this.pending ? this.pending.anchor : field.selectionStart;
     const to = this.pending ? this.pending.head : field.selectionEnd;
     const backward = !this.pending && field.selectionDirection === 'backward';
@@ -80,10 +86,11 @@ export class TextareaView {
   dispatch(arg: Transaction | TransactionSpec): void {
     const tr = arg instanceof Transaction ? arg : this.state.update(arg);
     const doc = tr.newDoc.toString();
-    if (!doc.startsWith(VIRTUAL_HEADING) || this.host.readOnly()) return;
-    const text = doc.slice(SHIFT);
+    const heading = this.heading;
+    if (!doc.startsWith(heading) || this.host.readOnly()) return;
+    const text = doc.slice(heading.length);
     const { anchor, head } = tr.newSelection.main;
-    const back = (n: number) => Math.min(Math.max(n - SHIFT, 0), text.length);
+    const back = (n: number) => Math.min(Math.max(n - heading.length, 0), text.length);
     const shown = this.host.text() === text;
     this.pending = { text, anchor: back(anchor), head: back(head) };
     if (shown) this.settle();

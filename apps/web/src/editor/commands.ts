@@ -14,7 +14,7 @@
  * as a `userEvent: 'input'` transaction, so every change filter (the ID lock)
  * still applies.
  */
-import { EditorSelection, Prec, type Extension } from '@codemirror/state';
+import { EditorSelection, Facet, Prec, type Extension } from '@codemirror/state';
 import { keymap, type EditorView } from '@codemirror/view';
 
 export interface Selection {
@@ -429,9 +429,337 @@ function addFileTag(doc: string, lines: Line[], tag: string, sel: Selection): Tr
 }
 
 // ---------------------------------------------------------------------------
+// Bold and italic
+
+/**
+ * What a line starts with that emphasis never goes around: heading stars (with
+ * the keyword and priority), a list bullet (with its checkbox), or indentation.
+ */
+const LINE_PREFIX =
+  /^(?:\*+[ \t]+(?:(?:TODO|DONE)(?:[ \t]+|$))?(?:\[#[A-Z]\][ \t]*)?|[ \t]*(?:[-+]|(?<=[ \t])\*|\d+[.)])[ \t]+(?:\[[ xX-]\][ \t]+)?|[ \t]*)/;
+
+/** Org's characters allowed before the opening and after the closing marker. */
+const BEFORE_MARK = /[\s\-({'"*/_+=~]/;
+const AFTER_MARK = /[\s\-.,:;!?'")}[\]*/_+=~]/;
+
+/** The part of a line's content that may be emphasised. */
+function textRange(content: string): { start: number; end: number } {
+  const start = LINE_PREFIX.exec(content)?.[0].length ?? 0;
+  const tags = /^\*+ /.test(content) ? HEADING_TAGS.exec(content) : null;
+  return { start, end: tags ? Math.max(start, tags.index) : content.length };
+}
+
+/** The emphasised spans of a line for `mark`, as the offsets of both markers. */
+function spans(content: string, mark: string, start: number): Span[] {
+  const out: Span[] = [];
+  for (let i = start; i < content.length; i++) {
+    if (content[i] !== mark || (i > start && !BEFORE_MARK.test(content[i - 1] ?? ''))) continue;
+    if (/\s/.test(content[i + 1] ?? ' ')) continue;
+    for (let j = i + 2; j < content.length; j++) {
+      if (content[j] !== mark || /\s/.test(content[j - 1] ?? ' ')) continue;
+      if (j + 1 < content.length && !AFTER_MARK.test(content[j + 1] ?? '')) continue;
+      out.push({ open: i, close: j });
+      i = j;
+      break;
+    }
+  }
+  return out;
+}
+
+const unmark = (at: number): TextChange => ({ from: at, to: at + 1, insert: '' });
+const mark = (at: number, insert: string): TextChange => ({ from: at, to: at, insert });
+
+interface Span {
+  open: number;
+  close: number;
+}
+
+/** One line's share of a selection: the text to wrap, and the markers there. */
+interface EmphasisPart {
+  from: number;
+  s: number;
+  e: number;
+  /** The markers to remove, when this part is already emphasised. */
+  marks: Span | undefined;
+  /** Spans the selection only cuts into. */
+  within: Span[];
+}
+
+/** Bold or italic at the cursor: unwraps the span it is in, else inserts a pair around it. */
+function emphasisAtCursor(line: Line, sel: Selection, m: string): TransformResult {
+  const { content, from } = line;
+  const { start } = textRange(content);
+  const c = Math.max(sel.head - from, start);
+  if (c - 1 >= start && content[c - 1] === m && content[c] === m) {
+    return cursorAt([{ from: from + c - 1, to: from + c + 1, insert: '' }], from + c - 1);
+  }
+  const span = spans(content, m, start).find((s) => s.open < c && c <= s.close);
+  if (span) {
+    return cursorAt([unmark(from + span.open), unmark(from + span.close)], from + c - 1);
+  }
+  return cursorAt([mark(from + c, m + m)], from + c + 1);
+}
+
+/**
+ * Wraps the selected text of each line in `m`, or unwraps it when every one of
+ * those parts is already emphasised. Spaces at either end, heading stars, list
+ * bullets and heading tags stay outside the markers.
+ */
+function emphasis(m: string): Transform {
+  return (doc, sel) => {
+    const lines = splitLines(doc);
+    const lo = Math.min(sel.anchor, sel.head);
+    const hi = Math.max(sel.anchor, sel.head);
+    if (lo === hi) return emphasisAtCursor(lineAt(lines, sel.head), sel, m);
+    const parts = lines.flatMap((line): EmphasisPart[] => {
+      if (line.contentEnd <= lo || line.from >= hi) return [];
+      const { content, from } = line;
+      const range = textRange(content);
+      let s = Math.max(lo - from, range.start);
+      let e = Math.min(hi - from, range.end);
+      while (s < e && /\s/.test(content[s] ?? '')) s++;
+      while (e > s && /\s/.test(content[e - 1] ?? '')) e--;
+      if (s >= e) return [];
+      // The markers to remove, when this part is already emphasised.
+      const all = spans(content, m, range.start);
+      // Inside a span, its markers included (a selection may take one of them in).
+      const inside = all.find((x) => x.open <= s && e <= x.close + 1);
+      // A word's own markers beside the selection, where org reads no span.
+      const beside =
+        s - 1 >= range.start &&
+        content[s - 1] === m &&
+        content[e] === m &&
+        !content.slice(s, e).includes(m);
+      if (inside || beside) {
+        return [{ from, s, e, marks: inside ?? { open: s - 1, close: e }, within: [] }];
+      }
+      // Spans the selection only cuts into are taken whole, their markers
+      // replaced by the one new pair.
+      const within = all.filter((x) => x.open < e && x.close >= s);
+      s = Math.min(s, ...within.map((x) => x.open));
+      e = Math.max(e, ...within.map((x) => x.close + 1));
+      return [{ from, s, e, marks: undefined, within }];
+    });
+    if (parts.length === 0) return unchanged(sel);
+    const off = parts.every((p) => p.marks);
+    const changes = parts.flatMap((p): TextChange[] => {
+      if (off) {
+        return p.marks ? [unmark(p.from + p.marks.open), unmark(p.from + p.marks.close)] : [];
+      }
+      if (p.marks) return [];
+      // The new pair around the part; markers of the spans inside it go.
+      const inner = p.within
+        .flatMap((x) => [x.open, x.close])
+        .filter((at) => at !== p.s && at !== p.e - 1);
+      const outer = new Set(p.within.flatMap((x) => [x.open, x.close]));
+      return [
+        ...(outer.has(p.s) ? [] : [mark(p.from + p.s, m)]),
+        ...inner.map((at) => unmark(p.from + at)),
+        ...(outer.has(p.e - 1) ? [] : [mark(p.from + p.e, m)]),
+      ];
+    });
+    // The selection ends up on the text alone, so a second press undoes it.
+    const first = get(parts, 0);
+    const last = get(parts, parts.length - 1);
+    const opens = !off && first.within.some((x) => x.open === first.s);
+    const closes = !off && last.within.some((x) => x.close === last.e - 1);
+    const lo2 = first.from + first.s + (opens ? 1 : 0);
+    const hi2 = last.from + last.e - (closes ? 1 : 0);
+    const a = mapPos(lo2, changes, 1);
+    const b = mapPos(hi2, changes, -1);
+    return {
+      changes,
+      selection: sel.anchor <= sel.head ? { anchor: a, head: b } : { anchor: b, head: a },
+    };
+  };
+}
+
+export const bold: Transform = emphasis('*');
+export const italic: Transform = emphasis('/');
+
+// ---------------------------------------------------------------------------
+// Block quote
+
+const BEGIN_QUOTE = /^[ \t]*#\+begin_quote(?:[ \t].*)?$/i;
+const END_QUOTE = /^[ \t]*#\+end_quote[ \t]*$/i;
+const BEGIN_BLOCK = /^[ \t]*#\+begin_(\S+)/i;
+const PLANNING = /^[ \t]*(?:SCHEDULED|DEADLINE|CLOSED):/;
+const KEYWORD = /^[ \t]*#\+[^ \t:]+:/;
+
+/** The first and last line of every `#+begin_quote` block (a heading ends the search). */
+function quoteBlocks(lines: Line[]): [number, number][] {
+  const out: [number, number][] = [];
+  let open = -1;
+  for (const l of lines) {
+    if (headingLevel(l.content) > 0) open = -1;
+    else if (BEGIN_QUOTE.test(l.content)) open = l.index;
+    else if (open >= 0 && END_QUOTE.test(l.content)) {
+      out.push([open, l.index]);
+      open = -1;
+    }
+  }
+  return out;
+}
+
+/** The lines a quote never goes around: headings, planning lines, drawers, keywords. */
+function structuralLines(lines: Line[]): Set<number> {
+  const out = new Set<number>();
+  for (let i = 0; i < lines.length; i++) {
+    const { content } = get(lines, i);
+    if (headingLevel(content) > 0 || PLANNING.test(content) || KEYWORD.test(content)) out.add(i);
+    else if (/^[ \t]*:[\w-]+:[ \t]*$/.test(content)) {
+      const end = lines.findIndex((l, j) => j > i && /^[ \t]*:END:[ \t]*$/i.test(l.content));
+      if (end < 0 || lines.slice(i + 1, end).some((l) => headingLevel(l.content) > 0)) continue;
+      for (; i <= end; i++) out.add(i);
+      i--;
+    }
+  }
+  return out;
+}
+
+/** Widens a run of lines so it holds every other block it cuts into whole. */
+function wholeBlocks(lines: Line[], first: number, last: number): [number, number] {
+  let a = first;
+  let b = last;
+  for (let i = 0; i < lines.length; i++) {
+    const name = BEGIN_BLOCK.exec(get(lines, i).content)?.[1]?.toLowerCase();
+    if (!name) continue;
+    // A heading ends the search: org reads no block across one.
+    const end = lines.findIndex(
+      (l, j) =>
+        j > i &&
+        (headingLevel(l.content) > 0 || l.content.trim().toLowerCase() === `#+end_${name}`),
+    );
+    if (end < 0 || headingLevel(get(lines, end).content) > 0) continue;
+    if (i <= b && end >= a) {
+      a = Math.min(a, i);
+      b = Math.max(b, end);
+    }
+    i = end;
+  }
+  return [a, b];
+}
+
+/** Removes the whole lines `index` names (ascending), with the line breaks that go with them. */
+function removeLines(lines: Line[], index: readonly number[]): TextChange[] {
+  const out: TextChange[] = [];
+  for (const i of index) {
+    const line = get(lines, i);
+    const prev = lines[i - 1];
+    let from = line.from;
+    let to = line.contentEnd;
+    if (line.hasNewline) to = nextLineFrom(line);
+    else if (prev) from = prev.contentEnd;
+    const before = out.at(-1);
+    if (before && from < before.to) before.to = to;
+    else out.push({ from, to, insert: '' });
+  }
+  return out;
+}
+
+/**
+ * Block quote: puts `#+begin_quote` and `#+end_quote` lines around the
+ * selected body lines, or removes those of the blocks the selection touches.
+ * On a heading line an empty quote goes below it, as a list item does.
+ */
+export const blockQuote: Transform = (doc, sel) => {
+  const lines = splitLines(doc);
+  const lo = Math.min(sel.anchor, sel.head);
+  const hi = Math.max(sel.anchor, sel.head);
+  const first = lineAt(lines, lo).index;
+  let last = lineAt(lines, hi).index;
+  // A selection ending at a line's start does not take that line.
+  if (last > first && get(lines, last).from === hi) last--;
+
+  const open = quoteBlocks(lines).filter(([a, b]) => a <= last && b >= first);
+  if (open.length > 0) return mapped(removeLines(lines, open.flat()), sel, -1);
+
+  const skip = structuralLines(lines);
+  let a = first;
+  while (a <= last && skip.has(a)) a++;
+  if (a > last) {
+    // Nothing to quote: an empty block after the heading and its drawers.
+    while (skip.has(a)) a++;
+    const before = lines[a];
+    if (before) {
+      const nl = eol(lines[a - 1] ?? before);
+      const head = `#+begin_quote${nl}`;
+      return cursorAt(
+        [{ from: before.from, to: before.from, insert: `${head}${nl}#+end_quote${nl}` }],
+        before.from + head.length,
+      );
+    }
+    const tail = get(lines, lines.length - 1);
+    const nl = eolAfter(lines, tail);
+    const head = `${nl}#+begin_quote${nl}`;
+    return cursorAt(
+      [{ from: doc.length, to: doc.length, insert: `${head}${nl}#+end_quote` }],
+      doc.length + head.length,
+    );
+  }
+  let b = a;
+  while (b < last && !skip.has(b + 1)) b++;
+  [a, b] = wholeBlocks(lines, a, b);
+  const top = get(lines, a);
+  const bottom = get(lines, b);
+  const nl = eolAfter(lines, bottom);
+  const head = `#+begin_quote${nl}`;
+  const at = bottom.hasNewline ? nextLineFrom(bottom) : doc.length;
+  const foot = bottom.hasNewline ? `#+end_quote${nl}` : `${nl}#+end_quote`;
+  const inside = (p: number) => Math.min(Math.max(p, top.from), bottom.contentEnd) + head.length;
+  return {
+    changes: [
+      { from: top.from, to: top.from, insert: head },
+      { from: at, to: at, insert: foot },
+    ],
+    selection: { anchor: inside(sel.anchor), head: inside(sel.head) },
+  };
+};
+
+// ---------------------------------------------------------------------------
+// A new entry's text
+
+/**
+ * The stars of the heading a new entry's first line will become. Set on a
+ * field (Add under) whose text holds no stars on that line; 0 elsewhere.
+ */
+export const entryLevel = Facet.define<number, number>({ combine: (v) => v[0] ?? 0 });
+
+/**
+ * `fn` run as if the text started with a heading of `level` stars, so TODO,
+ * tag and list act on the entry's heading line and new headings go below it.
+ * A change that would reach the stars themselves is dropped.
+ */
+export function behindHeading(fn: Transform, level: number): Transform {
+  return (doc, sel) => {
+    const stars = `${'*'.repeat(level)} `;
+    const n = stars.length;
+    const result = fn(stars + doc, { anchor: sel.anchor + n, head: sel.head + n });
+    if (result.changes.some((c) => c.from < n)) return unchanged(sel);
+    return {
+      changes: result.changes.map((c) => ({ from: c.from - n, to: c.to - n, insert: c.insert })),
+      selection: {
+        anchor: Math.max(result.selection.anchor - n, 0),
+        head: Math.max(result.selection.head - n, 0),
+      },
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Actions metadata (accessory bar, inline toolbar, tooltips)
 
-export type ActionId = 'link' | 'headingDown' | 'headingUp' | 'sibling' | 'list' | 'todo' | 'tag';
+export type ActionId =
+  | 'link'
+  | 'headingDown'
+  | 'headingUp'
+  | 'sibling'
+  | 'list'
+  | 'todo'
+  | 'tag'
+  | 'bold'
+  | 'italic'
+  | 'quote';
 
 export interface ActionMeta {
   id: ActionId;
@@ -443,7 +771,7 @@ export interface ActionMeta {
   key?: string;
 }
 
-/** The seven actions, in bar order: link, H−, H+, `*`, `-`, TODO, `:#:`. */
+/** Every action, in bar order: link, H−, H+, `*`, `-`, TODO, `:#:`, bold, italic, quote. */
 export const ACTIONS: readonly ActionMeta[] = [
   { id: 'link', label: '[[ ]]', name: 'Insert link', key: 'Mod-k' },
   { id: 'headingDown', label: 'H−', name: 'H−, heading level down', key: 'Alt-ArrowRight' },
@@ -452,6 +780,9 @@ export const ACTIONS: readonly ActionMeta[] = [
   { id: 'list', label: '-', name: 'List item' },
   { id: 'todo', label: 'TODO', name: 'Toggle TODO', key: 'Mod-Alt-t' },
   { id: 'tag', label: ':#:', name: 'Add tag' },
+  { id: 'bold', label: 'B', name: 'Bold' },
+  { id: 'italic', label: 'I', name: 'Italic' },
+  { id: 'quote', label: '❝', name: 'Block quote' },
 ];
 
 /** Whether shortcuts should be shown with Mac symbols. */
@@ -479,8 +810,10 @@ export function shortcutText(key: string, mac = isMacPlatform()): string {
   return parts.join(mac ? '' : '+');
 }
 
-/** The actions a heading's section field offers (no heading moves: the field is one heading's text). */
-export const SECTION_ACTIONS: readonly ActionId[] = ['link', 'list', 'todo', 'tag'];
+/** A section field or composer without a connection: no link button (the picker needs the index). */
+export const OFFLINE_ACTIONS: readonly ActionId[] = ACTIONS.map((a) => a.id).filter(
+  (id) => id !== 'link',
+);
 
 /** The actions of `ACTIONS` that `ids` names (all of them when `ids` is undefined). */
 export function actionsFor(ids?: readonly ActionId[]): readonly ActionMeta[] {
@@ -494,6 +827,9 @@ export const TRANSFORMS: Partial<Record<ActionId, Transform>> = {
   sibling: newSiblingHeading,
   list: listItem,
   todo: cycleTodo,
+  bold,
+  italic,
+  quote: blockQuote,
 };
 
 // ---------------------------------------------------------------------------
@@ -509,7 +845,9 @@ export const TRANSFORMS: Partial<Record<ActionId, Transform>> = {
 export function runTransform(view: EditorView, fn: Transform): boolean {
   if (view.state.readOnly) return true;
   const { main } = view.state.selection;
-  const result = fn(view.state.doc.toString(), { anchor: main.anchor, head: main.head });
+  const level = view.state.facet(entryLevel);
+  const run = level > 0 ? behindHeading(fn, level) : fn;
+  const result = run(view.state.doc.toString(), { anchor: main.anchor, head: main.head });
   if (result.changes.length === 0) return true;
   view.dispatch({
     changes: result.changes,
@@ -544,6 +882,8 @@ export function runAction(view: EditorView, id: ActionId, handlers: ActionHandle
 export interface KeymapHandlers {
   onLink: () => void;
   onSave: () => void;
+  /** Takes over the H− and H+ shortcuts (a new entry, which may have to say why not). */
+  onHeading?: ((id: 'headingDown' | 'headingUp') => void) | undefined;
   /** The actions whose shortcuts are bound (all when omitted); the rest keep CodeMirror's keys. */
   actions?: readonly ActionId[] | undefined;
 }
@@ -566,7 +906,14 @@ export function editorKeymap(handlers: KeymapHandlers): Extension {
     .map((b) => ({
       key: b.key,
       preventDefault: true,
-      run: (v: EditorView) => runTransform(v, b.fn),
+      run: (v: EditorView) => {
+        const { onHeading } = handlers;
+        if (onHeading && (b.id === 'headingDown' || b.id === 'headingUp')) {
+          onHeading(b.id);
+          return true;
+        }
+        return runTransform(v, b.fn);
+      },
     }));
   return Prec.high(
     keymap.of([

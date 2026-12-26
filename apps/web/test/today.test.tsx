@@ -29,6 +29,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACTIONS } from '../src/editor/commands';
 import type { JournalRequest, NotesApi } from '../src/api/client';
 import { createQueryClient } from '../src/api/queries';
 import { App, createApp } from '../src/App';
@@ -612,14 +613,14 @@ describe('spec: Add a topic / Add under an existing topic', () => {
     await openApp('#/');
     const user = userEvent.setup();
     await user.click(screen.getByRole('textbox', { name: 'New topic for today' }));
-    await user.keyboard('Topic{Shift>}{Enter}{/Shift}* not a heading');
+    await user.keyboard('Topic{Shift>}{Enter}{/Shift}#+title: no');
     expect(
       (screen.getByRole('button', { name: 'Add to today' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(screen.getByText(/cannot start with “\* ” or “#\+”/u)).toBeTruthy();
+    expect(screen.getByText(/would change the outline/u)).toBeTruthy();
     // Enter does not send it either.
     await user.keyboard('{Enter}');
-    expect(screen.getByText(/cannot start with “\* ” or “#\+”/u)).toBeTruthy();
+    expect(screen.getByText(/would change the outline/u)).toBeTruthy();
   });
 });
 
@@ -1653,35 +1654,16 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label'));
 
-    it('offers link, list, TODO and tag only: no heading moves, no new sibling', async () => {
+    it('offers every action; the heading ones change the field', async () => {
       await openApp('#/today/2026-12-15');
       const user = userEvent.setup();
       await user.click(await screen.findByRole('button', { name: 'Edit “Market”' }));
       const view = await sectionView('Market');
-      expect(toolbarNames()).toEqual(['Insert link', 'List item', 'Toggle TODO', 'Add tag']);
-      // The heading shortcuts are not bound: no heading changes level, none is added.
-      const text = view.state.doc.toString();
-      for (const k of [
-        { key: 'ArrowLeft', altKey: true },
-        { key: 'ArrowRight', altKey: true },
-      ]) {
-        fireEvent.keyDown(view.contentDOM, k);
-      }
-      expect(view.state.doc.toString()).toBe(text);
-      // Mod-Enter is CodeMirror's own blank line here, not a new sibling heading.
-      fireEvent.keyDown(view.contentDOM, { key: 'Enter', ctrlKey: true });
-      expect(
-        view.state.doc
-          .toString()
-          .split('\n')
-          .filter((l) => l.startsWith('*')),
-      ).toEqual(['* Market']);
-      act(() => {
-        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
-      });
-      // The enabled actions still work: List item.
-      await user.click(screen.getByRole('button', { name: 'List item' }));
-      expect(view.state.doc.toString().split('\n')).toContain('- ');
+      expect(toolbarNames()).toEqual(ACTIONS.map((a) => a.name));
+      fireEvent.keyDown(view.contentDOM, { key: 'ArrowRight', altKey: true });
+      expect(view.state.doc.line(1).text).toBe('** Market');
+      await user.click(screen.getByRole('button', { name: 'H+, heading level up' }));
+      expect(view.state.doc.line(1).text).toBe('* Market');
     });
 
     it('a tag in a heading section goes on the heading, never into #+filetags', async () => {
@@ -1743,7 +1725,7 @@ describe("spec: Edit a heading in place (Mason's decision, 2026-12-16)", () => {
       await user.click(await screen.findByRole('button', { name: 'Edit “Market”' }));
       await sectionView('Market');
       act(() => setOnline(false));
-      await waitFor(() => expect(toolbarNames()).toEqual(['List item', 'Toggle TODO', 'Add tag']));
+      await waitFor(() => expect(toolbarNames()).toEqual(ACTIONS.slice(1).map((a) => a.name)));
     });
   });
 

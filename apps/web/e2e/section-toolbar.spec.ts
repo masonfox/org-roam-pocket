@@ -21,7 +21,18 @@ const OUT = fileURLToPath(
 );
 const SHOTS = process.env.T4_SHOTS === '1';
 const KEYBOARD = 336;
-const NAMES = ['Insert link', 'List item', 'Toggle TODO', 'Add tag'];
+const NAMES = [
+  'Insert link',
+  'H−, heading level down',
+  'H+, heading level up',
+  'New sibling heading',
+  'List item',
+  'Toggle TODO',
+  'Add tag',
+  'Bold',
+  'Italic',
+  'Block quote',
+];
 
 /** Safari's form bar (up/down/done and autofill), outside the visual viewport. */
 const FORM_BAR = 46;
@@ -220,14 +231,14 @@ test('phone: Save is the rightmost action, Cancel just left of it (DOM order = v
   await page.context().close();
 });
 
-test('phone: Tab goes text, the four toolbar buttons, Full screen, Cancel, Save; Escape in the toolbar returns to the text', async ({
+test('phone: Tab goes text, every toolbar button, Full screen, Cancel, Save; Escape in the toolbar returns to the text', async ({
   browser,
 }) => {
   const page = await openSection(browser, { phone: true, theme: 'light' });
   const field = page.getByRole('textbox', { name: 'Edit “Garden”' });
   await field.focus();
   const seen: string[] = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < NAMES.length + 3; i++) {
     await page.keyboard.press('Tab');
     seen.push(
       await page.evaluate(
@@ -239,12 +250,8 @@ test('phone: Tab goes text, the four toolbar buttons, Full screen, Cancel, Save;
     );
   }
   expect(seen).toEqual([...NAMES, 'Full screen', 'Cancel', 'Save']);
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
+  // Back from Save over Cancel and Full screen into the row.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Escape');
   await expect(field).toBeFocused();
   await page.context().close();

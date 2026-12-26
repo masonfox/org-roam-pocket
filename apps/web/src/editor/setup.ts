@@ -17,6 +17,8 @@ export interface EditorSetupOptions {
   onLink?: (query: string, trigger: LinkTrigger | null) => void;
   /** `Mod-s`. */
   onSave?: () => void;
+  /** See `KeymapHandlers.onHeading`. */
+  onHeading?: ((id: 'headingDown' | 'headingUp') => void) | undefined;
   /** Every document change (draft, idle timer). */
   onChange?: (text: string) => void;
   /** The toolbar actions on offer (all when omitted): the others get no shortcut either. */
@@ -79,6 +81,7 @@ export function editorExtensions(opts: EditorSetupOptions = {}): Extension {
       onLink: () => onLink('', null),
       onSave: opts.onSave ?? noop,
       actions: opts.actions,
+      onHeading: opts.onHeading,
     }),
     keymap.of([...crlfKeymap(defaultKeymap), ...lockedHistoryKeymap(historyKeymap)]),
     orgLanguage(),

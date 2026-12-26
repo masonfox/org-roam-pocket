@@ -410,15 +410,48 @@ describe('what may be typed (open item 4)', () => {
   });
 
   it('a line that would change the outline is refused, not escaped', () => {
-    expect(topicProblem({ heading: 'A', body: 'fine\n* not allowed' })).toBe('structure');
     expect(topicProblem({ heading: 'A', body: '  #+begin_src' })).toBe('structure');
-    expect(underProblem('Subtopic\n** deeper')).toBe('structure');
+    expect(underProblem('Subtopic\n* shallower')).toBe('structure');
+    expect(underProblem('Subtopic\n** shallower', 3)).toBe('structure');
     expect(underProblem('Subtopic\n#+begin_quote')).toBe('structure');
+    expect(underProblem('Subtopic\n#+end_quote')).toBe('structure');
+    expect(underProblem('Subtopic\n#+begin_quote\n#+begin_quote\n#+end_quote')).toBe('structure');
+    expect(underProblem('Subtopic\n#+begin_quote\n*** a\n#+end_quote')).toBe('structure');
+    expect(topicProblem({ heading: '**' })).toBe('empty-heading');
+    expect(underProblem('** a heading first')).toBe('empty-heading');
     expect(underProblem('Subtopic\twith a tab')).toBe('control');
     expect(underProblem('*bold* is fine\n- a list\n  indented * star')).toBeNull();
     expect(underProblem('#hash is fine')).toBeNull();
     expect(underProblem('\n \n')).toBe('empty-text');
-    expect(() => appendTopic('', { heading: 'A', body: '* B' })).toThrow();
+    expect(() => appendTopic('', { heading: 'A', body: '#+title: B' })).toThrow();
+  });
+
+  it('a new entry cannot bring an ID with it', () => {
+    // Directly under the entry's own heading, too.
+    const own = ':PROPERTIES:\n:ID: taken\n:END:';
+    expect(topicProblem({ heading: 'A', body: own })).toBe('structure');
+    expect(underProblem(`Sub\n${own.toLowerCase()}`)).toBe('structure');
+    for (const id of [':ID: taken', '  :id:  taken', ':ID+: taken']) {
+      const text = `Sub\n** Other\n:PROPERTIES:\n${id}\n:END:`;
+      expect(underProblem(text), id).toBe('structure');
+      expect(topicProblem({ heading: 'A', body: `* B\nwords\n${id}` }), id).toBe('structure');
+    }
+    expect(underProblem('Sub\n** Other\nthe :ID: of it')).toBeNull();
+  });
+
+  it('a whole quote block and headings at the entry level or deeper are written as typed', () => {
+    const quote = 'Subtopic\n#+begin_quote\nStill water.\n#+END_QUOTE';
+    expect(underProblem(quote)).toBeNull();
+    expect(underProblem('Subtopic\n** sibling\n*** child')).toBeNull();
+    expect(topicProblem({ heading: 'A', body: '* B\n** C' })).toBeNull();
+    const day = '* Pond\n** Old\n\n* Shed\n';
+    const target = { ordinal: 0, line: '* Pond' };
+    expect(appendUnderTopic(day, target, `${quote}\n** Next`)).toBe(
+      '* Pond\n** Old\n\n** Subtopic\n#+begin_quote\nStill water.\n#+END_QUOTE\n** Next\n\n* Shed\n',
+    );
+    // Under a deeper heading the same "**" would climb out of it.
+    const deep = '* Pond\n** Old\n';
+    expect(() => appendUnderTopic(deep, { ordinal: 1, line: '** Old' }, 'S\n** out')).toThrow();
   });
 
   it('typed line breaks of any kind are read as lines', () => {
