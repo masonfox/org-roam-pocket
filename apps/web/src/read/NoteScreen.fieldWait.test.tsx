@@ -7,7 +7,7 @@
 import { EditorView } from '@codemirror/view';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
+import type { IndexSnapshot, NoteResponse, NotesApi, SaveResult } from '../api/client';
 import { LINK_DRAFT_WAITS } from '../moc/useMocLinking';
 import { MOVE_DRAFT_WAITS } from '../move/useMoveNote';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
@@ -34,15 +34,21 @@ afterEach(() => {
 
 const WAIT = { timeout: 4000 };
 
-async function setup(first: NoteResponse, parents: NoteResponse[] = []) {
+async function setup(
+  first: NoteResponse,
+  parents: NoteResponse[] = [],
+  answer: SaveResult | null = null,
+) {
   let note = first;
+  const getNote = vi.fn(() => Promise.resolve(note));
   const unused = () => Promise.reject(new Error('unused'));
   const api = {
     getIndex: unused,
-    getNote: () => Promise.resolve(note),
+    getNote,
     search: unused,
     createNote: unused,
     saveNote: (_id: string, body: { text: string }) => {
+      if (answer) return Promise.resolve(answer);
       note = { ...note, rev: 'r2', text: body.text };
       return Promise.resolve({ kind: 'saved' as const, rev: 'r2', changed: true });
     },
@@ -57,6 +63,7 @@ async function setup(first: NoteResponse, parents: NoteResponse[] = []) {
     <NoteScreen id="note-1" api={api} lookup={lookup} index={index} onOpen={() => undefined} />,
   );
   await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+  return { getNote };
 }
 
 async function openField() {
@@ -132,6 +139,21 @@ describe('the note’s actions wait while a section field is open', () => {
     menu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete note' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('a field closed with its draft kept (a conflict) reads nothing again', async () => {
+    const { getNote } = await setup(NOTE, [], { kind: 'conflict', conflictId: 'c-1' });
+    await openField();
+    const field = screen.getByRole('textbox', { name: 'Edit “Wildlife”' });
+    EditorView.findFromDOM(field)!.dispatch({ changes: { from: 0, to: 0, insert: '* Herons\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const close = await screen.findByRole('button', { name: 'Close' }, WAIT);
+    const reads = getNote.mock.calls.length;
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull(), WAIT);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(getNote.mock.calls.length).toBe(reads);
+    expect(Object.keys(localStorage).some((k) => k.startsWith('orp-draft:'))).toBe(true);
   });
 
   // The sheet and the picker are lazy chunks: a field can open before they show.
