@@ -46,7 +46,15 @@ import { Toast } from '../components/Toast';
 import { CreateSheet } from '../create/CreateSheet';
 import type { Created } from '../create/useCreateNote';
 import type { CreateNoteHandler, CreateNoteResult } from '../editor/create-note';
-import { classifyDraft, defaultStorage, readDraft, type Draft } from '../editor/drafts';
+import {
+  classifyDraft,
+  defaultStorage,
+  draftWaits,
+  onDraftsChanged,
+  onlyAwaitedPush,
+  readDraft,
+  type Draft,
+} from '../editor/drafts';
 import { isSaving, NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit, type DraftNotice } from '../journal/useSectionEdit';
 import {
@@ -57,6 +65,7 @@ import {
   OFFLINE_REASON,
 } from '../journal/useSectionActions';
 import type { ToastRequest } from '../tasks/completion';
+import { deviceDrafts } from '../sync/model';
 import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
@@ -65,13 +74,8 @@ import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
 import { AddToMapAction, Backlinks, MocEntries, Outline, RailParent } from './Sections';
-import { LINK_DRAFT_WAITS, useMocLinking } from '../moc/useMocLinking';
-import {
-  DELETE_DRAFT_WAITS,
-  deletedMessage,
-  useDeleteNote,
-  type DeletedNote,
-} from './useDeleteNote';
+import { useMocLinking } from '../moc/useMocLinking';
+import { deletedMessage, useDeleteNote, type DeletedNote } from './useDeleteNote';
 import { moveWaitReason, useMoveNote } from '../move/useMoveNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
@@ -182,6 +186,34 @@ export const SECTION_NOTICE: Record<DraftNotice['kind'], string> = {
   conflict: 'This note has a conflicting change kept on this device.',
   unsaved: 'Your change is kept on this device but is not saved yet.',
 };
+
+/** Another view of the same file (a heading node's, or the file's) keeps a draft. */
+export const OTHER_VIEW_NOTICE = {
+  elsewhere: 'Another view of this note has unsaved changes on this device.',
+  conflict: 'Another view of this note has a conflicting change kept on this device.',
+};
+
+interface OtherDraft {
+  /** The note ID of the view that keeps it. */
+  id: string;
+  kind: keyof typeof OTHER_VIEW_NOTICE;
+  /** Only its push is owed: that view has nothing to open. */
+  pushOnly: boolean;
+}
+
+/** The draft of `note`'s file kept under another note ID, a conflict first. */
+function otherViewDraft(note: { id: string; file: string; text: string }): OtherDraft | null {
+  const others = deviceDrafts(defaultStorage() as Storage | null).filter(
+    (d) => d.noteId !== note.id && d.file === note.file && draftWaits(d, note.text),
+  );
+  const d = others.find((o) => o.conflictId !== undefined) ?? others[0];
+  if (!d) return null;
+  return {
+    id: d.noteId,
+    kind: d.conflictId === undefined ? 'elsewhere' : 'conflict',
+    pushOnly: onlyAwaitedPush(d),
+  };
+}
 
 const NO_TAGS: readonly string[] = [];
 const NO_VIEWED: readonly Viewed[] = [];
@@ -341,6 +373,9 @@ export function NoteScreen({
     online,
     showToast: showToast ?? (() => undefined),
     onStatus,
+    // A heading moved or deleted: read the verified copy again, or move, delete
+    // and link refuse it as still saving.
+    onWritten: () => reload(),
   });
   // A field holding text this device could not keep holds in-note navigation too.
   const onOpen = section.guarded(openNote);
@@ -569,9 +604,58 @@ export function NoteScreen({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- storage is outside React; read once the editor has unmounted
     setEditorDraft((was) => (was?.kind === next?.kind ? was : next));
   }, [mode, draftNoteId, draftText, draftFromCache, sectionFieldOpen, noteSaving]);
+  // The wait ends when that draft leaves storage while the screen is open.
+  useEffect(() => {
+    if (draftNoteId === null) return;
+    return onDraftsChanged(() => {
+      if (readDraft(defaultStorage(), draftNoteId) === null) setEditorDraft(null);
+    });
+  }, [draftNoteId]);
+  // Drafts are kept by the view's note ID, and the note's actions change the
+  // file: a draft another view of it keeps makes them wait too.
+  const [otherDraft, setOtherDraft] = useState<OtherDraft | null>(null);
+  const draftFile = note?.file;
+  useEffect(() => {
+    const look = () => {
+      const next =
+        draftNoteId !== null && draftFile !== undefined
+          ? otherViewDraft({ id: draftNoteId, file: draftFile, text: draftText ?? '' })
+          : null;
+      setOtherDraft((was) =>
+        was?.id === next?.id && was?.kind === next?.kind && was?.pushOnly === next?.pushOnly
+          ? was
+          : next,
+      );
+    };
+    look();
+    return onDraftsChanged(look);
+  }, [mode, draftNoteId, draftFile, draftText]);
 
-  // The note's own writes (link, move, delete) wait while a section field is
-  // open: what it holds is not on the server, and a delete would orphan its draft.
+  // The note's own writes (link, move, delete) share one wait: while this device
+  // holds unsettled text of the note (a section field open, a kept section or
+  // editor draft, another view's draft, a save out, the device's copy) or the
+  // note is in conflict. A delete would orphan that draft; the server refuses
+  // the rest.
+  const moveWait = moveWaitReason({
+    draft:
+      otherDraft?.kind === 'conflict'
+        ? 'conflict'
+        : (editorDraft?.kind ?? otherDraft?.kind ?? null),
+    sectionNotice: section.notice !== null,
+    fieldOpen: sectionFieldOpen,
+    saving: noteSaving,
+    fromCache: !!note?.fromCache,
+  });
+  // The kept text's wait ended (its draft was pushed or discarded): read the
+  // server's copy again, as the screen's own may be from before that save.
+  // Another view's push changed the same file, so its draft counts too.
+  const keptWait = section.notice !== null || editorDraft !== null || otherDraft !== null;
+  const hadKeptWait = useRef(false);
+  useEffect(() => {
+    if (hadKeptWait.current && !keptWait && mode === 'read' && !sectionFieldOpen && !noteSaving)
+      reload();
+    hadKeptWait.current = keptWait;
+  }, [keptWait, mode, sectionFieldOpen, noteSaving, reload]);
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
   // the file (a heading node's file); only from the server's copy (draft guard).
   const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
@@ -592,21 +676,12 @@ export function NoteScreen({
     ...(onRetryIndex ? { onRetryIndex } : {}),
     viewed: viewed ?? NO_VIEWED,
     online,
-    waitReason: sectionFieldOpen ? LINK_DRAFT_WAITS : null,
+    waitReason: moveWait,
     claimStatus,
     onOpen,
     reload,
   });
-  // Move to… (move-note): the file note's menu item and sheet. It waits while this
-  // device holds unsynced text of the note (a draft, a kept section text, a save
-  // out), and while the note is in conflict; the server refuses the rest.
-  const moveWait = moveWaitReason({
-    draft: editorDraft?.kind ?? null,
-    sectionNotice: section.notice !== null,
-    fieldOpen: sectionFieldOpen,
-    saving: noteSaving,
-    fromCache: !!note?.fromCache,
-  });
+  // Move to… (move-note): the file note's menu item and sheet.
   const moving = useMoveNote({
     api,
     note: linkFile
@@ -622,11 +697,13 @@ export function NoteScreen({
     online,
     serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
     waitReason: moveWait,
-    fieldOpen: sectionFieldOpen,
     claimStatus,
     reload,
   });
-  const menuNotes = [mocLinking.menuNote, moving.menuNote].filter((n): n is string => !!n);
+  // Linking and moving usually wait for the same reason: it is said once.
+  const menuNotes = [...new Set([mocLinking.menuNote, moving.menuNote])].filter(
+    (n): n is string => !!n,
+  );
   const menuNote =
     menuNotes.length > 1
       ? menuNotes.map((n) => n.replace(/\.$/u, '')).join('. ') + '.'
@@ -643,7 +720,7 @@ export function NoteScreen({
     serverRev: note && serverNote && serverNote.text === note.text ? serverNote.rev : null,
     linkCount: note?.level === 0 ? note.backlinks.length : null,
     online,
-    waitReason: sectionFieldOpen ? DELETE_DRAFT_WAITS : null,
+    waitReason: moveWait,
     claimStatus,
     onDeleted: (d) => (onDeleted ? onDeleted(d) : setToast(deletedMessage(d.title))),
     reload,
@@ -1129,6 +1206,16 @@ export function NoteScreen({
                       className={`type-ui m-0 text-muted ${!online ? 'mb-3' : ''}`}
                     >
                       {online ? '' : SECTION_OFFLINE}
+                    </p>
+                  )}
+                  {!waitingNotice && otherDraft && (
+                    <p data-section-notice role="status" className="type-ui m-0 mb-3 text-muted">
+                      {OTHER_VIEW_NOTICE[otherDraft.kind]}{' '}
+                      {!otherDraft.pushOnly && (
+                        <Button variant="quiet" onClick={() => onOpen(otherDraft.id)}>
+                          Open it
+                        </Button>
+                      )}
                     </p>
                   )}
                   {waitingNotice && (

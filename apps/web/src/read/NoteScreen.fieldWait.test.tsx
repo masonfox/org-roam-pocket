@@ -8,13 +8,11 @@ import { EditorView } from '@codemirror/view';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexSnapshot, NoteResponse, NotesApi, SaveResult } from '../api/client';
-import { LINK_DRAFT_WAITS } from '../moc/useMocLinking';
 import { MOVE_DRAFT_WAITS } from '../move/useMoveNote';
 import { installDialogPolyfill, renderWithQuery as render } from '../test-utils';
 import { buildLookup } from './lookup';
 import { NOTE } from './note-fixture';
 import { NoteScreen } from './NoteScreen';
-import { DELETE_DRAFT_WAITS } from './useDeleteNote';
 
 let restoreDialog: () => void;
 beforeAll(() => {
@@ -77,9 +75,9 @@ async function cancelField() {
 }
 
 const ITEMS = [
-  ['Link to MOC', LINK_DRAFT_WAITS],
+  ['Link to MOC', MOVE_DRAFT_WAITS],
   ['Move to…', MOVE_DRAFT_WAITS],
-  ['Delete note', DELETE_DRAFT_WAITS],
+  ['Delete note', MOVE_DRAFT_WAITS],
 ] as const;
 
 const menu = () => {
@@ -119,7 +117,7 @@ describe('the note’s actions wait while a section field is open', () => {
     await openField();
     menu();
     expect(item('Choose a different MOC').getAttribute('aria-disabled')).toBe('true');
-    expect(describedBy(item('Choose a different MOC'))).toContain('before linking this note');
+    expect(describedBy(item('Choose a different MOC'))).toBe(MOVE_DRAFT_WAITS);
     expect(item('Link to MOC').getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     await cancelField();
@@ -177,7 +175,7 @@ describe('the note’s actions wait while a section field is open', () => {
     expect(add().disabled).toBe(false);
     await openField();
     expect(add().disabled).toBe(true);
-    expect(screen.getByText(LINK_DRAFT_WAITS)).toBeTruthy();
+    expect(screen.getByText(MOVE_DRAFT_WAITS)).toBeTruthy();
     await cancelField();
     expect(add().disabled).toBe(false);
   });
