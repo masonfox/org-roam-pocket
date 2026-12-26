@@ -63,6 +63,14 @@ describe('pre-paint theme script (no flash on load)', () => {
     expect(runPrepaint(saved, true)).toBe('dark');
   });
 
+  it('OLED paints pocket Light whenever Light is in effect, and oled-dark otherwise', () => {
+    const oled = (a: string) => ({ [APPEARANCE_KEY]: a, [FAMILY_KEY]: 'oled' });
+    expect(runPrepaint(oled('light'), true)).toBe('light');
+    expect(runPrepaint(oled('system'), false)).toBe('light');
+    expect(runPrepaint(oled('system'), true)).toBe('oled-dark');
+    expect(runPrepaint(oled('dark'), false)).toBe('oled-dark');
+  });
+
   it('treats nothing saved as Pocket + System', () => {
     expect(runPrepaint({}, true)).toBe('dark');
     expect(runPrepaint({}, false)).toBe('light');

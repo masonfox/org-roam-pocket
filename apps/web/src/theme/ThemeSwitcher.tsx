@@ -9,9 +9,11 @@ const OPTIONS = APPEARANCES.map((value) => ({ value, label: APPEARANCE_LABELS[va
 /** One-line positioning under a tile. Modus is the high-contrast choice (theme-families slice 7). */
 const CAPTIONS: Record<string, string> = { modus: 'High contrast' };
 
-/** A family's name as the tiles show it: only Sepia lacks a dark half, and says so. */
+/** A family's name as the tiles show it: a one-half family (Sepia, OLED) says so. */
 export function familyLabel(f: (typeof FAMILIES)[number]): string {
-  return f.halves.dark === undefined ? `${f.label} (light only)` : f.label;
+  if (f.halves.dark === undefined) return `${f.label} (light only)`;
+  if (f.halves.light === undefined) return `${f.label} (dark only)`;
+  return f.label;
 }
 
 /**
@@ -80,6 +82,9 @@ export function ThemeTiles() {
                   CAPTIONS[f.id] === undefined ? undefined : `theme-caption-${f.id}`
                 }
                 onChange={() => setFamily(f.id)}
+                // Keyboard only, so a tap never moves the page. WebKit counts a tile under
+                // the tab bar as on screen; this applies its scroll margin (app.css).
+                onKeyUp={(e) => e.currentTarget.scrollIntoView?.({ block: 'nearest' })}
               />
               <span
                 aria-hidden="true"

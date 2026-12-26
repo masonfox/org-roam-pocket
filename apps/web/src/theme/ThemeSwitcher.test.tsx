@@ -86,7 +86,7 @@ describe('ThemeSwitcher: Appearance', () => {
 });
 
 describe('ThemeSwitcher: theme family tiles', () => {
-  it('is one radio group named Theme: Pocket, Sepia (light only), then the Tier 1 and 2 families and Modus', () => {
+  it('is one radio group named Theme: Pocket, Sepia (light only), then every themed family, OLED (dark only) last', () => {
     renderSwitcher();
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     const names = within(group)
@@ -104,6 +104,11 @@ describe('ThemeSwitcher: theme family tiles', () => {
       'Rosé Pine',
       'Everforest',
       'Modus',
+      'Flexoki',
+      'Kanagawa',
+      'Material',
+      'Dracula',
+      'OLED (dark only)',
     ]);
     expect(radio('Pocket').checked).toBe(true);
     expect(radio('Sepia (light only)').checked).toBe(false);
@@ -170,6 +175,22 @@ describe('ThemeSwitcher: theme family tiles', () => {
     expect(html()).toBe('dark');
     await user.click(radio('Light'));
     expect(html()).toBe('sepia');
+  });
+
+  it('OLED with Light in effect shows pocket Light on the page and in its tile', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderSwitcher();
+    await user.click(radio('OLED (dark only)'));
+    await user.click(radio('Dark'));
+    expect(html()).toBe('oled-dark');
+    expect(preview('oled').getAttribute('data-theme')).toBe('oled-dark');
+    await user.click(radio('Light'));
+    expect(html()).toBe('light');
+    expect(preview('oled').getAttribute('data-theme')).toBe('light');
+    unmount();
+    renderSwitcher();
+    expect(radio('OLED (dark only)').checked).toBe(true);
+    expect(html()).toBe('light');
   });
 
   it('arrow keys move through the tiles like a native radio group', async () => {

@@ -2,8 +2,8 @@
 /**
  * Theme token generator (theme-families, design D4/D6/D7).
  *
- * Reads `apps/web/src/styles/palettes.json` (the 18 themed halves, real token
- * names) and the pocket blocks of `tokens.css`, and writes two committed files
+ * Reads `apps/web/src/styles/palettes.json` (the themed halves, real token
+ * names; a family may be dark only, like OLED) and the pocket blocks of `tokens.css`, and writes two committed files
  * next to them:
  *
  *   themes.generated.css  one `[data-theme="<id>"]` block per themed half:
@@ -19,7 +19,7 @@
  *                         most `enabledPhase` in palettes.json (0 until the
  *                         first palette PR enables phase 1), so the picker
  *                         never offers a family that is not shipped. The CSS
- *                         always holds all 18 halves, so the contrast check
+ *                         always holds every half, so the contrast check
  *                         covers them before they are visible.
  *
  * Usage: `node scripts/gen-themes.mjs` (npm run tokens) writes the files;
@@ -128,9 +128,10 @@ export function generateThemes({ palettes, tokensCss }) {
   const seen = new Set(['light', 'sepia', 'dark']);
   for (const family of data.families) {
     const halves = {};
+    if (!family.light && !family.dark) throw new Error(`${family.id} has no half`);
     for (const half of ['light', 'dark']) {
       const h = family[half];
-      if (!h) throw new Error(`${family.id} has no ${half} half`);
+      if (!h) continue;
       const where = `palettes.json ${h.id}`;
       if (h.id !== `${family.id}-${half}`)
         throw new Error(`${where}: id must be ${family.id}-${half}`);
@@ -186,7 +187,7 @@ export type Half = 'light' | 'dark';
 export interface FamilyInfo {
   id: string;
   label: string;
-  /** The theme id of each half; Sepia has no dark half. */
+  /** The theme id of each half; Sepia has no dark half and OLED no light one. */
   halves: { light?: string; dark?: string };
 }
 

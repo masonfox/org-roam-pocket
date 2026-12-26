@@ -28,7 +28,7 @@ test.afterAll(async () => {
   await h?.close();
 });
 
-const SHOTS: { name: string; saved: [string, string][] }[] = [
+const SHOTS: { name: string; saved: [string, string][]; tall?: boolean }[] = [
   { name: 'light', saved: [[LEGACY_THEME_KEY, 'light']] },
   { name: 'sepia', saved: [[LEGACY_THEME_KEY, 'sepia']] },
   { name: 'dark', saved: [[LEGACY_THEME_KEY, 'dark']] },
@@ -48,13 +48,32 @@ const SHOTS: { name: string; saved: [string, string][] }[] = [
       [FAMILY_KEY, id.replace(/-(light|dark)$/, '')],
     ] as [string, string][],
   })),
+  // Phase 4: each new family selected, plus OLED chosen with Light in effect (pocket Light).
+  ...(
+    [
+      ['flexoki', 'light'],
+      ['kanagawa', 'dark'],
+      ['material', 'light'],
+      ['dracula', 'dark'],
+      ['oled', 'dark'],
+      ['oled', 'light'],
+    ] as const
+  ).map(([family, appearance]) => ({
+    name: `${family}-${appearance}`,
+    // Sixteen tiles: a taller phone, so the fixed tab bar covers none of them.
+    tall: true,
+    saved: [
+      [APPEARANCE_KEY, appearance],
+      [FAMILY_KEY, family],
+    ] as [string, string][],
+  })),
 ];
 
 for (const width of [390, 1280]) {
-  for (const { name, saved } of SHOTS) {
+  for (const { name, saved, tall } of SHOTS) {
     test(`Settings picker ${width}px ${name}`, async ({ browser }) => {
       const context = await browser.newContext({
-        viewport: { width, height: HEIGHTS[width] ?? 800 },
+        viewport: { width, height: tall && width < 1024 ? 1300 : (HEIGHTS[width] ?? 800) },
         deviceScaleFactor: width < 1024 ? 2 : 1,
         reducedMotion: 'reduce',
         colorScheme: 'light',

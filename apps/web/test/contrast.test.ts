@@ -162,7 +162,7 @@ describe('contrast check, two tiers', () => {
   it('passes on the shipped files, naming both tiers, with pocket syntax at AA', () => {
     const r = check(tokens);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain('3 strict and 18 floor theme(s) checked, 0 failure(s)');
+    expect(r.out).toContain('3 strict and 27 floor theme(s) checked, 0 failure(s)');
     expect(r.out).toMatch(/^ok +light +--ink on --surface: +\d+\.\d+ \(min 7\.0, strict\)$/m);
     expect(r.out).toMatch(/^ok +gruvbox-dark +--ink on --surface: +\d+\.\d+ \(min 4\.5, floor\)$/m);
     expect(r.out).toMatch(/^info +gruvbox-dark +--muted on --surface/m);
@@ -200,7 +200,7 @@ describe('contrast check, two tiers', () => {
     expect(/^STRICT = \("light", "sepia", "dark"\)$/m.test(script)).toBe(true);
     const floor = /^FLOOR = \(([\s\S]*?)\n\)/m.exec(script)?.[1] ?? '';
     for (const pocket of ['light', 'sepia', 'dark']) expect(floor).not.toContain(`"${pocket}"`);
-    expect([...floor.matchAll(/"([\w-]+)"/g)]).toHaveLength(18);
+    expect([...floor.matchAll(/"([\w-]+)"/g)]).toHaveLength(27);
   });
 
   it('fails a themed half whose ink is 4.49:1 on its sunken ground, and passes it at 4.5:1', () => {

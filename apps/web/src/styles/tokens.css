@@ -151,7 +151,9 @@
 [data-theme="catppuccin-light"],
 [data-theme="solarized-light"],
 [data-theme="tokyo-night-light"],
-[data-theme="modus-light"] {
+[data-theme="modus-light"],
+[data-theme="flexoki-light"],
+[data-theme="dracula-light"] {
   --on-error: #FFFFFF;
 }
 [data-theme="dark"],
@@ -166,7 +168,14 @@
 [data-theme="modus-dark"],
 [data-theme="nord-light"],
 [data-theme="rose-pine-light"],
-[data-theme="everforest-light"] {
+[data-theme="everforest-light"],
+[data-theme="flexoki-dark"],
+[data-theme="kanagawa-light"],
+[data-theme="kanagawa-dark"],
+[data-theme="material-light"],
+[data-theme="material-dark"],
+[data-theme="dracula-dark"],
+[data-theme="oled-dark"] {
   --on-error: #000000;
 }
 

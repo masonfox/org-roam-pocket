@@ -82,6 +82,11 @@
     --theme-cols: 4;
   }
 }
+/* The list runs past a phone screen: a tile reached by keyboard must scroll clear of
+ * the fixed tab bar (WCAG 2.4.11). The radio covers its tile, so the margin is on it. */
+.theme-tiles input {
+  scroll-margin-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3));
+}
 
 /* Safe-area helpers (app-shell spec, "Notch and home indicator"). */
 @utility pt-safe {
