@@ -1,0 +1,8 @@
+{
+  "bytes": 350,
+  "why": [
+    "\"Open as note\" opens in Edit (t_a6a4055d): the one-shot request and the fresh read before Edit",
+    "sit in the note screen and shell, which are in the entry chunk. Measured +300 B gz over main at",
+    "cc680151 (196,586 B there, 196,886 B with this)."
+  ]
+}
