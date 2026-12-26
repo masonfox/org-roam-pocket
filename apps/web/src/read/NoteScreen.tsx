@@ -1238,6 +1238,8 @@ export function NoteScreen({
                   />
                 ) : undefined,
               )}
+              {/* Outside the note body: its elements match Today’s. */}
+              <p ref={waitOver} aria-live="polite" className="sr-only" />
               {note.fromCache && (
                 <p data-from-cache className="type-ui m-0 mb-4 text-muted">
                   From cache · saved on this device{' '}
@@ -1255,7 +1257,6 @@ export function NoteScreen({
                       {online ? '' : SECTION_OFFLINE}
                     </p>
                   )}
-                  <p key={note.id} ref={waitOver} aria-live="polite" className="sr-only" />
                   {!waitingNotice && otherDraft && (
                     <HoldsFocus
                       key="other"
