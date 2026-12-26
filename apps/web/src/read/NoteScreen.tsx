@@ -648,7 +648,8 @@ export function NoteScreen({
   });
   // The kept text's wait ended (its draft was pushed or discarded): read the
   // server's copy again, as the screen's own may be from before that save.
-  const keptWait = section.notice !== null || editorDraft !== null;
+  // Another view's push changed the same file, so its draft counts too.
+  const keptWait = section.notice !== null || editorDraft !== null || otherDraft !== null;
   const hadKeptWait = useRef(false);
   useEffect(() => {
     if (hadKeptWait.current && !keptWait && mode === 'read' && !sectionFieldOpen && !noteSaving)

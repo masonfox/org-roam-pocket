@@ -174,6 +174,35 @@ describe('a draft another view of the file keeps', () => {
     expectDisabled(false);
   });
 
+  it('reads the file again when the other view’s draft is gone', async () => {
+    writeDraft(localStorage, draftOf());
+    let note = NOTE;
+    const getNote = vi.fn(() => Promise.resolve(note));
+    const api = { getNote } as unknown as NotesApi;
+    render(
+      <NoteScreen id="note-1" api={api} lookup={buildLookup({ nodes: [NOTE] })} onOpen={() => 0} />,
+    );
+    await loaded();
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    // That view's change has reached the server.
+    note = { ...NOTE, rev: 'r2', text: draftOf().text };
+    confirmPush(HEADING.id);
+    expect(await screen.findByText('Herons.', {}, WAIT)).toBeTruthy();
+  });
+
+  it('a draft that only awaits its push offers nothing to open', async () => {
+    const text = NOTE.text.replace('* Wildlife', '* Herons');
+    writeDraft(
+      localStorage,
+      draftOf({ notSynced: true, committed: 'r2', baseRev: 'r2', baseText: text, text }),
+    );
+    setup();
+    await loaded();
+    await waitFor(() => expect(notice()).not.toBeNull(), WAIT);
+    expectDisabled(true);
+    expect(screen.queryByRole('button', { name: 'Open it' })).toBeNull();
+  });
+
   it('the file view’s draft makes a heading node view wait', async () => {
     writeDraft(localStorage, draftOf({ noteId: NOTE.id }));
     setup(HEADING);
