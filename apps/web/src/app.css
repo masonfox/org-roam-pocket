@@ -274,7 +274,9 @@ h4.org-heading {
 }
 /* Full screen holds the one field, so it has no rule at its left (Mason
  * 2026-12-25). In place, among the day's topics, it keeps it. */
-[data-quick-add='full'] .section-edit::before {
+[data-quick-add='full'] .section-edit::before,
+[data-full-screen].section-edit::before,
+[data-full-screen] .section-edit::before {
   content: none;
 }
 /* A heading with controls after it (Today's and a note's pencil and add-under;
@@ -446,6 +448,41 @@ h4.org-heading {
   /* Centred on the first line, as the read view centres them. */
   vertical-align: top;
 }
+/* Full screen (full-screen.tsx): the frame is the column, so it leaves the
+ * page's flow (unlayered, over `.section-edit`'s own `position`). */
+.section-edit[data-full-screen] {
+  position: fixed;
+  gap: 0;
+}
+/* The stars hang in the text's own margin, inside the scroller that clips. */
+[data-full-screen].section-edit {
+  --full-indent: max(var(--org-indent), var(--hang));
+}
+[data-full-screen].section-edit > p {
+  padding: var(--space-2) max(var(--space-5), env(safe-area-inset-right)) 0
+    max(var(--space-5), env(safe-area-inset-left));
+}
+[data-full-screen].section-edit [data-editor] {
+  flex: 1;
+  min-height: 0;
+}
+[data-full-screen].section-edit .cm-editor {
+  height: 100%;
+}
+[data-full-screen].section-edit .cm-scroller {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* A pixel taller than the scroller, so a drag never moves the page instead. */
+[data-full-screen].section-edit .cm-content {
+  min-height: calc(100% + 1px);
+  padding: var(--space-3) max(var(--space-5), env(safe-area-inset-right)) var(--space-3)
+    calc(max(var(--space-5), env(safe-area-inset-left)) + var(--full-indent));
+}
+[data-full-screen] form .section-edit {
+  padding-left: max(var(--org-indent), var(--hang));
+}
+
 .section-edit .cm-section-stars,
 .section-edit .cm-section-stars * {
   color: var(--org-star);

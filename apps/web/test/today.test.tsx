@@ -634,8 +634,11 @@ describe("a plus on every heading (Mason's decision, 2026-12-16)", () => {
     const form = field.closest('form') as HTMLElement;
     const beds = screen.getByRole('heading', { name: 'Beds' }).closest('section') as HTMLElement;
     const north = screen.getByRole('heading', { name: 'North bed' }).closest('section');
-    expect(form.parentElement).toBe(beds);
-    expect(beds.lastElementChild).toBe(form);
+    // Its frame (`contents` until full screen) sits where the subtopic lands.
+    const frame = form.parentElement as HTMLElement;
+    expect(frame.className).toBe('contents');
+    expect(frame.parentElement).toBe(beds);
+    expect(beds.lastElementChild).toBe(frame);
     expect(north?.compareDocumentPosition(form)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // Indented one level deeper than Beds, with *** in the margin, hidden from screen readers.
     expect(form.dataset.level).toBe('3');

@@ -81,6 +81,14 @@ import { useDeviceDay, type Clock } from './clock';
 import { DayNav, shortDay } from './DayNav';
 import { QuickAdd, type QuickAddMode } from './QuickAdd';
 import {
+  COMPACT,
+  ExpandButton,
+  FullFrame,
+  FullHeader,
+  TIGHT_PRIMARY,
+  TIGHT_QUIET,
+} from './full-screen';
+import {
   captureDay,
   fallbackName,
   journalRequestProblem,
@@ -738,88 +746,130 @@ export function TodayScreen(props: TodayScreenProps) {
     const label = subtopicLabel(under.name);
     const shown = problemText(underProblemNow);
     const formId = `${whyId}-under-form`;
-    const actions = (
-      <div data-composer-actions className="flex flex-wrap items-center justify-end gap-1">
-        <Button variant="quiet" onClick={closeUnder} disabled={pending}>
+    // In full screen's header as Quick Add's; in the bar tighter, beside Full screen.
+    const buttons = (full: boolean) => ({
+      cancel: (
+        <Button
+          variant="quiet"
+          className={!floating ? '' : full ? COMPACT : TIGHT_QUIET}
+          onClick={closeUnder}
+          disabled={pending}
+        >
           Cancel
         </Button>
+      ),
+      add: (
         <Button
           type="submit"
           form={formId}
           variant="primary"
+          className={!floating ? '' : full ? COMPACT : TIGHT_PRIMARY}
           disabled={pending || underProblemNow !== null}
         >
           {underSending ? 'Adding…' : 'Add'}
         </Button>
-      </div>
-    );
-    return (
-      <>
-        <form
-          id={formId}
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            void submitUnder();
-          }}
-          // 69px: the keyboard's bar (53px) and air under it.
-          className="mt-2 scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+69px)] pl-(--org-indent)"
-          data-journal-form="under"
-          data-level={site.level + 1}
-          aria-label={label}
+      ),
+    });
+    const view = (full: boolean, toggle: () => void) => {
+      const { cancel, add } = buttons(full);
+      const actions = (
+        <div
+          data-composer-actions
+          className={`flex flex-wrap items-center justify-end ${floating ? 'gap-0' : 'gap-1'}`}
         >
-          <div
-            className="section-edit flex flex-col gap-2"
-            style={{ '--section-level': site.level + 1 } as CSSProperties}
+          {floating && <ExpandButton full={full} backLabel="Back to the day" onClick={toggle} />}
+          {!full && cancel}
+          {!full && add}
+        </div>
+      );
+      return (
+        <>
+          <FullHeader shown={full} cancel={cancel} title={label} primary={add} />
+          <form
+            id={formId}
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void submitUnder();
+            }}
+            // 69px: the keyboard's bar (53px) and air under it.
+            className={
+              full
+                ? 'flex min-h-0 flex-1 flex-col pt-3 pr-[max(var(--space-5),env(safe-area-inset-right))] pl-[max(var(--space-5),env(safe-area-inset-left))]'
+                : 'mt-2 scroll-mb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+69px)] pl-(--org-indent)'
+            }
+            data-journal-form="under"
+            data-level={site.level + 1}
+            aria-label={label}
           >
-            <div className="relative">
-              <span
-                aria-hidden="true"
-                className="org-stars top-2"
-                data-org="stars"
-                style={{ '--org-line': 'calc(17 * var(--type-unit) * 1.4)' } as CSSProperties}
-              >
-                {'*'.repeat(site.level + 1)}
-              </span>
-              <textarea
-                ref={(el) => {
-                  underRef.current = el;
-                }}
-                rows={1}
-                aria-label={label}
-                aria-describedby={pinned ? `${whyId}-under` : undefined}
-                placeholder={label}
-                enterKeyHint={touch ? 'enter' : 'send'}
-                readOnly={underSending}
-                aria-busy={underSending}
-                value={underText}
-                onChange={(e) => setUnderText(e.target.value)}
-                onKeyDown={composerKeys(() => void submitUnder(), closeUnder, touch, underSending)}
-                className={UNDER_TEXT}
-              />
+            <div
+              className={`section-edit flex flex-col gap-2 ${full ? 'min-h-0 flex-1' : ''}`}
+              style={{ '--section-level': site.level + 1 } as CSSProperties}
+            >
+              <div className={full ? 'relative flex min-h-0 flex-1 flex-col' : 'relative'}>
+                <span
+                  aria-hidden="true"
+                  className={`org-stars ${floating ? 'composer-stars' : 'top-2'}`}
+                  data-org="stars"
+                  style={{ '--org-line': 'calc(17 * var(--type-unit) * 1.4)' } as CSSProperties}
+                >
+                  {'*'.repeat(site.level + 1)}
+                </span>
+                <textarea
+                  ref={(el) => {
+                    underRef.current = el;
+                  }}
+                  rows={1}
+                  aria-label={label}
+                  aria-describedby={pinned ? `${whyId}-under` : undefined}
+                  placeholder={label}
+                  enterKeyHint={touch ? 'enter' : 'send'}
+                  readOnly={underSending}
+                  aria-busy={underSending}
+                  value={underText}
+                  onChange={(e) => setUnderText(e.target.value)}
+                  onKeyDown={composerKeys(
+                    () => void submitUnder(),
+                    closeUnder,
+                    touch,
+                    underSending,
+                  )}
+                  // Touch: the placeholder on the typed text's line, as Quick
+                  // Add's, so its star sits the same.
+                  className={`${UNDER_TEXT} ${
+                    floating ? 'placeholder:leading-[calc(17*var(--type-unit)*1.4)]' : ''
+                  } ${full ? 'h-full! max-h-none! min-h-0! flex-1 overflow-y-auto' : ''}`}
+                />
+              </div>
+              {pinned && (
+                <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
+                  Adds to {journalTitle(under.day)}.
+                </p>
+              )}
+              {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
+              {!online && <p className="type-ui m-0 text-muted">{QUEUE_HINT}</p>}
+              {writeError('under')}
+              {!touch && actions}
             </div>
-            {pinned && (
-              <p id={`${whyId}-under`} className="type-ui m-0 fs-13 text-muted">
-                Adds to {journalTitle(under.day)}.
-              </p>
-            )}
-            {shown && <p className="type-ui m-0 text-muted">{shown}</p>}
-            {!online && <p className="type-ui m-0 text-muted">{QUEUE_HINT}</p>}
-            {writeError('under')}
-            {!touch && actions}
-          </div>
-        </form>
-        {/* Outside the form: the tag prompt's own form must not submit this one. */}
-        {touch && (
-          <ComposerToolbarSlot
-            field={underRef}
-            text={underText}
-            onText={setUnderText}
-            readOnly={underSending}
-            footer={actions}
-            {...toolbarProps}
-          />
-        )}
-      </>
+          </form>
+          {/* Outside the form: the tag prompt's own form must not submit this one. */}
+          {touch && (
+            <ComposerToolbarSlot
+              field={underRef}
+              text={underText}
+              onText={setUnderText}
+              readOnly={underSending}
+              footer={actions}
+              framed={full}
+              {...toolbarProps}
+            />
+          )}
+        </>
+      );
+    };
+    return (
+      <FullFrame available={floating} label={label}>
+        {view}
+      </FullFrame>
     );
   };
 

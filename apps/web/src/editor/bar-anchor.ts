@@ -55,6 +55,9 @@ export function anchorToKeyboard(el: HTMLElement, safeArea = true): () => void {
     vv?.removeEventListener('scroll', schedule);
     window.removeEventListener('resize', schedule);
     if (frame) cancelAnimationFrame(frame);
+    // A bar that becomes a row of a column (full screen) carries no lift.
+    el.style.transform = '';
+    el.style.paddingBottom = '';
   };
 }
 

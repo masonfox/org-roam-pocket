@@ -29,7 +29,10 @@ export function cursorAboveBar(barHeight = ACCESSORY_BAR_HEIGHT): Extension {
     // keyboard (layout minus visual viewport) is added to the bar's height.
     // No bar (a section field, whose toolbar is in its card): no margin.
     barHeight > 0
-      ? EditorView.scrollMargins.of(() => ({ bottom: barHeight + keyboardInset() }))
+      ? EditorView.scrollMargins.of((view) =>
+          // Full screen ends the text above the bar and the keyboard already.
+          view.dom.closest('[data-full-screen]') ? null : { bottom: barHeight + keyboardInset() },
+        )
       : [],
     ViewPlugin.define((view) => {
       const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
