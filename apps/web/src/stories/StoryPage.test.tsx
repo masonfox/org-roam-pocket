@@ -38,6 +38,7 @@ describe('story page', () => {
       'List rows',
       'Backlink rows (Linked from)',
       'Empty state',
+      'Loading placeholders',
       'Toast',
       'Sheet',
     ]) {
