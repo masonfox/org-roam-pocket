@@ -1,0 +1,101 @@
+/**
+ * Lazy code that can fail and retry (design.md D10): wraps a dynamic import
+ * with a local error boundary. `React.lazy` remembers a failed import
+ * forever, so Retry makes a brand new `lazy()` (and so a brand new import)
+ * rather than reusing the rejected one.
+ */
+import {
+  Component,
+  Suspense,
+  lazy,
+  useMemo,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
+
+export type Loader<P> = () => Promise<{ default: ComponentType<P> }>;
+
+interface BoundaryProps {
+  message: string;
+  onRetry: () => void;
+  children: ReactNode;
+}
+interface BoundaryState {
+  failed: boolean;
+}
+
+/** Catches a failed dynamic import; Retry both resets the fallback and asks for a new import. */
+class RetryBoundary extends Component<BoundaryProps, BoundaryState> {
+  override state: BoundaryState = { failed: false };
+  private mounted = false;
+
+  override componentDidMount(): void {
+    this.mounted = true;
+  }
+
+  override componentWillUnmount(): void {
+    this.mounted = false;
+  }
+
+  static getDerivedStateFromError(): BoundaryState {
+    return { failed: true };
+  }
+
+  // No console noise for an import failure the UI already explains.
+  // eslint-disable-next-line @typescript-eslint/no-empty-function -- intentional: nothing to do
+  override componentDidCatch(): void {}
+
+  private retry = (): void => {
+    if (!this.mounted) return;
+    this.setState({ failed: false });
+    this.props.onRetry();
+  };
+
+  override render(): ReactNode {
+    if (this.state.failed) {
+      return (
+        <div role="alert" data-retry-failed>
+          <p>{this.props.message}</p>
+          <button type="button" onClick={this.retry}>
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export interface LazyWithRetryOptions {
+  /** Shown, with Retry, when the import fails (loading-feedback "Failure is not loading"). */
+  message?: string;
+  /** The Suspense fallback while the code loads; a caller keeping its own content passes null. */
+  fallback?: ReactNode;
+}
+
+/**
+ * `React.lazy(loader)` with Retry: on failure, shows `message` and a Retry
+ * button in place of the fallback/content; Retry discards the failed
+ * `lazy()` and makes a new one, so the dynamic import runs again. Nothing
+ * from a retry opens once this component has unmounted.
+ */
+export function lazyWithRetry<P extends object>(
+  loader: Loader<P>,
+  options: LazyWithRetryOptions = {},
+): ComponentType<P> {
+  const { message = 'Could not load.', fallback = null } = options;
+  return function LazyWithRetry(props: P) {
+    const [attempt, setAttempt] = useState(0);
+    // A new lazy() per attempt: the previous one's rejected promise is never reused.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` forces a new lazy() on retry
+    const Lazy = useMemo(() => lazy(loader), [attempt]);
+    return (
+      <RetryBoundary message={message} onRetry={() => setAttempt((n) => n + 1)}>
+        <Suspense fallback={fallback}>
+          <Lazy key={attempt} {...props} />
+        </Suspense>
+      </RetryBoundary>
+    );
+  };
+}
