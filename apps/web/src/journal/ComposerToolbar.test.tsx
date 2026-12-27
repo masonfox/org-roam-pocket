@@ -269,3 +269,68 @@ describe('ComposerToolbar', () => {
     expect(bar()?.hasAttribute('data-accessory-bar') ?? false).toBe(false);
   });
 });
+
+/** A desktop composer's shape: the toolbar before its field, which has a callback ref. */
+function DesktopHost({ initial = '', level = 1 }: { initial?: string; level?: number }) {
+  const [text, setText] = useState(initial);
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  return (
+    <div>
+      <ComposerToolbar
+        api={API}
+        field={ref}
+        text={text}
+        onText={setText}
+        readOnly={false}
+        level={level}
+        noteId=""
+        file=""
+        index={INDEX}
+        indexError={false}
+        onRetryIndex={() => undefined}
+        shortcuts
+      />
+      <textarea
+        ref={(el) => {
+          ref.current = el;
+        }}
+        aria-label="New topic for today"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+    </div>
+  );
+}
+
+const linkDialog = () => screen.queryByRole('dialog', { name: 'Insert link' });
+
+describe('ComposerToolbar without a touch keyboard', () => {
+  beforeEach(() => {
+    coarse = false;
+  });
+
+  it('typing [[ opens the picker; [ alone and a pasted [[ do not', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost level={2} />);
+    await user.click(field());
+    await user.keyboard('see [[');
+    expect(linkDialog()).toBeNull();
+    await user.paste('[[pasted');
+    expect(linkDialog()).toBeNull();
+    // `[[[[` is how user-event types a literal `[[`.
+    await user.keyboard(' [[[[');
+    expect(linkDialog()).not.toBeNull();
+  });
+
+  it('Ctrl+K opens the picker, and only Insert link names a shortcut', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost initial="Buy milk" />);
+    await user.click(field());
+    expect(screen.getByRole('button', { name: 'Insert link' }).title).toBe('Insert link (Ctrl+K)');
+    expect(screen.getByRole('button', { name: 'Toggle TODO' }).title).toBe('Toggle TODO');
+    await user.keyboard('{Control>}{Shift>}k{/Shift}{/Control}');
+    expect(linkDialog()).toBeNull();
+    await user.keyboard('{Control>}k{/Control}');
+    expect(linkDialog()).not.toBeNull();
+  });
+});

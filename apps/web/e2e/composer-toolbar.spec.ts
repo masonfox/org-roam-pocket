@@ -4,8 +4,9 @@
  * A phone (touch, with an emulated 336px keyboard): the editor's accessory bar
  * sits on the keyboard, the field is above it, and the actions work on the
  * text (first line = heading). Quick Add opens from its + button (its column
- * and full screen: e2e/quick-add.spec.ts). Wide, non-touch layouts keep the composers as
- * they were. The test that writes to the remote runs last.
+ * and full screen: e2e/quick-add.spec.ts). A desktop (mouse, 1280px): the editor's inline
+ * toolbar above each composer, with Mod-k and [[. The test that writes to the remote runs
+ * last.
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { startAppHarness, type AppHarness } from './app-harness.ts';
@@ -257,15 +258,174 @@ test('AC2 phone: the subtopic field has the same toolbar; TODO and list item act
   await page.context().close();
 });
 
-test('AC8 desktop: no toolbar in either composer on a wide, non-touch layout', async ({
+/** Both desktop composers: their field, and the toolbar above it. */
+const COMPOSERS = [
+  {
+    which: 'Add to today',
+    name: QUICK,
+    open: async (page: Page) => {
+      await page.getByRole('textbox', { name: QUICK }).click();
+    },
+    bar: (page: Page) => page.locator('[data-composer-dock] [role="toolbar"]'),
+  },
+  {
+    which: 'subtopic',
+    name: 'New subtopic under Frost',
+    open: (page: Page) => openAddUnder(page, 'Frost'),
+    bar: (page: Page) =>
+      page
+        .locator('[data-composer-toolbar]:has(+ [data-journal-form="under"])')
+        .getByRole('toolbar'),
+  },
+] as const;
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+const LINK = String.raw`\[\[id:[^\]]+\]\[Compost basics\]\]`;
+const picker = (page: Page) => page.getByRole('dialog', { name: 'Insert link' });
+async function pickCompost(page: Page) {
+  await picker(page).getByRole('combobox').fill('Compost');
+  await expect(picker(page).getByRole('option', { name: /Compost basics/u })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(picker(page)).toHaveCount(0);
+}
+const select = (field: ReturnType<Page['locator']>, from: number, to: number) =>
+  field.evaluate(
+    (el, [a, b]) => (el as HTMLTextAreaElement).setSelectionRange(a ?? 0, b ?? 0),
+    [from, to],
+  );
+
+for (const c of COMPOSERS) {
+  test(`desktop ${c.which}: toolbar above the field; Link, Mod-k and [[ link at the caret`, async ({
+    browser,
+  }) => {
+    const page = await open(browser, 1280);
+    await c.open(page);
+    const field = page.getByRole('textbox', { name: c.name });
+    const tools = c.bar(page);
+    await expect(tools).toBeVisible();
+    expect(
+      await tools.getByRole('button').evaluateAll((els) => els.map((e) => e.ariaLabel)),
+    ).toEqual(ALL);
+    const t = await box(tools);
+    expect(t.y + t.height).toBeLessThanOrEqual((await box(field)).y + 1);
+    // Only the bound shortcut is named.
+    await expect(tools.getByRole('button', { name: 'Toggle TODO' })).toHaveAttribute(
+      'title',
+      'Toggle TODO',
+    );
+
+    // Toolbar Link, at a caret in the middle of the text.
+    await field.fill('See  now');
+    await select(field, 4, 4);
+    await tools.getByRole('button', { name: 'Insert link' }).click();
+    await pickCompost(page);
+    await expect(field).toHaveValue(new RegExp(`^See ${LINK} now$`, 'u'));
+    await expect(field).toBeFocused();
+
+    // Mod-k with a selection: it becomes the link's text.
+    await field.fill('Read the layout today');
+    await select(field, 5, 15);
+    await page.keyboard.press(`${MOD}+k`);
+    await picker(page).getByRole('combobox').fill('Compost');
+    await picker(page)
+      .getByRole('option', { name: /Compost basics/u })
+      .click();
+    await expect(field).toHaveValue(/^Read \[\[id:[^\]]+\]\[the layout\]\] today$/u);
+
+    // Typed [[ on a second line: replaced by the link, caret after it.
+    await field.fill('Seed\nsee ');
+    await field.press('End');
+    await page.keyboard.type('[[');
+    await pickCompost(page);
+    await expect(field).toHaveValue(new RegExp(`^Seed\\nsee ${LINK}$`, 'u'));
+    await page.keyboard.type('!');
+    await expect(field).toHaveValue(new RegExp(`${LINK}!$`, 'u'));
+    await page.context().close();
+  });
+
+  test(`desktop ${c.which}: Escape in the picker or tag prompt keeps the text; Shift+Enter`, async ({
+    browser,
+  }) => {
+    const page = await open(browser, 1280);
+    await c.open(page);
+    const field = page.getByRole('textbox', { name: c.name });
+    await field.fill('Keep ');
+    await page.keyboard.type('[[');
+    await expect(picker(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(picker(page)).toHaveCount(0);
+    await expect(field).toHaveValue('Keep [[');
+    await expect(field).toBeFocused();
+    // Dismissed, it stays closed while typing goes on.
+    await page.keyboard.type('x');
+    await expect(picker(page)).toHaveCount(0);
+
+    await c.bar(page).getByRole('button', { name: 'Add tag' }).click();
+    const prompt = page.getByRole('dialog', { name: 'Add tag' });
+    await expect(prompt).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(prompt).toHaveCount(0);
+    await expect(field).toHaveValue('Keep [[x');
+
+    await field.press('Shift+Enter');
+    await expect(field).toHaveValue('Keep [[x\n');
+    await page.context().close();
+  });
+}
+
+test('desktop offline: no link button, and Mod-k and [[ open nothing', async ({ browser }) => {
+  const page = await open(browser, 1280);
+  const field = page.getByRole('textbox', { name: QUICK });
+  const tools = COMPOSERS[0].bar(page);
+  await field.click();
+  await expect(tools.getByRole('button', { name: 'Insert link' })).toBeVisible();
+  await page.context().setOffline(true);
+  await expect(tools.getByRole('button', { name: 'Insert link' })).toHaveCount(0);
+  await page.keyboard.press(`${MOD}+k`);
+  await page.keyboard.type('[[');
+  await expect(field).toHaveValue('[[');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.context().close();
+});
+
+test('desktop: a toolbar chunk that cannot load leaves both composers working', async ({
   browser,
 }) => {
-  const page = await open(browser, 1280);
-  await page.getByRole('textbox', { name: QUICK }).click();
-  await expect(bar(page)).toHaveCount(0);
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: HEIGHTS[1280] ?? 800 },
+    serviceWorkers: 'block',
+  });
+  await context.clock.setFixedTime(CLOCK);
+  const page = await context.newPage();
+  await page.route(/\/ComposerToolbar-[^/]*\.js$/u, (route) => route.abort());
+  await page.goto(`${h.base}/#/today`);
+  await page.getByText(/Hard frost overnight/u).waitFor();
+  await settle(page);
+  const field = page.getByRole('textbox', { name: QUICK });
+  await field.fill('Still here');
   await openAddUnder(page, 'Frost');
   await expect(page.getByRole('textbox', { name: 'New subtopic under Frost' })).toBeFocused();
+  await expect(field).toHaveValue('Still here');
   await expect(bar(page)).toHaveCount(0);
+  await context.close();
+});
+
+test('phone: typing [[ in Quick Add and the subtopic field links the picked note', async ({
+  browser,
+}) => {
+  const page = await open(browser);
+  const field = await openQuick(page);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.type('See [[');
+  await pickCompost(page);
+  await expect(field).toHaveValue(new RegExp(`^See ${LINK}$`, 'u'));
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await openAddUnder(page, 'Frost');
+  const under = page.getByRole('textbox', { name: 'New subtopic under Frost' });
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.type('[[');
+  await pickCompost(page);
+  await expect(under).toHaveValue(new RegExp(`^${LINK}$`, 'u'));
   await page.context().close();
 });
 

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Toast } from '../components/Toast';
 import { ACCESSORY_BAR_HEIGHT, AccessoryBar } from './AccessoryBar';
 import { InlineToolbar } from './InlineToolbar';
+import type { ActionId } from './commands';
 import { LinkPicker } from './LinkPicker';
 import { TagPrompt } from './TagPrompt';
 import type { EditorToolbarState } from './useEditorToolbar';
@@ -32,6 +33,8 @@ interface EditorToolbarProps {
   restsOnTabBar?: boolean;
   /** See `AccessoryBar`. */
   inline?: boolean;
+  /** See `InlineToolbar`. */
+  shortcuts?: readonly ActionId[];
 }
 
 /**
@@ -47,11 +50,14 @@ export function EditorToolbar({
   chips = false,
   restsOnTabBar = false,
   inline = false,
+  shortcuts,
 }: EditorToolbarProps) {
   const t = toolbar;
   return (
     <>
-      {t.showInline && <InlineToolbar onAction={t.onAction} actions={t.actions} />}
+      {t.showInline && (
+        <InlineToolbar onAction={t.onAction} actions={t.actions} shortcuts={shortcuts} />
+      )}
       {children}
       {/* Placed right after the text (it is fixed above the keyboard), so Tab
           from the text reaches it next; Escape goes back to the text (C22). */}
