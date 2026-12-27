@@ -385,4 +385,36 @@ describe('round 1, JD: a confirmed push reconciles drafts that only waited for i
     expect(h.result.current.status.kind).toBe('not-synced');
     h.unmount();
   });
+
+  // tasks.md 4.1: `checking`, `failed` and `known`, independent of `deriveStatus`.
+  it('checking, failed and known report the details query, not deriveStatus', async () => {
+    const s = stub({ unpushed: 0 });
+    const { result } = mount(s.api);
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.known).toEqual({ ...DETAILS, unpushed: 0 });
+  });
+
+  it('a failed check keeps the last known details; known is unaffected by deriveStatus', async () => {
+    let fail = false;
+    const api = {
+      syncDetails: vi.fn(async () => {
+        if (fail) throw new Error('boom');
+        return DETAILS;
+      }),
+      listConflicts: vi.fn(async () => []),
+      sync: vi.fn(async () => ({ kind: 'synced', changed: false, details: DETAILS }) as const),
+    } as unknown as NotesApi;
+    const { result, client } = mount(api);
+    await waitFor(() => expect(result.current.known).toEqual(DETAILS));
+    expect(result.current.failed).toBe(false);
+    fail = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['sync', 'details'], exact: true });
+    });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    // The last successful answer is still there, not cleared by the failure.
+    expect(result.current.known).toEqual(DETAILS);
+    expect(result.current.checking).toBe(false);
+  });
 });
