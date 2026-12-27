@@ -58,10 +58,11 @@ const quick = (page: Page) => page.getByRole('dialog', { name: 'Quick search' })
 const stored = (page: Page) =>
   page.evaluate(() => localStorage.getItem('orp-sidebar-collapsed') ?? 'shown');
 const noteTitle = (page: Page) => page.getByRole('heading', { level: 1, name: NOTE });
+const sidebarRow = (page: Page) => page.getByRole('group', { name: 'Show or hide the sidebar' });
 const change = (page: Page) =>
-  page.getByRole('button', { name: /Change shortcut|Press the new shortcut/u });
+  sidebarRow(page).getByRole('button', { name: /Change shortcut|Press the new shortcut/u });
 const shortcutBox = (page: Page) =>
-  page.getByRole('checkbox', { name: /Keyboard shortcut to hide or show/u });
+  page.getByRole('checkbox', { name: 'Show or hide the sidebar' });
 
 test('AC2: the button hides the sidebar and a note screen can bring it back', async ({
   browser,
@@ -144,13 +145,13 @@ test('AC5: nothing happens under an open dialog', async ({ browser }) => {
 test('AC6: a rebound shortcut toggles, the default no longer does, also after a reload', async ({
   browser,
 }) => {
-  const page = await open(browser, '#/settings/sidebar');
+  const page = await open(browser, '#/settings/shortcuts');
   await change(page).click();
   await page.keyboard.press('Control+Alt+j');
-  await expect(page.locator('[data-shortcut-value]')).toHaveText(/J$/u);
+  await expect(sidebarRow(page).locator('[data-shortcut-value]')).toHaveText(/J$/u);
   await page.reload();
   await page.locator('[data-ready]').waitFor();
-  await expect(page.locator('[data-shortcut-value]')).toHaveText(/J$/u);
+  await expect(sidebarRow(page).locator('[data-shortcut-value]')).toHaveText(/J$/u);
   await page.keyboard.press(TOGGLE);
   await expect(aside(page)).toBeVisible();
   await page.keyboard.press('Control+Alt+j');
@@ -160,13 +161,15 @@ test('AC6: a rebound shortcut toggles, the default no longer does, also after a 
   // It stays on this device: the server's settings file is not asked to keep it.
   const server = await (await fetch(`${h.base}/api/settings`)).json();
   expect(Object.keys(server)).toEqual(['sidebarTitle']);
-  await page.getByRole('button', { name: 'Reset to default' }).click();
+  await sidebarRow(page)
+    .getByRole('button', { name: /^Reset to default/u })
+    .click();
   await page.keyboard.press(TOGGLE);
   await expect(aside(page)).toHaveCount(0);
 });
 
 test('AC6: a disabled shortcut does nothing; the buttons still work', async ({ browser }) => {
-  const page = await open(browser, '#/settings/sidebar');
+  const page = await open(browser, '#/settings/shortcuts');
   await shortcutBox(page).uncheck();
   await page.keyboard.press(TOGGLE);
   await expect(aside(page)).toBeVisible();
@@ -185,8 +188,8 @@ test('AC6: a disabled shortcut does nothing; the buttons still work', async ({ b
 test('AC7: refused keys say why, open nothing and leave the shortcut as it was', async ({
   browser,
 }) => {
-  const page = await open(browser, '#/settings/sidebar');
-  const message = page.locator('[data-shortcut-message]');
+  const page = await open(browser, '#/settings/shortcuts');
+  const message = sidebarRow(page).locator('[data-shortcut-message]');
   await change(page).click();
   await page.keyboard.press('j');
   await expect(message).toContainText('with a key');
@@ -196,7 +199,7 @@ test('AC7: refused keys say why, open nothing and leave the shortcut as it was',
   await page.keyboard.press('ControlOrMeta+s');
   await expect(message).toContainText('used by the editor');
   await page.keyboard.press('Escape');
-  await expect(change(page)).toHaveText('Change shortcut');
+  await expect(change(page)).toHaveText('Change shortcut for Show or hide the sidebar');
   expect(await page.evaluate(() => localStorage.getItem('orp-sidebar-shortcut'))).toBeNull();
 });
 
@@ -276,7 +279,7 @@ for (const width of [390, 820, 1023]) {
 test('AC2: the controls pass axe and are 44px, light and dark', async ({ browser }) => {
   for (const theme of ['light', 'dark'] as const) {
     for (const collapsed of [false, true]) {
-      for (const hash of ['#/today', noteHash(), '#/settings/sidebar']) {
+      for (const hash of ['#/today', noteHash(), '#/settings/shortcuts']) {
         const page = await open(browser, hash, 1280, { theme, collapsed });
         await page.locator('#main').getByRole('heading').first().waitFor({ state: 'attached' });
         await settle(page);
@@ -300,7 +303,7 @@ test('captures', async ({ browser }) => {
       ['expanded', '#/today', false],
       ['collapsed-today', '#/today', true],
       ['collapsed-note', noteHash(), true],
-      ['settings', '#/settings/sidebar', false],
+      ['settings', '#/settings/shortcuts', false],
     ] as const) {
       const page = await open(browser, hash, 1280, { theme, collapsed });
       if (hash === noteHash()) await noteTitle(page).waitFor();

@@ -216,7 +216,17 @@ for (const engine of ['chromium', 'webkit'] as const) {
   });
 }
 
-const WIDE_SECTIONS = ['Sync', 'Appearance', 'Sidebar', 'Offline', 'About'] as const;
+const WIDE_SECTIONS = [
+  'Sync',
+  'Appearance',
+  'Sidebar',
+  'Keyboard shortcuts',
+  'Offline',
+  'About',
+] as const;
+/** A section's address: its name, but `shortcuts` for Keyboard shortcuts. */
+const address = (name: string) =>
+  name === 'Keyboard shortcuts' ? 'shortcuts' : name.toLowerCase();
 
 async function openWide(
   engine: 'chromium' | 'webkit',
@@ -343,12 +353,12 @@ for (const engine of ['chromium', 'webkit'] as const) {
 
   test(`section address scrolls and focuses (${engine})`, async () => {
     for (const name of WIDE_SECTIONS) {
-      const page = await openWide(engine, `#/settings/${name.toLowerCase()}`);
+      const page = await openWide(engine, `#/settings/${address(name)}`);
       await loaded(page);
       await expect(region(page, name)).toBeFocused();
       await landed(page, name);
       await expect(navLink(page, name)).toHaveAttribute('aria-current', 'location');
-      expect(hash(page)).toBe(`#/settings/${name.toLowerCase()}`);
+      expect(hash(page)).toBe(`#/settings/${address(name)}`);
       await page.context().close();
     }
     // Typed while Settings is already open.

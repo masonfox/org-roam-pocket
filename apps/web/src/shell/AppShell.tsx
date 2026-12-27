@@ -13,7 +13,8 @@ import {
 } from './chrome';
 import { SCREEN_TITLES, type Route } from './nav';
 import { Sidebar } from './Sidebar';
-import { toggleSidebar, useAriaShortcut, useSidebarHidden } from './sidebar-prefs';
+import { useAriaShortcut } from './shortcuts';
+import { toggleSidebar, useSidebarHidden } from './sidebar-prefs';
 import { TabBar } from './TabBar';
 
 interface AppShellProps {
@@ -86,7 +87,7 @@ export function AppShell({
   const width = wide ? 'max-w-2xl lg:max-w-6xl' : 'max-w-2xl lg:max-w-4xl';
   // Focus mode (1024px and above): no sidebar, and the header carries what it did.
   const hidden = useSidebarHidden();
-  const keys = useAriaShortcut();
+  const keys = useAriaShortcut('sidebar');
   const chrome = useMemo<ShellChrome>(
     () => ({ status, onOpenStatus, back: back ?? null }),
     [status, onOpenStatus, back],

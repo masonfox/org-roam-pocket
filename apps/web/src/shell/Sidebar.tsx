@@ -8,7 +8,8 @@ import { RecentList } from './RecentList';
 import { focusFindField } from './find-field';
 import { NAV_ITEMS, type Route } from './nav';
 import { shortcutHint } from './quick-search';
-import { chordText, toggleSidebar, useAriaShortcut, useSidebarShortcut } from './sidebar-prefs';
+import { chordText, useAriaShortcut, useShortcut } from './shortcuts';
+import { toggleSidebar } from './sidebar-prefs';
 import { useSidebarTitle } from './sidebar-title';
 
 /** The sidebar's search field's text (C37); it opens the quick search. */
@@ -51,8 +52,12 @@ export function Sidebar({
 }: SidebarProps) {
   // The device's own title; "Notes" until one is set on Settings.
   const title = useSidebarTitle();
-  const { chord, off } = useSidebarShortcut();
-  const keys = useAriaShortcut();
+  const { chord, off, blocked } = useShortcut('sidebar');
+  const keys = useAriaShortcut('sidebar');
+  const linkKeys: Partial<Record<Route, string | undefined>> = {
+    today: useAriaShortcut('today'),
+    new: useAriaShortcut('new'),
+  };
   return (
     <aside
       data-sidebar
@@ -71,7 +76,7 @@ export function Sidebar({
           data-sidebar-hide
           aria-label="Hide sidebar"
           aria-keyshortcuts={keys}
-          title={off ? 'Hide sidebar' : `Hide sidebar (${chordText(chord)})`}
+          title={off || blocked ? 'Hide sidebar' : `Hide sidebar (${chordText(chord)})`}
           onClick={() => toggleSidebar(true)}
           className="-my-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted hover:bg-sunken hover:text-ink forced-colors:not-focus-visible:outline-1 forced-colors:not-focus-visible:outline-current forced-colors:not-focus-visible:outline-solid"
         >
@@ -107,6 +112,7 @@ export function Sidebar({
                 <a
                   href={`#/${item.route}`}
                   aria-current={current ? 'page' : undefined}
+                  aria-keyshortcuts={linkKeys[item.route]}
                   onClick={(e) => {
                     if (!isPlainClick(e)) return;
                     e.preventDefault();

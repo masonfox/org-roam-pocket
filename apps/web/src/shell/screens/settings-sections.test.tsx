@@ -57,7 +57,8 @@ const currentLink = () =>
     .filter((a) => a.getAttribute('aria-current') === 'location')
     .map((a) => a.textContent);
 
-const NAMES = ['Sync', 'Appearance', 'Sidebar', 'Offline', 'About'];
+const NAMES = ['Sync', 'Appearance', 'Sidebar', 'Keyboard shortcuts', 'Offline', 'About'];
+const ADDRESSES = ['sync', 'appearance', 'sidebar', 'shortcuts', 'offline', 'about'];
 
 describe('currentSection', () => {
   const boxes = (...tops: number[]): SectionBox[] =>
@@ -103,7 +104,7 @@ describe('Settings one page (settings-reorg L3)', () => {
       screen.getByRole('navigation', { name: 'Settings sections' }),
     ).getAllByRole('link');
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      NAMES.map((n) => [n, `#/settings/${n.toLowerCase()}`]),
+      NAMES.map((n, i) => [n, `#/settings/${ADDRESSES[i]}`]),
     );
     expect(currentLink()).toEqual(['Sync']);
     // No section is focusable by Tab: focus order stays the visual order.
@@ -132,6 +133,14 @@ describe('Settings one page (settings-reorg L3)', () => {
     expect(within(section('Appearance')).getByRole('group', { name: 'Appearance' })).toBeTruthy();
     expect(within(section('Appearance')).getByRole('radiogroup', { name: 'Theme' })).toBeTruthy();
     expect(within(section('Sidebar')).getByRole('textbox', { name: 'Sidebar title' })).toBeTruthy();
+    const keys = within(section('Keyboard shortcuts'));
+    expect(keys.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+      'Show or hide the sidebar',
+      'Go to Today',
+      'New note',
+    ]);
+    // The Sidebar section keeps only the title.
+    expect(within(section('Sidebar')).queryByRole('checkbox')).toBeNull();
     expect(within(section('Offline')).getByText('Notes on this device')).toBeTruthy();
     expect(within(section('About')).getByText('Version')).toBeTruthy();
   });
@@ -161,7 +170,10 @@ describe('Settings one page (settings-reorg L3)', () => {
       expect(fireEvent.click(navLink(name))).toBe(false);
       expect(document.activeElement).toBe(section(name));
       expect(currentLink()).toEqual([name]);
-      expect(scrolled.at(-1)).toEqual({ section: name.toLowerCase(), behavior: 'smooth' });
+      expect(scrolled.at(-1)).toEqual({
+        section: ADDRESSES[NAMES.indexOf(name)],
+        behavior: 'smooth',
+      });
     }
   });
 

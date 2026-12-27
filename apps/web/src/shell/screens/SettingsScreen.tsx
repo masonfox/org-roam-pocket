@@ -28,7 +28,7 @@ import {
 } from '../sidebar-title';
 import { BUILD_VERSION } from '../version';
 import { SectionNav, useSectionNav, WideSectionBlock } from './settings-sections';
-import { SidebarShortcutField } from './SidebarShortcutField';
+import { ShortcutSettings } from './ShortcutSettings';
 
 /** A time as the Settings tab shows it (device locale), or a dash. */
 function when(iso: string | null | undefined): string {
@@ -380,7 +380,7 @@ export function copyLine(meta: CopyMeta | null): string {
  * Settings (app-shell spec, "Settings tab"; task 10.4), by `view`:
  * - `page` (1024px and above): one page with a sticky section nav, then Sync
  *   (status, last synced and Sync now over the details in two columns),
- *   Appearance, Sidebar, and Offline beside About; `target` names a section to
+ *   Appearance, Sidebar, Keyboard shortcuts, and Offline beside About; `target` names a section to
  *   go to;
  * - `root`: below that, the status card and grouped rows ("Settings on phones");
  * - a section: that sub-screen alone ("Settings sub-screens").
@@ -587,10 +587,10 @@ export function SettingsScreen({
               <ThemeTiles />
               {note}
             </WideSectionBlock>
-            <WideSectionBlock id="sidebar">
-              {sidebarBlock}
-              {/* 1024px and above only: the phone's Sidebar title sub-screen has no shortcut. */}
-              <SidebarShortcutField />
+            <WideSectionBlock id="sidebar">{sidebarBlock}</WideSectionBlock>
+            {/* 1024px and above only, as the shortcuts are: phones have no sub-screen for it. */}
+            <WideSectionBlock id="shortcuts">
+              <ShortcutSettings />
             </WideSectionBlock>
             <div className="grid grid-cols-1 items-start gap-6 @md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <WideSectionBlock id="offline">{offlineBlock}</WideSectionBlock>
