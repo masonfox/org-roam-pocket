@@ -93,6 +93,10 @@ describe('recording refusals', () => {
     expect(record(press('s', { metaKey: true }), true)).toEqual({
       refused: '⌘S is used by the editor.',
     });
+    // Both modifiers at once still open the quick search.
+    expect(record(press('k', { ctrlKey: true, metaKey: true }), false)).toEqual(
+      expect.objectContaining({ refused: expect.stringContaining('quick search') }),
+    );
     // Shift-\ types |; the physical key shows it is CodeMirror's Shift-Mod-\.
     expect(record(press('|', { ctrlKey: true, shiftKey: true, code: 'Backslash' }), false)).toEqual(
       expect.objectContaining({ refused: expect.stringContaining('editor') }),

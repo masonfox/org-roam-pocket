@@ -7,7 +7,12 @@ import { ThemeProvider } from '../theme/ThemeProvider';
 import { AppShell } from './AppShell';
 import { SidebarShortcutField } from './screens/SidebarShortcutField';
 import { SettingsScreen } from './screens/SettingsScreen';
-import { COLLAPSED_KEY, listenForSidebarShortcut, SHORTCUT_KEY } from './sidebar-prefs';
+import {
+  COLLAPSED_KEY,
+  listenForSidebarShortcut,
+  SHORTCUT_KEY,
+  toggleSidebar,
+} from './sidebar-prefs';
 
 let wide = true;
 const listeners = new Set<() => void>();
@@ -70,6 +75,13 @@ describe('the collapsible sidebar', () => {
     expect(document.activeElement).toBe(hide());
     expect(screen.queryByRole('button', { name: 'Show sidebar' })).toBeNull();
     expect(window.localStorage.getItem(COLLAPSED_KEY)).toBeNull();
+  });
+
+  it('AC9: a button press that left focus nowhere (Safari) still moves it on', () => {
+    shell();
+    expect(document.activeElement).toBe(document.body);
+    act(() => toggleSidebar(true));
+    expect(document.activeElement).toBe(show());
   });
 
   it('AC3: a stored collapsed state applies from the first render', () => {
@@ -165,11 +177,16 @@ describe('the shortcut setting', () => {
     window.addEventListener('keydown', seen);
     render(<SidebarShortcutField />);
     await user.click(change());
+    expect(document.querySelector('[data-shortcut-message]')!.textContent).toContain('press a key');
     seen.mockClear();
     await user.keyboard('j');
-    expect(screen.getByRole('status').textContent).toBe('Use Ctrl or Alt with a key.');
+    expect(document.querySelector('[data-shortcut-message]')!.textContent).toBe(
+      'Use Ctrl or Alt with a key.',
+    );
     await user.keyboard('{Control>}k{/Control}');
-    expect(screen.getByRole('status').textContent).toBe('Ctrl+K is used by the quick search.');
+    expect(document.querySelector('[data-shortcut-message]')!.textContent).toBe(
+      'Ctrl+K is used by the quick search.',
+    );
     expect(stored()).toBeNull();
     // No key reaches the page while recording: nothing else acts on them.
     expect(seen).not.toHaveBeenCalled();

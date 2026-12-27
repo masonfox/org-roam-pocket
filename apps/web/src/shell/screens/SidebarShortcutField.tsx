@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { Button } from '../../components/Button';
+import { Icon } from '../../components/icons';
 import { record } from '../reserved-shortcuts';
 import {
   chordText,
@@ -8,6 +9,8 @@ import {
   setShortcutOff,
   useSidebarShortcut,
 } from '../sidebar-prefs';
+
+const RECORDING_HINT = 'Hold Ctrl, Alt or Cmd and press a key. Esc cancels.';
 
 /**
  * The sidebar's keyboard shortcut (app-shell spec, "Sidebar shortcut setting"):
@@ -50,7 +53,8 @@ export function SidebarShortcutField() {
       data-sidebar-shortcut
       className="mt-4 border-0 border-t border-solid border-border pt-3 type-ui"
     >
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-ink">
+      <label className="relative flex min-h-11 cursor-pointer items-center gap-3 rounded-md text-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+        {/* The box itself covers the row, so the whole 44px row is the target. */}
         <input
           type="checkbox"
           checked={!off}
@@ -58,8 +62,14 @@ export function SidebarShortcutField() {
             stop();
             setShortcutOff(!e.target.checked);
           }}
-          className="size-5 shrink-0 accent-accent"
+          className="absolute inset-0 m-0 size-full cursor-pointer opacity-0"
         />
+        <span
+          aria-hidden="true"
+          className="flex size-5 shrink-0 items-center justify-center rounded-sm border border-solid border-muted bg-sunken"
+        >
+          {!off && <Icon name="check" size={16} />}
+        </span>
         Keyboard shortcut to hide or show the sidebar
       </label>
       <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -78,7 +88,8 @@ export function SidebarShortcutField() {
           onClick={(e) => {
             // Safari does not focus a clicked button, and this one must have the keys.
             e.currentTarget.focus();
-            setMessage(null);
+            // Said in the live region: the button's new text alone is not announced.
+            setMessage({ text: RECORDING_HINT, error: false });
             setRecording(true);
           }}
           onKeyDown={onKeyDown}
@@ -101,13 +112,13 @@ export function SidebarShortcutField() {
         </Button>
       </div>
       <p id={hintId} className="mt-2 mb-0 text-muted">
-        {recording
-          ? 'Hold Ctrl, Alt or Cmd and press a key. Esc cancels.'
-          : 'This device only. Works while you type.'}
+        This device only. Works while you type.
       </p>
       {/* Always there, so what appears is announced. */}
+      {/* Not role="status": Settings has one for Sync now's result. */}
       <p
-        role="status"
+        aria-live="polite"
+        data-shortcut-message
         className={`mt-1 mb-0 empty:mt-0 ${message?.error ? 'text-status-error' : 'text-muted'}`}
       >
         {message?.text}

@@ -186,7 +186,7 @@ test('AC7: refused keys say why, open nothing and leave the shortcut as it was',
   browser,
 }) => {
   const page = await open(browser, '#/settings/sidebar');
-  const message = page.locator('[data-sidebar-shortcut] [role="status"]');
+  const message = page.locator('[data-shortcut-message]');
   await change(page).click();
   await page.keyboard.press('j');
   await expect(message).toContainText('with a key');
@@ -248,6 +248,9 @@ test('AC9: focus is never left in the hidden sidebar', async ({ browser }) => {
   await show(page).focus();
   await page.setViewportSize({ width: 820, height: 1180 });
   await expect(show(page)).toHaveCount(0);
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-sidebar]'))).toBe(
+    false,
+  );
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(show(page)).toBeVisible();
   await expect(aside(page)).toHaveCount(0);
