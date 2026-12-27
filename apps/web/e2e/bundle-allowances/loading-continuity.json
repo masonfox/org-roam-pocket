@@ -1,0 +1,14 @@
+{
+  "bytes": 1050,
+  "why": [
+    "loading-continuity tasks 1.1-1.5, 2.1-2.4 (t_8717d38c): useWait (the one wait",
+    "clock), the Placeholder variants, WaitRegion/WaitStatus and lazyWithRetry move",
+    "into the main chunk, and TasksFrame (the Tasks header plus its own",
+    "useQuery(tasksQuery(api)), replacing the old inline lazy()/Suspense fallback",
+    "paragraph in AppFrame.tsx) is new there too. Measured by diffing this",
+    "worktree's build against a clean checkout of origin/main (2b395617) in the",
+    "same environment, both with node's zlib.gzipSync (not Vite's own report,",
+    "which counts differently): 201,956 B before, 202,965 B after, +1,009 B;",
+    "rounded up a little for headroom against small build-to-build variance."
+  ]
+}

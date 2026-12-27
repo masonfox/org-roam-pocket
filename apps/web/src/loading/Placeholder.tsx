@@ -111,7 +111,7 @@ export function WaitRegion({
  */
 export function WaitStatus({ show, text }: { show: boolean; text: string }) {
   return (
-    <p role="status" className="sr-only">
+    <p role="status" data-wait-status className="sr-only">
       {show ? text : ''}
     </p>
   );
