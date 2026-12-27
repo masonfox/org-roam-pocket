@@ -4,7 +4,7 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 ## 1. Wait clock, placeholders and test gate
 
-- [ ] 1.1 Add `useWait(active, key)` (design 9); verify with fake timers: `quiet` at 199 ms, `placeholder` at 200 ms, `status` at 2,000 ms, no restart when the fallback changes under the same key, ready content shown at 210 ms
+- [x] 1.1 Add `useWait(active, key)` (design 9); verify with fake timers: `quiet` at 199 ms, `placeholder` at 200 ms, `status` at 2,000 ms, no restart when the fallback changes under the same key, ready content shown at 210 ms
 - [ ] 1.2 Add the `Placeholder` variants and the always-mounted status region; verify with unit tests that blocks are `aria-hidden`, the region has `aria-busy`, and the status is filled once and only at 2 s
 - [ ] 1.3 Add `lazyWithRetry` with its local error boundary (design 10); verify a rejected import shows the message, Retry imports again, and nothing opens after unmount
 - [ ] 1.4 Add per-endpoint hold, delay and fail controls to the API proxy in `e2e/app-harness.ts` (WebKit bypasses `page.route` once the service worker is in control); verify with a small spec that a held `/api/notes/*` answer is delayed in WebKit and Chromium
