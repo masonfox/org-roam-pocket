@@ -86,15 +86,7 @@ import { anyWriteOut } from '../editor/pending-saves';
 import { useOnline } from '../api/useOnline';
 import { refreshSidebarTitle, saveSidebarTitle, type SaveTitleResult } from './sidebar-title';
 import type { ToastRequest } from '../tasks/completion';
-
-/**
- * The Tasks screen (tasks.md 4.2, 5, 6): its own chunk, lazily loaded like
- * MergeEditor/MocPicker. `TasksWithCompletion` wires the real completion
- * hook (`tasks/completion.tsx`) onto it.
- */
-const TasksWithCompletion = lazy(() =>
-  import('../tasks/completion').then((m) => ({ default: m.TasksWithCompletion })),
-);
+import { TasksFrame } from '../tasks/TasksFrame';
 
 /**
  * The quick search box (search spec, "Quick search"): its own chunk, loaded the
@@ -1033,25 +1025,17 @@ export function AreaScreen({ route }: { route: Route }) {
       return <NewArea title="" />;
     case 'tasks':
       return (
-        <Suspense
-          fallback={
-            <p role="status" className="type-ui text-muted">
-              Loading tasks…
-            </p>
-          }
-        >
-          <TasksWithCompletion
-            api={s.api}
-            clock={s.clock}
-            onOpenTask={(noteId: string, ordinal: number) => s.openNote(noteId, ordinal)}
-            online={s.online}
-            readOnly={Boolean(s.sync.details?.blocked)}
-            readOnlyMessage={s.sync.details?.blocked?.message ?? null}
-            showToast={s.showToast}
-            openConflict={s.openConflict}
-            onStatus={s.onStatus}
-          />
-        </Suspense>
+        <TasksFrame
+          api={s.api}
+          clock={s.clock}
+          onOpenTask={(noteId: string, ordinal: number) => s.openNote(noteId, ordinal)}
+          online={s.online}
+          readOnly={Boolean(s.sync.details?.blocked)}
+          readOnlyMessage={s.sync.details?.blocked?.message ?? null}
+          showToast={s.showToast}
+          openConflict={s.openConflict}
+          onStatus={s.onStatus}
+        />
       );
     case 'settings':
       return (

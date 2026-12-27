@@ -35,6 +35,17 @@ describe('lazyWithRetry', () => {
     expect(screen.queryByText('Could not open the editor.')).toBeNull();
   });
 
+  it('calls onReady once the loaded component renders', async () => {
+    const loader = vi.fn(() => Promise.resolve({ default: Loaded }));
+    const onReady = vi.fn();
+    const Comp = lazyWithRetry(loader, { onReady });
+    render(<Comp label="Here" />);
+    await waitFor(() => {
+      expect(screen.getByText('Here')).toBeTruthy();
+    });
+    expect(onReady).toHaveBeenCalled();
+  });
+
   it('opens nothing after unmount: a retry that resolves later does nothing', async () => {
     let attempt = 0;
     let resolveSecond: (() => void) | undefined;

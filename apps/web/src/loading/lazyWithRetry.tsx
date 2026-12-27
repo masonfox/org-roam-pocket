@@ -8,6 +8,7 @@ import {
   Component,
   Suspense,
   lazy,
+  useEffect,
   useMemo,
   useState,
   type ComponentType,
@@ -72,6 +73,27 @@ export interface LazyWithRetryOptions {
   message?: string;
   /** The Suspense fallback while the code loads; a caller keeping its own content passes null. */
   fallback?: ReactNode;
+  /**
+   * Called every time the loaded component renders (so once code is ready,
+   * and again on each later render): an owner above this component's
+   * `Suspense` uses it to know when to stop showing its own wait, without
+   * a second signal from inside the lazy chunk (tasks.md 2.1).
+   */
+  onReady?: () => void;
+}
+
+/** Notices when its children actually render: only once code has loaded can this run. */
+function ReadyNotice({
+  onReady,
+  children,
+}: {
+  onReady?: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    onReady?.();
+  });
+  return children;
 }
 
 /**
@@ -84,7 +106,7 @@ export function lazyWithRetry<P extends object>(
   loader: Loader<P>,
   options: LazyWithRetryOptions = {},
 ): ComponentType<P> {
-  const { message = 'Could not load.', fallback = null } = options;
+  const { message = 'Could not load.', fallback = null, onReady } = options;
   return function LazyWithRetry(props: P) {
     const [attempt, setAttempt] = useState(0);
     // A new lazy() per attempt: the previous one's rejected promise is never reused.
@@ -93,7 +115,9 @@ export function lazyWithRetry<P extends object>(
     return (
       <RetryBoundary message={message} onRetry={() => setAttempt((n) => n + 1)}>
         <Suspense fallback={fallback}>
-          <Lazy key={attempt} {...props} />
+          <ReadyNotice onReady={onReady}>
+            <Lazy key={attempt} {...props} />
+          </ReadyNotice>
         </Suspense>
       </RetryBoundary>
     );

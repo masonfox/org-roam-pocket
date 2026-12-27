@@ -21,12 +21,13 @@ import {
   useRef,
   useLayoutEffect,
   useCallback,
+  useEffect,
   useState,
   type ReactNode,
 } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { Task } from '@org-roam-pocket/org';
-import type { NotesApi } from '../api/client';
+import type { NotesApi, TasksSnapshot } from '../api/client';
 import { tasksQuery } from '../api/queries';
 import type { Clock } from '../journal/clock';
 import { Button } from '../components/Button';
@@ -36,6 +37,8 @@ import { Icon } from '../components/icons';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Sheet } from '../components/Sheet';
 import { TypeLabel } from '../components/TypeLabel';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import { TodoKeyword } from '../read/OrgView';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
@@ -95,6 +98,22 @@ export interface TasksScreenProps {
   rowState?: Readonly<Record<string, RowState>>;
   /** Called when the checkbox is tapped and the task is not disabled. */
   onComplete?: (task: Task) => void;
+  /**
+   * The tasks query, owned by `TasksFrame` (design 8, tasks.md 2.1): when
+   * given, this screen reads it instead of starting its own observer, so
+   * code and data load in parallel with one `getTasks` call, not two
+   * (`refetchOnMount: 'always'` would otherwise fetch again here). Omitted
+   * by tests that render this screen on its own.
+   */
+  query?: UseQueryResult<TasksSnapshot, Error>;
+  /** `TasksFrame` draws the real header instead; this screen's own is skipped. */
+  hideHeader?: boolean;
+  /**
+   * Called once this screen's code has actually rendered (tasks.md 2.1):
+   * `TasksFrame` uses it to know when to stop including the code's own
+   * loading time in its one combined wait.
+   */
+  onReady?: () => void;
 }
 
 /**
@@ -403,7 +422,14 @@ export default function TasksScreen({
   onOpenTask,
   rowState,
   onComplete,
+  query: ownedQuery,
+  hideHeader = false,
+  onReady,
 }: TasksScreenProps) {
+  // Tells `TasksFrame` this screen's code is ready (tasks.md 2.1), once.
+  useEffect(() => {
+    onReady?.();
+  }, [onReady]);
   const containerRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** B6: next-row / previous-row focus already tried; this is the last resort. */
@@ -416,7 +442,12 @@ export default function TasksScreen({
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
   }, [clock]);
 
-  const query = useQuery(tasksQuery(api));
+  // `TasksFrame` owns the real query so code and data load in parallel
+  // (design 8); this observer stays disabled then, so it never fetches a
+  // second time (tasksQuery's `refetchOnMount: 'always'` would otherwise).
+  // Tests that render this screen alone get the previous behaviour.
+  const localQuery = useQuery({ ...tasksQuery(api), enabled: ownedQuery === undefined });
+  const query = ownedQuery ?? localQuery;
   const snapshot = query.data;
   const allTasks = snapshot?.tasks ?? [];
 
@@ -545,15 +576,23 @@ export default function TasksScreen({
   const empty = allTasks.length === 0;
   const viewEmpty = !empty && inView.length === 0;
   const fromCache = snapshot?.fromCache;
+  // One wait for the first load only (design 9, tasks.md 2.2): once a list
+  // has ever been shown, a failed refresh gets its own inline message
+  // instead, and the list it already has stays on screen.
+  const firstLoadWaiting = query.status === 'pending';
+  const wait = useWait(firstLoadWaiting, 'tasks');
+  const refreshFailed = query.status === 'error' && snapshot !== undefined;
 
   return (
     <div data-tasks ref={containerRef}>
-      <ScreenRow>
-        <h1 ref={headingRef} tabIndex={-1} className="type-label m-0 text-muted uppercase">
-          Tasks
-        </h1>
-        <ShellStatus />
-      </ScreenRow>
+      {!hideHeader && (
+        <ScreenRow>
+          <h1 ref={headingRef} tabIndex={-1} className="type-label m-0 text-muted uppercase">
+            Tasks
+          </h1>
+          <ShellStatus />
+        </ScreenRow>
+      )}
       {fromCache && (
         <p data-from-cache className="type-ui m-0 mt-2 text-muted">
           Offline. From cache, updated {relativeTime(new Date(fromCache), new Date())}. Completing
@@ -561,11 +600,26 @@ export default function TasksScreen({
         </p>
       )}
 
-      {query.status === 'pending' && (
-        <p role="status" className="type-ui mt-4 text-muted">
-          Loading…
-        </p>
+      {refreshFailed && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p role="alert" className="type-ui m-0 text-status-error">
+            Could not refresh tasks.
+          </p>
+          <Button variant="quiet" onClick={() => void query.refetch()}>
+            Retry
+          </Button>
+        </div>
       )}
+
+      {firstLoadWaiting && !hideHeader && wait !== 'quiet' && (
+        <div className="mt-4">
+          <Placeholder variant="tasks" />
+        </div>
+      )}
+      {firstLoadWaiting && !hideHeader && (
+        <WaitStatus show={wait === 'status'} text="Loading tasks…" />
+      )}
+
       {query.status === 'error' && !snapshot && (
         <div className="mt-4">
           <EmptyState
