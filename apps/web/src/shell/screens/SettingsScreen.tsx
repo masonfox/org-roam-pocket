@@ -28,6 +28,7 @@ import {
 } from '../sidebar-title';
 import { BUILD_VERSION } from '../version';
 import { SectionNav, useSectionNav, WideSectionBlock } from './settings-sections';
+import { SidebarShortcutField } from './SidebarShortcutField';
 
 /** A time as the Settings tab shows it (device locale), or a dash. */
 function when(iso: string | null | undefined): string {
@@ -586,7 +587,11 @@ export function SettingsScreen({
               <ThemeTiles />
               {note}
             </WideSectionBlock>
-            <WideSectionBlock id="sidebar">{sidebarBlock}</WideSectionBlock>
+            <WideSectionBlock id="sidebar">
+              {sidebarBlock}
+              {/* 1024px and above only: the phone's Sidebar title sub-screen has no shortcut. */}
+              <SidebarShortcutField />
+            </WideSectionBlock>
             <div className="grid grid-cols-1 items-start gap-6 @md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <WideSectionBlock id="offline">{offlineBlock}</WideSectionBlock>
               <WideSectionBlock id="about">{versionList}</WideSectionBlock>

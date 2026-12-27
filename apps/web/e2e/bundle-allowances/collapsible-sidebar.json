@@ -1,0 +1,10 @@
+{
+  "bytes": 2700,
+  "why": [
+    "The collapsible sidebar (t_93ca05c8): the device prefs, chord matching and global shortcut,",
+    "the hide and show buttons with the collapsed header row, and the Settings control with its",
+    "recorder and reserved-key list. Settings is in the entry chunk; loading the control lazily",
+    "would move the sections below it after first paint and upset their deep links.",
+    "Measured locally: main at 015fcab5 is 198,637 B gz, with this change 201,219 B (+2,582 B)."
+  ]
+}

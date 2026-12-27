@@ -181,8 +181,8 @@ test.describe('keyboard', () => {
   }) => {
     for (const [width, nav] of [
       [390, null],
-      // The sidebar's search field (C37) comes before the areas.
-      [1280, ['Search notes…', 'Today', 'New note', 'Tasks', 'Settings']],
+      // The hide button (beside the title), then the search field (C37), then the areas.
+      [1280, ['Hide sidebar', 'Search notes…', 'Today', 'New note', 'Tasks', 'Settings']],
     ] as const) {
       const page = await show(browser, byId('settings'), { width });
       const names: string[] = [];
@@ -190,10 +190,15 @@ test.describe('keyboard', () => {
         await page.keyboard.press('Tab');
         // The search field's text carries its shortcut hint (⌘K, or Ctrl K off Apple platforms).
         names.push(
-          (await page.evaluate(() => (document.activeElement?.textContent ?? '').trim())).replace(
-            /(⌘K|Ctrl K)$/u,
-            '',
-          ),
+          (
+            await page.evaluate(() =>
+              (
+                document.activeElement?.getAttribute('aria-label') ??
+                document.activeElement?.textContent ??
+                ''
+              ).trim(),
+            )
+          ).replace(/(⌘K|Ctrl K)$/u, ''),
         );
       }
       expect(names[0]).toBe('Skip to content');
