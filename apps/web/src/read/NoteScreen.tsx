@@ -16,8 +16,6 @@ import {
 } from '@org-roam-pocket/org';
 import {
   type HTMLAttributes,
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -48,6 +46,8 @@ import { Toast } from '../components/Toast';
 import type { Created } from '../create/useCreateNote';
 import { useCreateFromPicker } from '../create/useCreateFromPicker';
 import type { CreateNoteHandler } from '../editor/create-note';
+import type { EditorScreenProps } from '../editor/EditorScreen';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
 import {
   classifyDraft,
   defaultStorage,
@@ -85,8 +85,20 @@ import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
 
+/** Updated by the open screen on every render (tasks.md 3.2): the one editor mount calls it. */
+const editorReadyRef: { current: () => void } = { current: () => undefined };
+/** Same, for a failed import (tasks.md 3.2 "failed code"): un-hides the mount's own Retry UI. */
+const editorFailedRef: { current: () => void } = { current: () => undefined };
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
-const EditorScreen = lazy(() => import('../editor/EditorScreen'));
+const EditorScreenRetry = lazyWithRetry<EditorScreenProps>(
+  () => import('../editor/EditorScreen'),
+  {
+    message: 'Could not load the editor.',
+    fallback: null,
+    onReady: () => editorReadyRef.current(),
+    onError: () => editorFailedRef.current(),
+  },
+);
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
 /**
@@ -222,8 +234,7 @@ function otherViewDraft(note: { id: string; file: string; text: string }): Other
 /** Said when a notice goes away with the focus in it and nothing of the note waits. */
 export const WAIT_OVER = 'The change kept on this device is no longer waiting.';
 
-/**
- * A part of a wait notice. Removed with the focus in it, it says so, so the
+/** A part of a wait notice. Removed with the focus in it, it says so, so the
  * screen can give the focus a new place.
  */
 function HoldsFocus({
@@ -247,6 +258,34 @@ function HoldsFocus({
 
 const NO_TAGS: readonly string[] = [];
 const NO_VIEWED: readonly Viewed[] = [];
+
+/**
+ * Guards the Read/Edit toggle across the tasks.md 3.2 swap (Read's copy of
+ * the control to the editor's own, once its code is ready, and back):
+ * focus in it at the moment it unmounts is handed to `pending`, so the
+ * incoming copy's mount (via `toggleRef`/`restoreToggleFocus`) can claim it.
+ */
+function ToggleFocusGuard({
+  pending,
+  children,
+}: {
+  pending: MutableRefObject<boolean>;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(
+    () => () => {
+      if (ref.current && document.activeElement && ref.current.contains(document.activeElement)) {
+        pending.current = true;
+      }
+    },
+  );
+  return (
+    <div ref={ref} className="contents">
+      {children}
+    </div>
+  );
+}
 
 type PendingControl = 'back' | 'status';
 const PENDING_CONTROL: Record<PendingControl, string> = {
@@ -352,6 +391,18 @@ export function NoteScreen({
   const [restored, setRestored] = useState<Draft | null>(null);
   /** The editor is mounted (set while rendering; see `editing` below). */
   const [editorOpen, setEditorOpen] = useState(false);
+  // tasks.md 3.2: the editor's code, separate from `editorOpen` (which only
+  // tracks "stay mounted through a connectivity drop"). Read (and a section's
+  // own field) stay in place until this becomes true; reset whenever Edit is
+  // left, so the next entry waits for its own "ready" again.
+  const [codeReady, setCodeReady] = useState(false);
+  const [codeFailed, setCodeFailed] = useState(false);
+  useEffect(() => {
+    if (!editorOpen) {
+      setCodeReady(false);
+      setCodeFailed(false);
+    }
+  }, [editorOpen]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -359,6 +410,17 @@ export function NoteScreen({
       alive.current = false;
     };
   }, []);
+  // The one editor mount (kept across the loading wait) reports through this
+  // module ref rather than a prop EditorScreen does not take (tasks.md 3.2).
+  // Placed with the other unconditional hooks, above every early return.
+  useLayoutEffect(() => {
+    editorReadyRef.current = () => {
+      if (alive.current) setCodeReady(true);
+    };
+    editorFailedRef.current = () => {
+      if (alive.current) setCodeFailed(true);
+    };
+  });
   /**
    * The verified note: rev and text as a GET served them, kept apart from the
    * optimistic Read text (the editor's, shown after Done). Null while the
@@ -428,22 +490,28 @@ export function NoteScreen({
    * Edit toggle mounts with the lazy editor, after the fallback.
    */
   const focusToggle = useRef(false);
-  const toggleHost = useRef<HTMLDivElement | null>(null);
+  // Two hosts, not one shared ref: while the editor's code loads, both
+  // Read's copy of the control and the editor's own (mounted hidden, so its
+  // code can finish loading, tasks.md 3.2) exist at once, and a single ref
+  // would have the second overwrite the first's tracked node. `showEditorRef`
+  // mirrors `showEditor` (computed after the early returns below) so this
+  // effect, declared before them, always knows which host is the real one.
+  const readToggleHost = useRef<HTMLDivElement | null>(null);
+  const editorToggleHost = useRef<HTMLDivElement | null>(null);
+  const showEditorRef = useRef(false);
   const restoreToggleFocus = useCallback(() => {
-    const host = toggleHost.current;
+    const host = showEditorRef.current ? editorToggleHost.current : readToggleHost.current;
     if (!focusToggle.current || !host) return;
-    focusToggle.current = false;
     const active = document.activeElement;
+    // Already correct (this render did not actually swap the toggle's host,
+    // e.g. the mode flipped while Read's copy of the control is still the
+    // one mounted, tasks.md 3.2): leave the flag set for the real swap, once
+    // the editor's own copy replaces it.
+    if (active && host.contains(active)) return;
+    focusToggle.current = false;
     if (active && active !== document.body && active.isConnected) return;
     host.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
   }, []);
-  const toggleRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      toggleHost.current = el;
-      restoreToggleFocus();
-    },
-    [restoreToggleFocus],
-  );
   useLayoutEffect(restoreToggleFocus);
 
   // Each load of the note (the first, or after Retry): a draft of this note
@@ -1162,6 +1230,13 @@ export function NoteScreen({
   // retry-on-online survive a dropped connection (it starts no write offline).
   const editing = mode === 'edit' && (editorOpen || (online && !note?.fromCache));
   if (editing !== editorOpen) setEditorOpen(editing);
+  const showEditor = editing && codeReady;
+  showEditorRef.current = showEditor;
+  // Failed code (tasks.md 3.2): un-hide the mount so its own Retry UI shows,
+  // instead of leaving it stuck behind `hidden` forever; Read steps aside
+  // for it, same as it does once the editor is actually ready.
+  const editorFailed = editing && codeFailed && !codeReady;
+  const revealEditorArea = showEditor || editorFailed;
 
   return (
     <OrgProvider
@@ -1173,15 +1248,9 @@ export function NoteScreen({
       }}
     >
       <div className="@container/note">
-        {editing ? (
-          <Suspense
-            fallback={
-              <p role="status" className="type-ui text-muted">
-                Loading editor…
-              </p>
-            }
-          >
-            <EditorScreen
+        {editing && (
+          <div hidden={!revealEditorArea}>
+            <EditorScreenRetry
               note={note}
               api={api}
               tags={tags}
@@ -1189,13 +1258,15 @@ export function NoteScreen({
               verified={serverNote}
               header={(exit, done) =>
                 header(
-                  <div ref={toggleRef} className="flex items-center gap-2">
-                    <ReadEditToggle
-                      mode="edit"
-                      onChange={(m) => (m === 'read' ? exit() : undefined)}
-                    />
-                    {done}
-                  </div>,
+                  <ToggleFocusGuard pending={focusToggle}>
+                    <div ref={editorToggleHost} className="flex items-center gap-2">
+                      <ReadEditToggle
+                        mode="edit"
+                        onChange={(m) => (m === 'read' ? exit() : undefined)}
+                      />
+                      {done}
+                    </div>
+                  </ToggleFocusGuard>,
                   undefined,
                   true,
                 )
@@ -1210,17 +1281,27 @@ export function NoteScreen({
               createNote={createNote ?? fromPicker.createNote}
               cursorAtEnd={cursorAtEnd}
             />
-          </Suspense>
-        ) : (
+          </div>
+        )}
+        {!revealEditorArea && (
           <div
             data-note={note.type}
             className="rail:grid rail:grid-cols-[minmax(0,1fr)_19rem] rail:items-start rail:gap-12"
           >
             <article ref={article} className="min-w-0">
               {header(
-                <div ref={toggleRef}>
-                  <ReadEditToggle mode={mode} onChange={changeMode} />
-                </div>,
+                <ToggleFocusGuard pending={focusToggle}>
+                  <div ref={readToggleHost} className="flex items-center gap-2">
+                    <ReadEditToggle mode={mode} onChange={changeMode} />
+                    {/* tasks.md 3.2: Read stays mounted while the editor's code
+                        loads; this is the "local" wait next to the control. */}
+                    {editing && !codeReady && (
+                      <span role="status" className="type-ui text-muted">
+                        Opening editor…
+                      </span>
+                    )}
+                  </div>
+                </ToggleFocusGuard>,
                 // The note's actions (C28), in Read only, as before.
                 mode === 'read' ? (
                   <OverflowMenu
@@ -1238,7 +1319,7 @@ export function NoteScreen({
                   {relativeTime(new Date(note.fromCache), new Date())}
                 </p>
               )}
-              {mode === 'read' ? (
+              {mode === 'read' || editing ? (
                 <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                   {sections && (
                     <p

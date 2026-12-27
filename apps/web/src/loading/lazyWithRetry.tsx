@@ -20,6 +20,7 @@ export type Loader<P> = () => Promise<{ default: ComponentType<P> }>;
 interface BoundaryProps {
   message: string;
   onRetry: () => void;
+  onError?: (() => void) | undefined;
   children: ReactNode;
 }
 interface BoundaryState {
@@ -44,8 +45,9 @@ class RetryBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 
   // No console noise for an import failure the UI already explains.
-  // eslint-disable-next-line @typescript-eslint/no-empty-function -- intentional: nothing to do
-  override componentDidCatch(): void {}
+  override componentDidCatch(): void {
+    this.props.onError?.();
+  }
 
   private retry = (): void => {
     if (!this.mounted) return;
@@ -80,6 +82,13 @@ export interface LazyWithRetryOptions {
    * a second signal from inside the lazy chunk (tasks.md 2.1).
    */
   onReady?: () => void;
+  /**
+   * Called once when an import fails (and again on each later failed
+   * retry): an owner keeping its own content mounted during the wait
+   * (tasks.md 3.2) uses it to know when to stop hiding that content and
+   * show this component's own failure message instead.
+   */
+  onError?: () => void;
 }
 
 /** Notices when its children actually render: only once code has loaded can this run. */
@@ -106,14 +115,14 @@ export function lazyWithRetry<P extends object>(
   loader: Loader<P>,
   options: LazyWithRetryOptions = {},
 ): ComponentType<P> {
-  const { message = 'Could not load.', fallback = null, onReady } = options;
+  const { message = 'Could not load.', fallback = null, onReady, onError } = options;
   return function LazyWithRetry(props: P) {
     const [attempt, setAttempt] = useState(0);
     // A new lazy() per attempt: the previous one's rejected promise is never reused.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` forces a new lazy() on retry
     const Lazy = useMemo(() => lazy(loader), [attempt]);
     return (
-      <RetryBoundary message={message} onRetry={() => setAttempt((n) => n + 1)}>
+      <RetryBoundary message={message} onRetry={() => setAttempt((n) => n + 1)} onError={onError}>
         <Suspense fallback={fallback}>
           <ReadyNotice onReady={onReady}>
             <Lazy key={attempt} {...props} />

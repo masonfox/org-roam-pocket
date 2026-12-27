@@ -31,8 +31,8 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     const body = () => document.querySelector('[data-note-body]');
     expect(body()).not.toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
-    expect(body()).toBeNull();
     await screen.findByRole('textbox', { name: 'Note text' });
+    expect(body()).toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'Read' }));
     expect(body()).not.toBeNull();
   });
