@@ -1,18 +1,17 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncStatus } from '../sync/status';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { AppShell } from './AppShell';
-import { SidebarShortcutField } from './screens/SidebarShortcutField';
+import { ShortcutSettings } from './screens/ShortcutSettings';
 import { SettingsScreen } from './screens/SettingsScreen';
-import {
-  COLLAPSED_KEY,
-  listenForSidebarShortcut,
-  SHORTCUT_KEY,
-  toggleSidebar,
-} from './sidebar-prefs';
+import { COLLAPSED_KEY, toggleSidebar } from './sidebar-prefs';
+import { listenForShortcuts, SHORTCUTS } from './shortcuts';
+
+const SHORTCUT_KEY = SHORTCUTS.sidebar.key;
+const listenForSidebarShortcut = () => listenForShortcuts(() => toggleSidebar());
 
 let wide = true;
 const listeners = new Set<() => void>();
@@ -54,6 +53,8 @@ function shell(props: Partial<Parameters<typeof AppShell>[0]> = {}) {
 const hide = () => screen.getByRole('button', { name: 'Hide sidebar' });
 const show = () => screen.getByRole('button', { name: 'Show sidebar' });
 const aside = () => document.querySelector('aside');
+const sidebarRow = () => document.querySelector<HTMLElement>('[data-shortcut="sidebar"]')!;
+const row = () => within(sidebarRow());
 
 /** The three kinds of screen: an area, a note (no top bar) and a detail. */
 const SCREENS = [
@@ -142,19 +143,19 @@ describe('the collapsible sidebar', () => {
 });
 
 describe('the shortcut setting', () => {
-  const change = () => screen.getByRole('button', { name: /Change shortcut|Press the new/u });
-  const value = () => document.querySelector('[data-shortcut-value]')!.textContent;
+  const change = () => row().getByRole('button', { name: /Change shortcut|Press the new/u });
+  const value = () => sidebarRow().querySelector('[data-shortcut-value]')!.textContent;
   const stored = () => window.localStorage.getItem(SHORTCUT_KEY);
 
   it('AC6: records another combination and resets to the default', async () => {
     const user = userEvent.setup();
-    render(<SidebarShortcutField />);
+    render(<ShortcutSettings />);
     expect(value()).toBe('Ctrl+\\');
     await user.click(change());
     await user.keyboard('{Control>}j{/Control}');
     expect(stored()).toBe('Ctrl-j');
     expect(value()).toBe('Ctrl+J');
-    await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+    await user.click(row().getByRole('button', { name: /^Reset to default/u }));
     expect(stored()).toBeNull();
     expect(value()).toBe('Ctrl+\\');
   });
@@ -162,8 +163,8 @@ describe('the shortcut setting', () => {
   it('AC6: turns the shortcut off and on again, keeping the combination', async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(SHORTCUT_KEY, 'Ctrl-j');
-    render(<SidebarShortcutField />);
-    const box = screen.getByRole('checkbox');
+    render(<ShortcutSettings />);
+    const box = row().getByRole('checkbox');
     await user.click(box);
     expect(value()).toBe('Off');
     expect(change().hasAttribute('disabled')).toBe(true);
@@ -175,16 +176,18 @@ describe('the shortcut setting', () => {
     const user = userEvent.setup();
     const seen = vi.fn();
     window.addEventListener('keydown', seen);
-    render(<SidebarShortcutField />);
+    render(<ShortcutSettings />);
     await user.click(change());
-    expect(document.querySelector('[data-shortcut-message]')!.textContent).toContain('press a key');
+    expect(sidebarRow().querySelector('[data-shortcut-message]')!.textContent).toContain(
+      'press a key',
+    );
     seen.mockClear();
     await user.keyboard('j');
-    expect(document.querySelector('[data-shortcut-message]')!.textContent).toBe(
+    expect(sidebarRow().querySelector('[data-shortcut-message]')!.textContent).toBe(
       'Use Ctrl or Alt with a key.',
     );
     await user.keyboard('{Control>}k{/Control}');
-    expect(document.querySelector('[data-shortcut-message]')!.textContent).toBe(
+    expect(sidebarRow().querySelector('[data-shortcut-message]')!.textContent).toBe(
       'Ctrl+K is used by the quick search.',
     );
     expect(stored()).toBeNull();
@@ -197,7 +200,7 @@ describe('the shortcut setting', () => {
 
   it('AC9: Escape, Tab and leaving the button give up recording', async () => {
     const user = userEvent.setup();
-    render(<SidebarShortcutField />);
+    render(<ShortcutSettings />);
     for (const leave of [
       () => user.keyboard('{Escape}'),
       () => user.tab(),
@@ -206,7 +209,7 @@ describe('the shortcut setting', () => {
       await user.click(change());
       expect(change().textContent).toContain('Press the new shortcut');
       await leave();
-      expect(change().textContent).toBe('Change shortcut');
+      expect(change().textContent).toBe('Change shortcut for Show or hide the sidebar');
       expect(stored()).toBeNull();
     }
   });
@@ -222,6 +225,6 @@ describe('the shortcut setting', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     unmount();
     settings('page');
-    expect(screen.getByRole('checkbox', { name: /Keyboard shortcut/u })).toBeDefined();
+    expect(screen.getByRole('checkbox', { name: 'Show or hide the sidebar' })).toBeDefined();
   });
 });

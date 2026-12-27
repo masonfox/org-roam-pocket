@@ -1,10 +1,23 @@
 /**
- * The key combinations the sidebar shortcut may not take (app-shell spec,
- * "Sidebar shortcut setting"): the quick search's and the editor's. A static
+ * The key combinations a shortcut may not take (app-shell spec, "Shortcut
+ * combinations are not shared"): another shortcut's, the quick search's and the
+ * editor's. The editor's are a static
  * list, so Settings pulls in no CodeMirror; `sidebar-shortcut.test.ts` checks
  * it against the real keymaps.
  */
-import { chordFor, chordOf, chordText, isMac, physicalKey, type ChordEvent } from './sidebar-prefs';
+import {
+  chordFor,
+  chordNames,
+  chordOf,
+  chordText,
+  isMac,
+  physicalKey,
+  readChord,
+  SHORTCUT_IDS,
+  SHORTCUTS,
+  type ChordEvent,
+  type ShortcutId,
+} from './shortcuts';
 
 /** CodeMirror notation; Mod is Cmd on Apple platforms, Ctrl elsewhere. */
 const EDITOR =
@@ -58,15 +71,23 @@ export function reservedBy(chord: string, mac = isMac()): 'the quick search' | '
 
 export type Recorded = { chord: string } | { refused: string };
 
-/** What a key press records: the chord, why it is refused, or null (a modifier alone). */
-export function record(e: ChordEvent, mac = isMac()): Recorded | null {
+/**
+ * What a key press records for the shortcut `id`: the chord, why it is refused,
+ * or null (a modifier alone).
+ */
+export function record(id: ShortcutId, e: ChordEvent, mac = isMac()): Recorded | null {
   const chord = chordOf(e);
   if (chord === null) return null;
   if (!e.ctrlKey && !e.altKey && !e.metaKey) {
     return { refused: `Use ${mac ? 'Cmd, Ctrl or Option' : 'Ctrl or Alt'} with a key.` };
   }
+  // Another shortcut's, on or off: turning it on again must not make two share keys.
+  const names = chordNames(e);
+  const other = SHORTCUT_IDS.find((o) => o !== id && names.includes(readChord(o)));
   // The key as typed and as the physical key: Shift-\ types |.
   const physical = physicalKey(e.code);
-  const by = reservedBy(chord, mac) ?? (physical ? reservedBy(chordFor(e, physical), mac) : null);
+  const by = other
+    ? `“${SHORTCUTS[other].name}”`
+    : (reservedBy(chord, mac) ?? (physical ? reservedBy(chordFor(e, physical), mac) : null));
   return by ? { refused: `${chordText(chord, mac)} is used by ${by}.` } : { chord };
 }

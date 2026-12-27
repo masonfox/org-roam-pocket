@@ -9,12 +9,15 @@ import {
   chordOf,
   chordText,
   defaultChord,
-  isSidebarToggle,
   setShortcutChord,
   setShortcutOff,
-  SHORTCUT_KEY,
+  SHORTCUTS,
+  shortcutFor,
   type ChordEvent,
-} from './sidebar-prefs';
+} from './shortcuts';
+
+const SHORTCUT_KEY = SHORTCUTS.sidebar.key;
+const isSidebarToggle = (e: KeyboardEvent) => shortcutFor(e) === 'sidebar';
 
 const press = (key: string, mods: Partial<ChordEvent> = {}): ChordEvent => ({
   key,
@@ -44,7 +47,7 @@ describe('chords', () => {
     const platform = Object.getOwnPropertyDescriptor(window.navigator, 'platform');
     const on = (value: string) => {
       Object.defineProperty(window.navigator, 'platform', { value, configurable: true });
-      return defaultChord();
+      return defaultChord('sidebar');
     };
     expect(on('MacIntel')).toBe('Meta-\\');
     expect(on('iPad')).toBe('Meta-\\');
@@ -79,42 +82,43 @@ describe('recording refusals', () => {
 
   it('AC7: no modifier, and Shift alone, are refused', () => {
     for (const e of [press('j'), press('J', { shiftKey: true }), press('Enter'), press('F5')]) {
-      expect(record(e, false)).toEqual({ refused: 'Use Ctrl or Alt with a key.' });
+      expect(record('sidebar', e, false)).toEqual({ refused: 'Use Ctrl or Alt with a key.' });
     }
   });
 
   it('AC7: the quick search and editor shortcuts are refused by name', () => {
-    expect(record(press('k', { ctrlKey: true }), false)).toEqual({
+    expect(record('sidebar', press('k', { ctrlKey: true }), false)).toEqual({
       refused: 'Ctrl+K is used by the quick search.',
     });
-    expect(record(press('k', { metaKey: true }), true)).toEqual({
+    expect(record('sidebar', press('k', { metaKey: true }), true)).toEqual({
       refused: '⌘K is used by the quick search.',
     });
-    expect(record(press('s', { metaKey: true }), true)).toEqual({
+    expect(record('sidebar', press('s', { metaKey: true }), true)).toEqual({
       refused: '⌘S is used by the editor.',
     });
     // Both modifiers at once still open the quick search.
-    expect(record(press('k', { ctrlKey: true, metaKey: true }), false)).toEqual(
+    expect(record('sidebar', press('k', { ctrlKey: true, metaKey: true }), false)).toEqual(
       expect.objectContaining({ refused: expect.stringContaining('quick search') }),
     );
     // Shift-\ types |; the physical key shows it is CodeMirror's Shift-Mod-\.
-    expect(record(press('|', { ctrlKey: true, shiftKey: true, code: 'Backslash' }), false)).toEqual(
-      expect.objectContaining({ refused: expect.stringContaining('editor') }),
-    );
+    expect(
+      record('sidebar', press('|', { ctrlKey: true, shiftKey: true, code: 'Backslash' }), false),
+    ).toEqual(expect.objectContaining({ refused: expect.stringContaining('editor') }));
   });
 
   it('AC6: free combinations and the default are accepted', () => {
-    expect(record(press('j', { ctrlKey: true }), false)).toEqual({ chord: 'Ctrl-j' });
-    expect(record(press('\\', { ctrlKey: true }), false)).toEqual({ chord: 'Ctrl-\\' });
-    expect(record(press('\\', { metaKey: true }), true)).toEqual({ chord: 'Meta-\\' });
-    expect(record(press('Shift', { shiftKey: true }), false)).toBeNull();
+    expect(record('sidebar', press('j', { ctrlKey: true }), false)).toEqual({ chord: 'Ctrl-j' });
+    expect(record('sidebar', press('\\', { ctrlKey: true }), false)).toEqual({ chord: 'Ctrl-\\' });
+    expect(record('sidebar', press('\\', { metaKey: true }), true)).toEqual({ chord: 'Meta-\\' });
+    expect(record('sidebar', press('Shift', { shiftKey: true }), false)).toBeNull();
   });
 });
 
 describe('the toggle key', () => {
   let wide = true;
   const original = window.matchMedia;
-  const mod = () => (defaultChord().startsWith('Meta') ? { metaKey: true } : { ctrlKey: true });
+  const mod = () =>
+    defaultChord('sidebar').startsWith('Meta') ? { metaKey: true } : { ctrlKey: true };
   const event = (init: KeyboardEventInit = {}) =>
     new KeyboardEvent('keydown', { key: '\\', cancelable: true, ...mod(), ...init });
 
@@ -158,15 +162,15 @@ describe('the toggle key', () => {
   });
 
   it('AC6: a recorded chord replaces the default, off matches nothing, both per device', () => {
-    setShortcutChord('Ctrl-j');
+    setShortcutChord('sidebar', 'Ctrl-j');
     expect(window.localStorage.getItem(SHORTCUT_KEY)).toBe('Ctrl-j');
     expect(isSidebarToggle(event())).toBe(false);
     const j = new KeyboardEvent('keydown', { key: 'j', ctrlKey: true });
     expect(isSidebarToggle(j)).toBe(true);
-    setShortcutOff(true);
+    setShortcutOff('sidebar', true);
     expect(isSidebarToggle(j)).toBe(false);
-    setShortcutOff(false);
-    setShortcutChord(null);
+    setShortcutOff('sidebar', false);
+    setShortcutChord('sidebar', null);
     expect(window.localStorage.getItem(SHORTCUT_KEY)).toBeNull();
     expect(isSidebarToggle(event())).toBe(true);
   });

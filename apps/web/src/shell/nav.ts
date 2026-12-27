@@ -78,12 +78,13 @@ export function settingsSection(name: unknown): SettingsSection | null {
 
 /**
  * The sections of the one page at 1024px and above, in the section nav's order.
- * `about` is an address only there: below, it is an unknown sub-route (the root).
+ * `shortcuts` and `about` are addresses only there: below, it is an unknown sub-route (the root).
  */
 export const WIDE_SECTIONS = {
   sync: 'Sync',
   appearance: 'Appearance',
   sidebar: 'Sidebar',
+  shortcuts: 'Keyboard shortcuts',
   offline: 'Offline',
   about: 'About',
 } as const;

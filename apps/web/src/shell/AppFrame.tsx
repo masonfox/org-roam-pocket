@@ -49,7 +49,9 @@ import { conflictRouteId } from '../sync/model';
 import { NotSyncedScreen } from '../sync/NotSyncedScreen';
 import { PUSH_FAILED, syncKeys, useSync, withPushToast, type SyncState } from '../sync/useSync';
 import { AppShell } from './AppShell';
-import { listenForSidebarShortcut } from './sidebar-prefs';
+import { moveFocus } from './move-focus';
+import { listenForShortcuts } from './shortcuts';
+import { toggleSidebar } from './sidebar-prefs';
 import type { ShellBack } from './chrome';
 import { goBack, hasInAppBack, previousEntry, rememberEntry } from './history';
 import {
@@ -911,8 +913,20 @@ export function AppFrame() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onNavigate]);
-  // The sidebar's shortcut (app-shell spec, "Sidebar shortcut").
-  useEffect(() => listenForSidebarShortcut(), []);
+  // The configurable shortcuts (app-shell spec, "Sidebar shortcut" and "Navigation
+  // shortcuts"). Today and New note do what their sidebar links do.
+  useEffect(
+    () =>
+      listenForShortcuts((id) => {
+        if (id === 'sidebar') return toggleSidebar();
+        const here = routerPath(window.location.hash);
+        if (here === `/${id}` || (id === 'today' && here === '/')) return;
+        // The screen goes: focus moves to the content, not to the page's body.
+        moveFocus(document.getElementById('main'), { preventScroll: true });
+        onNavigate(id);
+      }),
+    [onNavigate],
+  );
   const shellExtras = {
     onOpenStatus: openStatus,
     onOpenSearch: openQuickSearch,
