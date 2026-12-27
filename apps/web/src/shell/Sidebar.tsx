@@ -8,6 +8,7 @@ import { RecentList } from './RecentList';
 import { focusFindField } from './find-field';
 import { NAV_ITEMS, type Route } from './nav';
 import { shortcutHint } from './quick-search';
+import { chordText, toggleSidebar, useAriaShortcut, useSidebarShortcut } from './sidebar-prefs';
 import { useSidebarTitle } from './sidebar-title';
 
 /** The sidebar's search field's text (C37); it opens the quick search. */
@@ -50,14 +51,32 @@ export function Sidebar({
 }: SidebarProps) {
   // The device's own title; "Notes" until one is set on Settings.
   const title = useSidebarTitle();
+  const { chord, off } = useSidebarShortcut();
+  const keys = useAriaShortcut();
   return (
-    <aside className="sticky top-0 hidden h-dvh w-68 shrink-0 flex-col border-0 border-r border-solid border-border bg-raised pt-safe pl-safe lg:flex">
-      <div
-        data-sidebar-title
-        className="flex items-center gap-3 px-5 pt-6 pb-4 font-reading fs-19 font-semibold text-ink"
-      >
-        <BrandMark />
-        <span className="min-w-0 break-words">{title}</span>
+    <aside
+      data-sidebar
+      className="sticky top-0 hidden h-dvh w-68 shrink-0 flex-col border-0 border-r border-solid border-border bg-raised pt-safe pl-safe lg:flex"
+    >
+      <div className="flex items-center gap-1 pt-6 pr-2 pb-4">
+        <div
+          data-sidebar-title
+          className="flex min-w-0 flex-1 items-center gap-3 pl-5 font-reading fs-19 font-semibold text-ink"
+        >
+          <BrandMark />
+          <span className="min-w-0 break-words">{title}</span>
+        </div>
+        <button
+          type="button"
+          data-sidebar-hide
+          aria-label="Hide sidebar"
+          aria-keyshortcuts={keys}
+          title={off ? 'Hide sidebar' : `Hide sidebar (${chordText(chord)})`}
+          onClick={() => toggleSidebar(true)}
+          className="-my-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted hover:bg-sunken hover:text-ink"
+        >
+          <Icon name="sidebar" size={20} />
+        </button>
       </div>
       <div className="px-3 pb-4">
         <button

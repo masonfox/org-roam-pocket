@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react';
 import { Icon } from '../components/icons';
 import type { NoteSummary } from '../read/lookup';
-import { StatusAnnouncer } from '../sync/StatusIndicator';
 import type { SyncStatus } from '../sync/status';
+import { StatusAnnouncer, StatusIndicator } from '../sync/StatusIndicator';
 import {
   ScreenRow,
   ShellBackLink,
@@ -13,6 +13,7 @@ import {
 } from './chrome';
 import { SCREEN_TITLES, type Route } from './nav';
 import { Sidebar } from './Sidebar';
+import { toggleSidebar, useAriaShortcut, useSidebarHidden } from './sidebar-prefs';
 import { TabBar } from './TabBar';
 
 interface AppShellProps {
@@ -83,13 +84,20 @@ export function AppShell({
 }: AppShellProps) {
   const heading = title === undefined ? (route ? SCREEN_TITLES[route] : null) : title;
   const width = wide ? 'max-w-2xl lg:max-w-6xl' : 'max-w-2xl lg:max-w-4xl';
+  // Focus mode (1024px and above): no sidebar, and the header carries what it did.
+  const hidden = useSidebarHidden();
+  const keys = useAriaShortcut();
   const chrome = useMemo<ShellChrome>(
     () => ({ status, onOpenStatus, back: back ?? null }),
     [status, onOpenStatus, back],
   );
   return (
     <ShellChromeContext.Provider value={chrome}>
-      <div data-ready className="min-h-dvh bg-surface text-ink lg:flex">
+      <div
+        data-ready
+        {...(hidden ? { 'data-sidebar-collapsed': true } : {})}
+        className="min-h-dvh bg-surface text-ink lg:flex"
+      >
         <a
           href="#main"
           onClick={(e) => {
@@ -105,35 +113,62 @@ export function AppShell({
         >
           Skip to content
         </a>
-        <Sidebar
-          route={route}
-          onNavigate={onNavigate}
-          {...(onOpenSearch ? { onOpenSearch } : {})}
-          recent={recent}
-          status={status}
-          {...(onOpenStatus ? { onOpenStatus } : {})}
-        />
+        {!hidden && (
+          <Sidebar
+            route={route}
+            onNavigate={onNavigate}
+            {...(onOpenSearch ? { onOpenSearch } : {})}
+            recent={recent}
+            status={status}
+            {...(onOpenStatus ? { onOpenStatus } : {})}
+          />
+        )}
         <div className="min-w-0 flex-1">
           {/* Wide screens only: phones have no title bar (C01). The title here
               repeats the page's h1 (the eyebrow, or the screen's own), so it is
               hidden from assistive technology. */}
-          {topBar && (
-            <header className="sticky top-0 z-10 hidden border-0 border-b border-solid border-border bg-surface pt-safe pr-safe pl-safe lg:block">
+          {(topBar || hidden) && (
+            // A note has no bar with a rule (C37): hidden, it gets a plain row.
+            <header
+              className={`sticky top-0 z-10 hidden border-0 bg-surface pt-safe pr-safe pl-safe lg:block ${topBar ? 'border-b border-solid border-border' : ''}`}
+            >
               <div className={`mx-auto flex ${width} min-h-16 items-center gap-1 px-8`}>
-                {back && (
+                {hidden && (
+                  <button
+                    type="button"
+                    data-sidebar-show
+                    data-sidebar-controls
+                    aria-label="Show sidebar"
+                    aria-keyshortcuts={keys}
+                    title="Show sidebar"
+                    onClick={() => toggleSidebar(true)}
+                    className="mr-2 -ml-3 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted hover:bg-sunken hover:text-ink"
+                  >
+                    <Icon name="sidebar" size={20} />
+                  </button>
+                )}
+                {topBar && back && (
                   <button
                     type="button"
                     onClick={back.onBack}
-                    className="-ml-3 flex min-h-11 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent pr-3 pl-2 type-ui text-accent hover:bg-sunken"
+                    className={`${hidden ? '' : '-ml-3'} flex min-h-11 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent pr-3 pl-2 type-ui text-accent hover:bg-sunken`}
                   >
                     <Icon name="back" size={20} />
                     Back
                   </button>
                 )}
-                {heading && (
+                {topBar && heading && (
                   <p aria-hidden="true" className="type-title-sm m-0 text-ink">
                     {heading}
                   </p>
+                )}
+                {hidden && (
+                  <span data-sidebar-controls className="ml-auto shrink-0">
+                    <StatusIndicator
+                      status={status}
+                      {...(onOpenStatus ? { onOpen: onOpenStatus } : {})}
+                    />
+                  </span>
                 )}
               </div>
             </header>
@@ -141,7 +176,7 @@ export function AppShell({
           <main
             id="main"
             tabIndex={-1}
-            className={`mx-auto ${width} pt-[calc(env(safe-area-inset-top,0px)+var(--space-4))] pr-[max(var(--space-5),env(safe-area-inset-right))] pb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+88px)] pl-[max(var(--space-5),env(safe-area-inset-left))] lg:px-8 lg:pt-8 lg:pb-16`}
+            className={`mx-auto ${width} pt-[calc(env(safe-area-inset-top,0px)+var(--space-4))] pr-[max(var(--space-5),env(safe-area-inset-right))] pb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+88px)] pl-[max(var(--space-5),env(safe-area-inset-left))] lg:px-8 ${hidden && !topBar ? 'lg:pt-2' : 'lg:pt-8'} lg:pb-16`}
           >
             {!ownRow && (heading || back) && (
               // The screen's header row below 1024px: the eyebrow naming the

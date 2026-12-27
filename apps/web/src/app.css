@@ -88,6 +88,14 @@
   scroll-margin-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-3));
 }
 
+/* The sidebar hidden (focus mode): the header row it adds must not cover what
+ * takes focus (WCAG 2.4.11). */
+@media (width >= 64rem) {
+  [data-sidebar-collapsed] main :where(a, button, input, textarea, select, summary, [tabindex]) {
+    scroll-margin-top: 4.5rem;
+  }
+}
+
 /* Safe-area helpers (app-shell spec, "Notch and home indicator"). */
 @utility pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
