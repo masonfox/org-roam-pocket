@@ -189,6 +189,8 @@ export function useAriaShortcut(id: ShortcutId): string | undefined {
  * a character typed with AltGr.
  */
 export function shortcutFor(e: KeyboardEvent): ShortcutId | null {
+  // Every shortcut has Ctrl, Alt or Cmd, so plain typing ends here, before storage is read.
+  if (!e.ctrlKey && !e.altKey && !e.metaKey) return null;
   if (e.defaultPrevented || e.repeat) return null;
   if (e.isComposing || e.keyCode === 229 || e.getModifierState('AltGraph')) return null;
   let found: ShortcutId | undefined;

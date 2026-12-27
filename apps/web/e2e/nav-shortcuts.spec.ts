@@ -132,6 +132,16 @@ test('AC1: the links name their shortcuts, and work with the sidebar hidden', as
   await expect.poll(() => hashOf(page)).toBe('#/today');
 });
 
+test('AC2: opened with no address is already Today, so the key leaves focus alone', async ({
+  browser,
+}) => {
+  const page = await open(browser, '');
+  const field = page.getByRole('textbox', { name: 'New topic for today' });
+  await field.click();
+  await page.keyboard.press(TODAY);
+  await expect(field).toBeFocused();
+});
+
 test('AC3: nothing happens under a dialog or below 1024px', async ({ browser }) => {
   const page = await open(browser, '#/tasks');
   await page.keyboard.press('ControlOrMeta+k');

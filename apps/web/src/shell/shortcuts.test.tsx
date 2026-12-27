@@ -5,7 +5,7 @@
  */
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { record, reservedBy } from './reserved-shortcuts';
 import { ShortcutSettings } from './screens/ShortcutSettings';
 import {
@@ -98,6 +98,20 @@ describe('navigation shortcuts', () => {
     }
   });
 
+  it('AC3: plain typing is answered without reading storage', () => {
+    const read = vi.spyOn(Storage.prototype, 'getItem');
+    expect(shortcutFor(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA' }))).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
+  it('AC1: the typed letter is tried before the physical key', () => {
+    // Two recorded chords one press answers to: Dvorak's j is on the physical C.
+    setShortcutChord('today', 'Alt-c');
+    setShortcutChord('new', 'Alt-j');
+    expect(shortcutFor(event('j', 'KeyC', { shiftKey: false }))).toBe('new');
+  });
+
   it('AC4: each rebinds and turns off on its own', () => {
     setShortcutChord('today', 'Ctrl-j');
     expect(shortcutFor(today())).toBeNull();
@@ -139,9 +153,9 @@ describe('a stored sidebar shortcut', () => {
     expect(blockedBy('sidebar')).toBeNull();
     render(<ShortcutSettings />);
     const row = screen.getByRole('group', { name: 'Go to Today' });
-    expect(row.querySelector('[data-shortcut-blocked]')?.textContent).toContain(
-      'used by “Show or hide the sidebar”',
-    );
+    const note = row.querySelector('[data-shortcut-blocked]');
+    expect(note?.textContent).toContain('used by “Show or hide the sidebar”');
+    expect(within(row).getByRole('checkbox').getAttribute('aria-describedby')).toBe(note?.id);
     setShortcutOff('sidebar', true);
     expect(blockedBy('today')).toBeNull();
     expect(shortcutFor(today())).toBe('today');

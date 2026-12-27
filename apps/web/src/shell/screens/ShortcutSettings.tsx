@@ -26,6 +26,7 @@ function ShortcutField({ id, hintId }: { id: ShortcutId; hintId: string }) {
   const { chord, off, blocked } = useShortcut(id);
   const [recording, setRecording] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const blockedId = useId();
 
   const stop = () => {
     setRecording(false);
@@ -77,6 +78,7 @@ function ShortcutField({ id, hintId }: { id: ShortcutId; hintId: string }) {
         <input
           type="checkbox"
           checked={!off}
+          aria-describedby={blocked ? blockedId : undefined}
           onChange={(e) => {
             stop();
             setShortcutOff(id, !e.target.checked);
@@ -125,7 +127,7 @@ function ShortcutField({ id, hintId }: { id: ShortcutId; hintId: string }) {
         </Button>
       </div>
       {blocked && (
-        <p data-shortcut-blocked className="mt-2 mb-0 text-status-error">
+        <p id={blockedId} data-shortcut-blocked className="mt-2 mb-0 text-status-error">
           {chordText(chord)} is used by “{SHORTCUTS[blocked].name}”, so this one does nothing.
           Change one of them.
         </p>
