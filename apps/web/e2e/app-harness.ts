@@ -23,6 +23,7 @@ import { FtsStore } from '../../api/src/search/store.ts';
 import { buildApp, refreshIndex } from '../../api/src/server.ts';
 import { APP_AUTHOR, BRANCH, makeRemote, type Remote } from '../../api/test/bare-remote.ts';
 import { apiProxy } from '../scripts/api-proxy.ts';
+import { startControlProxy, type ControlProxy } from './control-proxy.ts';
 
 export const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FIXTURES = join(WEB_ROOT, '..', '..', 'fixtures');
@@ -64,6 +65,13 @@ export interface AppHarness {
   refuseAndSave(): Promise<void>;
   /** The remote accepts pushes again and the waiting save goes. */
   acceptPushes(): Promise<void>;
+  /**
+   * Per-endpoint hold, delay and fail controls (tasks.md 1.4): below the
+   * browser, so they control WebKit and Chromium alike even once the
+   * service worker answers fetches itself. Patterns use `*` as a wildcard
+   * over the request path, e.g. `/api/notes/*`.
+   */
+  controls: ControlProxy;
   close(): Promise<void>;
 }
 
@@ -97,6 +105,7 @@ export async function startAppHarness(opts: AppHarnessOptions = {}): Promise<App
   let fts: ReturnType<typeof FtsStore.open> | undefined;
   let app: ReturnType<typeof buildApp> | undefined;
   let web: Awaited<ReturnType<typeof preview>> | undefined;
+  let controls: ControlProxy | undefined;
   try {
     const repo = new NotesRepo({
       dir: remote.appDir,
@@ -118,13 +127,18 @@ export async function startAppHarness(opts: AppHarnessOptions = {}): Promise<App
     app = server;
     await server.listen({ host: '127.0.0.1', port: 0 });
     const { port } = server.server.address() as AddressInfo;
+    // The control proxy sits between vite preview's /api proxy and the real
+    // API, so per-endpoint hold/delay/fail controls (tasks.md 1.4) apply
+    // below the browser: they hold for WebKit and Chromium alike even once
+    // the app's service worker answers fetches itself.
+    controls = await startControlProxy(`http://127.0.0.1:${port}`);
     web = await preview({
       root: WEB_ROOT,
       logLevel: 'warn',
       preview: {
         port: 4197,
         strictPort: false,
-        proxy: { '/api': apiProxy(`http://127.0.0.1:${port}`, { allowSave: true }) },
+        proxy: { '/api': apiProxy(controls.url, { allowSave: true }) },
       },
     });
     const base = web.resolvedUrls?.local[0]?.replace(/\/$/, '');
@@ -152,7 +166,7 @@ export async function startAppHarness(opts: AppHarnessOptions = {}): Promise<App
         url: `/api/notes/${encodeURIComponent(id)}/save`,
         payload: { text, baseRev, device: 'iPhone' },
       });
-    const started = { server, fts, web };
+    const started = { server, fts, web, controls };
     return {
       base,
       remote,
@@ -216,11 +230,13 @@ export async function startAppHarness(opts: AppHarnessOptions = {}): Promise<App
         });
         if (res.statusCode !== 200) throw new Error(`sync failed: ${res.statusCode}`);
       },
+      controls,
       close: async () => {
         const http = started.web.httpServer;
         await new Promise<void>((resolve) => http.close(() => resolve()));
         await started.server.close();
         started.fts.close();
+        await started.controls.close();
         await cleanup(remote);
       },
     };
@@ -229,6 +245,7 @@ export async function startAppHarness(opts: AppHarnessOptions = {}): Promise<App
     if (http) await new Promise<void>((resolve) => http.close(() => resolve()));
     await app?.close().catch(() => undefined);
     fts?.close();
+    await controls?.close();
     await cleanup(remote);
     throw err;
   }

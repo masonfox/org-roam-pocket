@@ -7,7 +7,7 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 - [x] 1.1 Add `useWait(active, key)` (design 9); verify with fake timers: `quiet` at 199 ms, `placeholder` at 200 ms, `status` at 2,000 ms, no restart when the fallback changes under the same key, ready content shown at 210 ms
 - [x] 1.2 Add the `Placeholder` variants and the always-mounted status region; verify with unit tests that blocks are `aria-hidden`, the region has `aria-busy`, and the status is filled once and only at 2 s
 - [x] 1.3 Add `lazyWithRetry` with its local error boundary (design 10); verify a rejected import shows the message, Retry imports again, and nothing opens after unmount
-- [ ] 1.4 Add per-endpoint hold, delay and fail controls to the API proxy in `e2e/app-harness.ts` (WebKit bypasses `page.route` once the service worker is in control); verify with a small spec that a held `/api/notes/*` answer is delayed in WebKit and Chromium
+- [x] 1.4 Add per-endpoint hold, delay and fail controls to the API proxy in `e2e/app-harness.ts` (WebKit bypasses `page.route` once the service worker is in control); verify with a small spec that a held `/api/notes/*` answer is delayed in WebKit and Chromium
 - [ ] 1.5 Add placeholders to the theme and forced-colors checks; verify that no animation is computed on them and that they differ from the surface in every theme
 
 ## 2. Tasks
