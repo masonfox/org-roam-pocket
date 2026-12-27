@@ -195,7 +195,9 @@ describe('the note query', () => {
     await user.click(
       await within(document.getElementById('main')!).findByRole('button', { name: /Sample Pond/u }),
     );
-    expect(await screen.findByText('Loading note…')).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { level: 1, name: 'Sample Pond' })).toBeNull(),
+    );
     act(() => release());
     await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
     expect(getNote).toHaveBeenCalledTimes(2);

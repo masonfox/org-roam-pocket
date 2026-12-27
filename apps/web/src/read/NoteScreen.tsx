@@ -72,6 +72,8 @@ import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
 import type { Viewed } from './recent';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
@@ -831,13 +833,18 @@ export function NoteScreen({
   // error) this row stands in for it. Outside the shell there is none.
   const inShell = useContext(ShellChromeContext) !== null;
   const phoneRow = inShell ? <PendingRow focusedRef={pendingFocus} /> : null;
-  if (!note && noteLoad.status !== 'error') {
+  // Cold load (tasks.md 3.1, design 9): one wait clock, under the real
+  // header (`phoneRow`, unchanged across this swap so focus on Back or the
+  // status survives it). Nothing before 200 ms, a note-shaped placeholder,
+  // then "Loading note…" once at 2 s.
+  const coldLoading = !note && noteLoad.status !== 'error';
+  const wait = useWait(coldLoading, `note:${id}`);
+  if (coldLoading) {
     return (
       <>
         {phoneRow}
-        <p role="status" className="type-ui text-muted">
-          Loading note…
-        </p>
+        {wait !== 'quiet' && <Placeholder variant="note" />}
+        <WaitStatus show={wait === 'status'} text="Loading note…" />
       </>
     );
   }

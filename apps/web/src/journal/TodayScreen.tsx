@@ -57,6 +57,8 @@ import { RowAction, RowActions } from '../components/IconButton';
 import { MoveBar } from '../components/MoveBar';
 import { SectionActionsMenu } from '../components/SectionActionsMenu';
 import { SectionMoveControls } from '../components/SectionMoveControls';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup } from '../read/lookup';
@@ -412,6 +414,9 @@ export function TodayScreen(props: TodayScreenProps) {
   const floating = touch && !wide;
   const node = index ? dayNodeOf(index.nodes, day) : null;
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
+  // Cold load (tasks.md 3.1): keyed by the day's node, so a step to another
+  // day (a fresh key) starts its own clock rather than continuing this one.
+  const dayWait = useWait(note.status === 'pending', `day:${node?.id ?? day}`);
   // Back online while the day shows from the device: read the server's (PE).
   const { refetch: refetchDay } = note;
   const dayFromCache = note.data?.fromCache;
@@ -954,10 +959,14 @@ export function TodayScreen(props: TodayScreenProps) {
       />
     );
   } else if (note.status === 'pending') {
+    // Cold load (tasks.md 3.1, design 9): the day header (h1, DayNav) above
+    // stays, unaffected by this swap, so focus on it is never dropped.
+    // Nothing for 200 ms, then a day-shaped placeholder, then the status.
     content = (
-      <p role="status" className="type-ui text-muted">
-        Loading…
-      </p>
+      <>
+        {dayWait !== 'quiet' && <Placeholder variant="day" />}
+        <WaitStatus show={dayWait === 'status'} text="Loading…" />
+      </>
     );
   } else if (note.status === 'error') {
     const restarting = note.error instanceof ApiError && note.error.code === 'restarting';
