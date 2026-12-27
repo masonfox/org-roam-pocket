@@ -510,9 +510,24 @@ describe('link picker sheet (task 7.1)', () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it('while the index loads it says so', () => {
-    open({ nodes: null, related: [] });
-    expect(screen.getAllByText('Loading notes…').length).toBeGreaterThan(0);
+  it('while the index loads, nothing then a placeholder then the status (tasks.md 3.3)', () => {
+    vi.useFakeTimers();
+    try {
+      open({ nodes: null, related: [] });
+      expect(screen.queryByText('Loading notes…')).toBeNull();
+      expect(document.querySelector('[data-placeholder]')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(document.querySelector('[data-placeholder="rows"]')).toBeTruthy();
+      expect(screen.queryByText('Loading notes…')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1800);
+      });
+      expect(screen.getAllByText('Loading notes…').length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -345,7 +345,7 @@ describe('editor screen', () => {
     await openEditor('Compost basics', api);
     await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
     const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
-    expect(within(dialog).getAllByText('Loading notes…').length).toBeGreaterThan(0);
+    expect(within(dialog).queryAllByText('Loading notes…')).toHaveLength(0);
     expect(within(dialog).queryAllByRole('option')).toHaveLength(0);
     await act(async () => {
       release();

@@ -12,6 +12,7 @@ import { useOnline } from '../api/useOnline';
 import { Icon } from '../components/icons';
 import { RowBody } from '../components/Row';
 import { SearchField } from '../components/SearchField';
+import { useWait } from '../loading/useWait';
 import type { NoteSummary } from '../read/lookup';
 import { relativeTime } from '../search/relative-time';
 import { quickAnnouncement, quickResults, type QuickItem } from './quick-results';
@@ -199,6 +200,9 @@ export function QuickSearch({
       ? `From cache · updated ${relativeTime(new Date(index.builtAt), new Date())}`
       : null;
   const createWhy = useId();
+  // tasks.md 3.3: this is a small notice line, not a block layout the user
+  // is waiting to see, so a timed status (not a placeholder) is enough.
+  const indexWait = useWait(q !== '' && index === null, 'quick-search-index');
 
   const renderItem = (item: QuickItem, i: number) => {
     const selected = i === active;
@@ -306,8 +310,10 @@ export function QuickSearch({
           )}
         </div>
         <div className="flex min-h-0 flex-1 flex-col">
-          {q !== '' && index === null && (
-            <p className="type-ui m-0 px-4 pt-2 pb-3 text-muted">Notes are still loading.</p>
+          {q !== '' && index === null && indexWait !== 'quiet' && (
+            <p role="status" className="type-ui m-0 px-4 pt-2 pb-3 text-muted">
+              Notes are still loading.
+            </p>
           )}
           {noMatch && (
             <p className="type-ui m-0 px-4 pt-2 pb-3 text-muted">
