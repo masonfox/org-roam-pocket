@@ -19,14 +19,14 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 ## 3. Local feedback
 
-- [ ] 3.1 Use the wait clock for cold Note and Today loads, with note and day placeholders under the real header; verify existing error, offline and restarting states are unchanged, and that focus on Back or the status survives each swap
-- [ ] 3.2 Keep Read text, and a section's own text, mounted until the editor's code is ready, with "Opening editor…" by the control; verify slow and failed code, a second tap, leaving meanwhile, and that a stored draft survives a failed import
-- [ ] 3.3 Add local waits to the link picker, MOC picker and quick search; verify the sheet's field stays usable while its list loads, and that focus returns to the opener when opening fails
-- [ ] 3.4 Update the move sheet's code, folder list and send states; verify "Moving…" shows at once and a second tap sends nothing
-- [ ] 3.5 Update the queue screen's read and per-entry sending states; verify entries, order and delete rules are unchanged
-- [ ] 3.6 Update the conflict view and merge editor; verify `useConflict` keeps `gcTime: 0`, no action is offered before both versions are loaded, and both versions stay while the merge editor loads
-- [ ] 3.7 Apply the timing rule to Find's searching state and "Show more"; verify loaded rows stay on a slow and on a failed page
-- [ ] 3.8 Add a WebKit e2e at 390px for a slow and a failed editor load, from Edit and from a heading's pencil; verify the text stays visible and does not jump
+- [x] 3.1 Use the wait clock for cold Note and Today loads, with note and day placeholders under the real header; verify existing error, offline and restarting states are unchanged, and that focus on Back or the status survives each swap
+- [x] 3.2 Keep Read text, and a section's own text, mounted until the editor's code is ready, with "Opening editor…" by the control; verify slow and failed code, a second tap, leaving meanwhile, and that a stored draft survives a failed import
+- [x] 3.3 Add local waits to the link picker, MOC picker and quick search; verify the sheet's field stays usable while its list loads, and that focus returns to the opener when opening fails
+- [x] 3.4 Update the move sheet's code, folder list and send states; verify "Moving…" shows at once and a second tap sends nothing
+- [x] 3.5 Update the queue screen's read and per-entry sending states; verify entries, order and delete rules are unchanged
+- [x] 3.6 Update the conflict view and merge editor; verify `useConflict` keeps `gcTime: 0`, no action is offered before both versions are loaded, and both versions stay while the merge editor loads
+- [x] 3.7 Apply the timing rule to Find's searching state and "Show more"; verify loaded rows stay on a slow and on a failed page
+- [x] 3.8 Add a WebKit e2e at 390px for a slow and a failed editor load, from Edit and from a heading's pencil; verify the text stays visible and does not jump
 
 ## 4. Sync details
 

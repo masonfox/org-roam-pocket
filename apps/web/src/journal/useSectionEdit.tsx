@@ -18,7 +18,7 @@ import {
   type TopicTarget,
 } from '@org-roam-pocket/org';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import {
@@ -30,11 +30,20 @@ import {
   type Draft,
 } from '../editor/drafts';
 import { isSaving } from '../editor/pending-saves';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
 import type { StatusUpdate } from '../sync/status';
 import type { SectionClose, SectionEditorProps } from './SectionEditor';
 
+/** Updated by the open field on every render (tasks.md 3.2): the one mount calls it. */
+const sectionReadyRef: { current: () => void } = { current: () => undefined };
+const sectionFailedRef: { current: () => void } = { current: () => undefined };
 /** The section field: CodeMirror and the save flow load with the first pencil tap. */
-const SectionEditor = lazy(() => import('./SectionEditor'));
+const SectionEditor = lazyWithRetry<SectionEditorProps>(() => import('./SectionEditor'), {
+  message: 'Could not load the editor.',
+  fallback: null,
+  onReady: () => sectionReadyRef.current(),
+  onError: () => sectionFailedRef.current(),
+});
 
 /** A note as the screen has loaded it (the query's data). */
 export type LoadedNote = Awaited<ReturnType<NotesApi['getNote']>>;
@@ -91,6 +100,31 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
   const { api, online, onStatus, unkeptDrafts, keep, beforeOpen, toolbar } = opts;
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<Editing | null>(null);
+  // tasks.md 3.2: the field's own code wait. "A section's own text" stays
+  // the one shown below (the fallback on the next page) until this fires.
+  const [codeReady, setCodeReady] = useState(false);
+  const [codeFailed, setCodeFailed] = useState(false);
+  useEffect(() => {
+    if (!editing) {
+      setCodeReady(false);
+      setCodeFailed(false);
+    }
+  }, [editing?.session]);
+  const sectionAlive = useRef(true);
+  useEffect(() => {
+    sectionAlive.current = true;
+    return () => {
+      sectionAlive.current = false;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    sectionReadyRef.current = () => {
+      if (sectionAlive.current) setCodeReady(true);
+    };
+    sectionFailedRef.current = () => {
+      if (sectionAlive.current) setCodeFailed(true);
+    };
+  });
   /** The section field holds text this device could not keep, or its save is out (HC). */
   const [held, setHeld] = useState(false);
   /** The draft the controls wait for, and the note it is of. */
@@ -321,32 +355,42 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
     if (!editing) return null;
     if (s && !(s.ordinal === editing.target.ordinal && s.line === editing.target.line)) return null;
     const session = editing;
+    // tasks.md 3.2: both kept until the code is ready (never unmounted so
+    // nothing remounts when it is): the field's own mount, hidden, and its
+    // own starting text underneath (the only "read" version the field has
+    // here; the heading's live Read text is a separate row elsewhere, so this
+    // is what visibly stays in the field's own place).
+    const revealEditor = codeReady || codeFailed;
     return (
-      <Suspense
-        fallback={
-          <p role="status" className="type-ui text-muted">
-            Loading editor…
-          </p>
-        }
-      >
-        <SectionEditor
-          key={editing.session}
-          api={api}
-          note={editing.note}
-          range={editing.range}
-          under={editing.kind === 'under'}
-          target={editing.target}
-          initial={editing.initial}
-          restored={editing.restored}
-          unkept={editing.unkept}
-          name={editing.name}
-          onStatus={onStatus}
-          onClose={(how) => close(session, how)}
-          onHeld={setHeld}
-          onFallback={(d) => keep(session.note.id, d)}
-          {...toolbar}
-        />
-      </Suspense>
+      <>
+        <div hidden={!revealEditor}>
+          <SectionEditor
+            key={editing.session}
+            api={api}
+            note={editing.note}
+            range={editing.range}
+            under={editing.kind === 'under'}
+            target={editing.target}
+            initial={editing.initial}
+            restored={editing.restored}
+            unkept={editing.unkept}
+            name={editing.name}
+            onStatus={onStatus}
+            onClose={(how) => close(session, how)}
+            onHeld={setHeld}
+            onFallback={(d) => keep(session.note.id, d)}
+            {...toolbar}
+          />
+        </div>
+        {!revealEditor && (
+          <div className="flex flex-col gap-1">
+            <p className="type-body m-0 whitespace-pre-wrap text-ink">{editing.initial}</p>
+            <p role="status" className="type-ui m-0 text-muted">
+              Opening editor…
+            </p>
+          </div>
+        )}
+      </>
     );
   };
 
