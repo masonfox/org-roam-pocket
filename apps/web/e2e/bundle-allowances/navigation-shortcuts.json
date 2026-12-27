@@ -1,0 +1,9 @@
+{
+  "bytes": 700,
+  "why": [
+    "Go to Today and New note shortcuts (t_bb643bf9): the three-shortcut registry, the Keyboard",
+    "shortcuts settings section and its collision refusals. Like the sidebar's setting before it,",
+    "it is part of Settings in the entry chunk, so its sections do not move after first paint.",
+    "Measured locally: main at dd4a7568 is 201,295 B gz, with this change 201,925 B (+630 B)."
+  ]
+}
