@@ -14,7 +14,7 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 - [x] 2.1 Add `TasksFrame` with the header and the one tasks query, and pass the result to the lazy screen (design 8); verify one `getTasks` call per visit and that the header node is the same before and after loading
 - [x] 2.2 Show one wait, "Could not load tasks." and "Could not refresh tasks." with Retry; verify unit tests for slow code with slow data, failed code, failed first load and failed refresh with a list shown
-- [ ] 2.3 Verify the view, filters and expanded groups still reset on each visit (existing Tasks tests pass unchanged)
+- [x] 2.3 Verify the view, filters and expanded groups still reset on each visit (existing Tasks tests pass unchanged)
 - [ ] 2.4 Extend `e2e/tasks-tab.spec.ts` with fast, slow and failing first visits in WebKit and Chromium; verify the header's position never changes
 
 ## 3. Local feedback

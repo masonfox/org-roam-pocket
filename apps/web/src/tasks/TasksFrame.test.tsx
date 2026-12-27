@@ -215,4 +215,44 @@ describe('TasksFrame', () => {
     vi.doUnmock('./completion');
     vi.resetModules();
   });
+
+  it('resets the view, filters and expanded groups on each visit (tasks.md 2.3)', async () => {
+    const agenda = mkTask({ title: 'Agenda task' });
+    const backlogOnly = mkTask({ title: 'Backlog task', scheduled: null, deadline: null });
+    const getTasks = () => Promise.resolve(snapshotOf([agenda, backlogOnly]));
+    const client = createQueryClient();
+    const api: NotesApi = {
+      getIndex: unused,
+      getNote: unused,
+      search: unused,
+      saveNote: unused,
+      createNote: unused,
+      getTasks,
+    };
+    const Screen = () => (
+      <QueryClientProvider client={client}>
+        <TasksFrame
+          api={api}
+          clock={CLOCK}
+          onOpenTask={() => undefined}
+          online
+          readOnly={false}
+          showToast={() => undefined}
+          openConflict={() => undefined}
+        />
+      </QueryClientProvider>
+    );
+    const { unmount } = render(<Screen />);
+    await waitFor(() => {
+      expect(screen.getByText('Agenda task')).toBeTruthy();
+    });
+    await userEvent.click(screen.getByRole('radio', { name: 'Backlog' }));
+    expect((screen.getByRole('radio', { name: 'Backlog' }) as HTMLInputElement).checked).toBe(true);
+    unmount();
+    render(<Screen />);
+    await waitFor(() => {
+      expect(screen.getByText('Agenda task')).toBeTruthy();
+    });
+    expect((screen.getByRole('radio', { name: 'Agenda' }) as HTMLInputElement).checked).toBe(true);
+  });
 });
