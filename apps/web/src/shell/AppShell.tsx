@@ -142,7 +142,7 @@ export function AppShell({
                     aria-keyshortcuts={keys}
                     title="Show sidebar"
                     onClick={() => toggleSidebar(true)}
-                    className="mr-2 -ml-3 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted hover:bg-sunken hover:text-ink"
+                    className="mr-2 -ml-3 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted hover:bg-sunken hover:text-ink forced-colors:not-focus-visible:outline-1 forced-colors:not-focus-visible:outline-current forced-colors:not-focus-visible:outline-solid"
                   >
                     <Icon name="sidebar" size={20} />
                   </button>

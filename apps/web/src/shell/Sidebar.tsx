@@ -73,7 +73,7 @@ export function Sidebar({
           aria-keyshortcuts={keys}
           title={off ? 'Hide sidebar' : `Hide sidebar (${chordText(chord)})`}
           onClick={() => toggleSidebar(true)}
-          className="-my-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted hover:bg-sunken hover:text-ink"
+          className="-my-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted hover:bg-sunken hover:text-ink forced-colors:not-focus-visible:outline-1 forced-colors:not-focus-visible:outline-current forced-colors:not-focus-visible:outline-solid"
         >
           <Icon name="sidebar" size={20} />
         </button>
