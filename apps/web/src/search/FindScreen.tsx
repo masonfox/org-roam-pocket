@@ -17,6 +17,8 @@ import { ListRow, RowList } from '../components/ListRow';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { TypeLabel } from '../components/TypeLabel';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import type { NoteSummary } from '../read/lookup';
 import { noteCounts } from '../read/recent';
 import { relativeTime } from './relative-time';
@@ -160,6 +162,14 @@ export function FindScreen({
   // Offline too (batch 11): the API answers from this device's copy of the notes.
   const textOn = mode === 'text' && q !== '';
   const { result: text, showMore, retry } = useFullText(api, q, textOn);
+  // tasks.md 3.7: the one wait clock for "Searching…", covering every state
+  // FindScreen itself treats as still searching (below), keyed by the query.
+  const searching =
+    textOn &&
+    (text.state === 'loading' ||
+      text.state === 'idle' ||
+      (text.state === 'ready' && text.total === 0 && text.query !== q));
+  const searchWait = useWait(searching, q);
   // A Show more whose page came back empty (a rebuild removed every match)
   // unmounts the results and the trigger with them: if focus went with it,
   // put it back in the field. Kept here because the results list unmounts.
@@ -224,8 +234,15 @@ export function FindScreen({
     // An earlier query found nothing: say nothing about this one until it is answered.
     (text.state === 'ready' && text.total === 0 && text.query !== q)
   ) {
-    announce = SEARCHING;
-    body = <p className="type-ui m-0 mt-6 text-muted">{SEARCHING}</p>;
+    // Announced only at 2s (WaitStatus below); the general live region here
+    // would otherwise speak it at once, under the quiet window (AC1).
+    announce = '';
+    body = (
+      <>
+        {searchWait !== 'quiet' && <Placeholder variant="results" />}
+        <WaitStatus show={searchWait === 'status'} text={SEARCHING} />
+      </>
+    );
   } else if (text.state === 'error') {
     announce = text.unavailable
       ? 'Full-text search is not available right now.'
@@ -418,6 +435,9 @@ function ShowMore({
   inactive?: boolean;
 }) {
   const off = busy || inactive;
+  // tasks.md 3.7: the label itself waits (AC1); the row acts once at once
+  // (aria-disabled below, unconditional on `busy`), never a second tap.
+  const wait = useWait(busy, 'show-more');
   return (
     <div data-show-more className="mt-3 flex justify-center">
       <Button
@@ -427,7 +447,7 @@ function ShowMore({
         aria-disabled={off || undefined}
         className={off ? 'cursor-not-allowed opacity-50' : ''}
       >
-        {busy ? 'Loading…' : 'Show more'}
+        {busy && wait !== 'quiet' ? 'Loading…' : 'Show more'}
       </Button>
     </div>
   );
