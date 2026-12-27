@@ -11,7 +11,7 @@
  * data loading: the lazy screen's own `onReady` tells it when the code is
  * ready, so the wait clock does not restart when the fallback is swapped.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { tasksQuery } from '../api/queries';
 import { lazyWithRetry } from '../loading/lazyWithRetry';
@@ -45,11 +45,15 @@ export function TasksFrame(props: TasksFrameProps) {
   const onReady = useCallback(() => setCodeReady(true), []);
   const active = tasksFrameActive(codeReady, query.status);
   const wait = useWait(active, 'tasks');
+  // B6 gap fix: this frame draws the real header, so the lazy screen (which
+  // skips its own) hands focus here as its last resort when a row leaves
+  // with nothing left to focus, never `body`.
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   return (
     <div data-tasks-frame>
       <ScreenRow>
-        <h1 tabIndex={-1} className="type-label m-0 text-muted uppercase">
+        <h1 ref={headingRef} tabIndex={-1} className="type-label m-0 text-muted uppercase">
           Tasks
         </h1>
         <ShellStatus />
@@ -60,7 +64,13 @@ export function TasksFrame(props: TasksFrameProps) {
         </div>
       )}
       {active && <WaitStatus show={wait === 'status'} text="Loading tasks…" />}
-      <TasksWithCompletion {...props} query={query} hideHeader onReady={onReady} />
+      <TasksWithCompletion
+        {...props}
+        query={query}
+        hideHeader
+        onReady={onReady}
+        fallbackFocusRef={headingRef}
+      />
     </div>
   );
 }

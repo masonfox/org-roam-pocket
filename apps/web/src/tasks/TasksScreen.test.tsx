@@ -629,6 +629,54 @@ describe('focus follows a row that leaves', () => {
     expect(document.activeElement?.textContent).toBe('Tasks');
   });
 
+  it('falls back to an external ref when hideHeader has no heading of its own', async () => {
+    // Gap left by the earlier TasksFrame pass: with hideHeader, this screen
+    // renders no <h1> of its own, so B6's last resort must use the owner's
+    // header instead of dropping focus to body.
+    const a = mkTask({ title: 'Row A', scheduled: dateAt(1) });
+    let tasks: Task[] = [a];
+    const client = createQueryClient();
+    const api: NotesApi = {
+      getIndex: unused,
+      getNote: unused,
+      search: unused,
+      saveNote: unused,
+      createNote: unused,
+      getTasks: () => Promise.resolve({ rev: 'r1', builtAt: 't', tasks }),
+    };
+    function Harness() {
+      const fallbackFocusRef = { current: null as HTMLHeadingElement | null };
+      return (
+        <QueryClientProvider client={client}>
+          <h1 ref={(el) => void (fallbackFocusRef.current = el)} tabIndex={-1}>
+            Tasks
+          </h1>
+          <TasksScreen
+            api={api}
+            clock={CLOCK}
+            onOpenTask={() => undefined}
+            hideHeader
+            fallbackFocusRef={fallbackFocusRef}
+          />
+        </QueryClientProvider>
+      );
+    }
+    render(<Harness />);
+    // `settled()` watches for the screen's own status region, which this
+    // screen never renders under `hideHeader` (its owner shows the wait
+    // instead), so wait for the row itself.
+    await screen.findByRole('button', { name: 'Mark done: Row A' });
+    expect(screen.getAllByRole('heading', { name: 'Tasks' }).length).toBe(1); // only the harness's
+    const checkboxA = screen.getByRole('button', { name: 'Mark done: Row A' });
+    checkboxA.focus();
+    tasks = [];
+    await act(() => client.invalidateQueries({ queryKey: ['tasks'] }));
+    await waitFor(() => expect(screen.queryByText('Row A')).toBeNull());
+    expect(document.activeElement?.tagName).toBe('H1');
+    expect(document.activeElement?.textContent).toBe('Tasks');
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('never steals focus when it was not in the leaving row', async () => {
     const [a, b] = [
       mkTask({ title: 'Row A', scheduled: dateAt(1) }),

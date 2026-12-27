@@ -353,7 +353,10 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
 
 export interface TasksWithCompletionProps
   extends
-    Pick<TasksScreenProps, 'api' | 'clock' | 'onOpenTask' | 'query' | 'hideHeader' | 'onReady'>,
+    Pick<
+      TasksScreenProps,
+      'api' | 'clock' | 'onOpenTask' | 'query' | 'hideHeader' | 'onReady' | 'fallbackFocusRef'
+    >,
     Omit<UseCompleteTaskOptions, 'api' | 'clock'> {}
 
 /** `TasksScreen` wired to the real completion hook: what `AppFrame` renders for `#/tasks`. */
@@ -364,6 +367,7 @@ export function TasksWithCompletion({
   query,
   hideHeader,
   onReady,
+  fallbackFocusRef,
   ...hookOpts
 }: TasksWithCompletionProps) {
   const { rowState, complete } = useCompleteTask({ api, clock, ...hookOpts });
@@ -377,6 +381,7 @@ export function TasksWithCompletion({
       {...(query ? { query } : {})}
       {...(hideHeader !== undefined ? { hideHeader } : {})}
       {...(onReady ? { onReady } : {})}
+      {...(fallbackFocusRef ? { fallbackFocusRef } : {})}
     />
   );
 }

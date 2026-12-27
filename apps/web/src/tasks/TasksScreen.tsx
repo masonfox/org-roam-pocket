@@ -109,6 +109,13 @@ export interface TasksScreenProps {
   /** `TasksFrame` draws the real header instead; this screen's own is skipped. */
   hideHeader?: boolean;
   /**
+   * B6's last resort when `hideHeader` is set (tasks.md gap fix): this
+   * screen has no heading of its own then, so the owner (`TasksFrame`)
+   * passes a ref to the real header it drew instead. Focus must never drop
+   * to `body`.
+   */
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
+  /**
    * Called once this screen's code has actually rendered (tasks.md 2.1):
    * `TasksFrame` uses it to know when to stop including the code's own
    * loading time in its one combined wait.
@@ -425,6 +432,7 @@ export default function TasksScreen({
   query: ownedQuery,
   hideHeader = false,
   onReady,
+  fallbackFocusRef,
 }: TasksScreenProps) {
   // Tells `TasksFrame` this screen's code is ready (tasks.md 2.1), once.
   useEffect(() => {
@@ -435,8 +443,8 @@ export default function TasksScreen({
   /** B6: next-row / previous-row focus already tried; this is the last resort. */
   const focusFallback = useCallback(() => {
     const radio = containerRef.current?.querySelector<HTMLElement>('input[type="radio"]:checked');
-    (radio ?? headingRef.current)?.focus();
-  }, []);
+    (radio ?? headingRef.current ?? fallbackFocusRef?.current)?.focus();
+  }, [fallbackFocusRef]);
   const today = useMemo(() => {
     const n = clock();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
