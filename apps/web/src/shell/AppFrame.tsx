@@ -1042,6 +1042,8 @@ export function AreaScreen({ route }: { route: Route }) {
         <SettingsScreen
           status={s.status}
           details={s.sync.details}
+          checking={s.sync.checking}
+          failed={s.sync.failed}
           onSyncNow={async () => {
             const res = await s.sync.syncNow();
             await s.flushQueue();
@@ -1158,6 +1160,8 @@ export function NotSyncedRouteScreen() {
   return (
     <NotSyncedScreen
       details={s.sync.details}
+      checking={s.sync.checking}
+      failed={s.sync.failed}
       deviceDrafts={s.sync.device.notSynced}
       titleOf={titleOf}
       onRetry={async () => {

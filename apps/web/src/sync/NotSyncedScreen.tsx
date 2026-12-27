@@ -14,6 +14,8 @@ import type { Draft } from '../editor/drafts';
 import type { SyncDetails, SyncOutcome } from '../api/client';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import { useState } from 'react';
 
 /** The detail's sentence when the server gave no cause (the device could not reach it). */
@@ -21,6 +23,9 @@ export const NOT_REACHED = 'This device could not reach the server. Your changes
 
 export interface NotSyncedScreenProps {
   details: SyncDetails | null;
+  /** The details query's own state (tasks.md 4.1): before the first answer only. */
+  checking?: boolean;
+  failed?: boolean;
   deviceDrafts: readonly Draft[];
   /** A note title for a file path or note id, when the index has it. */
   titleOf: (d: { file?: string; noteId?: string }) => string;
@@ -42,6 +47,8 @@ export function causeSentence(details: SyncDetails | null): string {
 
 export function NotSyncedScreen({
   details,
+  checking = false,
+  failed = false,
   deviceDrafts,
   titleOf,
   onRetry,
@@ -51,6 +58,34 @@ export function NotSyncedScreen({
   onOpenQueue,
 }: NotSyncedScreenProps) {
   const [result, setResult] = useState<string | null>(null);
+  // tasks.md 4.2: before the first details answer, this screen cannot yet
+  // say why it is Not synced; "known" details (4.1) always win once they
+  // exist, even after a later failed check.
+  const wait = useWait(checking && !details, 'not-synced-check');
+  if (!details && (checking || failed)) {
+    return (
+      <article aria-labelledby="not-synced-title" className="flex flex-col gap-4">
+        <h1 id="not-synced-title" className="type-display m-0 text-ink">
+          Not synced
+        </h1>
+        {failed ? (
+          <>
+            <p className="type-body m-0 text-ink">Could not check sync status.</p>
+            <div>
+              <Button variant="secondary" onClick={() => void onRetry()}>
+                Retry
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            {wait !== 'quiet' && <Placeholder variant="rows" rows={2} />}
+            <WaitStatus show={wait === 'status'} text="Checking sync status…" />
+          </>
+        )}
+      </article>
+    );
+  }
   const files = [...new Set((details?.unpushedCommits ?? []).flatMap((c) => c.files))];
   const nothing =
     files.length === 0 &&

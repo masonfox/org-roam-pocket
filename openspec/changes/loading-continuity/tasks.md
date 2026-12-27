@@ -31,7 +31,7 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 ## 4. Sync details
 
 - [x] 4.1 Expose `checking`, `failed` and `known` from `useSync` without touching `deriveStatus`; verify the existing status tests pass unchanged
-- [ ] 4.2 Show "Checking sync status…" and "Could not check sync status." with Retry in Settings and the Not synced detail; verify fast, slow and failed checks, and that a failed check keeps known details
+- [x] 4.2 Show "Checking sync status…" and "Could not check sync status." with Retry in Settings and the Not synced detail; verify fast, slow and failed checks, and that a failed check keeps known details
 - [ ] 4.3 Verify by test that the periodic pull adds no line, toast or announcement, and that Conflict, Not synced and N queued stay and open their views during a failed check
 
 ## 5. Preview memory
