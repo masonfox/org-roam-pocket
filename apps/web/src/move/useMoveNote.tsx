@@ -4,13 +4,27 @@
  * item and its reasons are in the entry chunk; the overlay (`MoveController`)
  * is a lazy chunk requested the first time the item is chosen.
  */
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { NotesApi } from '../api/client';
 import type { MenuAction } from '../components/OverflowMenu';
+import { WaitStatus } from '../loading/Placeholder';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
+import { useWait } from '../loading/useWait';
 import type { ClaimStatus } from '../sync/status-owner';
 import { MOVE_NEEDS_CONNECTION, type MovingNote } from './messages';
 
-const MoveController = lazy(() => import('./MoveController'));
+/** Updated by the open hook on every render (tasks.md 3.4): the one mount calls it. */
+const moveReadyRef: { current: () => void } = { current: () => undefined };
+const moveFailedRef: { current: () => void } = { current: () => undefined };
+const MoveController = lazyWithRetry<import('./MoveController').MoveControllerProps>(
+  () => import('./MoveController'),
+  {
+    message: 'Could not open Move to…. Try again.',
+    fallback: null,
+    onReady: () => moveReadyRef.current(),
+    onError: () => moveFailedRef.current(),
+  },
+);
 
 export const MOVE_DRAFT_WAITS = 'Sync your changes before moving this note.';
 export const MOVE_IN_CONFLICT = 'This note has an unresolved sync conflict. Resolve it first.';
@@ -63,6 +77,15 @@ export function useMoveNote(input: MoveNoteInput): {
   const [opened, setOpened] = useState(false);
   // A wait that began under the sheet, or while its chunk loaded: nothing is sent from it.
   if (open && waitReason) setOpen(false);
+  // tasks.md 3.4: the sheet's own code wait (`lazyWithRetry`'s fallback is
+  // null, so opening the menu item shows nothing until it mounts, same as
+  // every other action here; this status is for assistive tech, and a
+  // failed import is retried in place, menu item untouched).
+  const [codeReady, setCodeReady] = useState(false);
+  const [codeFailed, setCodeFailed] = useState(false);
+  moveReadyRef.current = () => setCodeReady(true);
+  moveFailedRef.current = () => setCodeFailed(true);
+  const wait = useWait(open && !codeReady && !codeFailed, 'move-sheet');
 
   const canMove = !!api.moveNote && note !== null && !isRoot;
   const why = !online ? MOVE_NEEDS_CONNECTION : waitReason;
@@ -71,6 +94,7 @@ export function useMoveNote(input: MoveNoteInput): {
         {
           label: 'Move to…',
           onSelect: () => {
+            setCodeFailed(false);
             setOpened(true);
             setOpen(true);
           },
@@ -80,7 +104,7 @@ export function useMoveNote(input: MoveNoteInput): {
     : [];
 
   const overlay = opened ? (
-    <Suspense fallback={null}>
+    <>
       <MoveController
         api={api}
         note={note}
@@ -91,7 +115,8 @@ export function useMoveNote(input: MoveNoteInput): {
         open={open}
         onClose={() => setOpen(false)}
       />
-    </Suspense>
+      <WaitStatus show={wait === 'status'} text="Opening Move to…" />
+    </>
   ) : null;
 
   return { menuItems, menuNote: canMove ? why : null, overlay };
