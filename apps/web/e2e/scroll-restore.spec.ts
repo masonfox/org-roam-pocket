@@ -80,18 +80,61 @@ test.describe('scroll position on return: a long note', () => {
   for (const engine of ['chromium', 'webkit'] as const) {
     test(`by Back, identical answer, stays within 2px (${engine})`, async () => {
       const page = await openPage(engine);
+      page.on('console', (m) => console.log(`[PAGE ${engine}]`, m.text()));
       const id = h.idOfFile(LONG_NOTE_FILE);
       await openReady(page, `#/note/${id}`);
       await page.getByRole('heading', { level: 1, name: 'Long Garden Journal' }).waitFor();
       await wheelDown(page, 1200);
       const before = await topOf(page, 'Section 10');
+      await page.evaluate(() => {
+        console.log(
+          'DEBUG before',
+          JSON.stringify({
+            innerWidth: window.innerWidth,
+            clientWidth: document.documentElement.clientWidth,
+            fontsReady: document.fonts?.status,
+            fontsSize: document.fonts?.size,
+          }),
+        );
+      });
 
       await page.getByRole('link', { name: 'Today' }).first().click();
       await page.getByRole('heading', { level: 1, name: 'Today' }).waitFor();
       await page.goBack();
       await page.getByRole('heading', { level: 1, name: 'Long Garden Journal' }).waitFor();
+      await page.evaluate(() => {
+        console.log(
+          'DEBUG after-waitFor',
+          JSON.stringify({
+            innerWidth: window.innerWidth,
+            clientWidth: document.documentElement.clientWidth,
+            fontsReady: document.fonts?.status,
+            fontsSize: document.fonts?.size,
+            scrollY: window.scrollY,
+          }),
+        );
+      });
+      let lastDiff = -1;
       await expect
-        .poll(async () => Math.abs((await topOf(page, 'Section 10')) - before))
+        .poll(async () => {
+          const diff = Math.abs((await topOf(page, 'Section 10')) - before);
+          if (diff !== lastDiff) {
+            lastDiff = diff;
+            await page.evaluate(
+              (d) =>
+                console.log(
+                  'DEBUG poll',
+                  JSON.stringify({
+                    diff: d,
+                    fontsReady: document.fonts?.status,
+                    scrollY: window.scrollY,
+                  }),
+                ),
+              diff,
+            );
+          }
+          return diff;
+        })
         .toBeLessThanOrEqual(2);
       await page.context().close();
     });
