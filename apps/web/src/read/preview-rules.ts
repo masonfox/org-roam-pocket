@@ -61,7 +61,9 @@ export function noPreviewReason(ctx: NoPreviewContext): NoPreviewReason | null {
   const own = readDraft(ctx.storage, ctx.noteId);
   if (own) return own.conflictId !== undefined ? 'conflict' : 'draft';
   if (ctx.file) {
-    const other = deviceDrafts(ctx.storage).find((d) => d.noteId !== ctx.noteId && d.file === ctx.file);
+    const other = deviceDrafts(ctx.storage).find(
+      (d) => d.noteId !== ctx.noteId && d.file === ctx.file,
+    );
     if (other) return 'other-view-draft';
   }
   return null;
