@@ -1,18 +1,18 @@
 ## 1. Design gate and base
 
-- [ ] 1.1 Mockups of the card states (sending, not sent yet, not added with Edit/Copy/Delete, editing) with long, nested and offline cases, 2 to 3 variants; wait for Mason's "approve vN"
-- [ ] 1.2 Start from `origin/main` containing PR #162 (loading continuity); re-check the file references in `design.md`
+- [x] 1.1 Mockups of the card states (sending, not sent yet, not added with Edit/Copy/Delete, editing) with long, nested and offline cases, 2 to 3 variants; wait for Mason's "approve vN"
+- [x] 1.2 Start from `origin/main` containing PR #162 (loading continuity); re-check the file references in `design.md`
 
 ## 2. Server
 
-- [ ] 2.1 Failing API test: two queued subtopics from one rev under one topic; then the pure-append placement rule
-- [ ] 2.2 API tests that rewritten, reordered or duplicate headings still take the fallback, and that non-queued sends still answer 409
+- [x] 2.1 Failing API test: two queued subtopics from one rev under one topic; then the pure-append placement rule
+- [x] 2.2 API tests that rewritten, reordered or duplicate headings still take the fallback, and that non-queued sends still answer 409
 
 ## 3. Queue
 
-- [ ] 3.1 Failure classes; refused entries are skipped; optional `refused` and `sent` fields
-- [ ] 3.2 Retry timer with backoff, visibility and online gating
-- [ ] 3.3 Keep a sent entry until the day is read, including a new day and a failed read
+- [x] 3.1 Failure classes; refused entries are skipped; optional `refused` and `sent` fields
+- [x] 3.2 Retry timer with backoff, visibility and online gating
+- [x] 3.3 Keep a sent entry until the day is read, including a new day and a failed read
 
 ## 4. Today
 
@@ -21,6 +21,7 @@
 - [ ] 4.3 Status shows Saving for online waiting entries, with no "N queued" between two sends
 - [ ] 4.4 Hold day edits (Today and the editor) without registering a write
 - [ ] 4.5 Place cards and the open composer by heading path
+- [ ] 4.6 Hold that day's task checkboxes while an add is pending
 
 ## 5. Verification
 

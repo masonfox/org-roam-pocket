@@ -82,6 +82,17 @@ The system SHALL hold editing, moving and deleting on a day while one of its ent
 - **WHEN** an entry for the day fails to send
 - **THEN** the pencils work again
 
+### Requirement: Task checkboxes wait for pending adds
+The system SHALL hold completing and reopening a task that lives in a day's journal while one of that day's entries is being added, saying the note is still saving. Tasks in other notes and days SHALL stay usable. The hold SHALL end when the day shows the entries or one of them fails.
+
+#### Scenario: Checkbox right after an add
+- **WHEN** the user taps a task of the day right after adding to that day
+- **THEN** the task is unchanged, the still-saving sentence shows, and completing it afterwards does not conflict
+
+#### Scenario: Task in another note
+- **WHEN** a day has a pending add and the user completes a task elsewhere
+- **THEN** it completes as usual
+
 ### Requirement: Consecutive subtopics share their topic
 The system SHALL add a queued subtopic at the end of its topic when, since it was typed, that topic only gained whole lines at its end.
 

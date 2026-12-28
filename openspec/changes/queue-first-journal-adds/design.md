@@ -186,7 +186,8 @@ change the same files, so implement after it merges. Points to honour:
   blank line or body text follows, which is how the app writes topics. In the other
   order, a queued subtopic under a topic completed first is appended as a new
   top-level topic. Proposed: that day's task checkboxes wait like its pencils
-  (decision 6). The same window exists today during a direct send.
+  (decision 6). The same window exists today during a direct send. Mason approved
+  the hold on 2026-12-28.
 
 ## Migration Plan
 

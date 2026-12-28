@@ -16,7 +16,12 @@ lost refusal reasons.
 | Q2 | For about 3 s after an add, should that day's pencils wait (design 6)? | Yes, they wait |
 | Q3 | Is a refused add fixed by editing it on its card (design 5)? | Yes |
 
-## Open, decided with the mockup
+## Design gate (2026-12-28)
+
+Mason approved mockup v1, design A (buttons on the card), including that day's
+task checkboxes waiting while an add is on its way (AC10). No merge approval.
+
+## The checkbox risk (settled by the gate)
 
 Completing a task on a day with a pending add can conflict (design, Risks). Dev
 recommends that day's task checkboxes wait like the pencils.
@@ -35,6 +40,7 @@ closes: closing the app at that moment delays the add until the next open.
 - AC7: With storage unavailable, the text is never lost and the direct path still works.
 - AC8: Two subtopics added in a row under one topic stay under it.
 - AC9: An open subtopic composer and waiting cards stay under their heading when earlier adds land.
+- AC10: While a day has a pending add, completing or reopening a task in that day's journal waits; other tasks do not.
 
 ## Test plan
 
@@ -49,5 +55,6 @@ closes: closing the app at that moment delays the add until the next open.
 | AC7 | component tests with a queue that refuses writes, with and without waiting entries |
 | AC8 | API test and e2e: two subtopics from one rev |
 | AC9 | component test: earlier add lands with composer open under a later topic |
+| AC10 | component test: held add, task of that day waits with the still-saving sentence and writes nothing, a task elsewhere completes; the hold ends after the day is read |
 
 Change class: user-facing. UI work starts with the mockup gate (task 1.1).
