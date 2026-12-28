@@ -59,7 +59,13 @@ export const tasksQuery = (api: NotesApi) =>
 /**
  * One note (`GET /api/notes/:id`). Dropped from the cache as soon as its
  * screen closes, so opening a note always loads it again (as before: no
- * cached note is shown first).
+ * cached note is shown first as an editing base). `gcTime: 0` stays even
+ * with session previews (loading-continuity, design.md decision 1): a
+ * separate `PreviewMemory` (`api/preview-memory.ts`) may show the last
+ * server copy at once, read-only, while this query still starts a fresh
+ * GET and this cache entry is still dropped on close. This supersedes the
+ * archived "no cached note shown first" rule for display only; a fresh read
+ * is still the only editing base.
  */
 export const noteQuery = (api: NotesApi, id: string) =>
   queryOptions({
