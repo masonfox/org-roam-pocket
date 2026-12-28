@@ -51,6 +51,7 @@ import { useOnline } from '../api/useOnline';
 import type { NoteResponse } from '../api/client';
 import type { Viewed } from '../read/recent';
 import { dayViewKey, type PreviewMemory, type PreviewScroll } from '../api/preview-memory';
+import { useLiveScroll, useRestoreScroll } from '../read/scroll-restore';
 import {
   CHECKING_FOR_CHANGES,
   CHECK_FAILED,
@@ -499,12 +500,16 @@ export function TodayScreen(props: TodayScreenProps) {
     if (!previewStart || previewStart.id !== node.id) return;
     previewMemory?.offer(dayViewKey(day), dayNote, previewStart.gen);
   }, [dayNote, node, previewStart, day, previewMemory]);
-  // Left (another day shown, or the screen closed) once per day; scroll is
-  // recorded by a later pass (7.x).
-  useEffect(() => {
-    const key = dayViewKey(day);
-    return () => previewMemory?.leave(key, null);
-  }, [day, previewMemory]);
+  // Left (another day shown, or the screen closed) once per day. The live
+  // ref (tasks.md 7.1, design 6), not a fresh read here: by the time this
+  // runs on Back, WebKit may already have applied the next entry's own
+  // position.
+  const liveScroll = useLiveScroll();
+  useEffect(
+    () => () => previewMemory?.leave(dayViewKey(day), liveScroll.current),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [day, previewMemory],
+  );
   // The server says the day's note does not exist (design 5 "404"): the
   // preview is dropped, never shown as a stand-in for a note that is really gone.
   useEffect(() => {
@@ -611,6 +616,11 @@ export function TodayScreen(props: TodayScreenProps) {
     () => (loadedText === undefined ? null : dayOutline(loadedText)),
     [loadedText],
   );
+  // tasks.md 7.1: restored once the day's content (preview or verified) is
+  // in the DOM (design 6); the New tab's add-a-topic shortcut focuses its
+  // composer instead ("focus ... takes precedence").
+  const dayScrollActive = !coldLoading && (validDayPreview !== null || note.status === 'success');
+  useRestoreScroll(props.addOnOpen ? null : (validDayPreview?.scroll ?? null), dayScrollActive);
   section.restore(loaded, daySaving);
   const draftNotice = section.notice;
   const sectionHeld = section.held;

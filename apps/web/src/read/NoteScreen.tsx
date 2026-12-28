@@ -85,6 +85,7 @@ import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
 import { noteViewKey, type PreviewMemory, type PreviewScroll } from '../api/preview-memory';
+import { useLiveScroll, useRestoreScroll } from './scroll-restore';
 import {
   CHECKING_FOR_CHANGES,
   CHECK_FAILED,
@@ -412,9 +413,12 @@ export function NoteScreen({
   // The generation this screen's cold GET started under (design 3): the read is
   // offered to the memory only if no write's window overlapped it.
   const [previewStartGen] = useState(() => previewMemory?.currentGeneration() ?? 0);
+  // tasks.md 7.1: continuous tracking (design 6), not a fresh read at
+  // unmount; `leave` is the frozen last value, whatever runs after it.
+  const liveScroll = useLiveScroll();
   useEffect(
-    () => () => previewMemory?.leave(previewKey, null),
-    // Left once, on unmount; scroll is recorded by a later pass.
+    () => () => previewMemory?.leave(previewKey, liveScroll.current),
+    // Left once, on unmount; `liveScroll` is a stable ref identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
@@ -722,6 +726,13 @@ export function NoteScreen({
   const doc = useMemo(
     () => (displayNote ? parseOrgDocument(displayNote.text) : null),
     [displayNote],
+  );
+  // tasks.md 7.1: restored once content (preview or verified) is in the DOM,
+  // in a layout effect; a heading link or Find's own focus (`heading`,
+  // `focusOnOpen`) always wins, so the stored position is simply withheld.
+  useRestoreScroll(
+    heading === undefined && !focusOnOpen ? (sessionPreview?.scroll ?? null) : null,
+    Boolean(doc),
   );
   const sections = useMemo<DayOutline | null>(
     () => (displayNote ? dayOutline(displayNote.text) : null),
