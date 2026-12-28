@@ -4,7 +4,7 @@
  * over a plain textarea (Quick Add and the subtopic field share it). Real
  * layout is in e2e/composer-toolbar.spec.ts; jsdom has none.
  */
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -331,6 +331,26 @@ describe('ComposerToolbar without a touch keyboard', () => {
     await user.keyboard('{Control>}{Shift>}k{/Shift}{/Control}');
     expect(linkDialog()).toBeNull();
     await user.keyboard('{Control>}k{/Control}');
+    expect(linkDialog()).not.toBeNull();
+  });
+
+  it('a typed [[ is replaced by the picked link, with no character left behind', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost initial="See " level={2} />);
+    await user.click(field());
+    await user.keyboard('[[[[');
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    await user.type(within(dialog).getByRole('combobox'), 'Plant');
+    await user.click(await within(dialog).findByRole('option', { name: /Plants/u }));
+    expect(field().value).toBe('See [[id:plants-id][Plants]]');
+  });
+
+  it('[[ committed by an input method opens the picker once it ends', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost initial="[[" />);
+    await user.click(field());
+    field().setSelectionRange(2, 2);
+    fireEvent.compositionEnd(field(), { data: '[[' });
     expect(linkDialog()).not.toBeNull();
   });
 });

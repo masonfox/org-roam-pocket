@@ -12,7 +12,8 @@ interface InlineToolbarProps {
 
 /**
  * The wide-layout toolbar above the editor (decision record 6.6): the same
- * actions as the accessory bar, each with its shortcut (if any) as a tooltip.
+ * actions as the accessory bar, each with its shortcut (if any, and if the host
+ * binds it: `shortcuts`) as a tooltip.
  */
 export function InlineToolbar({ onAction, actions, shortcuts }: InlineToolbarProps) {
   return (

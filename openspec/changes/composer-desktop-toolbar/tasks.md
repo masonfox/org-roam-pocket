@@ -6,4 +6,4 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Unit and e2e tests, bundle budget, screenshots scripts
+- [x] 2.1 Unit and e2e tests, bundle budget, screenshots scripts

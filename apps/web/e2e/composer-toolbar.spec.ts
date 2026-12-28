@@ -373,6 +373,34 @@ for (const c of COMPOSERS) {
   });
 }
 
+test('narrow desktop: the day scrolls clear of the taller pinned composer', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 900, height: 600 } });
+  await context.clock.setFixedTime(CLOCK);
+  const page = await context.newPage();
+  await page.goto(`${h.base}/#/today`);
+  await page.getByText(/Hard frost overnight/u).waitFor();
+  await expect(COMPOSERS[0].bar(page)).toBeVisible();
+  await settle(page);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const dock = await box(page.locator('[data-composer-dock]'));
+  const day = await box(page.locator('[data-today] p:visible').last());
+  expect(day.y + day.height).toBeLessThanOrEqual(dock.y);
+  await context.close();
+});
+
+test('desktop: a section field has the only toolbar, and nothing moves', async ({ browser }) => {
+  const page = await open(browser, 1280);
+  await expect(COMPOSERS[0].bar(page)).toBeVisible();
+  const field = page.getByRole('textbox', { name: QUICK });
+  const before = await box(field);
+  await page.getByRole('button', { name: 'Edit “Frost”' }).click();
+  await expect(page.locator('[data-section-editor] [data-editor]')).toBeVisible();
+  await expect(page.locator('[data-inline-toolbar]')).toHaveCount(1);
+  await expect(field).toBeDisabled();
+  expect((await box(field)).y).toBe(before.y);
+  await page.context().close();
+});
+
 test('desktop offline: no link button, and Mod-k and [[ open nothing', async ({ browser }) => {
   const page = await open(browser, 1280);
   const field = page.getByRole('textbox', { name: QUICK });

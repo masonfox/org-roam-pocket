@@ -13,7 +13,7 @@ Without a touch keyboard, the "Add to today…" composer and an open subtopic co
 
 #### Scenario: A section field is open
 - **WHEN** a section of the day is being edited, so "Add to today…" is disabled
-- **THEN** that composer's toolbar is out of use and only the section field's shows, with nothing moving
+- **THEN** only the section field's toolbar is on the screen, and nothing moves
 
 #### Scenario: The toolbar cannot load
 - **WHEN** the toolbar's code cannot be fetched

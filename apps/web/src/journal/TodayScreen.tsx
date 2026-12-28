@@ -1074,23 +1074,21 @@ export function TodayScreen(props: TodayScreenProps) {
         dockHidden ? 'max-lg:invisible' : ''
       }`}
     >
-      {/* Outside the form, as the subtopic composer's. Out of use (its place
-          kept) while a section field has its own toolbar. */}
+      {/* Outside the form, as the subtopic composer's. While a section field is
+          open this composer is disabled and only that field has a toolbar: the
+          space stays, so nothing moves. */}
       {!touch && (
-        <div
-          data-composer-toolbar
-          className={`mx-auto mb-1.5 min-h-[53px] max-w-2xl lg:max-w-none ${
-            editing === null ? '' : 'invisible'
-          }`}
-        >
-          <ComposerToolbarSlot
-            field={topicRef}
-            text={topicText}
-            onText={changeTopic}
-            readOnly={topicSending || editing !== null}
-            shortcuts
-            {...toolbarProps}
-          />
+        <div data-composer-toolbar className="mx-auto mb-1.5 min-h-[53px] max-w-2xl lg:max-w-none">
+          {editing === null && (
+            <ComposerToolbarSlot
+              field={topicRef}
+              text={topicText}
+              onText={changeTopic}
+              readOnly={topicSending}
+              shortcuts
+              {...toolbarProps}
+            />
+          )}
         </div>
       )}
       <form
@@ -1174,7 +1172,9 @@ export function TodayScreen(props: TodayScreenProps) {
         onMissingId: () => node && open(node.id),
       }}
     >
-      <div data-today={day}>
+      {/* A narrow window with a mouse: the pinned composer is taller by its
+          toolbar (53px and 6px under it), so the day ends that much higher. */}
+      <div data-today={day} className={touch ? undefined : 'max-lg:pb-[59px]'}>
         <QuickAdd
           active={floating}
           hidden={dockHidden}
