@@ -20,20 +20,22 @@
  * reporter, the toast host and a way to open the conflict view.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   completionEdit,
   findSection,
   headingSections,
+  journalFileDay,
   sectionText,
   undoCompletion,
   type Task,
 } from '@org-roam-pocket/org';
 import type { NotesApi, SaveResult } from '../api/client';
-import { queryKeys } from '../api/queries';
+import { queryKeys, tasksQuery } from '../api/queries';
 import { currentDevice } from '../editor/device';
 import { beginSave } from '../editor/pending-saves';
 import type { Clock } from '../journal/clock';
+import { dayHasPendingAdd, type QueueEntry } from '../offline/queue';
 import type { StatusUpdate } from '../sync/status';
 import TasksScreen, { taskKey, type RowState, type TasksScreenProps } from './TasksScreen';
 
@@ -47,6 +49,13 @@ export const OFFLINE_REASON = 'Completing needs a connection.';
  * the shell's banner (`AppFrame.tsx`), never to the checkbox's reason.
  */
 export const READ_ONLY_REASON = "Saving is paused, so tasks can't be completed.";
+/**
+ * The row's reason while that day has a pending add (task 4.6,
+ * offline-queue "Task checkboxes wait for pending adds", decision 6): the
+ * same sentence Today's pencils use, `NOTE_STILL_SAVING`, never the queue's
+ * own wording (consistent with every other hold of a note's edits).
+ */
+export const TASK_STILL_SAVING = 'This note is still saving. Try again in a moment.';
 /** Undo's toast when the section no longer holds the bytes the completion wrote. */
 export const UNDO_REFUSED = "Couldn't undo: this task changed.";
 /** How long a completed row lingers before it leaves (spec "Complete a task"). */
@@ -86,6 +95,13 @@ export interface UseCompleteTaskOptions {
    * hook itself never reads it for the checkbox's text.
    */
   readOnlyMessage?: string | null;
+  /**
+   * The device's queue entries (task 4.6, offline-queue "Task checkboxes
+   * wait for pending adds"): a journal task whose day has a pending add
+   * waits, same as that day's pencils (decision 6). Defaults to none, so a
+   * caller that does not pass it behaves exactly as before this task.
+   */
+  queueEntries?: readonly QueueEntry[];
   /** The shell's one toast host (batch 10's `showToast`), reused rather than a second mechanism. */
   showToast: (t: ToastRequest) => void;
   /** Opens the conflict view for a routeId (the shell's `openConflict`). */
@@ -112,6 +128,8 @@ function landed(noteText: string, section: ReturnType<typeof findSection>, edit:
 
 export function useCompleteTask(opts: UseCompleteTaskOptions) {
   const { api, clock, online, readOnly, showToast, openConflict, onStatus } = opts;
+  const optQueueEntries = opts.queueEntries;
+  const queueEntries = useMemo(() => optQueueEntries ?? [], [optQueueEntries]);
   const lingerMs = opts.lingerMs ?? LINGER_MS;
   const queryClient = useQueryClient();
   const [perTask, setPerTask] = useState<Record<string, PerTask>>({});
@@ -236,6 +254,14 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
       // read-only, so this never fires then, but a direct call must still
       // write nothing (AC "offline tap writes and queues nothing").
       if (!online || readOnly) return;
+      // Task 4.6, offline-queue "Task checkboxes wait for pending adds"
+      // (decision 6): a task of a day with an entry on its way in writes
+      // nothing either, same defence in depth. `TasksWithCompletion` below
+      // already disables the row for this; this only guards a direct call.
+      if (task.journal) {
+        const pendingDay = journalFileDay(task.file);
+        if (pendingDay && dayHasPendingAdd(queueEntries, pendingDay, online)) return;
+      }
       const key = taskKey(task);
       // Double-tap guard (B3): a tap on a task already completing or
       // lingering is ignored, one save per task.
@@ -335,6 +361,7 @@ export function useCompleteTask(opts: UseCompleteTaskOptions) {
       clock,
       online,
       readOnly,
+      queueEntries,
       onStatus,
       showToast,
       openConflict,
@@ -371,12 +398,53 @@ export function TasksWithCompletion({
   ...hookOpts
 }: TasksWithCompletionProps) {
   const { rowState, complete } = useCompleteTask({ api, clock, ...hookOpts });
+  // Task 4.6: the checkbox's own disabled reason for a task of a day with a
+  // pending add, merged in at this screen only — the hook's `rowState`
+  // keys by `taskKey` alone (no file), while the query's own snapshot
+  // (`TasksFrame`'s, shared with this screen) has every task's file.
+  // Conflict, lingering and "the heading moved" always take priority.
+  const queueEntries = useMemo(() => hookOpts.queueEntries ?? [], [hookOpts.queueEntries]);
+  const online = hookOpts.online;
+  // Task 4.6: `query` is only given from `TasksFrame`'s own observer; a
+  // direct render (tests, or a caller with no query of its own) still
+  // needs the task list to know which rows to hold, so this reads the
+  // same cached query `TasksScreen` would, disabled whenever `query` is
+  // already given (never a second network call).
+  const ownQuery = useQuery({ ...tasksQuery(api), enabled: query === undefined });
+  const tasks = useMemo(() => (query ?? ownQuery).data?.tasks ?? [], [query, ownQuery]);
+  const mergedRowState = useMemo(() => {
+    if (queueEntries.length === 0 || tasks.length === 0) return rowState;
+    const extra = new Map<string, RowState>();
+    for (const t of tasks) {
+      if (!t.journal) continue;
+      const pendingDay = journalFileDay(t.file);
+      if (!pendingDay || !dayHasPendingAdd(queueEntries, pendingDay, online)) continue;
+      const key = taskKey(t);
+      const st = rowState[key];
+      if (st?.conflict || st?.lingering || st?.movedReason) continue;
+      extra.set(key, { disabledReason: TASK_STILL_SAVING });
+    }
+    if (extra.size === 0) return rowState;
+    // A new Proxy, not a spread: `rowState` has no own keys (its behaviour
+    // lives entirely in its `get` trap, including the offline/read-only
+    // fallback for every key), so this falls through to it for every task
+    // this loop did not just hold.
+    return new Proxy(
+      {},
+      {
+        get(_target, prop: string | symbol): RowState | undefined {
+          if (typeof prop !== 'string') return undefined;
+          return extra.get(prop) ?? rowState[prop];
+        },
+      },
+    ) as Readonly<Record<string, RowState>>;
+  }, [rowState, tasks, queueEntries, online]);
   return (
     <TasksScreen
       api={api}
       clock={clock}
       onOpenTask={onOpenTask}
-      rowState={rowState}
+      rowState={mergedRowState}
       onComplete={complete}
       {...(query ? { query } : {})}
       {...(hideHeader !== undefined ? { hideHeader } : {})}

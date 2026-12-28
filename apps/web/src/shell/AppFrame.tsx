@@ -1041,6 +1041,7 @@ export function AreaScreen({ route }: { route: Route }) {
           online={s.online}
           readOnly={Boolean(s.sync.details?.blocked)}
           readOnlyMessage={s.sync.details?.blocked?.message ?? null}
+          queueEntries={s.queueState.entries}
           showToast={s.showToast}
           openConflict={s.openConflict}
           onStatus={s.onStatus}

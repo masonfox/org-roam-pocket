@@ -21,7 +21,7 @@
 - [x] 4.3 Status shows Saving for online waiting entries, with no "N queued" between two sends
 - [x] 4.4 Hold day edits (Today and the editor) without registering a write
 - [ ] 4.5 Place cards and the open composer by heading path
-- [ ] 4.6 Hold that day's task checkboxes while an add is pending
+- [x] 4.6 Hold that day's task checkboxes while an add is pending
 
 ## 5. Verification
 

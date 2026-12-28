@@ -18,6 +18,7 @@ import {
   linkIdOf,
   journalHeadings,
   journalPath,
+  journalFileDay,
   journalTitle,
   lineEndingOf,
   newJournalText,
@@ -52,6 +53,13 @@ describe('spec: Journal file shape', () => {
       ':PROPERTIES:\n:ID:       2026-12-13\n:END:\n#+title: December, 13 2026 (Sun)\n' +
         '#+filetags: :journal:daily:\n\n* Sample topic\n\n',
     );
+  });
+
+  it('task 4.6: journalFileDay is journalPath\u2019s inverse, null for anything else', () => {
+    expect(journalFileDay('journal/2026-12-13.org')).toBe('2026-12-13');
+    expect(journalFileDay('notes/garden.org')).toBeNull();
+    expect(journalFileDay('journal/not-a-date.org')).toBeNull();
+    expect(journalFileDay('journal/2026-13-40.org')).toBeNull();
   });
 
   it('a new day with body lines: each on its own line, blank lines at the ends dropped', () => {

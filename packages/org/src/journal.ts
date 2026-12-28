@@ -126,6 +126,19 @@ export function journalPath(dayId: string): string {
 }
 
 /**
+ * The day `file` is (the inverse of `journalPath`), or null when `file` is
+ * not a journal day's file (offline-queue "Task checkboxes wait for
+ * pending adds", task 4.6): a tasks row carries only its note's `file`, not
+ * the date id, so this is how a task is matched against the queue's
+ * `dayHasPendingAdd` by date.
+ */
+export function journalFileDay(file: string): string | null {
+  if (!file.startsWith(JOURNAL_FOLDER) || !file.endsWith('.org')) return null;
+  const dayId = file.slice(JOURNAL_FOLDER.length, -'.org'.length);
+  return isDayId(dayId) ? dayId : null;
+}
+
+/**
  * The ID a link to `node` uses (Mason's decision on Q108): a journal day,
  * the file at `journal/<date>.org`, is always linked by its date, also while
  * its file still has a UUID ID (the link shows as missing until Emacs's hook
