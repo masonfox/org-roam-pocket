@@ -25,7 +25,12 @@
 
 ## 5. Verification
 
-- [ ] 5.1 E2E in WebKit and Chromium: slow, failing and refused responses; frame-level no-flicker check
-- [ ] 5.2 Time tap to composer free on the built app; record it here
+- [x] 5.1 E2E in WebKit and Chromium: slow, failing and refused responses; frame-level no-flicker check
+- [x] 5.2 Time tap to composer free on the built app; record it here
+  (apps/web/e2e/queue-first-adds.spec.ts AC1 tests, measured locally: Quick Add
+  192-263 ms Chromium, 63-124 ms WebKit; Add under 217-403 ms Chromium, 51-85 ms
+  WebKit — all well under the 500 ms bar, with the server's POST held throughout)
 - [ ] 5.3 Lint, typecheck, unit, bundle budget, screenshots, `openspec validate --strict`, Multi Review, QA
+  (lint, typecheck, unit [277/277], bundle budget and `openspec validate --strict` done and passing;
+  screenshots run with tracked PNGs restored; Multi Review and QA are out of this pass's scope)
 - [ ] 5.4 Mason: on the iPhone, add twice quickly, then close the app straight after an add and reopen

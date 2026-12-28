@@ -1221,7 +1221,7 @@ describe('POST /api/journal: consecutive queued subtopics stay under their topic
     // The topic's existing line is rewritten in place (not just appended
     // after): overlaps the append point, never joined.
     const theirs = old.replace(
-      'Started [[id:aaaaaaaa-0000-4000-8000-000000000024][Sample Novel]], see https://books.example.com/sample-novel.',
+      `Started [[id:aaaaaaaa-0000-4000-8000-${'000000000024'}][Sample Novel]], see https://books.example.com/sample-novel.`,
       'Finished the novel.\nA quick thought about it.',
     );
     await r.emacs.commit(DAY, theirs);

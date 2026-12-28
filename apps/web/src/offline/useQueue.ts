@@ -176,9 +176,23 @@ export function useQueueFlush(
       const out = await queue.flush(api);
       if (from !== 'add') deferred.current = out.deferred === true;
       if (out.sent > 0) {
-        // The days written: the index (a day may be new) and any open day refetch.
+        // The days written: the index (a day may be new) and any open day
+        // refetch. The sent entries' own notes are excluded here (design
+        // decision 3): `settleSent` below reads and sets each one paired
+        // with `finalizeSent`, in the same React commit, so the sent card
+        // and the new heading swap atomically. Refetching one here first
+        // would update `note.data` through React Query's own, unpaired
+        // commit, landing before `finalizeSent` runs and showing the card
+        // and the heading together for a frame (found while writing
+        // queue-first-adds.spec.ts's AC2 frame-level test).
+        const settlingIds = new Set(
+          out.sentEntries.map((s) => s.noteId).filter((id): id is string => id !== null),
+        );
         await queryClient.invalidateQueries({ queryKey: queryKeys.index, exact: true });
-        await queryClient.invalidateQueries({ queryKey: ['note'] });
+        await queryClient.invalidateQueries({
+          queryKey: ['note'],
+          predicate: (q) => !settlingIds.has(String(q.queryKey[1] ?? '')),
+        });
       }
       if (out.sent > 0 || out.failed || out.refused.length > 0 || out.otherConflictIds.length > 0) {
         void queryClient.invalidateQueries({ queryKey: syncKeys.details });
