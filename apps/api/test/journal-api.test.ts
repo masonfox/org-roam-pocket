@@ -1105,7 +1105,7 @@ describe('POST /api/journal: consecutive queued subtopics stay under their topic
     const text = (await blobAt(await remoteHead(r), DAY)) as string;
     // Both subtopics under "Sample topic", in order, before the next topic; no duplicate heading.
     expect(text).toBe(
-      appendUnderTopic(appendUnderTopic(old, sample, 'First add'), sample, 'Second add'),
+      appendUnderTopic(appendUnderTopic(old, sample, 'First add') as string, sample, 'Second add'),
     );
     expect(journalHeadings(text).filter((h) => h.line === '* Sample topic')).toHaveLength(1);
     expect(text).toContain('** First add\n\n** Second add\n\n* Reading\n');
@@ -1143,7 +1143,7 @@ describe('POST /api/journal: consecutive queued subtopics stay under their topic
     const reading = { ordinal: 2, line: '* Reading' };
     // Another writer appends its own subtopic under the same topic, a pure
     // append: nothing earlier in the topic changes.
-    const theirs = appendUnderTopic(old, reading, 'From another writer');
+    const theirs = appendUnderTopic(old, reading, 'From another writer') as string;
     await r.emacs.commit(DAY, theirs);
     const res = await post({
       date: '2026-12-13',
@@ -1295,7 +1295,7 @@ describe('POST /api/journal: consecutive queued subtopics stay under their topic
     const old = (await blobAt(base, DAY)) as string;
     const reading = { ordinal: 2, line: '* Reading' };
     // Another writer appends, a pure trailing change, same as the queued cases above.
-    const theirs = appendUnderTopic(old, reading, 'From another writer');
+    const theirs = appendUnderTopic(old, reading, 'From another writer') as string;
     await r.emacs.commit(DAY, theirs);
     const before = await remoteHead(r);
     // No `fallback`: this is a direct (non-queued) send, so the relaxation does not apply.
