@@ -179,8 +179,14 @@ change the same files, so implement after it merges. Points to honour:
 - [Timer retries a server that needs a person] → Backs off to 5 minutes.
 - [More requests after refusals] → Refused entries are sent again only after Edit.
 
-- [Completing a task on that day is a write from an index rev] → Not covered by the
-  hold. Check during build whether it can conflict with a pending add.
+- [Completing a task on that day] → **Confirmed, narrow** (API probe, 2026-12-28).
+  The completion reads the note, then saves against that rev. If an add lands in
+  between, the save answers 409 `conflict` when the task's heading or planning line
+  is the last line of the file (as Emacs can leave it). It saves cleanly when a
+  blank line or body text follows, which is how the app writes topics. In the other
+  order, a queued subtopic under a topic completed first is appended as a new
+  top-level topic. Proposed: that day's task checkboxes wait like its pencils
+  (decision 6). The same window exists today during a direct send.
 
 ## Migration Plan
 

@@ -1,6 +1,6 @@
 # Decision record
 
-**Disposition: awaiting Mason. Proposal only; nothing is approved for build.**
+**Disposition: approved for build. UI waits for Mason's "approve vN" (task 1.1).**
 
 Direction: queue first, because all 140 timed adds took over 2.2 s (`timings.md`).
 
@@ -8,13 +8,18 @@ An independent read-only review of the draft against the code found three gaps,
 now fixed in the design: status flicker between sends, deleting a sent entry, and
 lost refusal reasons.
 
-## Open questions for Mason
+## Decisions by Mason (2026-12-28)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
-| Q1 | May the server add a queued subtopic under its topic when the topic only gained text at its end (design 7)? Without it, a second quick "Add under" makes a duplicate top-level topic. This already happens offline today. | Yes |
-| Q2 | For about 3 s after an add, should that day's pencils wait (design 6)? The other choice is to allow editing and sometimes hit the conflict screen. | Wait |
-| Q3 | A refused add is fixed by editing it on its card (design 5), not by moving it back into the composer. | Edit on the card |
+| Q1 | May the server add a queued subtopic under its topic when the topic only gained text at its end (design 7)? | Yes |
+| Q2 | For about 3 s after an add, should that day's pencils wait (design 6)? | Yes, they wait |
+| Q3 | Is a refused add fixed by editing it on its card (design 5)? | Yes |
+
+## Open, decided with the mockup
+
+Completing a task on a day with a pending add can conflict (design, Risks). Dev
+recommends that day's task checkboxes wait like the pencils.
 
 Accepting the queue also means a send can still be pending after the composer
 closes: closing the app at that moment delays the add until the next open.
