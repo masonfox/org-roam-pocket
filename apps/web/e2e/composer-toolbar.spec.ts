@@ -381,6 +381,7 @@ for (const width of [1280, 820]) {
     const toolbar = page.locator('[data-inline-toolbar]');
     const noRule = async () => {
       await expect(toolbar).toHaveCount(1);
+      await expect(toolbar).toBeVisible();
       await expect(toolbar).toHaveCSS('border-bottom-width', '0px');
     };
     await page.getByRole('textbox', { name: QUICK }).click();

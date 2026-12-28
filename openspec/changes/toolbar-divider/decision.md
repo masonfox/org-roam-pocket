@@ -14,6 +14,9 @@ Base: `92ec15fd` (main, 0.17.0). No spec delta: no spec asks for the divider.
   become one: the card's edge stays visible under the toolbar. Restyling the card is a separate
   design choice for Mason.
 - Not changed: the touch accessory bar, the link picker, other dividers.
+- Forced-colors mode loses the line too. It only separated the toolbar from the field; the
+  buttons' labels and the focus ring do not depend on it, so no replacement outline is added.
+  Not checked in a forced-colors render.
 
 ## Acceptance criteria
 
