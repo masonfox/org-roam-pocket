@@ -111,6 +111,10 @@ import {
 } from './requests';
 import { useJournalWrite } from './useJournalWrite';
 import {
+  cardCanClear,
+  cardCanEdit,
+  cardMarker,
+  cardReason,
   dayHasPendingAdd,
   newEntryId,
   queueEntryOf,
@@ -122,7 +126,6 @@ import {
   type QueueInput,
   type QueueState,
 } from '../offline/queue';
-import { queuedMarker } from '../offline/QueueScreen';
 import type { ComposerToolbarProps } from './ComposerToolbar';
 
 /**
@@ -219,7 +222,7 @@ export interface TodayScreenProps {
   /** The shell's one toast host, reused for the delete/undo toast (section-actions). */
   showToast?: (t: ToastRequest) => void;
   /** The device's journal queue (batch 11): offline text goes there. */
-  queue?: Pick<JournalQueue, 'add'>;
+  queue?: Pick<JournalQueue, 'add' | 'remove' | 'editRefused'>;
   queueState?: QueueState;
   /** An entry was queued while online (the shell flushes). */
   onQueued?: () => void;
@@ -1274,7 +1277,15 @@ export function TodayScreen(props: TodayScreenProps) {
           composer={(site) => (
             <>
               {placedQueued(site).map((e) => (
-                <QueuedItem key={e.id} entry={e} level={site.level + 1} />
+                <QueuedItem
+                  key={e.id}
+                  entry={e}
+                  level={site.level + 1}
+                  online={online}
+                  sendingId={props.queueState?.sending ?? null}
+                  queue={props.queue}
+                  onQueued={props.onQueued}
+                />
               ))}
               {underComposer(site)}
             </>
@@ -1561,7 +1572,15 @@ export function TodayScreen(props: TodayScreenProps) {
           {queuedAfter.length > 0 && (
             <section aria-label="Queued for this day" data-queued-list className="org-body mt-6">
               {queuedAfter.map((e) => (
-                <QueuedItem key={e.id} entry={e} level={1} />
+                <QueuedItem
+                  key={e.id}
+                  entry={e}
+                  level={1}
+                  online={online}
+                  sendingId={props.queueState?.sending ?? null}
+                  queue={props.queue}
+                  onQueued={props.onQueued}
+                />
               ))}
             </section>
           )}
@@ -1587,29 +1606,136 @@ export function TodayScreen(props: TodayScreenProps) {
 /**
  * A queued entry shown in the day (batch 11, offline-queue "Queue a topic",
  * "Queue under an existing topic"): its heading at the level it will have,
- * its text, and the marker `queued` or `queued · under <topic>`. Not part
- * of the day's text until it is added; never a control.
+ * its text, and the marker (`cardMarker`, design decision 9). Not part of
+ * the day's text until it is added.
  *
- * C16 (offline-queue "Queued entry card"): each entry is a card with a dashed
- * 1px `--status-queued` border and the card radius closest to 12px
- * (`--radius-md`). The top row holds the title in the reading face at its
- * heading's size, and the marker at the right (above the title when both do not
- * fit on one line: the row wraps in reverse), so the card never relies on
- * colour alone. The stars sit in the row before the title (the card's border
- * leaves no margin for them).
+ * C16 (offline-queue "Queued entry card"): each entry is a card with the
+ * card radius closest to 12px (`--radius-md`). The top row holds the title
+ * in the reading face at its heading's size, and the marker at the right
+ * (above the title when both do not fit on one line: the row wraps in
+ * reverse), so the card never relies on colour alone. The stars sit in the
+ * row before the title (the card's border leaves no margin for them).
+ * Dashed `--status-queued` while sending, queued, or not sent yet; dashed
+ * `--status-error` once refused (task 4.2, design decision 9).
+ *
+ * Text buttons sit under the body, left-aligned, at least 44px (task 4.2,
+ * design "buttons on the card"): a refused entry offers Edit, Copy and
+ * Delete (Delete in `--status-error`); a may-clear or server-wide one
+ * offers Copy and Delete only (its outcome is uncertain, so it is never
+ * editable, design decision 4). A waiting, sending or sent entry offers
+ * neither (nothing to recover yet).
  */
-function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
+function QueuedItem({
+  entry,
+  level,
+  online,
+  sendingId,
+  queue,
+  onQueued,
+}: {
+  entry: QueueEntry;
+  level: number;
+  online?: boolean | undefined;
+  sendingId?: string | null | undefined;
+  queue?: Pick<JournalQueue, 'remove' | 'editRefused'> | undefined;
+  onQueued?: (() => void) | undefined;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const { heading, body } = splitEntry(entry.text);
   const size = level === 1 ? 'text-org-h1' : level === 2 ? 'text-org-h2' : 'text-org-h3';
   // Like the day's own headings: levels 1 and 2 are 600, level 3 and below 400 italic.
   const weight = level <= 2 ? 'font-semibold' : 'font-normal italic';
+  const reason = cardReason(entry);
+  const canEdit = cardCanEdit(entry);
+  const canClear = cardCanClear(entry);
+  const errorBorder = entry.refused !== undefined;
+  const startEdit = () => {
+    setDraft(entry.text);
+    setEditing(true);
+  };
+  const saveEdit = async () => {
+    if (!queue?.editRefused || draft.trim() === '') return;
+    setBusy(true);
+    const res = await queue.editRefused(entry.id, draft);
+    setBusy(false);
+    if (res === 'updated') {
+      setEditing(false);
+      if (navigator.onLine) onQueued?.();
+    } else {
+      setMessage('This device could not keep the edit. It is still here; nothing was sent.');
+    }
+  };
+  const copy = () => {
+    void navigator.clipboard?.writeText(entry.text).catch(() => undefined);
+  };
+  const remove = async () => {
+    if (!queue?.remove) return;
+    setBusy(true);
+    const res = await queue.remove(entry.id);
+    setBusy(false);
+    setAsking(false);
+    if (res !== 'removed') {
+      setMessage(
+        res === 'sending' || res === 'sent'
+          ? QUEUE_SENT_LOCKED_SHORT
+          : 'This device could not delete the entry. It is still queued.',
+      );
+    }
+  };
+  if (editing) {
+    const { heading: draftHeading } = splitEntry(draft);
+    return (
+      <div
+        data-queued={entry.id}
+        data-level={level}
+        data-editing
+        className={`mt-3 flex flex-col gap-2 rounded-md border border-dashed border-accent px-4 py-3 type-body ${
+          level > 1 ? 'ml-(--org-indent)' : ''
+        }`}
+      >
+        <div className="flex flex-wrap-reverse items-baseline justify-end gap-x-3 gap-y-1">
+          <span className="type-ui ml-auto min-w-0 fs-13 wrap-anywhere text-status-queued">
+            {cardMarker(entry, sendingId ?? null, online ?? true)}
+          </span>
+        </div>
+        {reason && (
+          <p data-queued-reason className="type-ui m-0 text-status-error">
+            {reason}
+          </p>
+        )}
+        <textarea
+          aria-label={`Edit "${draftHeading || heading}"`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={Math.min(Math.max(draft.split('\n').length, 2), 8)}
+          className="touch-field auto-grow w-full resize-none rounded-md border border-solid border-accent bg-raised px-3 py-2 font-reading fs-17 leading-[1.4] text-ink"
+        />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="quiet" onClick={() => setEditing(false)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={busy || draft.trim() === ''}
+            onClick={() => void saveEdit()}
+          >
+            Save and send
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       data-queued={entry.id}
       data-level={level}
-      className={`mt-3 flex flex-col gap-1 rounded-md border border-dashed border-status-queued px-4 py-3 type-body ${
-        level > 1 ? 'ml-(--org-indent)' : ''
-      }`}
+      className={`mt-3 flex flex-col gap-1 rounded-md border border-dashed px-4 py-3 type-body ${
+        errorBorder ? 'border-status-error' : 'border-status-queued'
+      } ${level > 1 ? 'ml-(--org-indent)' : ''}`}
     >
       <div data-queued-top className="flex flex-wrap-reverse items-baseline gap-x-3 gap-y-1">
         <p
@@ -1627,15 +1753,62 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
         </p>
         <span
           data-queued-marker
-          className="type-ui ml-auto min-w-0 fs-13 wrap-anywhere text-status-queued"
+          className={`type-ui ml-auto min-w-0 fs-13 wrap-anywhere ${
+            errorBorder ? 'text-status-error' : 'text-status-queued'
+          }`}
         >
-          {queuedMarker(entry)}
+          {cardMarker(entry, sendingId ?? null, online ?? true)}
         </span>
       </div>
       {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap break-words text-ink">{body}</p>}
+      {reason && (
+        <p data-queued-reason className="type-ui m-0 text-status-error">
+          {reason}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="type-ui m-0 text-ink">
+          {message}
+        </p>
+      )}
+      {canClear &&
+        (asking ? (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="type-ui text-ink">Delete this text? It cannot be undone.</span>
+            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+              Delete this text
+            </Button>
+            <Button variant="quiet" onClick={() => setAsking(false)}>
+              Keep
+            </Button>
+          </div>
+        ) : (
+          <div className="-ml-4 mt-1 flex flex-wrap items-center gap-1">
+            {canEdit && (
+              <Button variant="quiet" onClick={startEdit}>
+                Edit
+              </Button>
+            )}
+            <Button variant="quiet" onClick={copy}>
+              Copy
+            </Button>
+            <Button
+              variant="quiet"
+              className="text-status-error"
+              onClick={() => {
+                setMessage(null);
+                setAsking(true);
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+        ))}
     </div>
   );
 }
+/** `remove`'s locked-entry messages, shortened for the card (the queue screen keeps the long form). */
+const QUEUE_SENT_LOCKED_SHORT = 'This entry has already been added or is being sent.';
 
 /**
  * Quiet controls on the day (Mason, 2026-12-16; redesign 2026-12-20): ghost

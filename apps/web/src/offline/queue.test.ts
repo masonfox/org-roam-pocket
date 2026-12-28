@@ -13,6 +13,10 @@ import { installFakeIdb } from '../test-utils';
 import { idbAllStrict } from './idb';
 import {
   classifyJournalFailure,
+  cardCanClear,
+  cardCanEdit,
+  cardMarker,
+  cardReason,
   dayHasPendingAdd,
   entryState,
   JournalQueue,
@@ -562,6 +566,39 @@ describe('selectors: entryState, dayHasPendingAdd, queueReport, pendingSentEntri
   it('pendingSentEntries', () => {
     const sent = { ...base, id: 'z', sent: { at: 'a', id: null, path: '' } };
     expect(pendingSentEntries([base, sent])).toEqual([sent]);
+  });
+
+  it('task 4.2: cardMarker reads design decision 9\u2019s table', () => {
+    const under = {
+      ...base,
+      under: { ordinal: 0, line: '* Garden', baseRev: 'r0', name: 'Garden' },
+    };
+    expect(cardMarker(base, null, true)).toBe('sending');
+    expect(cardMarker(base, null, false)).toBe('queued');
+    expect(cardMarker(base, 'x', false)).toBe('queued');
+    expect(cardMarker(under, null, false)).toBe('queued \u00b7 under Garden');
+    const sent = { ...base, sent: { at: 'a', id: null, path: '' } };
+    expect(cardMarker(sent, null, false)).toBe('sending');
+    const mayClear = { ...base, failure: { message: 'm', at: 'a' } };
+    expect(cardMarker(mayClear, null, true)).toBe('not sent yet');
+    const serverWide = { ...base, failure: { message: 'm', at: 'a', serverWide: true as const } };
+    expect(cardMarker(serverWide, null, true)).toBe('not sent yet');
+    const refused = { ...base, refused: { message: 'm', at: 'a' } };
+    expect(cardMarker(refused, null, true)).toBe('not added');
+  });
+
+  it('task 4.2: cardReason, cardCanEdit, cardCanClear', () => {
+    expect(cardReason(base)).toBeNull();
+    const refused = { ...base, refused: { message: 'Bad heading', at: 'a' } };
+    const mayClear = { ...base, failure: { message: 'No answer', at: 'a' } };
+    expect(cardReason(refused)).toBe('Bad heading');
+    expect(cardReason(mayClear)).toBe('No answer');
+    expect(cardCanEdit(refused)).toBe(true);
+    expect(cardCanEdit(mayClear)).toBe(false);
+    expect(cardCanEdit(base)).toBe(false);
+    expect(cardCanClear(refused)).toBe(true);
+    expect(cardCanClear(mayClear)).toBe(true);
+    expect(cardCanClear(base)).toBe(false);
   });
 });
 

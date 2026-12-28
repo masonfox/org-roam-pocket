@@ -79,7 +79,10 @@ describe('QueueScreen waits (tasks.md 3.5)', () => {
       />,
     );
     expect(screen.queryByText('Sending…')).toBeNull();
-    expect(screen.getByText('queued')).toBeTruthy();
+    // Task 4.2 (design decision 9): the marker now reflects the device's
+    // own connectivity, not a fixed "queued" — this screen defaults
+    // `online` to true, so a waiting entry reads "sending" here.
+    expect(screen.getByText('sending')).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(200);
     });

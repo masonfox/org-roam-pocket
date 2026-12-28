@@ -14,6 +14,11 @@ import { EmptyState } from '../components/EmptyState';
 import { Placeholder, WaitStatus } from '../loading/Placeholder';
 import { useWait } from '../loading/useWait';
 import {
+  cardCanClear,
+  cardCanEdit,
+  cardMarker,
+  cardReason,
+  entryState,
   QUEUE_DELETE_FAILED,
   QUEUE_SENDING,
   QUEUE_SENT_LOCKED,
@@ -27,9 +32,15 @@ export const QUEUE_EMPTY = 'Nothing is queued on this device.';
 export const QUEUE_INTRO =
   'New journal text waiting for a connection. It is added in this order when the app is online.';
 
-/** The marker an item carries on Today and in the list (offline-queue "Queue under an existing topic"). */
+/**
+ * The marker an item carries on Today and in the list (offline-queue
+ * "Queue under an existing topic"; design decision 9, task 4.2): online,
+ * this is `cardMarker` with the device's own connectivity; kept as a
+ * thin wrapper so existing callers that only know about "queued" (not
+ * online/offline) still get a sensible reading.
+ */
 export function queuedMarker(e: QueueEntry): string {
-  return e.under ? `queued · under ${e.under.name}` : 'queued';
+  return cardMarker(e, null, true);
 }
 
 /** `2026-12-14T09:30:05` as the device shows a local time. */
@@ -41,16 +52,24 @@ function capturedLabel(at: string): string {
 export function QueueScreen({
   state,
   queue,
+  online = true,
   onRetry,
   onOpenDay,
+  onQueued,
 }: {
   state: QueueState;
-  queue: Pick<JournalQueue, 'remove'>;
+  queue: Pick<JournalQueue, 'remove'> & { editRefused?: JournalQueue['editRefused'] };
+  /** The device's own connectivity (design decision 9's wording table, task 4.2). */
+  online?: boolean;
   /** Retry now (pull and push, then the queue). */
   onRetry: () => Promise<void>;
   onOpenDay: (date: string) => void;
+  /** An edit was saved and should be sent (task 4.2: a flush after every editRefused). */
+  onQueued?: () => void;
 }) {
   const [asking, setAsking] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   // tasks.md 3.5: one wait clock for the read (this screen's own load) and
@@ -95,6 +114,24 @@ export function QueueScreen({
               : null,
     );
   };
+  const startEdit = (e: QueueEntry) => {
+    setMessage(null);
+    setDraft(e.text);
+    setEditing(e.id);
+  };
+  const saveEdit = async (id: string) => {
+    if (draft.trim() === '' || !queue.editRefused) return;
+    const res = await queue.editRefused(id, draft);
+    if (res === 'updated') {
+      setEditing(null);
+      if (navigator.onLine) onQueued?.();
+    } else {
+      setMessage('This device could not keep the edit. It is still here; nothing was sent.');
+    }
+  };
+  const copy = (e: QueueEntry) => {
+    void navigator.clipboard?.writeText(e.text).catch(() => undefined);
+  };
   return (
     <article aria-labelledby="queue-title" className="flex flex-col gap-4">
       {title}
@@ -114,6 +151,47 @@ export function QueueScreen({
           {state.entries.map((e) => {
             const { heading, body } = splitEntry(e.text);
             const sending = state.sending === e.id;
+            const reason = cardReason(e);
+            const canEdit = cardCanEdit(e) && Boolean(queue.editRefused);
+            const canClear = cardCanClear(e);
+            const errorRow = entryState(e, state.sending) === 'refused';
+            if (editing === e.id) {
+              return (
+                <li
+                  key={e.id}
+                  data-queue-item={e.id}
+                  data-editing
+                  className="flex flex-col gap-2 border-0 border-b border-solid border-border py-3"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="type-ui text-accent">{journalTitle(e.date)}</span>
+                    <span className="type-ui fs-13 text-status-queued">
+                      {cardMarker(e, state.sending, online)}
+                    </span>
+                  </div>
+                  {reason && <p className="type-ui m-0 text-status-error">{reason}</p>}
+                  <textarea
+                    aria-label={`Edit “${heading}”`}
+                    value={draft}
+                    onChange={(ev) => setDraft(ev.target.value)}
+                    rows={Math.min(Math.max(draft.split('\n').length, 2), 8)}
+                    className="touch-field w-full resize-none rounded-md border border-solid border-accent bg-raised px-3 py-2 font-reading fs-17 leading-[1.4] text-ink"
+                  />
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button variant="quiet" onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="primary"
+                      disabled={draft.trim() === ''}
+                      onClick={() => void saveEdit(e.id)}
+                    >
+                      Save and send
+                    </Button>
+                  </div>
+                </li>
+              );
+            }
             return (
               <li
                 key={e.id}
@@ -128,8 +206,12 @@ export function QueueScreen({
                   >
                     {journalTitle(e.date)}
                   </button>
-                  <span className="type-ui fs-13 text-status-queued">
-                    {sending && sendWait !== 'quiet' ? 'Sending…' : queuedMarker(e)}
+                  <span
+                    className={`type-ui fs-13 ${errorRow ? 'text-status-error' : 'text-status-queued'}`}
+                  >
+                    {sending && sendWait !== 'quiet'
+                      ? 'Sending…'
+                      : cardMarker(e, state.sending, online)}
                   </span>
                 </div>
                 <p className="type-body m-0 font-semibold text-ink">{heading}</p>
@@ -139,14 +221,13 @@ export function QueueScreen({
                 <p className="type-ui m-0 fs-13 text-muted">
                   Captured {capturedLabel(e.capturedAt)}
                 </p>
-                {e.failure && (
-                  <p data-queue-failure className="type-ui m-0 text-status-error">
-                    Not added: {e.failure.message}
-                  </p>
-                )}
-                {e.refused && (
-                  <p data-queue-refused className="type-ui m-0 text-status-error">
-                    Not added: {e.refused.message}
+                {reason && (
+                  <p
+                    data-queue-failure={e.failure ? '' : undefined}
+                    data-queue-refused={e.refused ? '' : undefined}
+                    className="type-ui m-0 text-status-error"
+                  >
+                    {reason}
                   </p>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
@@ -160,6 +241,33 @@ export function QueueScreen({
                       </Button>
                       <Button variant="quiet" onClick={() => setAsking(null)}>
                         Keep
+                      </Button>
+                    </>
+                  ) : canClear ? (
+                    <>
+                      {canEdit && (
+                        <Button variant="quiet" className="-ml-4" onClick={() => startEdit(e)}>
+                          Edit
+                        </Button>
+                      )}
+                      <Button
+                        variant="quiet"
+                        className={canEdit ? '' : '-ml-4'}
+                        onClick={() => copy(e)}
+                      >
+                        Copy
+                      </Button>
+                      <Button
+                        variant="quiet"
+                        className="text-status-error"
+                        aria-label={`Delete “${heading}”`}
+                        disabled={sending}
+                        onClick={() => {
+                          setMessage(null);
+                          setAsking(e.id);
+                        }}
+                      >
+                        Delete
                       </Button>
                     </>
                   ) : (

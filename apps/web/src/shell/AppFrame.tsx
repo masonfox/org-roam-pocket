@@ -386,6 +386,20 @@ export function AppFrame() {
   // The offline queue (batch 11): replayed on open, online and foreground.
   const queueState = useQueueState(queue);
   const flushQueue = useQueueFlush(queue, baseApi);
+  // design decision 9 (task 4.2, offline-queue "Recover a refused entry"):
+  // a toast once a refusal first appears. Simplified from "when the
+  // composer has closed" (design 5): this frame has no reliable signal of
+  // whether Today's composer instance that captured the entry is still
+  // open, so the toast always fires once per newly refused id; the card's
+  // own inline reason is unaffected either way.
+  const seenRefused = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const e of queueState.entries) {
+      if (!e.refused || seenRefused.current.has(e.id)) continue;
+      seenRefused.current.add(e.id);
+      showToast({ message: `Not added: ${e.refused.message}` });
+    }
+  }, [queueState.entries, showToast]);
   // design decision 9 (task 4.3, offline-queue "Waiting entries read as
   // sending when online"): the real per-state helper, not a hand count of
   // `.failure` alone — a refused entry is Not synced too, and the online
@@ -1195,8 +1209,10 @@ export function QueueRouteScreen() {
     <QueueScreen
       state={s.queueState}
       queue={s.queue}
+      online={s.online}
       onRetry={s.retryAll}
       onOpenDay={(date) => s.openDay(date)}
+      onQueued={() => void s.flushQueue('add')}
     />
   );
 }

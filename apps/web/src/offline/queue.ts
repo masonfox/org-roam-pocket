@@ -190,6 +190,44 @@ export function entryState(e: QueueEntry, sendingId: string | null): EntryState 
   return 'waiting';
 }
 
+/**
+ * The card's and the queue screen's wording (design decision 9's table,
+ * task 4.2): `sending`/`sending · under <topic>` while online or once sent
+ * (its day not yet shown either way), `queued`/`queued · under <topic>`
+ * offline, `not sent yet` for a may-clear or server-wide failure, and
+ * `not added` once the server refuses it (400/409). Read failure/refused
+ * reasons off the entry itself (`cardReason`).
+ */
+export function cardMarker(e: QueueEntry, sendingId: string | null, online: boolean): string {
+  const state = entryState(e, sendingId);
+  const base =
+    state === 'refused'
+      ? 'not added'
+      : state === 'may-clear' || state === 'server-wide'
+        ? 'not sent yet'
+        : // sending, waiting, sent: sent already succeeded, so it always
+          // reads as sending until its day shows it (never "queued" again).
+          online || state === 'sent'
+          ? 'sending'
+          : 'queued';
+  return e.under ? `${base} · under ${e.under.name}` : base;
+}
+
+/** The server's reason shown on a failed card or row, or null when there is none (task 4.2). */
+export function cardReason(e: QueueEntry): string | null {
+  return e.refused?.message ?? e.failure?.message ?? null;
+}
+
+/** Whether a failed entry's card offers Edit (only a refused one is certain enough, decision 4/5). */
+export function cardCanEdit(e: QueueEntry): boolean {
+  return e.refused !== undefined;
+}
+
+/** Whether a failed entry's card offers Copy and Delete (task 4.2, decision 4): any failed state. */
+export function cardCanClear(e: QueueEntry): boolean {
+  return e.refused !== undefined || e.failure !== undefined;
+}
+
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
 /** The device-local date and time, `YYYY-MM-DDTHH:MM:SS`. */
