@@ -20,6 +20,24 @@ import type { PreviewScroll } from '../api/preview-memory';
 
 const HEADING_SELECTOR = '.org-heading[id]';
 
+/**
+ * Tasks.md 7.3 fix: the browser's own back/forward scroll restoration (never
+ * disabled before this) raced `useRestoreScroll` below. Chromium applies its
+ * native restore early enough that ours (a layout effect, then one more pass
+ * on the next frame) always ran last, but WebKit was observed applying its
+ * own restore after both of ours, silently overwriting the position this
+ * hook had just set with a stale raw pixel offset from before the page's
+ * current layout (its restore is not anchor-based, ours is) — the "within
+ * 2px" e2e failures in WebKit only (`scroll-restore.spec.ts`), by tens of
+ * pixels. Called once, as early as possible (`main.tsx`, before the first
+ * navigation): per the History API this only affects restorations from here
+ * on, so it must run before any back navigation, not inside a component.
+ */
+export function disableBrowserScrollRestoration(): void {
+  if (typeof window === 'undefined' || !('scrollRestoration' in window.history)) return;
+  window.history.scrollRestoration = 'manual';
+}
+
 /** The first heading whose top is at or above the viewport top, and the offset. */
 export function currentScrollPosition(): PreviewScroll {
   if (typeof document === 'undefined') return { anchor: null, offset: 0 };

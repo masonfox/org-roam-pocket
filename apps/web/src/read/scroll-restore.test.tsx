@@ -7,7 +7,12 @@
 import { act, render } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { currentScrollPosition, restoreTarget, useRestoreScroll } from './scroll-restore';
+import {
+  currentScrollPosition,
+  disableBrowserScrollRestoration,
+  restoreTarget,
+  useRestoreScroll,
+} from './scroll-restore';
 
 function mount(id: string, top: number): HTMLElement {
   const el = document.createElement('h2');
@@ -31,6 +36,16 @@ function mount(id: string, top: number): HTMLElement {
 afterEach(() => {
   document.body.innerHTML = '';
   vi.restoreAllMocks();
+});
+
+describe('disableBrowserScrollRestoration', () => {
+  it("sets the browser's native restoration to manual (tasks.md 7.3: it raced our own, WebKit only)", () => {
+    const original = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'auto';
+    disableBrowserScrollRestoration();
+    expect(window.history.scrollRestoration).toBe('manual');
+    window.history.scrollRestoration = original;
+  });
 });
 
 describe('currentScrollPosition', () => {
