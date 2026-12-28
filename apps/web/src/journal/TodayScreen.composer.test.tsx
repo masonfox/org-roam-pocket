@@ -233,13 +233,15 @@ describe('Today: Quick Add elsewhere', () => {
     expect(column()).toBeNull();
   });
 
-  it('a mouse has the pinned field: no + button and no bar', async () => {
+  it('a mouse has the pinned field: no + button, and the inline toolbar, not the bar', async () => {
     coarse = false;
     const user = userEvent.setup();
     await renderToday();
     expect(document.querySelector('[data-quick-add-open]')).toBeNull();
     await user.click(field());
-    expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
+    const toolbar = await screen.findByRole('toolbar', { name: 'Formatting' });
+    expect(toolbar.hasAttribute('data-inline-toolbar')).toBe(true);
+    expect(document.querySelector('[data-accessory-bar]')).toBeNull();
     expect(document.querySelector('[data-composer-dock]')).not.toBeNull();
   });
 });

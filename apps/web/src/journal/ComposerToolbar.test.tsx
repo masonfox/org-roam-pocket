@@ -4,7 +4,7 @@
  * over a plain textarea (Quick Add and the subtopic field share it). Real
  * layout is in e2e/composer-toolbar.spec.ts; jsdom has none.
  */
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -267,5 +267,90 @@ describe('ComposerToolbar', () => {
     render(<Host />);
     await user.click(field());
     expect(bar()?.hasAttribute('data-accessory-bar') ?? false).toBe(false);
+  });
+});
+
+/** A desktop composer's shape: the toolbar before its field, which has a callback ref. */
+function DesktopHost({ initial = '', level = 1 }: { initial?: string; level?: number }) {
+  const [text, setText] = useState(initial);
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  return (
+    <div>
+      <ComposerToolbar
+        api={API}
+        field={ref}
+        text={text}
+        onText={setText}
+        readOnly={false}
+        level={level}
+        noteId=""
+        file=""
+        index={INDEX}
+        indexError={false}
+        onRetryIndex={() => undefined}
+        shortcuts
+      />
+      <textarea
+        ref={(el) => {
+          ref.current = el;
+        }}
+        aria-label="New topic for today"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+    </div>
+  );
+}
+
+const linkDialog = () => screen.queryByRole('dialog', { name: 'Insert link' });
+
+describe('ComposerToolbar without a touch keyboard', () => {
+  beforeEach(() => {
+    coarse = false;
+  });
+
+  it('typing [[ opens the picker; [ alone and a pasted [[ do not', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost level={2} />);
+    await user.click(field());
+    await user.keyboard('see [[');
+    expect(linkDialog()).toBeNull();
+    await user.paste('[[pasted');
+    expect(linkDialog()).toBeNull();
+    // `[[[[` is how user-event types a literal `[[`.
+    await user.keyboard(' [[[[');
+    expect(linkDialog()).not.toBeNull();
+  });
+
+  it('Ctrl+K opens the picker, and only Insert link names a shortcut', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost initial="Buy milk" />);
+    await user.click(field());
+    expect(screen.getByRole('button', { name: 'Insert link' }).title).toBe('Insert link (Ctrl+K)');
+    expect(screen.getByRole('button', { name: 'Toggle TODO' }).title).toBe('Toggle TODO');
+    await user.keyboard('{Control>}{Shift>}k{/Shift}{/Control}');
+    expect(linkDialog()).toBeNull();
+    await user.keyboard('{Control>}k{/Control}');
+    expect(linkDialog()).not.toBeNull();
+  });
+
+  it('a typed [[ is replaced by the picked link, with no character left behind', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost initial="See " level={2} />);
+    await user.click(field());
+    await user.keyboard('[[[[');
+    const dialog = await screen.findByRole('dialog', { name: 'Insert link' });
+    await user.type(within(dialog).getByRole('combobox'), 'Plant');
+    await user.click(await within(dialog).findByRole('option', { name: /Plants/u }));
+    expect(field().value).toBe('See [[id:plants-id][Plants]]');
+  });
+
+  it('[[ committed by an input method opens the picker once it ends', async () => {
+    const user = userEvent.setup();
+    render(<DesktopHost initial="[[" />);
+    await user.click(field());
+    field().setSelectionRange(2, 2);
+    fireEvent.compositionEnd(field(), { data: '[[' });
+    expect(linkDialog()).not.toBeNull();
   });
 });

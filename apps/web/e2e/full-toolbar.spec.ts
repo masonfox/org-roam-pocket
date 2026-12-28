@@ -182,8 +182,9 @@ for (const view of ['today', 'note'] as const) {
       const page = await open(wk, 1280, view);
       if (kind === 'edit') await button(page, 'Edit “Frogs”').click();
       else await chooseSectionAction(page, 'Frogs', 'Add under');
-      // Today's Add under without touch is a composer with no toolbar.
-      if (view === 'today' && kind === 'under') await expect(toolbar(page)).toHaveCount(0);
+      // Today's Add under without touch is a composer: its own inline toolbar and
+      // "Add to today…"'s (e2e/composer-toolbar.spec.ts).
+      if (view === 'today' && kind === 'under') await expect(toolbar(page)).toHaveCount(2);
       else await check(page, ['Cancel', kind === 'edit' ? 'Save' : 'Add'], `1280-${view}-${kind}`);
       await page.context().close();
     }

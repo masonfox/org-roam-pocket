@@ -1,0 +1,8 @@
+{
+  "bytes": 200,
+  "why": [
+    "The desktop composers' toolbar (t_fe0fafa7): Today's wiring only (two more mount points and the",
+    "stand-in for a toolbar chunk that fails to load). The toolbar stays in its lazy chunk. Measured",
+    "+85 B gz locally against main; CI's entry was 202,424 B, 26 B past the limit without this."
+  ]
+}

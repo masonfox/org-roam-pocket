@@ -1,9 +1,11 @@
 /**
- * The formatting toolbar of Today's composers (Quick Add and the subtopic
- * field), on a touch device: the editor's own toolbar (`useEditorToolbar` and
- * `EditorToolbar`: the accessory bar fixed on the keyboard, the link picker,
- * the tag prompt) driven through a textarea adapter. It is a lazy chunk, so
- * Today loads none of it until a composer is used on a touch device.
+ * The formatting toolbar of Today's composers ("Add to today…" and the
+ * subtopic field): the editor's own toolbar (`useEditorToolbar` and
+ * `EditorToolbar`: the accessory bar on a touch device, else the inline
+ * toolbar, the link picker, the tag prompt) driven through a textarea adapter.
+ * Typing `[[` opens the picker, and so does `Mod-k` without a touch keyboard.
+ * It is a lazy chunk: a touch device loads it once a composer is used, any
+ * other once Today is shown.
  *
  * Every action is offered. The first line is the new heading, so H− and H+
  * there only say its level is set on adding. Offline the link button is left
@@ -21,15 +23,36 @@ import {
 import type { IndexSnapshot, NotesApi } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { useCreateFromPicker } from '../create/useCreateFromPicker';
-import { OFFLINE_ACTIONS } from '../editor/commands';
+import { isMacPlatform, OFFLINE_ACTIONS } from '../editor/commands';
 import { EditorToolbar } from '../editor/EditorToolbar';
 import { ACCESSORY_BAR_HEIGHT } from '../editor/keyboard';
-import { TextareaView } from '../editor/textarea-view';
+import { linkQueryAfterInput } from '../editor/link-trigger';
+import { TextareaView, virtualHeading } from '../editor/textarea-view';
 import { useEditorToolbar } from '../editor/useEditorToolbar';
 import type { Viewed } from '../read/recent';
 import type { ClaimStatus } from '../sync/status-owner';
 
 const NO_TAGS: readonly string[] = [];
+/** The only shortcut a composer binds: `Mod-Enter` sends, and Alt-arrows move by word. */
+const SHORTCUTS = ['link'] as const;
+
+/**
+ * Opens the picker if the last `length` characters typed into `el` completed a
+ * `[[`: the picked link then replaces the `[[` and what followed it.
+ */
+function openTyped(
+  el: HTMLTextAreaElement,
+  length: number,
+  level: number,
+  open: (query: string, at: { from: number; to: number }) => void,
+) {
+  const head = el.selectionStart;
+  const line = el.value.slice(el.value.lastIndexOf('\n', head - 1) + 1, head);
+  const query = linkQueryAfterInput(line, length);
+  if (query === null) return;
+  const at = head + virtualHeading(level).length;
+  open(query, { from: at - query.length - 2, to: at });
+}
 
 export interface ComposerToolbarProps {
   api: NotesApi;
@@ -68,6 +91,8 @@ export interface ComposerToolbarProps {
   /** The bar is a row of its host's column (Quick Add's), which keeps the field
    * clear of it, so nothing here scrolls or pads the page. */
   framed?: boolean;
+  /** No touch keyboard: `Mod-k` opens the link picker, and Link says so. */
+  shortcuts?: boolean;
 }
 
 export default function ComposerToolbar({
@@ -87,6 +112,7 @@ export default function ComposerToolbar({
   footer,
   restsOnTabBar = false,
   framed = false,
+  shortcuts = false,
 }: ComposerToolbarProps) {
   const online = useOnline();
   const tags = useMemo(
@@ -97,9 +123,9 @@ export default function ComposerToolbar({
     [index],
   );
   // What the adapter reads: the latest of each, whatever render it was made in.
-  const live = useRef({ text, onText, readOnly, level });
+  const live = useRef({ text, onText, readOnly, level, online, shortcuts });
   useLayoutEffect(() => {
-    live.current = { text, onText, readOnly, level };
+    live.current = { text, onText, readOnly, level, online, shortcuts };
   });
   const adapter = useRef<TextareaView | null>(null);
   const view = useRef<ReturnType<TextareaView['asEditorView']> | null>(null);
@@ -122,7 +148,13 @@ export default function ComposerToolbar({
     newEntry: true,
     docked: footer !== undefined,
   });
-  const { trackFocus, closePicker, showDocked, keyboardHeight } = toolbar;
+  const { trackFocus, closePicker, showDocked, keyboardHeight, openLink, onAction } = toolbar;
+  const act = useRef({ openLink, onAction });
+  useLayoutEffect(() => {
+    act.current = { openLink, onAction };
+  });
+  /** Characters just typed that hold a `[`, until the field's text is read again. */
+  const typed = useRef(0);
   const pickerOpen = toolbar.picker !== null;
   const { creating } = fromPicker;
   // Not under the New note sheet: the picker inserts that note's link.
@@ -130,9 +162,10 @@ export default function ComposerToolbar({
     if (!online && pickerOpen && !creating) closePicker();
   }, [online, pickerOpen, creating, closePicker]);
 
-  // The adapter lives as long as the toolbar; the field is there from the
-  // first render of this component (it is rendered by the composer itself).
-  useLayoutEffect(() => {
+  // The adapter lives as long as the toolbar. Not a layout effect: without a
+  // touch keyboard the toolbar is above its field, whose ref is set after this
+  // component's layout effects run.
+  useEffect(() => {
     const el = field.current;
     if (!el) return;
     const v = new TextareaView({
@@ -145,7 +178,35 @@ export default function ComposerToolbar({
     adapter.current = v;
     view.current = v.asEditorView();
     const untrack = trackFocus(view.current);
+    // Typed text only (never a paste or a drop), as the editor's `[[` trigger.
+    // The picker opens once the field's text is the shell's (below).
+    const onInput = (e: Event) => {
+      const { data, inputType, isComposing } = e as InputEvent;
+      const text =
+        inputType === 'insertText' || inputType === 'insertReplacementText' ? data : null;
+      typed.current = !isComposing && text?.includes('[') ? text.length : 0;
+    };
+    const onCompositionEnd = (e: CompositionEvent) => {
+      const { online: connected, level: stars } = live.current;
+      if (connected && e.data.includes('['))
+        openTyped(el, e.data.length, stars, act.current.openLink);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!live.current.shortcuts || e.isComposing) return;
+      const mac = isMacPlatform();
+      if (!(mac ? e.metaKey : e.ctrlKey) || (mac ? e.ctrlKey : e.metaKey)) return;
+      if (e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+      // Offline too, where there is no link button: never the browser's own.
+      e.preventDefault();
+      act.current.onAction('link');
+    };
+    el.addEventListener('input', onInput);
+    el.addEventListener('compositionend', onCompositionEnd);
+    el.addEventListener('keydown', onKeyDown);
     return () => {
+      el.removeEventListener('input', onInput);
+      el.removeEventListener('compositionend', onCompositionEnd);
+      el.removeEventListener('keydown', onKeyDown);
       untrack();
       adapter.current = null;
       view.current = null;
@@ -155,6 +216,16 @@ export default function ComposerToolbar({
   useLayoutEffect(() => {
     adapter.current?.settle();
   });
+  // After the one above, so the trigger reads the text that was typed.
+  useLayoutEffect(() => {
+    const length = typed.current;
+    typed.current = 0;
+    // The adapter's element: a toolbar above its field runs this while the
+    // field's ref is between renders (null).
+    const el = adapter.current?.contentDOM as HTMLTextAreaElement | undefined;
+    const { online: connected, level: stars } = live.current;
+    if (el && connected && length > 0) openTyped(el, length, stars, act.current.openLink);
+  }, [text]);
 
   // The bar is fixed over the bottom of the page: room under it, so the field
   // scrolls clear of the bar and the keyboard (as a section field does).
@@ -183,6 +254,7 @@ export default function ComposerToolbar({
         footer={footer}
         restsOnTabBar={restsOnTabBar}
         inline={framed}
+        {...(shortcuts ? { shortcuts: SHORTCUTS } : {})}
       >
         {null}
       </EditorToolbar>

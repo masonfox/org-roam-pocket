@@ -41,7 +41,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
-  type ComponentProps,
+  type ComponentType,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
@@ -108,28 +108,37 @@ import {
   type QueueState,
 } from '../offline/queue';
 import { queuedMarker } from '../offline/QueueScreen';
+import type { ComposerToolbarProps } from './ComposerToolbar';
 
 /**
  * The composers' formatting toolbar (the editor's, on a textarea): its own
- * chunk, loaded the first time a composer is used on a touch device.
+ * chunk, loaded the first time a composer is used on a touch device, else when
+ * Today is shown. A chunk that cannot load leaves the composers without a
+ * toolbar, never Today without them.
  */
-const ComposerToolbar = lazy(() => import('./ComposerToolbar'));
+const ComposerToolbar = lazy<ComponentType<ComposerToolbarProps>>(() =>
+  import('./ComposerToolbar').catch(() => ({ default: NoToolbar })),
+);
 
 /**
- * A composer's toolbar. While its chunk loads, only the actions it was given
- * show (so a subtopic composer is never without Add and Cancel), in Quick
- * Add's column at the bar's own height, so nothing moves when it arrives.
+ * In the toolbar's place: only the actions it was given (so a subtopic composer
+ * is never without Add and Cancel), in Quick Add's column at the bar's own
+ * height, so nothing moves when it arrives.
  */
-function ComposerToolbarSlot(props: ComponentProps<typeof ComposerToolbar>) {
-  const pending = props.framed ? (
+function NoToolbar(props: { framed?: boolean | undefined; footer?: ReactNode }) {
+  return props.framed ? (
     <div className="flex min-h-[53px] shrink-0 items-center justify-end border-0 border-t border-solid border-border bg-raised px-2">
       {props.footer}
     </div>
   ) : (
     (props.footer ?? null)
   );
+}
+
+/** A composer's toolbar, with its stand-in while the chunk loads. */
+function ComposerToolbarSlot(props: ComposerToolbarProps) {
   return (
-    <Suspense fallback={pending}>
+    <Suspense fallback={<NoToolbar framed={props.framed} footer={props.footer} />}>
       <ComposerToolbar {...props} />
     </Suspense>
   );
@@ -730,7 +739,7 @@ export function TodayScreen(props: TodayScreenProps) {
     outline.heads.some((h) => h.ordinal === e.under?.ordinal && h.line === e.under.line);
   const queuedAfter = queuedHere.filter((e) => !headingHere(e));
 
-  /** What both composers' toolbars take besides their own field (touch devices only). */
+  /** What both composers' toolbars take besides their own field. */
   const toolbarProps = {
     api,
     claimStatus: props.claimStatus,
@@ -797,6 +806,21 @@ export function TodayScreen(props: TodayScreenProps) {
       return (
         <>
           <FullHeader shown={full} cancel={cancel} title={label} primary={add} clip />
+          {/* Without a touch keyboard the toolbar is above its field, as the
+              editor's; its height is held so nothing moves when it loads. */}
+          {!touch && (
+            <div data-composer-toolbar className="mt-2 min-h-[53px] pl-(--org-indent)">
+              <ComposerToolbarSlot
+                field={underRef}
+                text={underText}
+                onText={setUnderText}
+                readOnly={underSending}
+                level={site.level + 1}
+                shortcuts
+                {...toolbarProps}
+              />
+            </div>
+          )}
           <form
             id={formId}
             onSubmit={(e: FormEvent) => {
@@ -1050,6 +1074,23 @@ export function TodayScreen(props: TodayScreenProps) {
         dockHidden ? 'max-lg:invisible' : ''
       }`}
     >
+      {/* Outside the form, as the subtopic composer's. While a section field is
+          open this composer is disabled and only that field has a toolbar: the
+          space stays, so nothing moves. */}
+      {!touch && (
+        <div data-composer-toolbar className="mx-auto mb-1.5 min-h-[53px] max-w-2xl lg:max-w-none">
+          {editing === null && (
+            <ComposerToolbarSlot
+              field={topicRef}
+              text={topicText}
+              onText={changeTopic}
+              readOnly={topicSending}
+              shortcuts
+              {...toolbarProps}
+            />
+          )}
+        </div>
+      )}
       <form
         data-composer
         aria-label={topicLabel}
@@ -1109,8 +1150,8 @@ export function TodayScreen(props: TodayScreenProps) {
       </form>
     </div>
   );
-  // Outside the form (the tag prompt's own form must not submit it) and outside
-  // the dock.
+  // A touch device: the keyboard's bar. Outside the form (the tag prompt's own
+  // form must not submit it) and outside the dock.
   const composerToolbar = touch && !floating && topicToolbar && (
     <ComposerToolbarSlot
       field={topicRef}
@@ -1131,7 +1172,9 @@ export function TodayScreen(props: TodayScreenProps) {
         onMissingId: () => node && open(node.id),
       }}
     >
-      <div data-today={day}>
+      {/* A narrow window with a mouse: the pinned composer is taller by its
+          toolbar (53px and 6px under it), so the day ends that much higher. */}
+      <div data-today={day} className={touch ? undefined : 'max-lg:pb-[59px]'}>
         <QuickAdd
           active={floating}
           hidden={dockHidden}
