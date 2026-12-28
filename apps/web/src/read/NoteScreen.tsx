@@ -633,6 +633,7 @@ export function NoteScreen({
     const err = noteLoad.error;
     if (err instanceof ApiError && err.status === 404) {
       previewMemory?.drop(previewKey);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the memory is outside React; this is the one place the 404 is known
       setSessionPreview(null);
     }
   }, [noteLoad.error, sessionPreview, previewMemory, previewKey]);
@@ -717,7 +718,10 @@ export function NoteScreen({
     if (hadField.current && !section.editing && !section.notice && mode === 'read') reload();
     hadField.current = section.editing !== null;
   }, [section.editing, section.notice, mode, reload]);
-  const doc = useMemo(() => (displayNote ? parseOrgDocument(displayNote.text) : null), [displayNote]);
+  const doc = useMemo(
+    () => (displayNote ? parseOrgDocument(displayNote.text) : null),
+    [displayNote],
+  );
   const sections = useMemo<DayOutline | null>(
     () => (displayNote ? dayOutline(displayNote.text) : null),
     [displayNote],
@@ -1063,7 +1067,8 @@ export function NoteScreen({
     );
   }
 
-  const fileNode = displayNote.level === 0 ? displayNote : (lookup.fileNode(displayNote.file) ?? displayNote);
+  const fileNode =
+    displayNote.level === 0 ? displayNote : (lookup.fileNode(displayNote.file) ?? displayNote);
   const title = (displayNote.level === 0 && doc.title) || fileNode.title || doc.title;
   const outline = outlineOf(shownDoc ?? doc);
   // Every heading's pencil and plus (T2). Never on the device's copy, never
@@ -1198,7 +1203,8 @@ export function NoteScreen({
             {
               kind: 'move',
               label: 'Move',
-              onSelect: () => note && actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
+              onSelect: () =>
+                note && actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
               disabled: !canOpen || !!moveWhy,
               ...(moveWhy ? { why: moveWhy } : {}),
             },
@@ -1438,12 +1444,16 @@ export function NoteScreen({
                     {/* Session preview (design 4 and 5): shown instead while
                         the server has not yet answered, or the check failed. */}
                     {checking && (
-                      <span role="status" className="type-ui text-muted">
+                      <span role="status" className="type-ui text-muted" data-note-checking="true">
                         {CHECKING_FOR_CHANGES}
                       </span>
                     )}
                     {checkFailed && (
-                      <span role="status" className="type-ui text-muted flex items-center gap-2">
+                      <span
+                        role="status"
+                        className="type-ui text-muted flex items-center gap-2"
+                        data-note-check-failed="true"
+                      >
                         {CHECK_FAILED}
                         <Button variant="quiet" onClick={retry}>
                           Retry
@@ -1536,7 +1546,9 @@ export function NoteScreen({
                         <Button
                           variant="primary"
                           onClick={() =>
-                            onAddToToday(orgIdLink({ id: linkIdOf(displayNote), description: title }))
+                            onAddToToday(
+                              orgIdLink({ id: linkIdOf(displayNote), description: title }),
+                            )
                           }
                         >
                           {ADD_INSTEAD}
