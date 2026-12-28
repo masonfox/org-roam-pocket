@@ -198,7 +198,7 @@ describe('the note query', () => {
     // The session preview (loading-continuity): the last server copy shows at
     // once, read-only, while the second GET is still sent and awaited.
     await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    expect(screen.getByText('Checking for changes…')).toBeTruthy();
+    expect(await screen.findByText('Checking for changes…')).toBeTruthy();
     await waitFor(() => expect(getNote).toHaveBeenCalledTimes(2));
     await act(async () => {
       release();

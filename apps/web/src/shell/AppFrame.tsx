@@ -1094,6 +1094,7 @@ export function TodayArea({ date }: { date: string | null }) {
       showToast={s.showToast}
       queue={s.queue}
       queueState={s.queueState}
+      previewMemory={s.previewMemory}
       // A failed head waits for Retry or a lifecycle trigger (review round 1, PH).
       onQueued={() => {
         if (!s.queue.snapshot().entries[0]?.failure) void s.flushQueue('add');

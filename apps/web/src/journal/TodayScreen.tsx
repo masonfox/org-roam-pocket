@@ -48,7 +48,16 @@ import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
 import { NotCachedError } from '../offline/cache';
 import { noteQuery } from '../api/queries';
 import { useOnline } from '../api/useOnline';
+import type { NoteResponse } from '../api/client';
 import type { Viewed } from '../read/recent';
+import { dayViewKey, type PreviewMemory, type PreviewScroll } from '../api/preview-memory';
+import {
+  CHECKING_FOR_CHANGES,
+  CHECK_FAILED,
+  noPreviewReason,
+  type ListableDraftStorage,
+  type NotePreview,
+} from '../read/preview-rules';
 import { Button } from '../components/Button';
 import { DeleteSubtreeConfirm } from '../components/DeleteSubtreeConfirm';
 import { EmptyState } from '../components/EmptyState';
@@ -63,7 +72,8 @@ import { ScreenRow, ShellStatus } from '../shell/chrome';
 import { OrgBlocks, OrgProvider } from '../read/OrgView';
 import type { NoteLookup } from '../read/lookup';
 import type { Draft } from '../editor/drafts';
-import { NOTE_STILL_SAVING, useNoteSaving } from '../editor/pending-saves';
+import { defaultStorage } from '../editor/drafts';
+import { NOTE_STILL_SAVING, isSaving, useNoteSaving } from '../editor/pending-saves';
 import { useSectionEdit } from './useSectionEdit';
 import {
   useSectionActions,
@@ -201,6 +211,12 @@ export interface TodayScreenProps {
   queueState?: QueueState;
   /** An entry was queued while online (the shell flushes). */
   onQueued?: () => void;
+  /**
+   * The session's day previews (loading-continuity, design.md decision 1):
+   * offered the server's answer on arrival, left with on unmount. Undefined
+   * outside `createApp` (direct tests): no preview is ever shown then.
+   */
+  previewMemory?: PreviewMemory<NoteResponse> | undefined;
 }
 
 /**
@@ -399,6 +415,10 @@ export function TodayScreen(props: TodayScreenProps) {
   const day = date ?? (held ? shownDay : deviceDay);
   const under = drafts.unders[day] ?? null;
   const underText = under?.text ?? '';
+  // Read early: the day's preview (design 4) refuses one while this device
+  // holds text for the day shown in the subtopic composer (Quick Add's own
+  // text does not count, session-preview "Local text comes first").
+  const underHeld = under !== null && underText.trim() !== '';
   const setUnder = (next: Under | null | ((u: Under | null) => Under | null)) =>
     setUnderOn(day, typeof next === 'function' ? next : () => next);
   const setUnderText = (text: string) =>
@@ -413,10 +433,89 @@ export function TodayScreen(props: TodayScreenProps) {
   /** Quick Add is the + button and its column; elsewhere the field under the header or pinned. */
   const floating = touch && !wide;
   const node = index ? dayNodeOf(index.nodes, day) : null;
+  // Session preview (design.md decisions 1, 2 and 4; session-preview spec
+  // "Preview matches exactly"): looked up by `day:<date>` from the day shown
+  // on every render, and only used once `dayNodeOf(index)` names the same
+  // note id a stored preview was taken for ("day's note changed or gone").
+  // With no index yet (`node === null`) there is no preview at all.
+  const dayPreviewBlocked =
+    node === null ||
+    noPreviewReason({
+      noteId: node.id,
+      file: node.file,
+      storage: defaultStorage() as ListableDraftStorage | null,
+      shellHeldDraft: !!drafts.sections?.[node.id],
+      saving: isSaving(node.id),
+      subtopicHeld: underHeld,
+    }) !== null;
+  // Checked once per day shown (the initializer here, and the `shownDay !==
+  // day` block below): a day that has any reason to skip its preview never
+  // flashes one, same as `NoteScreen`'s mount-scoped check.
+  const [dayPreview, setDayPreview] = useState<{
+    note: NotePreview;
+    scroll: PreviewScroll | null;
+  } | null>(() =>
+    dayPreviewBlocked ? null : (props.previewMemory?.take(dayViewKey(day)) ?? null),
+  );
   const note = useQuery({ ...noteQuery(api, node?.id ?? ''), enabled: node !== null });
+  // The generation this day's cold GET started under (design 3): the read is
+  // offered to the memory only if no write's window overlapped it. Reset
+  // (render-phase, as `sectionsOf`-style state elsewhere in this file) the
+  // moment a fresh node starts loading.
+  const [previewStart, setPreviewStart] = useState<{ id: string; gen: number } | null>(null);
+  if (node && previewStart?.id !== node.id) {
+    setPreviewStart({ id: node.id, gen: props.previewMemory?.currentGeneration() ?? 0 });
+  }
+  // The index may rename or drop the day's note without `day` itself
+  // changing: re-checked every render, so a mismatch drops the preview on
+  // the very next render with no state to clear ("day's note changed or gone").
+  const validDayPreview = dayPreview && node && dayPreview.note.id === node.id ? dayPreview : null;
+  const dayNote = note.data ?? null;
   // Cold load (tasks.md 3.1): keyed by the day's node, so a step to another
   // day (a fresh key) starts its own clock rather than continuing this one.
-  const dayWait = useWait(note.status === 'pending', `day:${node?.id ?? day}`);
+  // A session preview takes this place instead (design 4): the first frame
+  // shows the day's text.
+  const coldLoading = validDayPreview === null && note.status === 'pending';
+  const dayWait = useWait(coldLoading, `day:${node?.id ?? day}`);
+  // A session preview is on screen but the verified copy has not arrived
+  // (design 5, "Preview is read-only"): every note-writing control waits,
+  // saying so, until the check settles. `dayNote` can hold a stale answer
+  // alongside a later failed refetch (`note.status === 'error'`), so the
+  // check is on the query's own status, not on whether data happens to be
+  // present.
+  const previewActive = validDayPreview !== null && note.status !== 'success';
+  const checkFailed = previewActive && note.status === 'error';
+  const checking = previewActive && !checkFailed;
+  // Defect fix (loading-feedback spec "Timing of a wait"): the controls and
+  // the ambient status below keep their normal look for 200 ms, even though
+  // they already refuse a tap the whole time (the `canEdit`/`canAdd` guards
+  // further down, unaffected by this).
+  const showChecking = useWait(previewActive, `${dayViewKey(day)}:check`) !== 'quiet';
+  // Only a server GET's answer may become a preview (design 2); the
+  // device's own copy (`fromCache`) is never offered.
+  const previewMemory = props.previewMemory;
+  useEffect(() => {
+    if (!node || !dayNote || dayNote.fromCache) return;
+    if (!previewStart || previewStart.id !== node.id) return;
+    previewMemory?.offer(dayViewKey(day), dayNote, previewStart.gen);
+  }, [dayNote, node, previewStart, day, previewMemory]);
+  // Left (another day shown, or the screen closed) once per day; scroll is
+  // recorded by a later pass (7.x).
+  useEffect(() => {
+    const key = dayViewKey(day);
+    return () => previewMemory?.leave(key, null);
+  }, [day, previewMemory]);
+  // The server says the day's note does not exist (design 5 "404"): the
+  // preview is dropped, never shown as a stand-in for a note that is really gone.
+  useEffect(() => {
+    if (!validDayPreview) return;
+    const err = note.error;
+    if (err instanceof ApiError && err.status === 404) {
+      previewMemory?.drop(dayViewKey(day));
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the memory is outside React; this is the one place the 404 is known
+      setDayPreview(null);
+    }
+  }, [note.error, validDayPreview, day, previewMemory]);
   // Back online while the day shows from the device: read the server's (PE).
   const { refetch: refetchDay } = note;
   const dayFromCache = note.data?.fromCache;
@@ -484,6 +583,7 @@ export function TodayScreen(props: TodayScreenProps) {
     setShownDay(day);
     section.reset();
     actions.cancelMove();
+    setDayPreview(dayPreviewBlocked ? null : (previewMemory?.take(dayViewKey(day)) ?? null));
   }
   // (The composers' state is the shell's: changed after rendering, not during it.)
   const emptyUnderElsewhere = Object.values(drafts.unders).some(
@@ -517,7 +617,6 @@ export function TodayScreen(props: TodayScreenProps) {
   const { showHeld } = section;
   const goDay = section.guarded(onDay);
   const open = section.guarded(onOpen);
-  const underHeld = under !== null && underText.trim() !== '';
   const blockedBy = editing
     ? finishEditingFirst(editing.name)
     : underHeld && under
@@ -958,17 +1057,19 @@ export function TodayScreen(props: TodayScreenProps) {
         }
       />
     );
-  } else if (note.status === 'pending') {
+  } else if (coldLoading) {
     // Cold load (tasks.md 3.1, design 9): the day header (h1, DayNav) above
     // stays, unaffected by this swap, so focus on it is never dropped.
     // Nothing for 200 ms, then a day-shaped placeholder, then the status.
+    // A session preview takes this place instead (design 4): the first
+    // frame shows the day's text (handled by the `else` branch below).
     content = (
       <>
         {dayWait !== 'quiet' && <Placeholder variant="day" />}
         <WaitStatus show={dayWait === 'status'} text="Loading…" />
       </>
     );
-  } else if (note.status === 'error') {
+  } else if (!validDayPreview && note.status === 'error') {
     const restarting = note.error instanceof ApiError && note.error.code === 'restarting';
     // Offline, a day this device has no copy of (batch 11).
     const notCached = note.error instanceof NotCachedError;
@@ -987,7 +1088,19 @@ export function TodayScreen(props: TodayScreenProps) {
       </div>
     );
   } else {
-    const data = shown ?? note.data;
+    // Either the verified day has arrived (`note.status === 'success'`,
+    // which can coexist with a later failed refetch's stale `dayNote`), or
+    // a session preview is shown while the check is pending or has failed
+    // (design 4 and 5): `shown` and the verified copy are preferred, so
+    // every write path above (`section.restore`, `section.open`,
+    // `outline`) keeps using the verified copy alone; only this rendering
+    // fallback reaches for the preview, and it carries no `rev` a write
+    // could use (design 4, "structurally unable to become an edit base").
+    const verifiedData = note.status === 'success' ? (dayNote ?? null) : null;
+    const previewNote = validDayPreview?.note ?? null;
+    // One of the two is non-null here by the branches above.
+    const data: NoteResponse =
+      shown ?? verifiedData ?? ({ ...(previewNote as NotePreview), rev: '' } as NoteResponse);
     // The open section in this text (a restored draft names it in its own base).
     const placed =
       editing !== null &&
@@ -996,7 +1109,14 @@ export function TodayScreen(props: TodayScreenProps) {
         (x) => x.ordinal === editing.target.ordinal && x.line === editing.target.line,
       );
     // Adding works offline (queued, batch 11); editing a section needs a connection.
+    // Never on a session preview alone (design 5, "Preview is read-only").
     const free = !pending && editing === null && !underHeld;
+    const canAdd = free && draftNotice === null && !previewActive;
+    const canEdit = online && free && draftNotice === null && !daySaving && !previewActive;
+    // Defect fix: dimmed/disabled only once the 200 ms grace period has
+    // passed, when the only reason the controls wait is the check itself.
+    const addVisualDisabled = !canAdd && (!previewActive || showChecking);
+    const editVisualDisabled = !canEdit && (!previewActive || showChecking || !online);
     content = (
       <>
         {editing && !placed && section.editor(null)}
@@ -1015,9 +1135,17 @@ export function TodayScreen(props: TodayScreenProps) {
             </>
           )}
           onAdd={openUnder}
-          canAdd={free && draftNotice === null}
+          canAdd={canAdd}
+          addDim={addVisualDisabled}
           onEdit={(sec, name) => section.open(loaded, sec, name)}
-          canEdit={online && free && draftNotice === null && !daySaving}
+          canEdit={canEdit}
+          editDim={editVisualDisabled}
+          previewActive={previewActive}
+          onCheckBlocked={() =>
+            (props.showToast ?? (() => undefined))({
+              message: checking ? CHECKING_FOR_CHANGES : CHECK_FAILED,
+            })
+          }
           editor={(x) => (placed ? section.editor(x) : null)}
           actions={actions}
           online={online}
@@ -1237,6 +1365,26 @@ export function TodayScreen(props: TodayScreenProps) {
                   : DAY_DRAFT_ELSEWHERE}
             </p>
           )}
+          {/* Session preview (design 4 and 5): shown instead while the
+              server has not yet answered the check, or it failed. Defect
+              fix: waits the same 200 ms grace period as the controls below. */}
+          {checking && showChecking && (
+            <p role="status" data-day-checking className="type-ui -mt-2 mb-6 text-muted">
+              {CHECKING_FOR_CHANGES}
+            </p>
+          )}
+          {checkFailed && showChecking && (
+            <p
+              role="status"
+              data-day-check-failed
+              className="type-ui -mt-2 mb-6 flex items-center gap-2 text-muted"
+            >
+              {CHECK_FAILED}
+              <Button variant="quiet" onClick={() => void note.refetch()}>
+                Retry
+              </Button>
+            </p>
+          )}
           {strandedComposer}
           {content}
           {queuedAfter.length > 0 && (
@@ -1343,8 +1491,12 @@ function DayBody({
   composer,
   onAdd,
   canAdd,
+  addDim,
   onEdit,
   canEdit,
+  editDim,
+  previewActive,
+  onCheckBlocked,
   editor,
   actions,
   online,
@@ -1361,8 +1513,16 @@ function DayBody({
   composer: (site: TopicSite) => ReactNode;
   onAdd: (site: TopicSite, rev: string, name: string) => void;
   canAdd: boolean;
+  /** Visually dimmed/disabled (session preview, defect fix): may lag `!canAdd` by 200 ms. */
+  addDim: boolean;
   onEdit: (section: Section, name: string) => void;
   canEdit: boolean;
+  /** Visually dimmed/disabled (session preview, defect fix): may lag `!canEdit` by 200 ms. */
+  editDim: boolean;
+  /** A session preview is shown and the server has not verified it yet (design 5). */
+  previewActive: boolean;
+  /** A control was used while only a session preview is shown (design 5). */
+  onCheckBlocked: () => void;
   /** The open section field in place of this section, or null. */
   editor: (section: Section) => ReactNode;
   actions: SectionActions;
@@ -1459,9 +1619,12 @@ function DayBody({
             return (
               <>
                 <RowActions
-                  dimmed={!canEdit && !canAdd}
+                  dimmed={editDim && addDim}
                   onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
-                    if (!canEdit) return;
+                    if (!canEdit) {
+                      if (previewActive) onCheckBlocked();
+                      return;
+                    }
                     sectionActionsKeyDown(e, {
                       inMove: false,
                       onStep: (dir) =>
@@ -1479,44 +1642,66 @@ function DayBody({
                   <RowAction
                     icon="edit"
                     aria-label={`Edit “${name}”`}
-                    disabled={!canEdit}
-                    onClick={() => onEdit(sections[h.ordinal] as Section, name)}
+                    disabled={editDim}
+                    onClick={() => {
+                      if (!canEdit) {
+                        if (previewActive) onCheckBlocked();
+                        return;
+                      }
+                      onEdit(sections[h.ordinal] as Section, name);
+                    }}
                   />
                   <SectionActionsMenu
                     name={name}
                     subtopicCount={subtreeIds}
                     ownNote={headingHasOwnId(text, { ordinal: h.ordinal, line: h.line }) === true}
-                    disabled={!canAdd && !canEdit}
+                    disabled={editDim && addDim}
                     actions={[
                       {
                         kind: 'add',
                         label: 'Add under',
-                        onSelect: () => onAdd(h, rev, name),
-                        disabled: !canAdd,
+                        onSelect: () => {
+                          if (!canAdd) {
+                            if (previewActive) onCheckBlocked();
+                            return;
+                          }
+                          onAdd(h, rev, name);
+                        },
+                        disabled: addDim,
                       },
                       {
                         kind: 'move',
                         label: 'Move',
-                        onSelect: () =>
+                        onSelect: () => {
+                          if (!canEdit) {
+                            if (previewActive) onCheckBlocked();
+                            return;
+                          }
+                          if (moveWhy) return;
                           actions.start(
                             stepNote(noteId, rev),
                             { ordinal: h.ordinal, line: h.line },
                             name,
-                          ),
-                        disabled: !canEdit || !!moveWhy,
+                          );
+                        },
+                        disabled: editDim || !!moveWhy,
                         ...(moveWhy ? { why: moveWhy } : {}),
                       },
                       {
                         kind: 'delete',
                         label: `Delete${subtreeIds > 0 ? ` with ${subtreeIds} subtopic${subtreeIds === 1 ? '' : 's'}` : ''}`,
                         onSelect: () => {
+                          if (!canEdit) {
+                            if (previewActive) onCheckBlocked();
+                            return;
+                          }
                           void actions.requestDelete(
                             stepNote(noteId, rev),
                             { ordinal: h.ordinal, line: h.line },
                             name,
                           );
                         },
-                        disabled: !canEdit || !!moveReason,
+                        disabled: editDim || !!moveReason,
                         ...(moveReason ? { why: moveReason } : {}),
                         destructive: true,
                       },
