@@ -120,18 +120,21 @@ test.describe('scroll position on return: a long note', () => {
           const diff = Math.abs((await topOf(page, 'Section 10')) - before);
           if (diff !== lastDiff) {
             lastDiff = diff;
-            await page.evaluate(
-              (d) =>
-                console.log(
-                  'DEBUG poll',
-                  JSON.stringify({
-                    diff: d,
-                    fontsReady: document.fonts?.status,
-                    scrollY: window.scrollY,
-                  }),
-                ),
-              diff,
-            );
+            const debug = await page.evaluate(() => {
+              const matches = [...document.querySelectorAll('.org-heading')].filter(
+                (el) => el.textContent?.trim() === 'Section 10',
+              );
+              return {
+                count: matches.length,
+                rects: matches.map((el) => {
+                  const r = el.getBoundingClientRect();
+                  return { top: r.top, id: el.id, hidden: el.closest('[hidden]') !== null };
+                }),
+                scrollY: window.scrollY,
+                bodyScrollHeight: document.body.scrollHeight,
+              };
+            });
+            console.log('DEBUG poll', JSON.stringify({ diff, before, ...debug }));
           }
           return diff;
         })
