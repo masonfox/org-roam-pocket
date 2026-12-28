@@ -74,6 +74,13 @@ async function wheelDown(page: Page, amount: number): Promise<void> {
   await page.mouse.move(195, 400);
   await page.mouse.wheel(0, amount);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  // DEBUG: prove/disprove WebKit momentum scrolling after the wheel event.
+  const samples: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    samples.push(await page.evaluate(() => window.scrollY));
+    await page.waitForTimeout(150);
+  }
+  console.log('DEBUG wheelDown settle samples', JSON.stringify(samples));
 }
 
 test.describe('scroll position on return: a long note', () => {
