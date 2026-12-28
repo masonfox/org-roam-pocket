@@ -26,7 +26,7 @@ const ANNOUNCE_MS = 300;
 /** The first line waits a moment after the box opens, so the live region is already registered. */
 const FIRST_ANNOUNCE_MS = 150;
 
-interface QuickSearchProps {
+export interface QuickSearchProps {
   /** Closes the box. The box returns focus to where it was only on a dismissal (Esc, scrim). */
   onClose: () => void;
   index: IndexSnapshot | null;

@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouteContext, useRouterState } from '@tanstack/react-router';
 import {
   createContext,
-  lazy,
   Suspense,
   useCallback,
   useContext,
@@ -33,6 +32,7 @@ import {
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import { focusFindField } from './find-field';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
 import { shortcutTarget, shortcutViewport } from './quick-search';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
@@ -93,7 +93,10 @@ import { TasksFrame } from '../tasks/TasksFrame';
  * The quick search box (search spec, "Quick search"): its own chunk, loaded the
  * first time it opens (the service worker precaches it, so it opens offline too).
  */
-const QuickSearch = lazy(() => import('./QuickSearch').then((m) => ({ default: m.QuickSearch })));
+const QuickSearch = lazyWithRetry<import('./QuickSearch').QuickSearchProps>(
+  () => import('./QuickSearch').then((m) => ({ default: m.QuickSearch })),
+  { message: 'Could not load search.' },
+);
 
 declare module '@tanstack/history' {
   interface HistoryState {
