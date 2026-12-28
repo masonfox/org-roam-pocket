@@ -373,6 +373,25 @@ for (const c of COMPOSERS) {
   });
 }
 
+test('desktop: no rule under the inline toolbar, on Today or in the note editor', async ({
+  browser,
+}) => {
+  const page = await open(browser, 1280);
+  const rule = () =>
+    page
+      .locator('[data-inline-toolbar]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).borderBottomWidth);
+  await page.getByRole('textbox', { name: QUICK }).click();
+  await expect(bar(page).first()).toBeVisible();
+  expect(await rule()).toBe('0px');
+  await page.goto(`${h.base}/#/note/${encodeURIComponent(h.idOfFile('journal/2026-12-12.org'))}`);
+  await page.getByText('Edit', { exact: true }).click();
+  await expect(page.locator('[data-editor] .cm-content')).toBeVisible();
+  expect(await rule()).toBe('0px');
+  await page.context().close();
+});
+
 test('narrow desktop: the day scrolls clear of the taller pinned composer', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 900, height: 600 } });
   await context.clock.setFixedTime(CLOCK);
