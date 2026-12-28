@@ -329,6 +329,29 @@ export function fallbackAfterStoreFailure(
   return online && waitingCount === 0 ? 'direct' : 'keep';
 }
 
+/**
+ * design decision 8 (task 4.5, offline-queue "Earlier add moves the
+ * headings"): where `target`'s heading now is, found by its path
+ * (`relocateTopic`'s rule) rather than its stale ordinal — a card or an
+ * open composer only keeps `{ordinal, line}` as captured, and an earlier
+ * add can shift every later ordinal without changing a line's own text.
+ * `relocateTopic` itself needs the exact text the entry was captured
+ * against, which a queued entry does not keep; matched instead by the
+ * heading's line alone, when that is unique in the current outline (the
+ * practical form of "a path that is not unique" here, since two headings
+ * sharing a line and the same ancestry are indistinguishable without the
+ * base text either way). Not unique, or no longer present: falls back to
+ * today's literal ordinal-and-line match, same as before this task.
+ */
+export function locateTopicSite(
+  heads: readonly TopicSite[],
+  target: { ordinal: number; line: string },
+): TopicSite | null {
+  const byLine = heads.filter((h) => h.line === target.line);
+  if (byLine.length === 1) return byLine[0] as TopicSite;
+  return heads.find((h) => h.ordinal === target.ordinal && h.line === target.line) ?? null;
+}
+
 export function settleSend<D extends { gen: number; sending: Sending | null }>(
   draft: D | null,
   sent: Sending,
@@ -894,17 +917,21 @@ export function TodayScreen(props: TodayScreenProps) {
     ) : null;
 
   // The shown day's queued entries (batch 11): subtopics under their heading
-  // when this text has it where the entry saw it, everything else after the day.
+  // when this text has it where the entry saw it, everything else after the
+  // day. Located by heading path (design decision 8, task 4.5): an earlier
+  // add can shift a later entry's ordinal without changing its line.
   const queuedHere = queuedAll.filter((e) => e.date === day);
   const placedQueued = (site: TopicSite) =>
-    queuedHere.filter(
-      (e) => e.under && e.under.ordinal === site.ordinal && e.under.line === site.line,
-    );
+    queuedHere.filter((e) => {
+      if (!e.under || outline === null) return false;
+      const at = locateTopicSite(outline.heads, e.under);
+      return at !== null && at.ordinal === site.ordinal && at.line === site.line;
+    });
   const headingHere = (e: QueueEntry) =>
     e.under !== undefined &&
     outline !== null &&
     note.data?.id === node?.id &&
-    outline.heads.some((h) => h.ordinal === e.under?.ordinal && h.line === e.under.line);
+    locateTopicSite(outline.heads, e.under) !== null;
   const queuedAfter = queuedHere.filter((e) => !headingHere(e));
 
   /** What both composers' toolbars take besides their own field. */
@@ -1079,14 +1106,39 @@ export function TodayScreen(props: TodayScreenProps) {
   };
 
   /**
+   * design decision 8 (task 4.5): the open composer follows its heading when
+   * an earlier add shifts its ordinal (`locateTopicSite`), rather than only
+   * deciding whether it is stranded off the located ordinal below — a
+   * composer rendered by `DayBody.composer(site)` for a literal site match
+   * must actually hold the relocated one, or it would render under no
+   * heading at all once the ordinal moves. In an effect, like every other
+   * change to the shell's drafts in this file (not during render: `drafts`
+   * is owned by the shell, a different component).
+   */
+  const relocatedUnder =
+    under && under.day === day && outline !== null
+      ? locateTopicSite(outline.heads, under.site)
+      : null;
+  useEffect(() => {
+    if (
+      !relocatedUnder ||
+      !under ||
+      (relocatedUnder.ordinal === under.site.ordinal && relocatedUnder.line === under.site.line)
+    ) {
+      return;
+    }
+    setUnderOn(day, (u) => (u ? { ...u, site: relocatedUnder } : u));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setUnderOn is stable per render; only the located site matters
+  }, [day, relocatedUnder]);
+
+  /**
    * A subtopic whose heading this day's text no longer has where it was
    * (renamed, moved or deleted elsewhere): kept at the top of the day with its
-   * text and Discard, never sent elsewhere on its own (round 2, GD).
+   * text and Discard, never sent elsewhere on its own (round 2, GD). Located
+   * by heading path (design decision 8, task 4.5), same as the cards above.
    */
   const placedUnder =
-    under !== null &&
-    outline !== null &&
-    outline.heads.some((h) => h.ordinal === under.site.ordinal && h.line === under.site.line);
+    under !== null && outline !== null && locateTopicSite(outline.heads, under.site) !== null;
   const stranded =
     under !== null &&
     underText.trim() !== '' &&
