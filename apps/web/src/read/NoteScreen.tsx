@@ -733,6 +733,9 @@ export function NoteScreen({
   useRestoreScroll(
     heading === undefined && !focusOnOpen ? (sessionPreview?.scroll ?? null) : null,
     Boolean(doc),
+    // tasks.md 7.3 fix: reapply once more when the verified copy replaces
+    // the preview (its layout is not always pixel-identical).
+    note !== null,
   );
   const sections = useMemo<DayOutline | null>(
     () => (displayNote ? dayOutline(displayNote.text) : null),
