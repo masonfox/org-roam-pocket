@@ -55,7 +55,7 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 - [x] 7.1 Track, freeze and restore the reading position (design 6); verify that heading links and focus from Find take precedence, and that the user's own scroll is never undone
 - [x] 7.2 Narrow the `never scrolls the window` router test to the router; verify it still fails if the router's scroll listener comes back
-- [ ] 7.3 Add an e2e in WebKit (iPhone) and Chromium for a long note and a long day, by Back and by opening again, with an identical and a changed answer; verify the first visible heading stays within 2 px
+- [x] 7.3 Add an e2e in WebKit (iPhone) and Chromium for a long note and a long day, by Back and by opening again, with an identical and a changed answer; verify the first visible heading stays within 2 px
 
 ## 8. Find
 
