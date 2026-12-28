@@ -77,7 +77,7 @@ import {
   TodayScreen,
   type TodayDraftsState,
 } from '../journal/TodayScreen';
-import { JournalQueue, type FlushOutcome, type QueueState } from '../offline/queue';
+import { JournalQueue, queueReport, type FlushOutcome, type QueueState } from '../offline/queue';
 import { useQueueFlush, useQueueState } from '../offline/useQueue';
 import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
@@ -386,13 +386,14 @@ export function AppFrame() {
   // The offline queue (batch 11): replayed on open, online and foreground.
   const queueState = useQueueState(queue);
   const flushQueue = useQueueFlush(queue, baseApi);
-  const queueReport = useMemo(
-    () => ({
-      queued: queueState.entries.length,
-      queueFailed: queueState.entries.filter((e) => e.failure).length,
-      queueSending: queueState.sending !== null,
-    }),
-    [queueState],
+  // design decision 9 (task 4.3, offline-queue "Waiting entries read as
+  // sending when online"): the real per-state helper, not a hand count of
+  // `.failure` alone — a refused entry is Not synced too, and the online
+  // "Saving" reading must never flash "N queued" in the gap between two
+  // sends (see `queueReport`'s own doc).
+  const queueReportValue = useMemo(
+    () => queueReport(queueState.entries, online),
+    [queueState, online],
   );
   const sync = useSync({
     api: baseApi,
@@ -400,7 +401,7 @@ export function AppFrame() {
     activity,
     onPushFailed,
     onPushConfirmed,
-    queue: queueReport,
+    queue: queueReportValue,
   });
   const { syncNow } = sync;
   const retryAll = useCallback(async () => {
