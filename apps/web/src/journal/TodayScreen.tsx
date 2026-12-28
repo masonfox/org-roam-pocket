@@ -111,6 +111,7 @@ import {
 } from './requests';
 import { useJournalWrite } from './useJournalWrite';
 import {
+  dayHasPendingAdd,
   newEntryId,
   queueEntryOf,
   QueueWriteError,
@@ -559,6 +560,15 @@ export function TodayScreen(props: TodayScreenProps) {
   // or the editor's): no field opens on it until it settles (round 2, GC).
   const daySaving = useNoteSaving(node?.id ?? null);
   const write = useJournalWrite(api, props.claimStatus);
+  // Batch 11: offline, or while entries wait (captured order: nothing
+  // overtakes them), new text goes to the queue.
+  const queuedAll = props.queueState?.entries ?? [];
+  // design decision 6 (task 4.4, offline-queue "Day edits wait for pending
+  // adds"): the day's pencil, Move, Delete and editor wait while one of its
+  // entries is being added (not yet failed or refused, online) or sent and
+  // not yet shown — the same window a direct send always held them for.
+  // Computed from the queue's mirror alone: never registers a write.
+  const dayPendingAdd = dayHasPendingAdd(queuedAll, day, online);
   const whyId = useId();
   // A send out from either composer, this screen's or one before a remount
   // (the shell keeps it): every send waits for it (round 2, GE).
@@ -568,9 +578,6 @@ export function TodayScreen(props: TodayScreenProps) {
     write.state.kind === 'pending' ||
     topicSending ||
     Object.values(drafts.unders).some((u) => u.sending !== null);
-  // Batch 11: offline, or while entries wait (captured order: nothing
-  // overtakes them), new text goes to the queue.
-  const queuedAll = props.queueState?.entries ?? [];
   const [queueError, setQueueError] = useState<{ from: 'topic' | 'under'; message: string } | null>(
     null,
   );
@@ -1197,7 +1204,8 @@ export function TodayScreen(props: TodayScreenProps) {
     // Never on a session preview alone (design 5, "Preview is read-only").
     const free = !pending && editing === null && !underHeld;
     const canAdd = free && draftNotice === null && !previewActive;
-    const canEdit = online && free && draftNotice === null && !daySaving && !previewActive;
+    const canEdit =
+      online && free && draftNotice === null && !daySaving && !dayPendingAdd && !previewActive;
     // Defect fix: dimmed/disabled only once the 200 ms grace period has
     // passed, when the only reason the controls wait is the check itself.
     const addVisualDisabled = !canAdd && (!previewActive || showChecking);
@@ -1455,7 +1463,7 @@ export function TodayScreen(props: TodayScreenProps) {
               {blockedBy}
             </p>
           )}
-          {daySaving && !editing && !actions.move && node && (
+          {(daySaving || dayPendingAdd) && !editing && !actions.move && node && (
             <p role="status" className="type-ui -mt-2 mb-6 text-muted">
               {NOTE_STILL_SAVING}
             </p>
