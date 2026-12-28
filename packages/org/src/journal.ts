@@ -556,6 +556,23 @@ export function topicSubtree(text: string, target: TopicTarget): string | null {
   return text.slice((lines[site.lineNo] as SourceLine).start, end.start + end.text.length);
 }
 
+/**
+ * Whether `current` only gained whole lines at its end since `base` (batch
+ * 11.1, offline-queue design decision 7, AC8): `base` is an exact, whole-line
+ * prefix of `current`, so nothing already in `base` changed and whatever
+ * follows starts on a fresh line, never a continuation of `base`'s last
+ * line. Used to decide whether a queued subtopic's topic, as a whole subtree
+ * (`topicSubtree`), only grew since the subtopic was typed: if so, it is
+ * placed directly at the end of the subtree now, even though other text in
+ * the file changed meanwhile (a new topic, including this device's own
+ * queued one, or another writer's append).
+ */
+export function isPureAppend(base: string, current: string): boolean {
+  if (!current.startsWith(base)) return false;
+  if (current.length === base.length) return true;
+  return /[\r\n]/u.test(current[base.length] as string);
+}
+
 /** The file-level `:ID:` of an org file, or null. */
 export function fileIdOf(text: string): string | null {
   return parseOrgDocument(text).fileProps.get('ID') ?? null;

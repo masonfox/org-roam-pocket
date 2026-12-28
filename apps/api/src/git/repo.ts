@@ -37,6 +37,7 @@ import {
   fileIdOf,
   isIndexableDirName,
   isIndexableFileName,
+  isPureAppend,
   journalPath,
   newJournalText,
   relocateTopic,
@@ -1300,16 +1301,23 @@ export class NotesRepo {
         } else {
           const at = relocateTopic(base, current, entry.target);
           const direct = at ? appendUnderTopic(current, at, entry.text) : null;
-          // A queued subtopic (batch 11) whose topic reads the same, subtree
-          // and all, as when it was typed: its place is the same, whatever
-          // changed outside the topic meanwhile (a topic added after it, often
-          // this device's own queued one). Placed directly; never merged.
-          const unchanged =
+          // A queued subtopic (batch 11) whose topic's subtree only gained
+          // whole lines at its end since it was typed (batch 11.1, design
+          // decision 7, AC8): its place is the same, whatever else changed
+          // (a topic added after it, often this device's own earlier queued
+          // one; another writer's append to the same topic). Placed
+          // directly; never merged. Any other change to the subtree (a
+          // rewrite, a reorder) still takes the fallback below.
+          const baseSubtree = topicSubtree(base, entry.target);
+          const currentSubtree = at ? topicSubtree(current, at) : null;
+          const appendOnly =
             entry.fallback !== undefined &&
             at !== null &&
             direct !== null &&
-            topicSubtree(base, entry.target) === topicSubtree(current, at);
-          const merged = unchanged ? direct : await this.mergeText(base, mine, current);
+            baseSubtree !== null &&
+            currentSubtree !== null &&
+            isPureAppend(baseSubtree, currentSubtree);
+          const merged = appendOnly ? direct : await this.mergeText(base, mine, current);
           // Never joined with a change at the same place: refused, or for a
           // queued entry appended as a new topic at the end (batch 11).
           if (direct === null || merged === null || merged !== direct) {

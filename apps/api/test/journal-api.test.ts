@@ -887,7 +887,7 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
     expect(await blobAt(head, DAY)).toBe(`${theirs}\n* Reading\n\n** Queued line\nIts text.\n\n`);
   });
 
-  it('a queued subtopic whose topic changed at the same place: never joined, a new topic at the end', async () => {
+  it('a queued subtopic whose topic gained a pure trailing line (design decision 7, AC8): joined, never a duplicate', async () => {
     await start();
     const base = await remoteHead(r);
     const old = (await blobAt(base, DAY)) as string;
@@ -905,9 +905,11 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
       queueId: ID,
     });
     expect(res.statusCode).toBe(200);
-    expect(await blobAt(await remoteHead(r), DAY)).toBe(
-      `${theirs}\n* Sample topic\n\n** Queued\n\n`,
-    );
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    // Emacs's own trailing line is a pure append too: joined under the same
+    // topic, as an online add would be, never a second "Sample topic".
+    expect(journalHeadings(text).filter((h) => h.line === '* Sample topic')).toHaveLength(1);
+    expect(text).toBe(appendUnderTopic(theirs, { ordinal: 0, line: '* Sample topic' }, 'Queued'));
   });
 
   it('the topic still takes it: written under it as an online add would be', async () => {
@@ -1071,6 +1073,278 @@ describe('POST /api/journal: queued entries replayed (batch 11)', () => {
       expect(res.statusCode, JSON.stringify(fallback)).toBe(400);
     }
     await nothingWritten(before);
+  });
+});
+
+/**
+ * Design decision 7 / AC8 (decision.md): two queued subtopics typed from the
+ * same rev stay under their topic instead of the second landing as a
+ * duplicate top-level topic. Server rule: for a queued entry (one with a
+ * `fallback`), when the topic's subtree at `baseRev` is a whole-line prefix
+ * of its subtree now, the subtopic is placed directly at the end of the
+ * current subtree. Any other change still takes the fallback.
+ */
+describe('POST /api/journal: consecutive queued subtopics stay under their topic (AC8)', () => {
+  it('AC8: two queued subtopics from one rev land under one topic, in order, no duplicate topic', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const sample = { ordinal: 0, line: '* Sample topic' };
+    const first = await post({
+      date: '2026-12-13',
+      under: { ...sample, baseRev: base, text: 'First add', fallback: 'Sample topic' },
+      queueId: 'ac8-first',
+    });
+    expect(first.statusCode).toBe(200);
+    const second = await post({
+      date: '2026-12-13',
+      under: { ...sample, baseRev: base, text: 'Second add', fallback: 'Sample topic' },
+      queueId: 'ac8-second',
+    });
+    expect(second.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    // Both subtopics under "Sample topic", in order, before the next topic; no duplicate heading.
+    expect(text).toBe(
+      appendUnderTopic(appendUnderTopic(old, sample, 'First add'), sample, 'Second add'),
+    );
+    expect(journalHeadings(text).filter((h) => h.line === '* Sample topic')).toHaveLength(1);
+    expect(text).toContain('** First add\n\n** Second add\n\n* Reading\n');
+  });
+
+  it("AC8: another writer's topic added elsewhere does not stop the second subtopic", async () => {
+    await start();
+    const base = await remoteHead(r);
+    const reading = { ordinal: 2, line: '* Reading' };
+    const first = await post({
+      date: '2026-12-13',
+      under: { ...reading, baseRev: base, text: 'First', fallback: 'Reading' },
+      queueId: 'ac8-elsewhere-1',
+    });
+    expect(first.statusCode).toBe(200);
+    // Another writer (Emacs) adds a brand new topic, untouched by our entries.
+    const afterFirst = (await blobAt(await remoteHead(r), DAY)) as string;
+    await r.emacs.commit(DAY, appendTopic(afterFirst, { heading: 'From another writer' }));
+    const second = await post({
+      date: '2026-12-13',
+      under: { ...reading, baseRev: base, text: 'Second', fallback: 'Reading' },
+      queueId: 'ac8-elsewhere-2',
+    });
+    expect(second.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    expect(journalHeadings(text).filter((h) => h.line === '* Reading')).toHaveLength(1);
+    expect(journalHeadings(text).filter((h) => h.line === '* From another writer')).toHaveLength(1);
+    expect(text).toContain('** First\n\n** Second\n\n* From another writer\n');
+  });
+
+  it("AC8: another writer's own subtopic at the end of this topic is kept, ours lands after it", async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const reading = { ordinal: 2, line: '* Reading' };
+    // Another writer appends its own subtopic under the same topic, a pure
+    // append: nothing earlier in the topic changes.
+    const theirs = appendUnderTopic(old, reading, 'From another writer');
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ...reading, baseRev: base, text: 'Queued', fallback: 'Reading' },
+      queueId: 'ac8-theirs-append',
+    });
+    expect(res.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    // Placed after their subtopic, same topic, never a new one.
+    expect(text).toBe(appendUnderTopic(theirs, reading, 'Queued'));
+    expect(journalHeadings(text).filter((h) => h.line === '* Reading')).toHaveLength(1);
+  });
+
+  it('AC8: a drawer added to a bare heading still takes the queued subtopic', async () => {
+    await start();
+    // A bare topic: heading only, no body.
+    const bare = await post({ date: '2026-12-13', topic: { heading: 'Errand' } });
+    expect(bare.statusCode).toBe(200);
+    const base = await remoteHead(r);
+    const target = { ordinal: 3, line: '* Errand' };
+    expect((await blobAt(base, DAY)) as string).toContain('* Errand');
+    // Another writer adds a drawer right under the bare heading: a pure append.
+    const withDrawer = ((await blobAt(base, DAY)) as string).replace(
+      '* Errand\n',
+      '* Errand\n:LOGBOOK:\nCLOCK: [2026-12-13 Sun 10:00]\n:END:\n',
+    );
+    await r.emacs.commit(DAY, withDrawer);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ...target, baseRev: base, text: 'Queued under the drawer', fallback: 'Errand' },
+      queueId: 'ac8-drawer',
+    });
+    expect(res.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    expect(text).toBe(appendUnderTopic(withDrawer, target, 'Queued under the drawer'));
+    expect(journalHeadings(text).filter((h) => h.line === '* Errand')).toHaveLength(1);
+  });
+
+  it('AC8 (open question, flagged for review): a second subtopic on a fallback topic creates another fallback topic rather than joining the first', async () => {
+    await start();
+    const base = await remoteHead(r);
+    await r.emacs.remove(DAY);
+    const reading = { ordinal: 2, line: '* Reading', baseRev: base, fallback: 'Reading' };
+    const first = await post({
+      date: '2026-12-13',
+      under: { ...reading, text: 'First' },
+      queueId: 'ac8-fallback-1',
+    });
+    expect(first.statusCode).toBe(201);
+    const second = await post({
+      date: '2026-12-13',
+      under: { ...reading, text: 'Second' },
+      queueId: 'ac8-fallback-2',
+    });
+    expect(second.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    // Decision 7's whole-line-prefix rule compares the ORIGINAL topic's
+    // subtree, which this entry never saw (it was gone before either send):
+    // the second queued subtopic cannot tell the first fallback topic from
+    // an unrelated heading that happens to share its name (the existing
+    // "never the survivor" guarantee, review rounds 1-2, PF/QB), so it takes
+    // the fallback again rather than risk joining the wrong heading. Two
+    // "Reading" topics, each holding one subtopic: not a perfect AC8 join,
+    // but never the wrong placement either; see the task report.
+    expect(journalHeadings(text).filter((h) => h.line === '* Reading')).toHaveLength(2);
+    expect(text).toBe(
+      `${newJournalText('2026-12-13', { heading: 'Reading' })}** First\n\n* Reading\n\n** Second\n\n`,
+    );
+  });
+
+  it('AC8: the topic text rewritten elsewhere still takes the fallback', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    // The topic's existing line is rewritten in place (not just appended
+    // after): overlaps the append point, never joined.
+    const theirs = old.replace(
+      'Started [[id:aaaaaaaa-0000-4000-8000-000000000024][Sample Novel]], see https://books.example.com/sample-novel.',
+      'Finished the novel.\nA quick thought about it.',
+    );
+    await r.emacs.commit(DAY, theirs);
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-13',
+      under: {
+        ordinal: 2,
+        line: '* Reading',
+        baseRev: base,
+        text: 'Queued',
+        fallback: 'Reading',
+      },
+      queueId: 'ac8-rewritten',
+    });
+    expect(res.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    // A new "Reading" at the end, never joined with the rewritten one.
+    expect(journalHeadings(text).filter((h) => h.line === '* Reading')).toHaveLength(2);
+    expect(text).toBe(`${theirs}\n* Reading\n\n** Queued\n\n`);
+    expect(before).not.toBe(await remoteHead(r));
+  });
+
+  it('AC8: the children of the topic reordered still take the fallback', async () => {
+    await start();
+    const old = (await blobAt(await remoteHead(r), DAY)) as string;
+    const head = old.slice(0, old.indexOf('* Sample topic'));
+    await r.emacs.commit(DAY, `${head}* Topic\n** One\n** Two\n* Reading\nStarted.\n`);
+    const base = await remoteHead(r);
+    await repo.sync({ push: false });
+    // The two subheadings swap places: the subtree's bytes are not a prefix of before.
+    const theirs = `${head}* Topic\n** Two\n** One\n* Reading\nStarted.\n`;
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 0, line: '* Topic', baseRev: base, text: 'Queued', fallback: 'Topic' },
+      queueId: 'ac8-reordered',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    expect(journalHeadings(text).filter((h) => h.line === '* Topic')).toHaveLength(2);
+    expect(text.startsWith(theirs)).toBe(true);
+    expect(text.endsWith('* Topic\n\n** Queued\n\n')).toBe(true);
+  });
+
+  it('AC8: duplicate headings still take the fallback, never the wrong one', async () => {
+    await start();
+    const old = (await blobAt(await remoteHead(r), DAY)) as string;
+    const head = old.slice(0, old.indexOf('* Sample topic'));
+    await r.emacs.commit(DAY, `${head}* Garden\n** Tasks\n* Kitchen\n** Tasks\n`);
+    const base = await remoteHead(r);
+    await repo.sync({ push: false });
+    // Emacs deletes the Garden subtree; Kitchen's Tasks reads exactly as Garden's did.
+    const theirs = `${head}* Kitchen\n** Tasks\n`;
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ordinal: 1, line: '** Tasks', baseRev: base, text: 'Queued', fallback: 'Tasks' },
+      queueId: 'ac8-duplicate',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    // Never joined with Kitchen's Tasks: a new top-level "Tasks" at the end.
+    expect(journalHeadings(text).filter((h) => h.line === '* Tasks')).toHaveLength(1);
+    expect(text).toBe(`${theirs}\n* Tasks\n\n** Queued\n\n`);
+  });
+
+  it('AC8: the same pure append without a queue id (online send) still answers 409', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const reading = { ordinal: 2, line: '* Reading' };
+    // Another writer appends, a pure trailing change, same as the queued cases above.
+    const theirs = appendUnderTopic(old, reading, 'From another writer');
+    await r.emacs.commit(DAY, theirs);
+    const before = await remoteHead(r);
+    // No `fallback`: this is a direct (non-queued) send, so the relaxation does not apply.
+    const res = await post({
+      date: '2026-12-13',
+      under: { ...reading, baseRev: base, text: 'Online add' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'topic-changed' });
+    await nothingWritten(before);
+  });
+
+  it('AC4: resending the same queueId for a pure-append subtopic stays idempotent', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const first = await post({
+      date: '2026-12-13',
+      under: {
+        ordinal: 2,
+        line: '* Reading',
+        baseRev: base,
+        text: 'First',
+        fallback: 'Reading',
+      },
+      queueId: 'ac4-first',
+    });
+    expect(first.statusCode).toBe(200);
+    const secondBody = {
+      date: '2026-12-13',
+      under: {
+        ordinal: 2,
+        line: '* Reading',
+        baseRev: base,
+        text: 'Second',
+        fallback: 'Reading',
+      },
+      queueId: 'ac4-second',
+    };
+    const second = await post(secondBody);
+    expect(second.statusCode).toBe(200);
+    const written = await remoteHead(r);
+    const once = (await blobAt(written, DAY)) as string;
+    // The device never learnt of the answer and sends the same entry again.
+    const resend = await post(secondBody);
+    expect(resend.statusCode).toBe(200);
+    expect(resend.json()).toEqual({ status: 'already-applied', rev: written });
+    await nothingWritten(written);
+    expect((await blobAt(written, DAY))?.split('** Second').length).toBe(2);
+    expect(once).toBe((await blobAt(written, DAY)) as string);
   });
 });
 
