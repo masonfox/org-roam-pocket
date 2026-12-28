@@ -115,26 +115,26 @@ test.describe('scroll position on return: a long note', () => {
         );
       });
       let lastDiff = -1;
-      let polls = 0;
       await expect
         .poll(async () => {
           const diff = Math.abs((await topOf(page, 'Section 10')) - before);
-          polls++;
-          if (diff !== lastDiff || polls % 20 === 0) {
+          if (diff !== lastDiff) {
             lastDiff = diff;
             const debug = await page.evaluate(() => {
-              const headings = [...document.querySelectorAll('.org-heading[id]')].map((el) => {
-                const r = el.getBoundingClientRect();
-                return { text: el.textContent?.trim().slice(0, 20), top: Math.round(r.top) };
-              });
+              const matches = [...document.querySelectorAll('.org-heading')].filter(
+                (el) => el.textContent?.trim() === 'Section 10',
+              );
               return {
-                headings,
+                count: matches.length,
+                rects: matches.map((el) => {
+                  const r = el.getBoundingClientRect();
+                  return { top: r.top, id: el.id, hidden: el.closest('[hidden]') !== null };
+                }),
                 scrollY: window.scrollY,
                 bodyScrollHeight: document.body.scrollHeight,
-                readyState: document.readyState,
               };
             });
-            console.log('DEBUG poll', JSON.stringify({ diff, before, polls, ...debug }));
+            console.log('DEBUG poll', JSON.stringify({ diff, before, ...debug }));
           }
           return diff;
         })
