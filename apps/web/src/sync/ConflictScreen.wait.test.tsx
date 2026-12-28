@@ -8,7 +8,7 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ConflictRecord, NotesApi, ResolveRequest, ResolveResult } from '../api/client';
+import type { ConflictRecord, NotesApi, ResolveResult } from '../api/client';
 import { renderWithQuery } from '../test-utils';
 import { ConflictScreen } from './ConflictScreen';
 
@@ -37,7 +37,7 @@ const RECORD: ConflictRecord = {
 const api = (over: Partial<ConflictRecord> = {}): NotesApi =>
   ({
     getConflict: async () => ({ ...RECORD, ...over }),
-    resolveNote: async (_id: string, _body: ResolveRequest): Promise<ResolveResult> => ({
+    resolveNote: async (): Promise<ResolveResult> => ({
       kind: 'resolved',
       rev: 'new',
       changed: true,
@@ -62,9 +62,10 @@ describe('ConflictScreen waits (tasks.md 3.6)', () => {
   it('useConflict keeps gcTime: 0', async () => {
     // Source-level guard: a change here would be a real behaviour change
     // (previews must never apply to conflicts), not just a wording one.
-    const { readFile } = await import('node:fs/promises');
-    const { join } = await import('node:path');
-    const text = await readFile(join(process.cwd(), 'src/sync/ConflictScreen.tsx'), 'utf8');
+    // import.meta.url under Vitest is not always a real file:// URL, so this
+    // resolves relative to this test file via Vitest's own module graph.
+    const mod = await import('./ConflictScreen.tsx?raw');
+    const text = (mod as { default: string }).default;
     const m = /queryKey:\s*syncKeys\.conflict\(id\),\s*\n\s*gcTime:\s*(\d+)/.exec(text);
     expect(m?.[1]).toBe('0');
   });

@@ -5,7 +5,7 @@
  */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MoveResult, NotesApi } from '../api/client';
+import type { NotesApi } from '../api/client';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { installDialogPolyfill, renderWithQuery } from '../test-utils';
 import { useMoveNote } from './useMoveNote';

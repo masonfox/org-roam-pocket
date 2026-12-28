@@ -122,7 +122,13 @@ describe('Not synced detail: checking sync status (tasks.md 4.2)', () => {
     showNotSynced({
       checking: false,
       failed: true,
-      details: { ...DETAILS, unpushed: 1, unpushedCommits: [{ rev: 'a', subject: 's', time: '2026-12-10T09:00:00.000Z', files: ['x.org'] }] },
+      details: {
+        ...DETAILS,
+        unpushed: 1,
+        unpushedCommits: [
+          { rev: 'a', subject: 's', time: '2026-12-10T09:00:00.000Z', files: ['x.org'] },
+        ],
+      },
     });
     expect(screen.getByText('Saved on the server, not pushed yet')).toBeTruthy();
     expect(screen.queryByText('Could not check sync status.')).toBeNull();

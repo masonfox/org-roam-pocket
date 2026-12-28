@@ -4,7 +4,7 @@
  * item and its reasons are in the entry chunk; the overlay (`MoveController`)
  * is a lazy chunk requested the first time the item is chosen.
  */
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import type { NotesApi } from '../api/client';
 import type { MenuAction } from '../components/OverflowMenu';
 import { WaitStatus } from '../loading/Placeholder';
@@ -83,8 +83,10 @@ export function useMoveNote(input: MoveNoteInput): {
   // failed import is retried in place, menu item untouched).
   const [codeReady, setCodeReady] = useState(false);
   const [codeFailed, setCodeFailed] = useState(false);
-  moveReadyRef.current = () => setCodeReady(true);
-  moveFailedRef.current = () => setCodeFailed(true);
+  useLayoutEffect(() => {
+    moveReadyRef.current = () => setCodeReady(true);
+    moveFailedRef.current = () => setCodeFailed(true);
+  });
   const wait = useWait(open && !codeReady && !codeFailed, 'move-sheet');
 
   const canMove = !!api.moveNote && note !== null && !isRoot;

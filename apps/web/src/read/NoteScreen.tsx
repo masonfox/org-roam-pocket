@@ -90,15 +90,12 @@ const editorReadyRef: { current: () => void } = { current: () => undefined };
 /** Same, for a failed import (tasks.md 3.2 "failed code"): un-hides the mount's own Retry UI. */
 const editorFailedRef: { current: () => void } = { current: () => undefined };
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
-const EditorScreenRetry = lazyWithRetry<EditorScreenProps>(
-  () => import('../editor/EditorScreen'),
-  {
-    message: 'Could not load the editor.',
-    fallback: null,
-    onReady: () => editorReadyRef.current(),
-    onError: () => editorFailedRef.current(),
-  },
-);
+const EditorScreenRetry = lazyWithRetry<EditorScreenProps>(() => import('../editor/EditorScreen'), {
+  message: 'Could not load the editor.',
+  fallback: null,
+  onReady: () => editorReadyRef.current(),
+  onError: () => editorFailedRef.current(),
+});
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
 /**
@@ -273,13 +270,11 @@ function ToggleFocusGuard({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(
-    () => () => {
-      if (ref.current && document.activeElement && ref.current.contains(document.activeElement)) {
-        pending.current = true;
-      }
-    },
-  );
+  useLayoutEffect(() => () => {
+    if (ref.current && document.activeElement && ref.current.contains(document.activeElement)) {
+      pending.current = true;
+    }
+  });
   return (
     <div ref={ref} className="contents">
       {children}
@@ -394,15 +389,18 @@ export function NoteScreen({
   // tasks.md 3.2: the editor's code, separate from `editorOpen` (which only
   // tracks "stay mounted through a connectivity drop"). Read (and a section's
   // own field) stay in place until this becomes true; reset whenever Edit is
-  // left, so the next entry waits for its own "ready" again.
+  // left, so the next entry waits for its own "ready" again. Reset during
+  // render (not in an effect), mirroring `editorOpen` itself below.
   const [codeReady, setCodeReady] = useState(false);
   const [codeFailed, setCodeFailed] = useState(false);
-  useEffect(() => {
+  const [codeForOpen, setCodeForOpen] = useState(false);
+  if (editorOpen !== codeForOpen) {
+    setCodeForOpen(editorOpen);
     if (!editorOpen) {
-      setCodeReady(false);
-      setCodeFailed(false);
+      if (codeReady) setCodeReady(false);
+      if (codeFailed) setCodeFailed(false);
     }
-  }, [editorOpen]);
+  }
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -1231,6 +1229,12 @@ export function NoteScreen({
   const editing = mode === 'edit' && (editorOpen || (online && !note?.fromCache));
   if (editing !== editorOpen) setEditorOpen(editing);
   const showEditor = editing && codeReady;
+  // Read during render (not in an effect): this value is needed by
+  // restoreToggleFocus's layout effect, declared earlier in this component
+  // (so it always runs with the latest render's value, not one behind);
+  // wrapping this in its own effect was tried and breaks hook consistency
+  // across some of this component's conditional branches (regression-tested).
+  // eslint-disable-next-line react-hooks/refs -- see comment above
   showEditorRef.current = showEditor;
   // Failed code (tasks.md 3.2): un-hide the mount so its own Retry UI shows,
   // instead of leaving it stuck behind `hidden` forever; Read steps aside
@@ -1280,6 +1284,7 @@ export function NoteScreen({
               {...(viewed ? { viewed } : {})}
               createNote={createNote ?? fromPicker.createNote}
               cursorAtEnd={cursorAtEnd}
+              visible={showEditor}
             />
           </div>
         )}

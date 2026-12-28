@@ -121,6 +121,10 @@ test.describe('a slow and a failed editor load (WebKit, 390px)', () => {
       await page.waitForTimeout(500);
       expect(await heading.boundingBox()).toEqual(before);
       await expect(page.getByRole('textbox', { name })).toBeVisible({ timeout: 10_000 });
+      // tasks.md 3.2 focus fix: the field's own mount is hidden while its
+      // code loads; a bare `.focus()` on a hidden ancestor silently fails in
+      // a real browser (WebKit), so this must be deferred until revealed.
+      await expect(page.getByRole('textbox', { name })).toBeFocused();
       await page.context().close();
     } finally {
       await browser.close();
@@ -139,6 +143,28 @@ test.describe('a slow and a failed editor load (WebKit, 390px)', () => {
       await pencil.click();
       await expect(page.getByText('Could not load the editor.')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+      await page.context().close();
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test('a new note opens with its cursor focused even when the editor chunk is slow', async () => {
+    const browser = await webkit.launch();
+    try {
+      const page = await openPage(browser);
+      delayChunk(page, EDITOR_CHUNK, 1500);
+      await page.goto(`${h.base}/#/new`);
+      await page.getByRole('button', { name: /^Note/u }).click();
+      await page.getByRole('textbox').fill('Focus check note');
+      await page.getByRole('button', { name: 'Create note' }).click();
+      // tasks.md 3.2 focus fix: the body's cursor-at-end focus (note creation)
+      // is deferred past the hidden-mount wait, or it silently fails in a
+      // real browser.
+      await expect(page.getByRole('textbox', { name: 'Note text' })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(page.getByRole('textbox', { name: 'Note text' })).toBeFocused();
       await page.context().close();
     } finally {
       await browser.close();

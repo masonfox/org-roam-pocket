@@ -9,7 +9,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Task } from '@org-roam-pocket/org';
 import type { NotesApi, TasksSnapshot } from '../api/client';
 import { createQueryClient } from '../api/queries';
@@ -645,10 +645,10 @@ describe('focus follows a row that leaves', () => {
       getTasks: () => Promise.resolve({ rev: 'r1', builtAt: 't', tasks }),
     };
     function Harness() {
-      const fallbackFocusRef = { current: null as HTMLHeadingElement | null };
+      const fallbackFocusRef = useRef<HTMLHeadingElement | null>(null);
       return (
         <QueryClientProvider client={client}>
-          <h1 ref={(el) => void (fallbackFocusRef.current = el)} tabIndex={-1}>
+          <h1 ref={fallbackFocusRef} tabIndex={-1}>
             Tasks
           </h1>
           <TasksScreen

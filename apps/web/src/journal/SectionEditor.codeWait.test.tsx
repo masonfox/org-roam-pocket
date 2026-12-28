@@ -7,7 +7,7 @@
  * stays up, with "Opening editor..." beside it, until the field's code is
  * ready; a failed import shows Retry in its place instead of nothing.
  */
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoteResponse, NotesApi } from '../api/client';

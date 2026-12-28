@@ -108,6 +108,10 @@ describe('QueueScreen waits (tasks.md 3.5)', () => {
     renderScreen(state);
     const items = document.querySelectorAll('[data-queue-item]');
     expect([...items].map((li) => li.getAttribute('data-queue-item'))).toEqual(['q-1', 'q-2']);
-    expect(screen.getByText('2 queued. New journal text waiting for a connection. It is added in this order when the app is online.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        '2 queued. New journal text waiting for a connection. It is added in this order when the app is online.',
+      ),
+    ).toBeTruthy();
   });
 });

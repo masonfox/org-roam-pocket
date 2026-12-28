@@ -453,7 +453,9 @@ describe('the periodic pull and a failed check are independent (tasks.md 4.3)', 
     await waitFor(() => expect(result.current.status.kind).toBe('conflict'));
     fail = true;
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['sync', 'details'], exact: true }).catch(() => undefined);
+      await client
+        .refetchQueries({ queryKey: ['sync', 'details'], exact: true })
+        .catch(() => undefined);
     });
     await waitFor(() => expect(result.current.failed).toBe(true));
     // Status is still Conflict: deriveStatus does not look at checking/failed.

@@ -102,6 +102,13 @@ export interface EditorScreenProps {
   now?: () => Date;
   /** Just created (batch 8): put the cursor at the end of the body and focus the text. */
   cursorAtEnd?: boolean;
+  /**
+   * tasks.md 3.2: false while a host keeps this mounted hidden during its
+   * own code wait. Defaults to true (every other caller mounts visibly).
+   * Focus from `cursorAtEnd` is deferred until this becomes true, since a
+   * hidden ancestor cannot take focus.
+   */
+  visible?: boolean;
 }
 
 /**
@@ -127,6 +134,7 @@ export default function EditorScreen({
   createNote,
   now = () => new Date(),
   cursorAtEnd = false,
+  visible = true,
 }: EditorScreenProps) {
   const host = useRef<HTMLDivElement>(null);
   const editable = useRef(new Compartment());
@@ -251,9 +259,11 @@ export default function EditorScreen({
     view.current = v;
     const untrackFocus = trackFocus(v);
     if (cursorAtEnd) {
-      // A new note (note-creation "Open after create"): the cursor in the body.
+      // A new note (note-creation "Open after create"): the cursor in the
+      // body. Focus is deferred below while a host keeps this hidden
+      // (tasks.md 3.2: a hidden ancestor cannot take focus).
       v.dispatch({ selection: EditorSelection.cursor(v.state.doc.length), scrollIntoView: true });
-      v.focus();
+      if (visible) v.focus();
     }
     return () => {
       clearTimeout(outline);
@@ -264,6 +274,14 @@ export default function EditorScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note.id]);
+
+  // tasks.md 3.2: once a host that kept this hidden reveals it, give the new
+  // note's cursor its deferred focus (the dispatch above already ran).
+  useEffect(() => {
+    if (!visible || !cursorAtEnd) return;
+    const v = view.current;
+    if (v && !v.hasFocus) v.focus();
+  }, [visible, cursorAtEnd]);
 
   // After a conflict the editor refuses typing until the conflict view (batch 10).
   useEffect(() => {

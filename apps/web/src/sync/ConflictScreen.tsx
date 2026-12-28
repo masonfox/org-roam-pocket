@@ -27,7 +27,15 @@
  */
 import { useOnline } from '../api/useOnline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
@@ -447,10 +455,16 @@ function ConflictView({
   // loads (the hunks/whole-file view below); the editor is pre-mounted
   // hidden so its chunk starts loading as soon as "Merge by hand" is chosen.
   const [mergeCodeReady, setMergeCodeReady] = useState(false);
-  useEffect(() => {
-    if (merging === null) setMergeCodeReady(false);
-  }, [merging]);
-  mergeReadyRef.current = () => setMergeCodeReady(true);
+  // Reset during render (not in an effect) whenever merging starts afresh,
+  // the same pattern NoteScreen uses for "another note" resets.
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  if (merging !== readyFor) {
+    setReadyFor(merging);
+    if (mergeCodeReady) setMergeCodeReady(false);
+  }
+  useLayoutEffect(() => {
+    mergeReadyRef.current = () => setMergeCodeReady(true);
+  });
   const showMerge = merging !== null && mergeCodeReady;
   const [busyState, setBusy] = useState(false);
   // Offline (batch 11): every action waits, nothing is half-sent.

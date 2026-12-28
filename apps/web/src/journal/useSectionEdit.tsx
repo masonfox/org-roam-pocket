@@ -102,14 +102,19 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
   const [editing, setEditing] = useState<Editing | null>(null);
   // tasks.md 3.2: the field's own code wait. "A section's own text" stays
   // the one shown below (the fallback on the next page) until this fires.
+  // Reset during render (not in an effect), only when the field closes (the
+  // chunk is cached after its first load, so reopening another section's
+  // field skips the wait without this resetting it needlessly).
   const [codeReady, setCodeReady] = useState(false);
   const [codeFailed, setCodeFailed] = useState(false);
-  useEffect(() => {
+  const [closedFor, setClosedFor] = useState(true);
+  if (!editing !== closedFor) {
+    setClosedFor(!editing);
     if (!editing) {
-      setCodeReady(false);
-      setCodeFailed(false);
+      if (codeReady) setCodeReady(false);
+      if (codeFailed) setCodeFailed(false);
     }
-  }, [editing?.session]);
+  }
   const sectionAlive = useRef(true);
   useEffect(() => {
     sectionAlive.current = true;
@@ -380,6 +385,7 @@ export function useSectionEdit(opts: UseSectionEditOptions) {
             onHeld={setHeld}
             onFallback={(d) => keep(session.note.id, d)}
             {...toolbar}
+            visible={revealEditor}
           />
         </div>
         {!revealEditor && (
