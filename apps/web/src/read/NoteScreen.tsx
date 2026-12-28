@@ -85,7 +85,13 @@ import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
 import { noteViewKey, type PreviewMemory, type PreviewScroll } from '../api/preview-memory';
-import { noPreviewReason, type ListableDraftStorage, type NotePreview } from './preview-rules';
+import {
+  CHECKING_FOR_CHANGES,
+  CHECK_FAILED,
+  noPreviewReason,
+  type ListableDraftStorage,
+  type NotePreview,
+} from './preview-rules';
 
 /** Updated by the open screen on every render (tasks.md 3.2): the one editor mount calls it. */
 const editorReadyRef: { current: () => void } = { current: () => undefined };
@@ -119,14 +125,9 @@ export const ADD_INSTEAD = "Add to today's journal instead";
 export const DRAFT_WAITS_OFFLINE =
   'This note has unsaved changes on this device. They open for editing when you are online.';
 
-/**
- * Session preview (design.md decision 4; session-preview spec "Preview is
- * read-only"): shown by a note-writing control used while a preview is
- * being checked against the server, or while that check has failed.
- */
-export const CHECKING_FOR_CHANGES = 'Checking for changes…';
-/** Shown beside the Read/Edit toggle when the check fails for any reason but a 404 (design 5). */
-export const CHECK_FAILED = 'Could not check for changes.';
+// CHECKING_FOR_CHANGES, CHECK_FAILED: imported above from preview-rules.ts
+// (shared with TodayScreen) and re-exported here for this module's own tests.
+export { CHECKING_FOR_CHANGES, CHECK_FAILED };
 
 interface NoteScreenProps {
   id: string;
@@ -802,6 +803,12 @@ export function NoteScreen({
   const previewActive = note === null && sessionPreview !== null;
   const checkFailed = previewActive && noteLoad.status === 'error';
   const checking = previewActive && !checkFailed;
+  // Defect fix (loading-feedback spec "Timing of a wait"): a fast answer
+  // must never show a dimmed control or "Checking for changes…" text.
+  // Controls keep their normal look for the first 200 ms of the check
+  // (design 4), even though they already refuse a tap the whole time
+  // (`canOpen`/the `onClick` guards below, unaffected by this).
+  const showChecking = useWait(previewActive, `${previewKey}:check`) !== 'quiet';
   const moveWait = checking
     ? CHECKING_FOR_CHANGES
     : checkFailed
@@ -1084,6 +1091,10 @@ export function NoteScreen({
     section.notice === null &&
     editorDraft === null &&
     !noteSaving;
+  // Defect fix: when the only reason the controls wait is the check itself,
+  // they keep their enabled look for 200 ms (`showChecking`); any other
+  // reason (offline, a kept draft, a save out) dims them at once, as before.
+  const visualDisabled = !canOpen && (!previewActive || showChecking);
   // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
   const waitingNotice = section.notice ?? editorDraft;
   const byLine = new Map((shownSections?.heads ?? []).map((h) => [h.lineNo, h]));
@@ -1153,7 +1164,7 @@ export function NoteScreen({
     }
     return (
       <RowActions
-        dimmed={!canOpen}
+        dimmed={visualDisabled}
         onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
           if (!canOpen) {
             if (checking || checkFailed) setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
@@ -1171,7 +1182,7 @@ export function NoteScreen({
         <RowAction
           icon="edit"
           aria-label={`Edit “${name}”`}
-          disabled={!canOpen}
+          disabled={visualDisabled}
           onClick={() => {
             if (!note) {
               setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
@@ -1185,7 +1196,7 @@ export function NoteScreen({
           name={name}
           subtopicCount={subtopicCount}
           ownNote={headingHasOwnId(displayNote.text, { ordinal: h.ordinal, line: h.line }) === true}
-          disabled={!canOpen}
+          disabled={visualDisabled}
           actions={[
             {
               kind: 'add',
@@ -1198,14 +1209,14 @@ export function NoteScreen({
                 opener.current = `More actions for “${name}”`;
                 section.openUnder(note, h, name);
               },
-              disabled: !canOpen,
+              disabled: visualDisabled,
             },
             {
               kind: 'move',
               label: 'Move',
               onSelect: () =>
                 note && actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
-              disabled: !canOpen || !!moveWhy,
+              disabled: visualDisabled || !!moveWhy,
               ...(moveWhy ? { why: moveWhy } : {}),
             },
             {
@@ -1215,7 +1226,7 @@ export function NoteScreen({
                 if (!note) return;
                 void actions.requestDelete(note, { ordinal: h.ordinal, line: h.line }, name);
               },
-              disabled: !canOpen,
+              disabled: visualDisabled,
               ...(moveReason ? { why: moveReason } : {}),
               destructive: true,
             },
@@ -1443,12 +1454,12 @@ export function NoteScreen({
                     )}
                     {/* Session preview (design 4 and 5): shown instead while
                         the server has not yet answered, or the check failed. */}
-                    {checking && (
+                    {checking && showChecking && (
                       <span role="status" className="type-ui text-muted" data-note-checking="true">
                         {CHECKING_FOR_CHANGES}
                       </span>
                     )}
-                    {checkFailed && (
+                    {checkFailed && showChecking && (
                       <span
                         role="status"
                         className="type-ui text-muted flex items-center gap-2"

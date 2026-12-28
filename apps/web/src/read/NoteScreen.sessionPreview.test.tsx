@@ -4,7 +4,7 @@
  * spec). Task 6.2 (render apart from `verified`), 6.4 (hold every
  * note-writing control) and 6.5 (every outcome of the check).
  */
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type NoteResponse, type NotesApi } from '../api/client';
@@ -100,6 +100,38 @@ describe('session preview (6.4): every note-writing control waits', () => {
   it('Edit does nothing and says "Checking for changes…"; re-enabled once verified', async () => {
     const memory = memoryWith(NOTE);
     const { api, release } = heldApi();
+    vi.useFakeTimers();
+    try {
+      render(
+        <NoteScreen
+          id="note-1"
+          api={api}
+          lookup={lookup}
+          onOpen={() => undefined}
+          previewMemory={memory}
+        />,
+      );
+      screen.getByRole('heading', { level: 1, name: 'Sample Pond' });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByText(CHECKING_FOR_CHANGES)).toBeTruthy();
+      fireEvent.click(screen.getByRole('radio', { name: 'Edit' }));
+      expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
+      await act(async () => {
+        release(NOTE);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(document.querySelector('[data-note-checking]')).toBeNull();
+      expect(screen.getByRole('radio', { name: 'Edit' }).hasAttribute('disabled')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('defect fix: a fast check never dims a control or shows "Checking for changes…"', async () => {
+    const memory = memoryWith(NOTE);
+    const { api, release } = heldApi();
     render(
       <NoteScreen
         id="note-1"
@@ -110,17 +142,18 @@ describe('session preview (6.4): every note-writing control waits', () => {
       />,
     );
     await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    expect(screen.getByText(CHECKING_FOR_CHANGES)).toBeTruthy();
-    await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
-    expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
+    // Still well inside the 200 ms grace period: no ambient text, controls look normal.
+    expect(screen.queryByText(CHECKING_FOR_CHANGES)).toBeNull();
+    const pencil = screen.getByRole('button', { name: 'Edit “Plants”' });
+    expect(pencil.hasAttribute('disabled')).toBe(false);
     await act(async () => release(NOTE));
     await waitFor(() => expect(document.querySelector('[data-note-checking]')).toBeNull());
-    expect(screen.getByRole('radio', { name: 'Edit' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.queryByText(CHECKING_FOR_CHANGES)).toBeNull();
   });
 
-  it('a heading pencil opens nothing while checking (disabled, same as every other write wait)', async () => {
+  it('defect fix: a tap during the quiet grace period still writes nothing, saying why', async () => {
     const memory = memoryWith(NOTE);
-    const { api } = heldApi();
+    const { api, release } = heldApi();
     render(
       <NoteScreen
         id="note-1"
@@ -132,7 +165,36 @@ describe('session preview (6.4): every note-writing control waits', () => {
     );
     await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
     const pencil = screen.getByRole('button', { name: 'Edit “Plants”' });
-    expect(pencil).toHaveProperty('disabled', true);
+    expect(pencil.hasAttribute('disabled')).toBe(false);
+    await userEvent.click(pencil);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(await screen.findByText(CHECKING_FOR_CHANGES)).toBeTruthy();
+    await act(async () => release(NOTE));
+  });
+
+  it('a heading pencil opens nothing while checking (disabled, same as every other write wait)', async () => {
+    const memory = memoryWith(NOTE);
+    const { api } = heldApi();
+    vi.useFakeTimers();
+    try {
+      render(
+        <NoteScreen
+          id="note-1"
+          api={api}
+          lookup={lookup}
+          onOpen={() => undefined}
+          previewMemory={memory}
+        />,
+      );
+      screen.getByRole('heading', { level: 1, name: 'Sample Pond' });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      const pencil = screen.getByRole('button', { name: 'Edit “Plants”' });
+      expect(pencil).toHaveProperty('disabled', true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('the overflow menu (Move/Delete/Link) shows disabled items saying "Checking for changes…"', async () => {

@@ -17,6 +17,16 @@ export type ListableDraftStorage = DraftStorage & Pick<Storage, 'key' | 'length'
  * unable to become an edit base"). */
 export type NotePreview = PreviewOf<NoteResponse>;
 
+/**
+ * Session preview (design.md decision 4 and 5; session-preview spec "Preview
+ * is read-only"): shown by a note-writing control used while a preview is
+ * being checked against the server, or while that check has failed. Shared
+ * by `NoteScreen` and `TodayScreen` so both screens say the same thing.
+ */
+export const CHECKING_FOR_CHANGES = 'Checking for changes…';
+/** Shown beside the controls when the check fails for any reason but a 404 (design 5). */
+export const CHECK_FAILED = 'Could not check for changes.';
+
 /** Why no preview is shown for a note, or null when one may be. */
 export type NoPreviewReason =
   | 'just-created'
