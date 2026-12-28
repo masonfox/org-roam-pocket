@@ -1109,8 +1109,12 @@ export function TodayScreen(props: TodayScreenProps) {
     const verifiedData = note.status === 'success' ? (dayNote ?? null) : null;
     const previewNote = validDayPreview?.note ?? null;
     // One of the two is non-null here by the branches above.
-    const data: NoteResponse =
-      shown ?? verifiedData ?? ({ ...(previewNote as NotePreview), rev: '' } as NoteResponse);
+    const data: NotePreview = shown ?? verifiedData ?? (previewNote as NotePreview);
+    // A preview alone carries no rev to use (design 4, "structurally unable
+    // to become an edit base"): never fabricated, only read from verified
+    // data; every control below that would need it (`canAdd`, `canEdit`) is
+    // already disabled while only a preview is shown.
+    const rev = (shown ?? verifiedData)?.rev ?? null;
     // The open section in this text (a restored draft names it in its own base).
     const placed =
       editing !== null &&
@@ -1132,7 +1136,7 @@ export function TodayScreen(props: TodayScreenProps) {
         {editing && !placed && section.editor(null)}
         <DayBody
           outline={outline ?? dayOutline(data.text)}
-          rev={data.rev}
+          rev={rev}
           noteId={data.id}
           text={data.text}
           file={data.file}
@@ -1513,7 +1517,12 @@ function DayBody({
 }: {
   /** The day's text read once (`dayOutline`, memoized by the screen). */
   outline: DayOutline;
-  rev: string;
+  /**
+   * Null while only a session preview is shown (design 4): no control here
+   * that would need it as a write base can be reached then, since `canAdd`
+   * and `canEdit` are false whenever this is null.
+   */
+  rev: string | null;
   noteId: string;
   /** The day's raw text (`siblingPosition`, `requestDelete` and `step` need bytes, not the parse). */
   text: string;
@@ -1592,7 +1601,10 @@ function DayBody({
                     pos={move.busy ? null : movingPosition(move)}
                     focusDir={move.focusDir}
                     steps={move.steps}
-                    onStep={(dir) => actions.step(stepNote(noteId, rev), move.current, name, dir)}
+                    onStep={(dir) => {
+                      if (rev === null) return;
+                      actions.step(stepNote(noteId, rev), move.current, name, dir);
+                    }}
                     onDone={() => void actions.doneMove()}
                     onCancel={actions.userCancelMove}
                   />
@@ -1631,7 +1643,7 @@ function DayBody({
                 <RowActions
                   dimmed={editDim && addDim}
                   onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
-                    if (!canEdit) {
+                    if (!canEdit || rev === null) {
                       if (previewActive) onCheckBlocked();
                       return;
                     }
@@ -1671,7 +1683,7 @@ function DayBody({
                         kind: 'add',
                         label: 'Add under',
                         onSelect: () => {
-                          if (!canAdd) {
+                          if (!canAdd || rev === null) {
                             if (previewActive) onCheckBlocked();
                             return;
                           }
@@ -1683,7 +1695,7 @@ function DayBody({
                         kind: 'move',
                         label: 'Move',
                         onSelect: () => {
-                          if (!canEdit) {
+                          if (!canEdit || rev === null) {
                             if (previewActive) onCheckBlocked();
                             return;
                           }
@@ -1701,7 +1713,7 @@ function DayBody({
                         kind: 'delete',
                         label: `Delete${subtreeIds > 0 ? ` with ${subtreeIds} subtopic${subtreeIds === 1 ? '' : 's'}` : ''}`,
                         onSelect: () => {
-                          if (!canEdit) {
+                          if (!canEdit || rev === null) {
                             if (previewActive) onCheckBlocked();
                             return;
                           }
