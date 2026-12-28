@@ -161,7 +161,7 @@ describe('PreviewMemory: recording only server GET answers (task 5.2)', () => {
 describe('PreviewMemory: preview has no rev (design 4)', () => {
   it("the taken preview's note object has no rev field", () => {
     const mem = new PreviewMemory(() => 0);
-    mem.offer('note:n1', { ...note(), rev: 'r1' }, 0);
+    mem.offer('note:n1', { ...note(), rev: 'r1' } as never, 0);
     mem.leave('note:n1', null);
     const got = mem.take('note:n1');
     expect(got).not.toBeNull();

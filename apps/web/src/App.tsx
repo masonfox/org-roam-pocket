@@ -3,6 +3,8 @@ import { RouterProvider } from '@tanstack/react-router';
 import { useState } from 'react';
 import { httpApi, type NotesApi } from './api/client';
 import { createQueryClient } from './api/queries';
+import { PreviewMemory } from './api/preview-memory';
+import { withPreviewEviction } from './api/preview-eviction';
 import type { Clock } from './journal/clock';
 import { OfflineCache, withOfflineCache } from './offline/cache';
 import { JournalQueue } from './offline/queue';
@@ -27,16 +29,21 @@ export function createApp(
   const queryClient = createQueryClient();
   const cache = offline.cache ?? new OfflineCache();
   const queue = offline.queue ?? new JournalQueue(clock);
+  // The session's note and day previews (loading-continuity decision 3): the
+  // outermost API, so screens, Tasks and the queue's replay all pass
+  // through it and drop previews on every write.
+  const previewMemory = new PreviewMemory();
   return {
     queryClient,
     queue,
     router: createAppRouter({
       // Reads are kept on the device and answered from it offline (11.1).
-      api: withOfflineCache(api, cache),
+      api: withPreviewEviction(withOfflineCache(api, cache), previewMemory),
       queryClient,
       live,
       queue,
       cache,
+      previewMemory,
       ...(clock ? { clock } : {}),
     }),
   };

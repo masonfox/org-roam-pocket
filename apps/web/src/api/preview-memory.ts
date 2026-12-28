@@ -39,7 +39,6 @@ export interface PreviewableNote {
   file: string;
   text: string;
   fromCache?: string;
-  [key: string]: unknown;
 }
 
 /** What a preview renders: every field of the stored note except `rev` (design 4). */
@@ -121,7 +120,8 @@ export class PreviewMemory<N extends PreviewableNote = PreviewableNote> {
     if (!e || e.leftAt === null) return null;
     const age = this.now() - e.leftAt;
     if (age < 0 || age > PREVIEW_TTL_MS) return null;
-    const { rev: _rev, ...note } = e.note as N & { rev?: unknown };
+    const note = { ...e.note } as N & { rev?: unknown };
+    delete note.rev;
     return { note: note as PreviewOf<N>, scroll: e.scroll };
   }
 
@@ -150,15 +150,17 @@ export class PreviewMemory<N extends PreviewableNote = PreviewableNote> {
   private evict(): void {
     const byLru = () => [...this.entries.entries()].sort((a, b) => a[1].touchedAt - b[1].touchedAt);
     while (this.entries.size > PREVIEW_MAX_ENTRIES) {
-      const [k] = byLru()[0]!;
-      this.entries.delete(k);
+      const oldest = byLru()[0];
+      if (!oldest) break;
+      this.entries.delete(oldest[0]);
     }
     let total = 0;
     for (const e of this.entries.values()) total += e.note.text.length;
     while (total > PREVIEW_MAX_CHARS && this.entries.size > 0) {
-      const [k, e] = byLru()[0]!;
-      total -= e.note.text.length;
-      this.entries.delete(k);
+      const oldest = byLru()[0];
+      if (!oldest) break;
+      total -= oldest[1].note.text.length;
+      this.entries.delete(oldest[0]);
     }
   }
 }
