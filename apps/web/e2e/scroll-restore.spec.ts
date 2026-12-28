@@ -69,11 +69,29 @@ async function topOf(page: Page, heading: string): Promise<number> {
   return box.y;
 }
 
-/** A real mouse wheel scroll, so the app's own `scroll` listener sees it (unlike `scrollIntoView`). */
+/**
+ * A real mouse wheel scroll, so the app's own `scroll` listener sees it
+ * (unlike `scrollIntoView`). WebKit's wheel scroll carries momentum: `scrollY`
+ * keeps climbing for a short while after the wheel event, so this waits for
+ * it to stop moving (two reads 100ms apart agree), not just for it to have
+ * started.
+ */
 async function wheelDown(page: Page, amount: number): Promise<void> {
   await page.mouse.move(195, 400);
   await page.mouse.wheel(0, amount);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  let last: number | null = null;
+  await expect
+    .poll(
+      async () => {
+        const current = await page.evaluate(() => window.scrollY);
+        const settled = current === last;
+        last = current;
+        return settled;
+      },
+      { intervals: [100] },
+    )
+    .toBe(true);
 }
 
 test.describe('scroll position on return: a long note', () => {
