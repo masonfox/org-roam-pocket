@@ -2,6 +2,10 @@
  * `PreviewMemory` (design.md decisions 1 and 2; session-preview spec
  * "Preview on return", "Own writes drop previews", "Previews are bounded
  * and temporary"). Tasks 5.1 and 5.2.
+ *
+ * jsdom (not Node's own, version-dependent `Storage`/`localStorage` globals):
+ * the storage-write test needs a real, stable `Storage.prototype` to spy on.
+ * @vitest-environment jsdom
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
