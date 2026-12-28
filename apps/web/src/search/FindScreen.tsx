@@ -6,7 +6,16 @@ import {
   type NoteType,
   type SearchFilter,
 } from '@org-roam-pocket/org';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import type { IndexNode, IndexSnapshot, NotesApi, SearchGroup } from '../api/client';
 import { useOnline } from '../api/useOnline';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
@@ -23,7 +32,7 @@ import type { NoteSummary } from '../read/lookup';
 import { noteCounts } from '../read/recent';
 import { relativeTime } from './relative-time';
 import { Snippet } from './Snippet';
-import { DEBOUNCE_MS, useFullText } from './useFullText';
+import { DEBOUNCE_MS, useFullText, type FullTextRestore } from './useFullText';
 
 export type FindMode = 'titles' | 'text';
 
@@ -32,9 +41,29 @@ export interface FindState {
   query: string;
   mode: FindMode;
   filter: SearchFilter;
+  /** The last results, scroll and focus target, for a return within five minutes (design 7). */
+  results?: FindResultsSnapshot | null;
+}
+
+/** Find's own results snapshot (design.md decision 7, search spec "Find restores its results"). */
+export interface FindResultsSnapshot {
+  /** The exact query, mode and chip this snapshot answers; a mismatch discards it. */
+  query: string;
+  mode: FindMode;
+  filter: SearchFilter;
+  text?: FullTextRestore;
+  /** Titles mode: how many rows (or results, under a typed query) were shown. */
+  titleShown?: number;
+  /** The result last opened, for focus on return (never the search field then). */
+  opened?: { id: string; heading?: number };
+  scroll: number;
+  leftAt: number;
 }
 
 export const FIND_START: FindState = { query: '', mode: 'titles', filter: 'All' };
+
+/** How long a results snapshot stays usable from leaving (design 7, same window as previews). */
+export const FIND_RESULTS_TTL_MS = 5 * 60 * 1000;
 
 const MODES = [
   { value: 'titles', label: 'Titles' },
@@ -139,6 +168,18 @@ export function FindScreen({
   const [state, setState] = useState<FindState>(initial);
   const { query, mode, filter } = state;
   const update = (patch: Partial<FindState>) => setState((s) => ({ ...s, ...patch }));
+  // The results snapshot (design 7, tasks.md 8.1-8.3): read once, at mount,
+  // so a result bound to a query, mode or chip the user has since changed
+  // never applies late. Five minutes from leaving, like session previews.
+  const [restored] = useState<FindResultsSnapshot | null>(() => {
+    const r = initial.results;
+    if (!r) return null;
+    if (r.query !== initial.query || r.mode !== initial.mode || r.filter !== initial.filter) {
+      return null;
+    }
+    if (Date.now() - r.leftAt > FIND_RESULTS_TTL_MS) return null;
+    return r;
+  });
   // The empty-state mode shortcuts remove their own button: keep focus in the field.
   const fieldBox = useRef<HTMLDivElement>(null);
   const switchMode = (m: FindMode) => {
@@ -161,7 +202,8 @@ export function FindScreen({
   );
   // Offline too (batch 11): the API answers from this device's copy of the notes.
   const textOn = mode === 'text' && q !== '';
-  const { result: text, showMore, retry } = useFullText(api, q, textOn);
+  const textRestore = restored?.text && restored.text.query === q ? restored.text : null;
+  const { result: text, showMore, retry, retryCheck } = useFullText(api, q, textOn, textRestore);
   // tasks.md 3.7: the one wait clock for "Searching…", covering every state
   // FindScreen itself treats as still searching (below), keyed by the query.
   const searching =
@@ -170,6 +212,86 @@ export function FindScreen({
       text.state === 'idle' ||
       (text.state === 'ready' && text.total === 0 && text.query !== q));
   const searchWait = useWait(searching, q);
+
+  // Focus and scroll restore, and the results snapshot (design 7, tasks.md
+  // 8.1-8.3): the result last opened and the live scroll position are
+  // tracked continuously, so the snapshot taken on unmount reflects the
+  // very last state, not a stale one.
+  const openedRef = useRef<{ id: string; heading?: number } | null>(restored?.opened ?? null);
+  const openResult = (...args: Parameters<typeof onOpen>) => {
+    const [id, heading] = args;
+    openedRef.current = heading !== undefined ? { id, heading } : { id };
+    onOpen(...args);
+  };
+  const titleShownRef = useRef<number | null>(restored?.titleShown ?? null);
+  const scrollRef = useRef(restored?.scroll ?? 0);
+  useEffect(() => {
+    const onScroll = () => {
+      scrollRef.current = window.scrollY;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  const stateRef = useRef(state);
+  const textRef = useRef(text);
+  useEffect(() => {
+    stateRef.current = state;
+    textRef.current = text;
+  });
+  useEffect(
+    () => () => {
+      const s = stateRef.current;
+      const t = textRef.current;
+      const snapshot: FindResultsSnapshot = {
+        query: s.query,
+        mode: s.mode,
+        filter: s.filter,
+        scroll: scrollRef.current,
+        leftAt: Date.now(),
+        ...(s.mode === 'text' && t.state === 'ready'
+          ? {
+              text: {
+                query: t.query,
+                rev: t.rev,
+                total: t.total,
+                groups: t.groups,
+                ...(t.fromCache ? { fromCache: t.fromCache } : {}),
+              },
+            }
+          : {}),
+        ...(titleShownRef.current !== null ? { titleShown: titleShownRef.current } : {}),
+        ...(openedRef.current ? { opened: openedRef.current } : {}),
+      };
+      onStateChange?.({ ...s, results: snapshot });
+    },
+    // Left once, on unmount; the refs above are read for their live value then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  // Applied once, at mount, before paint: scroll never visibly jumps, and
+  // the field never steals focus back from the restored result (search
+  // spec "Find restores its results"; `autoFocus` below is off to match).
+  useLayoutEffect(() => {
+    if (!restored) return;
+    window.scrollTo(0, restored.scroll);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Focus follows separately, retried on every render until the opened
+  // result's row actually exists in the DOM (the index, or the check for a
+  // restored full-text snapshot, can still be loading on the first paint).
+  const focusAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!restored?.opened || focusAppliedRef.current) return;
+    const key =
+      restored.opened.heading !== undefined
+        ? `${restored.opened.id}:${restored.opened.heading}`
+        : restored.opened.id;
+    const rows = document.querySelectorAll<HTMLElement>('[data-result-id]');
+    const el = [...rows].find((r) => r.dataset.resultId === key);
+    if (!el) return;
+    focusAppliedRef.current = true;
+    el.focus({ preventScroll: true });
+  });
   // A Show more whose page came back empty (a rebuild removed every match)
   // unmounts the results and the trigger with them: if focus went with it,
   // put it back in the field. Kept here because the results list unmounts.
@@ -211,9 +333,15 @@ export function FindScreen({
         results={titles?.results ?? []}
         allCount={titles?.counts.All ?? 0}
         recent={recent}
-        onOpen={onOpen}
+        onOpen={openResult}
         onFullText={() => switchMode('text')}
         {...(onCreate ? { onCreate } : {})}
+        {...(mode === 'titles' && restored?.titleShown !== undefined
+          ? { initialShown: restored.titleShown }
+          : {})}
+        onShownChange={(n) => {
+          titleShownRef.current = n;
+        }}
       />
     );
   } else if (text.state === 'error' && text.notCached) {
@@ -265,16 +393,30 @@ export function FindScreen({
   } else {
     announce = text.query !== q ? SEARCHING : textAnnouncement(text.groups, text.total, filter);
     body = (
-      <TextResults
-        groups={text.groups}
-        total={text.total}
-        filter={filter}
-        query={q}
-        stale={text.query !== q}
-        more={text.more}
-        onMore={moreFor}
-        onOpen={onOpen}
-      />
+      <>
+        {text.checkFailed && (
+          <p
+            role="alert"
+            data-find-check-failed
+            className="type-ui m-0 mt-3 text-center text-status-error"
+          >
+            Could not refresh results.
+            <Button variant="quiet" className="ml-2 -my-2" onClick={retryCheck}>
+              Retry
+            </Button>
+          </p>
+        )}
+        <TextResults
+          groups={text.groups}
+          total={text.total}
+          filter={filter}
+          query={q}
+          stale={text.query !== q}
+          more={text.more}
+          onMore={moreFor}
+          onOpen={openResult}
+        />
+      </>
     );
   }
 
@@ -288,7 +430,7 @@ export function FindScreen({
             value={query}
             onChange={(v) => update({ query: v })}
             label={PLACEHOLDERS[mode]}
-            autoFocus
+            autoFocus={!restored}
           />
         </div>
         <div className="mt-3">
@@ -503,6 +645,10 @@ interface TitlesBodyProps {
   onOpen: (id: string) => void;
   onFullText: () => void;
   onCreate?: (title: string) => void;
+  /** How many rows were shown at the point of a restore (task 8.1), else the first page. */
+  initialShown?: number;
+  /** Reports the live shown count, for the snapshot taken on leaving (task 8.1). */
+  onShownChange?: (n: number) => void;
 }
 
 /** Recent, a type's A–Z list, or title and alias results: all from the device. */
@@ -518,10 +664,13 @@ function TitlesBody({
   onOpen,
   onFullText,
   onCreate,
+  initialShown,
+  onShownChange,
 }: TitlesBodyProps) {
   const key = `${filter}\u0000${query}`;
-  const [shown, setShown] = useState({ key, n: TITLE_PAGE });
+  const [shown, setShown] = useState({ key, n: initialShown ?? TITLE_PAGE });
   if (shown.key !== key) setShown({ key, n: TITLE_PAGE });
+  useEffect(() => onShownChange?.(shown.n), [shown.n, onShownChange]);
   const fileTitles = useMemo(
     () => new Map(index?.nodes.filter((n) => n.level === 0).map((n) => [n.file, n.title]) ?? []),
     [index],
@@ -567,7 +716,7 @@ function TitlesBody({
             title={n.title}
             type={n.type}
             {...(n.detail ? { detail: n.detail } : {})}
-            {...(n.href ? { onSelect: () => onOpen(n.key) } : {})}
+            {...(n.href ? { onSelect: () => onOpen(n.key), resultId: n.key } : {})}
           />
         ))}
       </RowList>
@@ -590,6 +739,7 @@ function TitlesBody({
         type={node.type}
         {...(parts.length ? { detail: parts.join(' · ') } : {})}
         onSelect={() => onOpen(node.id)}
+        resultId={node.id}
       />
     );
   });
@@ -705,6 +855,7 @@ function TextResults({
             <button
               type="button"
               onClick={() => onOpen(g.id)}
+              data-result-id={g.id}
               className="flex min-h-11 w-full cursor-pointer flex-col items-start gap-0.5 rounded-md border-0 bg-transparent px-1 py-1.5 text-left hover:bg-sunken"
             >
               <TypeLabel type={g.type} />
@@ -718,6 +869,7 @@ function TextResults({
                   <button
                     type="button"
                     data-snippet
+                    data-result-id={`${g.id}:${h.headingIx}`}
                     onClick={() => onOpen(g.id, h.headingIx >= 0 ? h.headingIx : undefined)}
                     className="flex min-h-11 w-full cursor-pointer flex-col items-start gap-0.5 rounded-md border-0 bg-transparent py-1.5 pr-1 pl-3 text-left hover:bg-sunken"
                   >

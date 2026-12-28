@@ -7,6 +7,8 @@ interface RowShellProps {
   children: ReactNode;
   onSelect?: (() => void) | undefined;
   disabled?: boolean | undefined;
+  /** Identifies the row's button for a caller that needs to find and focus it again (Find restore, task 8.3). */
+  resultId?: string | undefined;
 }
 
 const ROW =
@@ -17,7 +19,7 @@ const ROW =
  * row sizing and divider, and, when `onSelect` is set, a full-width button
  * (which can be disabled). No trailing chevron (conformance C22).
  */
-export function RowShell({ children, onSelect, disabled }: RowShellProps) {
+export function RowShell({ children, onSelect, disabled, resultId }: RowShellProps) {
   return (
     <li className="list-none">
       {onSelect ? (
@@ -26,6 +28,7 @@ export function RowShell({ children, onSelect, disabled }: RowShellProps) {
           className={`${ROW} cursor-pointer hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50`}
           onClick={onSelect}
           disabled={disabled}
+          {...(resultId ? { 'data-result-id': resultId } : {})}
         >
           {children}
         </button>

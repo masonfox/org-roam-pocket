@@ -59,10 +59,10 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 ## 8. Find
 
-- [ ] 8.1 Keep the results snapshot in the shell and start `useFullText` from it (design 7); verify the exact query with its spaces, mode, chip, pages and rows, with no "Searching…" and no debounce
-- [ ] 8.2 Check restored results; verify the same `rev`, a changed `rev` with two pages swapped together, `rev` changing twice, a failed check with Retry, a query edited meanwhile, and an address query
-- [ ] 8.3 Restore scroll, and focus the opened result without scrolling to the field; verify a fresh visit still focuses the field
-- [ ] 8.4 Add an e2e in WebKit and Chromium that opens a result from the second page and goes back, with fast, slow and failing search
+- [x] 8.1 Keep the results snapshot in the shell and start `useFullText` from it (design 7); verify the exact query with its spaces, mode, chip, pages and rows, with no "Searching…" and no debounce
+- [x] 8.2 Check restored results; verify the same `rev`, a changed `rev` with two pages swapped together, `rev` changing twice, a failed check with Retry, a query edited meanwhile, and an address query
+- [x] 8.3 Restore scroll, and focus the opened result without scrolling to the field; verify a fresh visit still focuses the field
+- [x] 8.4 Add an e2e in WebKit and Chromium that opens a result from the second page and goes back, with fast, slow and failing search
 
 ## 9. Integration
 
