@@ -811,7 +811,13 @@ export function dayHasPendingAdd(
  * send is literally in flight": the gap between two sends, with nothing
  * `sending` for a tick, must not flash "N queued" (design decision 9). A
  * `sent` entry counts toward it regardless of online/offline (it already
- * succeeded; losing the connection a moment later does not undo that).
+ * succeeded; losing the connection a moment later does not undo that). An
+ * entry behind a may-clear or server-wide failure does not count toward it
+ * either, even online and even though it is itself unfailed: the flush
+ * stops at the failed head (`sendHead`) until it clears or Retry runs, so
+ * nothing behind it is actually about to send (bug fix, found wiring
+ * AppFrame to this helper for task 4.3: the day's status read Saving, not
+ * Not synced, while a later entry sat behind a stuck one).
  */
 export function queueReport(
   entries: readonly QueueEntry[],
@@ -820,10 +826,23 @@ export function queueReport(
   const notDone = entries.filter((e) => !e.sent && !e.refused && !e.failure);
   const sentPending = entries.filter((e) => e.sent);
   const queueFailed = entries.filter((e) => e.failure || e.refused).length;
+  // Only entries the flush could actually reach *right now* read as Saving
+  // while online (bug fix, task 4.3/4.2 found while wiring AppFrame to this
+  // helper, test "AC6: a failed head stops the flush..." below): captured
+  // order, up to but not including the first may-clear or server-wide
+  // failure — `sendHead` stops there until it clears or Retry runs, so an
+  // entry behind it is not "about to send", however unfailed it is itself.
+  // A `sent` entry never blocks (pickHead skips it, as it skips `refused`).
+  let reachable = 0;
+  for (const e of entries) {
+    if (e.sent || e.refused) continue;
+    if (e.failure) break;
+    reachable++;
+  }
   return {
     queued: online ? 0 : notDone.length,
     queueFailed,
-    queueSending: (online && notDone.length > 0) || sentPending.length > 0,
+    queueSending: (online && reachable > 0) || sentPending.length > 0,
   };
 }
 

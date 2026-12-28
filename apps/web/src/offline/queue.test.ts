@@ -563,6 +563,34 @@ describe('selectors: entryState, dayHasPendingAdd, queueReport, pendingSentEntri
     expect(queueReport([sent], false)).toEqual({ queued: 0, queueFailed: 0, queueSending: true });
   });
 
+  it('bug fix (task 4.3): an unfailed entry behind a stuck (may-clear) head is not Saving', () => {
+    const headFailed = { ...base, id: 'head', failure: { message: 'No answer.', at: 'a' } };
+    const behindIt = { ...base, id: 'behind', order: 2 };
+    // Online: the flush stopped at the failed head, so nothing behind it is
+    // actually about to send — Not synced (queueFailed), never Saving.
+    expect(queueReport([headFailed, behindIt], true)).toEqual({
+      queued: 0,
+      queueFailed: 1,
+      queueSending: false,
+    });
+    // Offline: still queued (both, N queued), same as before this fix —
+    // nothing sends either way, so position relative to the failure does
+    // not matter for the offline count.
+    expect(queueReport([headFailed, behindIt], false)).toEqual({
+      queued: 1,
+      queueFailed: 1,
+      queueSending: false,
+    });
+    // A refused head does not block the flush (pickHead skips it): the
+    // entry behind it is still reachable and reads Saving online.
+    const headRefused = { ...base, id: 'head', refused: { message: 'm', at: 'a' } };
+    expect(queueReport([headRefused, behindIt], true)).toEqual({
+      queued: 0,
+      queueFailed: 1,
+      queueSending: true,
+    });
+  });
+
   it('pendingSentEntries', () => {
     const sent = { ...base, id: 'z', sent: { at: 'a', id: null, path: '' } };
     expect(pendingSentEntries([base, sent])).toEqual([sent]);
