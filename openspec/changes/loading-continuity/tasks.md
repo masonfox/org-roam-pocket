@@ -66,10 +66,10 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 ## 9. Integration
 
-- [ ] 9.1 Run the return journeys (Today to note and back, note to Find and back, Tasks to note and back) in WebKit and Chromium with fast (under 200 ms), slow (3 s) and failing answers; verify no loading indication on fast ones, one status on slow ones, and Retry on failing ones
-- [ ] 9.2 Run the offline, section edit, open as note and note field reload specs; verify they pass without changed expectations
-- [ ] 9.3 Run the axe checks on placeholder, preview, checking and failed states at 390, 820 and 1280px; verify no violations and no sideways scroll at 200% text
-- [ ] 9.4 Run lint, typecheck, unit tests, contrast, hygiene and the bundle budget; verify all pass and `package-lock.json` is unchanged
+- [x] 9.1 Run the return journeys (Today to note and back, note to Find and back, Tasks to note and back) in WebKit and Chromium with fast (under 200 ms), slow (3 s) and failing answers; verify no loading indication on fast ones, one status on slow ones, and Retry on failing ones
+- [x] 9.2 Run the offline, section edit, open as note and note field reload specs; verify they pass without changed expectations
+- [x] 9.3 Run the axe checks on placeholder, preview, checking and failed states at 390, 820 and 1280px; verify no violations and no sideways scroll at 200% text
+- [x] 9.4 Run lint, typecheck, unit tests, contrast, hygiene and the bundle budget; verify all pass and `package-lock.json` is unchanged
 
 ## Workflow follow-up
 

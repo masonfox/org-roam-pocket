@@ -41,9 +41,11 @@
     "to see, not easier.",
     "Measured by gzipping this worktree's built dist/assets/main-*.js with",
     "node's zlib gzipSync (not Vite's own report, which counts differently):",
-    "207,436 B. The baseline (174,498 B) plus every other feature's own",
-    "allowance (25,900 B) is 200,398 B, so this change's own share is",
-    "7,038 B; rounded up to 7,350 B for headroom against small build-to-build",
-    "variance between this measurement and CI's."
+    "207,445 B (9.1: fixing the Retry button's mid-word break on Note's",
+    "checking/failed row, NoteScreen.tsx, added a few bytes). The baseline",
+    "(174,498 B) plus every other feature's own allowance (25,900 B) is",
+    "200,398 B, so this change's own share is 7,047 B; rounded up to 7,350 B",
+    "for headroom against small build-to-build variance between this",
+    "measurement and CI's."
   ]
 }

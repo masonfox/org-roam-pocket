@@ -1454,7 +1454,7 @@ export function NoteScreen({
             <article ref={article} className="min-w-0">
               {header(
                 <ToggleFocusGuard pending={focusToggle}>
-                  <div ref={readToggleHost} className="flex items-center gap-2">
+                  <div ref={readToggleHost} className="flex flex-wrap items-center gap-2">
                     <ReadEditToggle mode={mode} onChange={changeMode} />
                     {/* tasks.md 3.2: Read stays mounted while the editor's code
                         loads; this is the "local" wait next to the control. */}

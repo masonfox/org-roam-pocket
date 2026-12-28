@@ -25,18 +25,18 @@ Reviewed proposal commit: `bee312cb` (base `2b395617`). Card t_8717d38c.
 
 ## Test plan
 
-Planned files; replaced by exact test names once implemented.
+Exact test files and titles, as implemented and run for tasks.md 9.1-9.4.
 
 | AC | Verification |
 | --- | --- |
-| AC1 | `useWait` unit tests (199/200/2000 ms); return-journey e2e |
-| AC2 | placeholder unit tests; theme, forced-colors and axe e2e |
-| AC3 | component tests per surface; WebKit editor-load e2e |
-| AC4 | `TasksScreen` tests; `e2e/tasks-tab.spec.ts` |
-| AC5 | `useSync` and sync screen tests; existing status tests unchanged |
-| AC6 | `NoteScreen`, `TodayScreen`, `queries.test.tsx` preview tests |
-| AC7 | "no preview" lookup tests; existing draft, save and offline specs unchanged |
-| AC8 | `PreviewMemory` and eviction wrapper tests |
-| AC9 | preview outcome tests on Note and Today |
-| AC10 | router test; long note and long day scroll e2e (WebKit, Chromium) |
-| AC11 | `FindScreen` tests; second-page back-navigation e2e |
+| AC1 | `src/loading/useWait.test.ts` (quiet at 199 ms, placeholder at 200 ms, status at 2,000 ms, no restart, ready content at 210 ms); `e2e/return-journeys.spec.ts` ("Today -> note -> back", "note -> Find -> back", "Tasks -> note -> back", WebKit + Chromium, fast/slow/failing) |
+| AC2 | `src/loading/Placeholder.test.tsx` (`aria-hidden`, `aria-busy` region, status filled once at 2 s); `e2e/placeholder-theme.spec.ts` (no animation, differs from `--surface` in every theme, forced-colors border); `e2e/loading-states-a11y.spec.ts` (axe on placeholder/preview/checking/failed at 390/820/1280px, no sideways scroll at 200%) |
+| AC3 | `src/loading/lazyWithRetry.test.tsx`; `src/editor/LinkPicker.test.tsx`, `src/shell/QuickSearch.indexWait.test.tsx`, `src/move/useMoveNote.wait.test.tsx`, `src/offline/QueueScreen.test.tsx`, `src/sync/ConflictScreen.wait.test.tsx`; `e2e/editor-load.spec.ts` (WebKit, 390px, slow/failed editor code) |
+| AC4 | `src/tasks/TasksScreen.test.tsx`; `e2e/tasks-tab.spec.ts` ("Tasks first visit" fast/slow/failing, header never moves; "the date phrase never breaks at a dot" etc.); `e2e/return-journeys.spec.ts` ("Tasks -> note -> back") |
+| AC5 | `src/sync/useSync.test.tsx`; `src/sync/sync-checking.test.tsx`; existing sync status tests pass unchanged |
+| AC6 | `src/read/NoteScreen.sessionPreview.test.tsx`, `src/journal/TodayScreen.sessionPreview.test.tsx`, `src/api/queries.test.tsx` ("a note opened again shows a read-only preview at once, and sends a second GET"); `e2e/note-preview-return.spec.ts`; `e2e/return-journeys.spec.ts` |
+| AC7 | `src/read/preview-rules.test.ts` ("no preview" lookup: draft, other view's draft, shell-held draft, conflict, save out, open subtopic text, just created, "Open as note"); `e2e/offline.spec.ts`, `e2e/open-as-note.spec.ts`, `e2e/note-field-reload.spec.ts` pass with unchanged expectations (verified by `git diff origin/main`, tasks.md 9.2) |
+| AC8 | `src/api/preview-memory.test.ts` (5-minute limit, 20-entry/2,000,000-char limits, LRU, oversized note); `src/api/preview-eviction.test.ts` (write-start and write-settle eviction, the `NotesApi` write-method coverage test) |
+| AC9 | `src/read/NoteScreen.sessionPreview.test.tsx` and `src/journal/TodayScreen.sessionPreview.test.tsx` (same, changed, `fromCache`, 404, 503/other failure with Retry, late answer); `e2e/note-preview-return.spec.ts`; `e2e/return-journeys.spec.ts` |
+| AC10 | `src/router.test.tsx` ("narrowed to the router: it never scrolls (only a restored preview does, design 6)"); `src/read/scroll-restore.test.tsx`; `e2e/scroll-restore.spec.ts` (long note and long day, WebKit + Chromium, by Back and by opening again, identical and changed answers, within 2px) |
+| AC11 | `src/search/FindScreen.test.tsx`, `src/search/useFullText.test.ts`; `e2e/find-restore.spec.ts` (WebKit + Chromium, two-page search, fast/slow/failing restored-results check) |
