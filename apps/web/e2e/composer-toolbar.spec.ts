@@ -373,6 +373,31 @@ for (const c of COMPOSERS) {
   });
 }
 
+for (const width of [1280, 820]) {
+  test(`desktop ${width}px: no rule under the inline toolbar, on Today or in the note editor`, async ({
+    browser,
+  }) => {
+    const page = await open(browser, width);
+    const toolbar = page.locator('[data-inline-toolbar]');
+    const noRule = async () => {
+      await expect(toolbar).toHaveCount(1);
+      await expect(toolbar).toBeVisible();
+      await expect(toolbar).toHaveCSS('border-bottom-width', '0px');
+    };
+    await page.getByRole('textbox', { name: QUICK }).click();
+    await noRule();
+    await page.goto(`${h.base}/#/note/${encodeURIComponent(h.idOfFile('journal/2026-12-12.org'))}`);
+    await page.getByText('Edit', { exact: true }).click();
+    const card = page.locator('[data-editor]');
+    await expect(card.locator('.cm-content')).toBeVisible();
+    await noRule();
+    // The editor card keeps its own edge (a full outline from 1024px).
+    await expect(card).toHaveCSS('border-top-width', '1px');
+    await expect(card).toHaveCSS('border-bottom-width', width >= 1024 ? '1px' : '0px');
+    await page.context().close();
+  });
+}
+
 test('narrow desktop: the day scrolls clear of the taller pinned composer', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 900, height: 600 } });
   await context.clock.setFixedTime(CLOCK);
