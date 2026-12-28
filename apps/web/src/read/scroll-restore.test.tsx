@@ -104,29 +104,27 @@ describe('useRestoreScroll', () => {
     });
   });
 
-  it('a wheel before the next frame cancels the second scroll', async () => {
+  it('a wheel before the next frame cancels the second scroll', () => {
     vi.useFakeTimers();
     const scrollTo = vi.fn();
     window.scrollTo = scrollTo as typeof window.scrollTo;
     render(<Probe pos={{ anchor: null, offset: 10 }} active={true} />);
     expect(scrollTo).toHaveBeenCalledTimes(1);
     window.dispatchEvent(new Event('wheel'));
-    await act(async () => {
+    act(() => {
       vi.advanceTimersToNextFrame();
-      await Promise.resolve();
     });
-    expect(scrollTo).toHaveBeenCalledTimes(1); // the raf (and fonts.ready) ran, but the wheel cancelled its scroll
+    expect(scrollTo).toHaveBeenCalledTimes(1); // the raf ran, but the wheel cancelled its scroll
     vi.useRealTimers();
   });
 
-  it('without a wheel the second pass re-applies once the frame and fonts.ready settle', async () => {
+  it('without a wheel the second pass re-applies on the next frame', () => {
     vi.useFakeTimers();
     const scrollTo = vi.fn();
     window.scrollTo = scrollTo as typeof window.scrollTo;
     render(<Probe pos={{ anchor: null, offset: 10 }} active={true} />);
-    await act(async () => {
+    act(() => {
       vi.advanceTimersToNextFrame();
-      await Promise.resolve();
     });
     expect(scrollTo).toHaveBeenCalledTimes(2);
     vi.useRealTimers();

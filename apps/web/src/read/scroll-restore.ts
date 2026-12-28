@@ -84,31 +84,21 @@ export function useLiveScroll(): MutableRefObject<PreviewScroll> {
 
 /**
  * Applies `pos` once `active` becomes true (content, preview or verified, is
- * in the DOM), in a layout effect before paint, and once more after both the
- * next animation frame and the page's fonts have finished loading (recomputed
- * fresh from the DOM each time), unless the user scrolled, touched or
- * pressed a key meanwhile. Runs at most once per mount for a given `settled`
- * value: a later render with new content under the same `settled` does not
- * scroll again. `pos` null (nothing stored, or precedence given to a heading
- * link or Find's focus) does nothing.
+ * in the DOM), in a layout effect before paint, and once more on the next
+ * frame unless the user scrolled, touched or pressed a key meanwhile. Runs
+ * at most once per mount for a given `settled` value: a later render with
+ * new content under the same `settled` does not scroll again. `pos` null
+ * (nothing stored, or precedence given to a heading link or Find's focus)
+ * does nothing.
  *
- * Tasks.md 7.3 fix, two causes found behind the "within 2px" WebKit e2e
- * failures (`scroll-restore.spec.ts`), by tens of pixels and only on the CI
- * image (never reproduced on a local macOS WebKit):
- *
- * - `settled` (default `true`, for callers with no preview stage) flipping
- *   false → true — the verified answer replacing the session preview — is
- *   one trigger for the second pass. The preview and the verified render are
- *   not always pixel-identical (a plain read view vs. the full one with its
- *   section controls), so a restore computed against the preview's layout
- *   drifts once the real layout lands.
- * - The second pass itself used to reuse the *first* pass's pixel target.
- *   `@fontsource`'s CSS swaps in its web fonts (`font-display: swap`) after
- *   the fallback font already painted; on a loaded CI runner that swap can
- *   land after one animation frame, reflowing every heading below the
- *   swapped text. The second pass now recomputes the target from the DOM
- *   (self-correcting once the swap has happened) and additionally waits for
- *   `document.fonts.ready`, not just the next frame.
+ * Tasks.md 7.3 fix: `settled` (default `true`, for callers with no preview
+ * stage) flipping false → true — the verified answer replacing the session
+ * preview — reapplies `pos` once more. The preview and the verified render
+ * are not always pixel-identical (a plain read view vs. the full one with
+ * its section controls), so the restore computed against the preview's
+ * layout can be off by the difference once the real layout lands; this was
+ * the "within 2px" e2e failures (`scroll-restore.spec.ts`), both engines,
+ * by tens of pixels, well past what one extra animation frame could cover.
  */
 export function useRestoreScroll(pos: PreviewScroll | null, active: boolean, settled = true): void {
   const appliedRef = useRef(false);
@@ -118,13 +108,8 @@ export function useRestoreScroll(pos: PreviewScroll | null, active: boolean, set
     wasSettledRef.current = settled;
     if (!active || pos === null || appliedRef.current) return;
     appliedRef.current = true;
-    const apply = () => {
-      const target = restoreTarget(pos);
-      if (target !== null) window.scrollTo(0, Math.max(target, 0));
-    };
-    const firstTarget = restoreTarget(pos);
-    if (firstTarget === null) return;
-    window.scrollTo(0, Math.max(firstTarget, 0));
+    const target = restoreTarget(pos);
+    if (target === null) return;
     let cancelled = false;
     const cancel = () => {
       cancelled = true;
@@ -132,24 +117,18 @@ export function useRestoreScroll(pos: PreviewScroll | null, active: boolean, set
     window.addEventListener('wheel', cancel, { passive: true });
     window.addEventListener('touchstart', cancel, { passive: true });
     window.addEventListener('keydown', cancel);
-    const detach = () => {
+    window.scrollTo(0, Math.max(target, 0));
+    const raf = window.requestAnimationFrame(() => {
+      if (!cancelled) window.scrollTo(0, Math.max(target, 0));
       window.removeEventListener('wheel', cancel);
       window.removeEventListener('touchstart', cancel);
       window.removeEventListener('keydown', cancel);
-    };
-    let raf = 0;
-    const nextFrame = new Promise<void>((resolve) => {
-      raf = window.requestAnimationFrame(() => resolve());
-    });
-    const fontsReady =
-      typeof document !== 'undefined' && document.fonts ? document.fonts.ready : Promise.resolve();
-    Promise.all([nextFrame, fontsReady]).then(() => {
-      if (!cancelled) apply();
-      detach();
     });
     return () => {
       window.cancelAnimationFrame(raf);
-      detach();
+      window.removeEventListener('wheel', cancel);
+      window.removeEventListener('touchstart', cancel);
+      window.removeEventListener('keydown', cancel);
     };
   }, [active, pos, settled]);
 }
