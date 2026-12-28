@@ -152,24 +152,36 @@ describe('session preview (6.4): every note-writing control waits', () => {
   });
 
   it('defect fix: a tap during the quiet grace period still writes nothing, saying why', async () => {
-    const memory = memoryWith(NOTE);
-    const { api, release } = heldApi();
-    render(
-      <NoteScreen
-        id="note-1"
-        api={api}
-        lookup={lookup}
-        onOpen={() => undefined}
-        previewMemory={memory}
-      />,
-    );
-    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    const pencil = screen.getByRole('button', { name: 'Edit “Plants”' });
-    expect(pencil.hasAttribute('disabled')).toBe(false);
-    await userEvent.click(pencil);
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(await screen.findByText(CHECKING_FOR_CHANGES)).toBeTruthy();
-    await act(async () => release(NOTE));
+    // CHECKING_FOR_CHANGES only shows once useWait's 200 ms placeholder
+    // boundary passes (a real Date.now() clock, not reset by the tap).
+    // Fake timers + an explicit advance make that deterministic instead of
+    // racing a real 200 ms sleep against findByText's poll.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const memory = memoryWith(NOTE);
+      const { api, release } = heldApi();
+      render(
+        <NoteScreen
+          id="note-1"
+          api={api}
+          lookup={lookup}
+          onOpen={() => undefined}
+          previewMemory={memory}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      const pencil = screen.getByRole('button', { name: 'Edit “Plants”' });
+      expect(pencil.hasAttribute('disabled')).toBe(false);
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(pencil);
+      expect(screen.queryByRole('textbox')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getAllByText(CHECKING_FOR_CHANGES).length).toBeGreaterThan(0);
+      await act(async () => release(NOTE));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a heading pencil opens nothing while checking (disabled, same as every other write wait)', async () => {
@@ -198,20 +210,32 @@ describe('session preview (6.4): every note-writing control waits', () => {
   });
 
   it('the overflow menu (Move/Delete/Link) shows disabled items saying "Checking for changes…"', async () => {
-    const memory = memoryWith(NOTE);
-    const { api } = heldApi();
-    render(
-      <NoteScreen
-        id="note-1"
-        api={api}
-        lookup={lookup}
-        onOpen={() => undefined}
-        previewMemory={memory}
-      />,
-    );
-    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(await screen.findByText(CHECKING_FOR_CHANGES)).toBeTruthy();
+    // Same 200 ms useWait boundary as above: advance the fake clock
+    // explicitly rather than racing a real sleep against findByText's poll.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const memory = memoryWith(NOTE);
+      const { api } = heldApi();
+      render(
+        <NoteScreen
+          id="note-1"
+          api={api}
+          lookup={lookup}
+          onOpen={() => undefined}
+          previewMemory={memory}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole('button', { name: 'More actions' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getAllByText(CHECKING_FOR_CHANGES).length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
