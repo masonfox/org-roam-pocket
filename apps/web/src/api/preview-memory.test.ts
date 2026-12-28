@@ -124,6 +124,15 @@ describe('PreviewMemory: bounds', () => {
     expect(mem.take('note:huge')).toBeNull();
     expect(mem.take('note:a')).not.toBeNull();
   });
+
+  it('F4: a note of exactly PREVIEW_MAX_CHARS is kept (the oversize cut is strictly greater-than)', () => {
+    const t = 0;
+    const mem = new PreviewMemory(() => t);
+    const exact = 'x'.repeat(PREVIEW_MAX_CHARS);
+    mem.offer('note:exact', note({ id: 'exact', file: 'exact.org', text: exact }), 0);
+    mem.leave('note:exact', null);
+    expect(mem.take('note:exact')?.note.text).toBe(exact);
+  });
 });
 
 describe('PreviewMemory: recording only server GET answers (task 5.2)', () => {

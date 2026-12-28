@@ -89,6 +89,22 @@ describe('noPreviewReason', () => {
     expect(noPreviewReason(base(storage))).toBeNull();
   });
 
+  it("F4: this note's own draft wins over another view's draft of the same file", () => {
+    const storage = memoryStorage();
+    // Another view (a heading node sharing the file) also has a draft.
+    writeDraft(storage, draft({ noteId: 'heading-2', file: 'n1.org' }));
+    // This note's own draft too: its reason must win, not 'other-view-draft'.
+    writeDraft(storage, draft({ noteId: 'n1', file: 'n1.org' }));
+    expect(noPreviewReason(base(storage))).toBe('draft');
+  });
+
+  it("F4: this note's own conflict wins over another view's draft of the same file", () => {
+    const storage = memoryStorage();
+    writeDraft(storage, draft({ noteId: 'heading-2', file: 'n1.org' }));
+    writeDraft(storage, draft({ noteId: 'n1', file: 'n1.org', conflictId: 'c1' }));
+    expect(noPreviewReason(base(storage))).toBe('conflict');
+  });
+
   it('with no storage available, only the non-storage reasons can block a preview', () => {
     expect(noPreviewReason(base(null))).toBeNull();
     expect(noPreviewReason({ ...base(null), saving: true })).toBe('save-out');
