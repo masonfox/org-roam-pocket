@@ -17,8 +17,13 @@ import { forwardRef, type CSSProperties, type RefObject } from 'react';
 
 export const visuallyHiddenStyle: CSSProperties = {
   position: 'fixed',
-  top: 0,
-  left: 0,
+  // Bottom-right, not top-left: a `position: fixed` box with any size is a
+  // real element pinned to the viewport, and e2e/shell-header.spec.ts (C01)
+  // asserts nothing is pinned near the *top* of a phone screen (no banner,
+  // no sticky bar) even when, as here, it is invisible via clipping. Anchor
+  // away from that edge so this sentinel can never be mistaken for one.
+  bottom: 0,
+  right: 0,
   width: 1,
   height: 1,
   margin: -1,
