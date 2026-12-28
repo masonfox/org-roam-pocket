@@ -313,6 +313,21 @@ export const newDraftGen = () => ++draftCount;
  * was written, back to editable when not, and left alone when it is no longer
  * the instance that was sent (round 2, GE).
  */
+/**
+ * design decision 2 (task 4.1, offline-queue "Wait for the server when the
+ * device cannot store"): when the device refuses to store an entry, the
+ * only safe moment to send it directly is while online and nothing else
+ * waits — a direct send would otherwise overtake the entries ahead of it
+ * (AC7, "Storage refused with entries waiting"). Otherwise the text stays
+ * in the composer with the reason.
+ */
+export function fallbackAfterStoreFailure(
+  online: boolean,
+  waitingCount: number,
+): 'direct' | 'keep' {
+  return online && waitingCount === 0 ? 'direct' : 'keep';
+}
+
 export function settleSend<D extends { gen: number; sending: Sending | null }>(
   draft: D | null,
   sent: Sending,
@@ -556,17 +571,22 @@ export function TodayScreen(props: TodayScreenProps) {
   // Batch 11: offline, or while entries wait (captured order: nothing
   // overtakes them), new text goes to the queue.
   const queuedAll = props.queueState?.entries ?? [];
-  const queueing = !online || queuedAll.length > 0;
   const [queueError, setQueueError] = useState<{ from: 'topic' | 'under'; message: string } | null>(
     null,
   );
+  /**
+   * design decision 2 (task 4.1): when the device cannot store an entry,
+   * send it directly only while online and nothing else waits (a direct
+   * send would otherwise overtake the entries ahead of it); otherwise the
+   * text stays in the composer with the reason.
+   */
+  const noQueueMessage = 'This device cannot queue text. Nothing was added; your text is kept.';
   /** Stores `input` on the device; null once queued, else why not (the text stays). */
   const enqueue = async (input: QueueInput, from: 'topic' | 'under'): Promise<string | null> => {
     setQueueError(null);
     if (!props.queue) {
-      const message = 'This device cannot queue text. Nothing was added; your text is kept.';
-      setQueueError({ from, message });
-      return message;
+      setQueueError({ from, message: noQueueMessage });
+      return noQueueMessage;
     }
     try {
       await props.queue.add(input);
@@ -578,6 +598,33 @@ export function TodayScreen(props: TodayScreenProps) {
     }
     if (navigator.onLine) props.onQueued?.();
     return null;
+  };
+  /**
+   * design decision 1 (task 4.1): the one path every composer takes.
+   * Stores `input` first, whatever the connection, so the composer frees
+   * the moment the device has it (AC1) and the text is never only in
+   * memory (AC7). Storage failing falls back to `request`'s direct send
+   * only when online and nothing else waits (`fallbackAfterStoreFailure`);
+   * otherwise the text stays, with the reason, same as a plain queue
+   * refusal.
+   */
+  const storeOrSend = async (
+    input: QueueInput,
+    request: Parameters<typeof write.send>[0],
+    from: 'topic' | 'under',
+  ): Promise<boolean> => {
+    const why = await enqueue(input, from);
+    if (why === null) return true;
+    if (fallbackAfterStoreFailure(online, queuedAll.length) === 'keep') return false;
+    // The queue refused or is unavailable, nothing else waits, and the
+    // device is online: send directly rather than lose the composer's work.
+    setQueueError(null);
+    return write.send(request, {
+      offline: async () => {
+        setQueueError({ from, message: why });
+        return why;
+      },
+    });
   };
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
   const underRef = useRef<HTMLTextAreaElement | null>(null);
@@ -679,9 +726,7 @@ export function TodayScreen(props: TodayScreenProps) {
     setQueueError(null);
     let written = false;
     try {
-      written = queueing
-        ? (await enqueue(input, 'topic')) === null
-        : await write.send(request, { offline: () => enqueue(input, 'topic') });
+      written = await storeOrSend(input, request, 'topic');
     } finally {
       setTopic((t) => settleSend(t, sent, written, NO_TOPIC) ?? NO_TOPIC);
     }
@@ -822,9 +867,7 @@ export function TodayScreen(props: TodayScreenProps) {
     setQueueError(null);
     let written = false;
     try {
-      written = queueing
-        ? (await enqueue(input, 'under')) === null
-        : await write.send(request, { offline: () => enqueue(input, 'under') });
+      written = await storeOrSend(input, request, 'under');
     } finally {
       setUnderOn(sent.day, (u) => settleSend(u, sent, written, null));
     }
