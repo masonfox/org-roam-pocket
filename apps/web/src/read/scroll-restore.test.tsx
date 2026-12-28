@@ -82,13 +82,11 @@ describe('restoreTarget', () => {
 function Probe({
   pos,
   active,
-  settled = true,
 }: {
   pos: { anchor: string | null; offset: number } | null;
   active: boolean;
-  settled?: boolean;
 }) {
-  useRestoreScroll(pos, active, settled);
+  useRestoreScroll(pos, active);
   return null;
 }
 
@@ -151,39 +149,6 @@ describe('useRestoreScroll', () => {
     window.scrollTo = scrollTo as typeof window.scrollTo;
     render(<Probe pos={{ anchor: null, offset: 5 }} active={false} />);
     expect(scrollTo).not.toHaveBeenCalled();
-  });
-
-  it("tasks.md 7.3 fix: settled going false to true reapplies pos once more (the preview's layout may differ from the verified one's)", () => {
-    const scrollTo = vi.fn();
-    window.scrollTo = scrollTo as typeof window.scrollTo;
-    const { rerender } = render(
-      <Probe pos={{ anchor: null, offset: 10 }} active={true} settled={false} />,
-    );
-    expect(scrollTo).toHaveBeenCalledTimes(1);
-    rerender(<Probe pos={{ anchor: null, offset: 10 }} active={true} settled={true} />);
-    expect(scrollTo).toHaveBeenCalledTimes(2);
-  });
-
-  it('settled staying true (no preview stage) never reapplies a second time', () => {
-    const scrollTo = vi.fn();
-    window.scrollTo = scrollTo as typeof window.scrollTo;
-    const { rerender } = render(
-      <Probe pos={{ anchor: null, offset: 10 }} active={true} settled={true} />,
-    );
-    expect(scrollTo).toHaveBeenCalledTimes(1);
-    rerender(<Probe pos={{ anchor: null, offset: 10 }} active={true} settled={true} />);
-    expect(scrollTo).toHaveBeenCalledTimes(1);
-  });
-
-  it('settled going true to false does not reapply (only false-to-true does)', () => {
-    const scrollTo = vi.fn();
-    window.scrollTo = scrollTo as typeof window.scrollTo;
-    const { rerender } = render(
-      <Probe pos={{ anchor: null, offset: 10 }} active={true} settled={true} />,
-    );
-    expect(scrollTo).toHaveBeenCalledTimes(1);
-    rerender(<Probe pos={{ anchor: null, offset: 10 }} active={true} settled={false} />);
-    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 });
 

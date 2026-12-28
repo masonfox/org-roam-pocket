@@ -86,26 +86,13 @@ export function useLiveScroll(): MutableRefObject<PreviewScroll> {
  * Applies `pos` once `active` becomes true (content, preview or verified, is
  * in the DOM), in a layout effect before paint, and once more on the next
  * frame unless the user scrolled, touched or pressed a key meanwhile. Runs
- * at most once per mount for a given `settled` value: a later render with
- * new content under the same `settled` does not scroll again. `pos` null
- * (nothing stored, or precedence given to a heading link or Find's focus)
- * does nothing.
- *
- * Tasks.md 7.3 fix: `settled` (default `true`, for callers with no preview
- * stage) flipping false → true — the verified answer replacing the session
- * preview — reapplies `pos` once more. The preview and the verified render
- * are not always pixel-identical (a plain read view vs. the full one with
- * its section controls), so the restore computed against the preview's
- * layout can be off by the difference once the real layout lands; this was
- * the "within 2px" e2e failures (`scroll-restore.spec.ts`), both engines,
- * by tens of pixels, well past what one extra animation frame could cover.
+ * at most once per mount: a later render with new content (the verified
+ * answer replacing the preview) does not scroll again. `pos` null (nothing
+ * stored, or precedence given to a heading link or Find's focus) does nothing.
  */
-export function useRestoreScroll(pos: PreviewScroll | null, active: boolean, settled = true): void {
+export function useRestoreScroll(pos: PreviewScroll | null, active: boolean): void {
   const appliedRef = useRef(false);
-  const wasSettledRef = useRef(settled);
   useLayoutEffect(() => {
-    if (settled && !wasSettledRef.current) appliedRef.current = false;
-    wasSettledRef.current = settled;
     if (!active || pos === null || appliedRef.current) return;
     appliedRef.current = true;
     const target = restoreTarget(pos);
@@ -130,5 +117,5 @@ export function useRestoreScroll(pos: PreviewScroll | null, active: boolean, set
       window.removeEventListener('touchstart', cancel);
       window.removeEventListener('keydown', cancel);
     };
-  }, [active, pos, settled]);
+  }, [active, pos]);
 }

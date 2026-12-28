@@ -620,13 +620,7 @@ export function TodayScreen(props: TodayScreenProps) {
   // in the DOM (design 6); the New tab's add-a-topic shortcut focuses its
   // composer instead ("focus ... takes precedence").
   const dayScrollActive = !coldLoading && (validDayPreview !== null || note.status === 'success');
-  useRestoreScroll(
-    props.addOnOpen ? null : (validDayPreview?.scroll ?? null),
-    dayScrollActive,
-    // tasks.md 7.3 fix: reapply once more when the verified day replaces
-    // the preview (its layout is not always pixel-identical).
-    note.status === 'success',
-  );
+  useRestoreScroll(props.addOnOpen ? null : (validDayPreview?.scroll ?? null), dayScrollActive);
   section.restore(loaded, daySaving);
   const draftNotice = section.notice;
   const sectionHeld = section.held;
