@@ -48,6 +48,7 @@ import { useCreateFromPicker } from '../create/useCreateFromPicker';
 import type { CreateNoteHandler } from '../editor/create-note';
 import type { EditorScreenProps } from '../editor/EditorScreen';
 import { lazyWithRetry } from '../loading/lazyWithRetry';
+import { FocusSentinel, claimFocusSentinel } from '../loading/focusSentinel';
 import {
   classifyDraft,
   defaultStorage,
@@ -1021,7 +1022,11 @@ export function NoteScreen({
   // The reset drops any old copy, so what arrives next is a new read; shared
   // by the cold error state below and the "Could not check for changes."
   // status beside the toggle (design 5, "Any other failure").
+  // Claimed right before the check-failed Retry button unmounts (its
+  // success removes it): otherwise focus falls to <body> (loading-feedback).
+  const checkFailedSentinel = useRef<HTMLSpanElement>(null);
   const retry = () => {
+    claimFocusSentinel(checkFailedSentinel);
     void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
     setFresh(true);
   };
@@ -1470,6 +1475,7 @@ export function NoteScreen({
                         {CHECKING_FOR_CHANGES}
                       </span>
                     )}
+                    <FocusSentinel ref={checkFailedSentinel} />
                     {checkFailed && showChecking && (
                       <span
                         role="status"

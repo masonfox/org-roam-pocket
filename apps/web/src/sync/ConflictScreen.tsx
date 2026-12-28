@@ -43,6 +43,7 @@ import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { currentDevice } from '../editor/device';
 import { lazyWithRetry } from '../loading/lazyWithRetry';
+import { FocusSentinel, claimFocusSentinel } from '../loading/focusSentinel';
 import { Placeholder, WaitStatus } from '../loading/Placeholder';
 import { useWait } from '../loading/useWait';
 import {
@@ -401,33 +402,48 @@ export function ConflictScreen(props: ConflictScreenProps) {
   // (unchanged: the pending branch below offers none); the wait clock only
   // governs how that time itself is shown.
   const wait = useWait(load.status === 'pending', `conflict:${id}`);
+  // Claimed right before a Retry button unmounts (its success swaps in
+  // DeletedView/ConflictView): otherwise focus falls to <body>
+  // (loading-feedback spec). A persistent sibling of every branch below.
+  const retrySentinel = useRef<HTMLSpanElement>(null);
+  const retryAgain = () => {
+    claimFocusSentinel(retrySentinel);
+    void load.refetch();
+  };
+  let content: ReactNode;
   if (load.status === 'pending') {
-    return (
+    content = (
       <>
         {wait !== 'quiet' && <Placeholder variant="rows" />}
         <WaitStatus show={wait === 'status'} text="Loading conflict…" />
       </>
     );
-  }
-  if (load.status === 'error' && isNetworkError(load.error)) {
-    return (
+  } else if (load.status === 'error' && isNetworkError(load.error)) {
+    content = (
       <EmptyState
         message={CONFLICT_NEEDS_CONNECTION}
-        action={<Button onClick={() => void load.refetch()}>Retry</Button>}
+        action={<Button onClick={retryAgain}>Retry</Button>}
       />
     );
-  }
-  if (load.status === 'error' || !load.data) {
-    return (
+  } else if (load.status === 'error' || !load.data) {
+    content = (
       <EmptyState
         message="This conflict is no longer open."
         detail="It was resolved, or the server no longer has it."
-        action={<Button onClick={() => void load.refetch()}>Retry</Button>}
+        action={<Button onClick={retryAgain}>Retry</Button>}
       />
     );
+  } else if ('deleted' in load.data) {
+    content = <DeletedView key={id} {...props} data={load.data} />;
+  } else {
+    content = <ConflictView key={id} {...props} data={load.data} />;
   }
-  if ('deleted' in load.data) return <DeletedView key={id} {...props} data={load.data} />;
-  return <ConflictView key={id} {...props} data={load.data} />;
+  return (
+    <>
+      <FocusSentinel ref={retrySentinel} />
+      {content}
+    </>
+  );
 }
 
 function ConflictView({

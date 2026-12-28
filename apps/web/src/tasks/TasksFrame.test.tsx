@@ -112,11 +112,16 @@ describe('TasksFrame', () => {
       expect(screen.getByText('Could not load tasks.')).toBeTruthy();
     });
     expect(screen.getByRole('heading', { level: 1, name: 'Tasks' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    retryButton.focus();
+    await userEvent.click(retryButton);
     await waitFor(() => {
       expect(screen.getByText('Task 1')).toBeTruthy();
     });
     expect(getTasks).toHaveBeenCalledTimes(2);
+    // The Retry button unmounts on success; focus must not fall to <body>
+    // (loading-feedback spec).
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('keeps a shown list and offers Retry when a refresh fails', async () => {

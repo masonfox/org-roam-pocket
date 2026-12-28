@@ -338,9 +338,14 @@ describe('session preview (6.5): outcomes of the check', () => {
     // Still read-only.
     const pencil = screen.getByRole('button', { name: 'Edit “Frost”' });
     expect(pencil).toHaveProperty('disabled', true);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    retryButton.focus();
+    fireEvent.click(retryButton);
     await waitFor(() => expect(document.querySelector('[data-day-check-failed]')).toBeNull());
     expect(getNote).toHaveBeenCalledTimes(2);
+    // Removing the focused Retry button must not drop focus to <body>
+    // (loading-feedback spec).
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("fromCache: the device copy takes the preview's place and the check is no longer active", async () => {

@@ -640,13 +640,25 @@ describe('conflict view (task 10.2)', () => {
   });
 
   it('a conflict that is gone shows an empty state with Retry', async () => {
+    const getConflict = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('404'))
+      .mockResolvedValueOnce({
+        id: 'gone',
+        path: 'permanent/gone.org',
+        createdAt: '2026-12-14T09:45:00.000Z',
+        theirsSubject: '#desktop: UPDATE gone.org',
+        theirsTime: new Date(2026, 11, 14, 9, 41).toISOString(),
+        noteId: 'n1',
+        title: 'Gone',
+        base: 'Title\r\n',
+        mine: 'Title\r\nmine\r\n',
+        theirs: 'Title\r\ntheirs\r\n',
+        theirsRev: 'theirs-rev',
+      });
     renderWithQuery(
       <ConflictScreen
-        api={
-          {
-            getConflict: () => Promise.reject(new Error('404')),
-          } as unknown as NotesApi
-        }
+        api={{ getConflict } as unknown as NotesApi}
         id="gone"
         now={() => new Date()}
         onResolved={() => undefined}
@@ -656,5 +668,14 @@ describe('conflict view (task 10.2)', () => {
       />,
     );
     expect(await screen.findByText('This conflict is no longer open.')).toBeTruthy();
+    // Removing the focused Retry button when it resolves must not drop
+    // focus to <body> (loading-feedback spec).
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    retryButton.focus();
+    await userEvent.click(retryButton);
+    await waitFor(() => {
+      expect(screen.queryByText('This conflict is no longer open.')).toBeNull();
+    });
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

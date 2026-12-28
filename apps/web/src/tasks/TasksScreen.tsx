@@ -613,7 +613,14 @@ export default function TasksScreen({
           <p role="alert" className="type-ui m-0 text-status-error">
             Could not refresh tasks.
           </p>
-          <Button variant="quiet" onClick={() => void query.refetch()}>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              void query.refetch();
+              // Same reason as the first-load Retry above.
+              focusFallback();
+            }}
+          >
             Retry
           </Button>
         </div>
@@ -632,7 +639,18 @@ export default function TasksScreen({
         <div className="mt-4">
           <EmptyState
             message="Could not load tasks."
-            action={<Button onClick={() => void query.refetch()}>Retry</Button>}
+            action={
+              <Button
+                onClick={() => {
+                  void query.refetch();
+                  // The button it was on unmounts once tasks load; same
+                  // last resort as B6's row focus, never <body>.
+                  focusFallback();
+                }}
+              >
+                Retry
+              </Button>
+            }
           />
         </div>
       )}

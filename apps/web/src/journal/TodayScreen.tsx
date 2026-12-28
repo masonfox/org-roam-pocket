@@ -47,6 +47,7 @@ import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
 import { NotCachedError } from '../offline/cache';
 import { noteQuery } from '../api/queries';
+import { FocusSentinel, claimFocusSentinel } from '../loading/focusSentinel';
 import { useOnline } from '../api/useOnline';
 import type { NoteResponse } from '../api/client';
 import type { Viewed } from '../read/recent';
@@ -487,6 +488,9 @@ export function TodayScreen(props: TodayScreenProps) {
   const previewActive = validDayPreview !== null && note.status !== 'success';
   const checkFailed = previewActive && note.status === 'error';
   const checking = previewActive && !checkFailed;
+  // Claimed right before the check-failed Retry button unmounts (success
+  // removes it): otherwise focus falls to <body> (loading-feedback).
+  const checkFailedSentinel = useRef<HTMLSpanElement>(null);
   // Defect fix (loading-feedback spec "Timing of a wait"): the controls and
   // the ambient status below keep their normal look for 200 ms, even though
   // they already refuse a tap the whole time (the `canEdit`/`canAdd` guards
@@ -1387,6 +1391,7 @@ export function TodayScreen(props: TodayScreenProps) {
               {CHECKING_FOR_CHANGES}
             </p>
           )}
+          <FocusSentinel ref={checkFailedSentinel} />
           {checkFailed && showChecking && (
             <p
               role="status"
@@ -1394,7 +1399,13 @@ export function TodayScreen(props: TodayScreenProps) {
               className="type-ui -mt-2 mb-6 flex items-center gap-2 text-muted"
             >
               {CHECK_FAILED}
-              <Button variant="quiet" onClick={() => void note.refetch()}>
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  claimFocusSentinel(checkFailedSentinel);
+                  void note.refetch();
+                }}
+              >
                 Retry
               </Button>
             </p>

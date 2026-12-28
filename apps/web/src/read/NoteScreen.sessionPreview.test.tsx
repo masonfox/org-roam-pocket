@@ -291,9 +291,14 @@ describe('session preview (6.5): outcomes of the check', () => {
     // Still read-only.
     await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
     expect(screen.queryByRole('textbox', { name: 'Note text' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    retryButton.focus();
+    await userEvent.click(retryButton);
     await waitFor(() => expect(document.querySelector('[data-note-check-failed]')).toBeNull());
     expect(getNote).toHaveBeenCalledTimes(2);
+    // Removing the focused Retry button must not drop focus to <body>
+    // (loading-feedback spec).
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('fromCache: the device copy takes the preview\'s place, "From cache" shown, editing disabled', async () => {

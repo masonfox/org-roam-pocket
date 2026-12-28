@@ -826,8 +826,13 @@ describe('full text (AC18)', () => {
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'compost');
     expect(await screen.findByText('Full-text search failed.', ON_SCREEN)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    retryButton.focus();
+    await user.click(retryButton);
     expect(await screen.findByRole('heading', { name: /^\d+ notes?$/u })).toBeTruthy();
+    // The Retry button unmounts on success; focus must not fall to <body>
+    // (loading-feedback spec).
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('typing in full text skips the title search', async () => {

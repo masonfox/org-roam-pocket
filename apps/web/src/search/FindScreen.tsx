@@ -327,7 +327,16 @@ export function FindScreen({
       <TitlesBody
         index={index}
         indexError={indexError}
-        {...(onRetryIndex ? { onRetryIndex } : {})}
+        {...(onRetryIndex
+          ? {
+              onRetryIndex: () => {
+                onRetryIndex();
+                // The button under the tap unmounts when the index
+                // succeeds; keep focus in the field, not lost to <body>.
+                fieldBox.current?.querySelector('input')?.focus();
+              },
+            }
+          : {})}
         query={q}
         filter={filter}
         results={titles?.results ?? []}
@@ -379,7 +388,18 @@ export function FindScreen({
       <EmptyState
         message={announce}
         detail="Check the connection and try again. Title search still works."
-        action={<Button onClick={retry}>Retry</Button>}
+        action={
+          <Button
+            onClick={() => {
+              retry();
+              // The button it was on unmounts; keep focus in the field
+              // rather than losing it to <body> (loading-feedback spec).
+              fieldBox.current?.querySelector('input')?.focus();
+            }}
+          >
+            Retry
+          </Button>
+        }
       />
     );
   } else if (text.total === 0) {
@@ -401,7 +421,16 @@ export function FindScreen({
             className="type-ui m-0 mt-3 text-center text-status-error"
           >
             Could not refresh results.
-            <Button variant="quiet" className="ml-2 -my-2" onClick={retryCheck}>
+            <Button
+              variant="quiet"
+              className="ml-2 -my-2"
+              onClick={() => {
+                retryCheck();
+                // Same reason as the full-text Retry above: the button
+                // under the tap unmounts, so claim the field first.
+                fieldBox.current?.querySelector('input')?.focus();
+              }}
+            >
               Retry
             </Button>
           </p>

@@ -149,6 +149,15 @@ for (const width of WIDTHS) {
           return range.getClientRects().length;
         });
         expect(rects, 'Retry text should render on one line').toBe(1);
+        // Clicking Retry removes the button; in real WebKit a hidden
+        // (`display:none`/`visibility:hidden`) focus target silently fails
+        // `.focus()`, so this proves the visually-clipped sentinel actually
+        // works there, not just in jsdom (loading-feedback spec: focus is
+        // never lost to the page body).
+        await retry.focus();
+        await retry.click();
+        const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? null);
+        expect(activeTag, 'focus must not fall to <body>').not.toBe('BODY');
         const { axe, wide } = await check(page);
         expect(axe, 'axe violations').toEqual([]);
         expect(wide, 'sideways scroll / cut off at 200%').toEqual([]);

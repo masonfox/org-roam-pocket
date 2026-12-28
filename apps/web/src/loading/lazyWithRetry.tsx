@@ -7,6 +7,7 @@
 import {
   Component,
   Suspense,
+  createRef,
   lazy,
   useEffect,
   useMemo,
@@ -14,6 +15,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
+import { FocusSentinel, claimFocusSentinel } from './focusSentinel';
 
 export type Loader<P> = () => Promise<{ default: ComponentType<P> }>;
 
@@ -27,13 +29,30 @@ interface BoundaryState {
   failed: boolean;
 }
 
-/** Catches a failed dynamic import; Retry both resets the fallback and asks for a new import. */
+/**
+ * Catches a failed dynamic import; Retry both resets the fallback and asks
+ * for a new import. A persistent focus sentinel (rendered either way, never
+ * itself removed by a retry/success/repeated-failure swap) is claimed right
+ * before the swap that would otherwise drop focus to `<body>`
+ * (loading-feedback spec).
+ */
 class RetryBoundary extends Component<BoundaryProps, BoundaryState> {
   override state: BoundaryState = { failed: false };
   private mounted = false;
+  private sentinelRef = createRef<HTMLSpanElement>();
+  private buttonRef = createRef<HTMLButtonElement>();
 
   override componentDidMount(): void {
     this.mounted = true;
+  }
+
+  override componentDidUpdate(_prevProps: BoundaryProps, prevState: BoundaryState): void {
+    // A later failure (repeated Retry) shows a fresh button: give it focus
+    // so the alert is both announced and immediately actionable, rather
+    // than leaving focus wherever it last landed (often the sentinel).
+    if (this.state.failed && !prevState.failed) {
+      this.buttonRef.current?.focus();
+    }
   }
 
   override componentWillUnmount(): void {
@@ -51,22 +70,30 @@ class RetryBoundary extends Component<BoundaryProps, BoundaryState> {
 
   private retry = (): void => {
     if (!this.mounted) return;
+    // Claim the sentinel before the button unmounts: removing the focused
+    // element drops focus to <body> otherwise (loading-feedback spec), and
+    // once the button is gone it is too late to redirect focus cleanly.
+    claimFocusSentinel(this.sentinelRef);
     this.setState({ failed: false });
     this.props.onRetry();
   };
 
   override render(): ReactNode {
-    if (this.state.failed) {
-      return (
-        <div role="alert" data-retry-failed>
-          <p>{this.props.message}</p>
-          <button type="button" onClick={this.retry}>
-            Retry
-          </button>
-        </div>
-      );
-    }
-    return this.props.children;
+    return (
+      <>
+        <FocusSentinel ref={this.sentinelRef} />
+        {this.state.failed ? (
+          <div role="alert" data-retry-failed>
+            <p>{this.props.message}</p>
+            <button type="button" ref={this.buttonRef} onClick={this.retry}>
+              Retry
+            </button>
+          </div>
+        ) : (
+          this.props.children
+        )}
+      </>
+    );
   }
 }
 
