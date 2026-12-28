@@ -38,12 +38,12 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 - [x] 5.1 Add `PreviewMemory` (design 1 and 2); verify the five-minute limit from leaving (4:59, 5:01, clock moved back), the 20-entry and 2,000,000-character limits, least-recently-used order, and one oversized note
 - [x] 5.2 Record only server GET answers; verify that `fromCache` copies and optimistic `setQueryData` text are never recorded, and that nothing is written to localStorage, sessionStorage or IndexedDB
-- [ ] 5.3 Add `withPreviewEviction` in `createApp`, dropping entries both when a write starts and when it settles; verify a read that starts before, during or after a write, a save under another view of the same file, a task completion and a queue replay
-- [ ] 5.4 Add a test that lists the write methods of `NotesApi` and fails when one is not classified for eviction
+- [x] 5.3 Add `withPreviewEviction` in `createApp`, dropping entries both when a write starts and when it settles; verify a read that starts before, during or after a write, a save under another view of the same file, a task completion and a queue replay
+- [x] 5.4 Add a test that lists the write methods of `NotesApi` and fails when one is not classified for eviction
 
 ## 6. Previews on Note and Today
 
-- [ ] 6.1 Add the preview type without `rev` and the lookup rules for "no preview" (design 4); verify by test each of: draft, other view's draft, shell-held draft, conflict, save out, open subtopic text, just created, "Open as note"
+- [x] 6.1 Add the preview type without `rev` and the lookup rules for "no preview" (design 4); verify by test each of: draft, other view's draft, shell-held draft, conflict, save out, open subtopic text, just created, "Open as note"
 - [ ] 6.2 Render previews in `NoteScreen` with `verified` and `preview` kept apart; verify the first frame shows the text, the GET is always sent, `onLoaded` waits for the answer, and an identical answer remounts nothing
 - [ ] 6.3 Render previews in `TodayScreen` by date and node ID; verify midnight, day stepping with a slow answer, a day whose note changed or is gone, no index yet, live queued cards, and Quick Add during the check
 - [ ] 6.4 Hold every note-writing control during the check, including Alt+arrows and create from a missing link; verify early use writes nothing, says "Checking for changes…", and that the next save uses the new `baseRev`
