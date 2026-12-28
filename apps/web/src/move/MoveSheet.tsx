@@ -4,6 +4,8 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
 import { SearchField } from '../components/SearchField';
 import { Sheet } from '../components/Sheet';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import {
   choices,
   fileIn,
@@ -76,6 +78,9 @@ function MoveBody({
   const alive = useRef(true);
   const listId = useId();
   const current = folderOf(note.file);
+  // tasks.md 3.4: a local wait for the folder list; the search field above
+  // stays usable throughout (unchanged below).
+  const listWait = useWait(listing.state === 'loading', 'move-folders');
 
   useEffect(() => {
     alive.current = true;
@@ -151,9 +156,10 @@ function MoveBody({
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {listing.state === 'loading' && (
-          <p role="status" className="type-ui m-0 py-3 text-muted">
-            Loading folders…
-          </p>
+          <>
+            {listWait !== 'quiet' && <Placeholder variant="rows" rows={3} />}
+            <WaitStatus show={listWait === 'status'} text="Loading folders…" />
+          </>
         )}
         {listing.state === 'error' && (
           <div className="py-3">

@@ -110,6 +110,13 @@ export interface SectionEditorProps {
   viewed?: readonly Viewed[] | undefined;
   /** The shell's status claim (one create at a time). */
   claimStatus?: ClaimStatus | undefined;
+  /**
+   * tasks.md 3.2: false while a host keeps this mounted hidden during its
+   * own code wait. Defaults to true (every other caller mounts visibly).
+   * Focus on mount is deferred until this becomes true, since a hidden
+   * ancestor cannot take focus.
+   */
+  visible?: boolean;
 }
 
 const NO_TAGS: readonly string[] = [];
@@ -151,6 +158,7 @@ export default function SectionEditor({
   onRetryIndex,
   viewed,
   claimStatus,
+  visible = true,
 }: SectionEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -394,7 +402,7 @@ export default function SectionEditor({
     view.current = v;
     const untrackFocus = trackFocus(v);
     v.dispatch({ selection: { anchor: v.state.doc.line(1).to } });
-    v.focus();
+    if (visible) v.focus();
     v.dom.closest('form')?.scrollIntoView?.({ block: 'nearest' });
     return () => {
       untrackFocus();
@@ -405,6 +413,14 @@ export default function SectionEditor({
     // Once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // tasks.md 3.2: once a host that kept this hidden reveals it, give the
+  // field its deferred focus (the dispatch above already ran).
+  useEffect(() => {
+    if (!visible) return;
+    const v = view.current;
+    if (v && !v.hasFocus) v.focus();
+  }, [visible]);
 
   // Read-only while a save is out too: what it sends is what closes the field.
   useEffect(() => {

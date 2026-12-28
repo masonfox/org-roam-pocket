@@ -19,20 +19,24 @@ import {
   type WallClock,
   type TemplateKind,
 } from '@org-roam-pocket/org';
-import { lazy, Suspense, useId, useState, type FormEvent } from 'react';
+import { Suspense, useId, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { indexQuery } from '../api/queries';
 import type { CreateRequest, NotesApi } from '../api/client';
 import { Button } from '../components/Button';
 import { Icon } from '../components/icons';
 import { CREATE_NEEDS_CONNECTION } from '../editor/create-note';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
 import { CreateOutcome } from './CreateOutcome';
 import type { ClaimStatus } from '../sync/status-owner';
 import { useWallClock } from './clock';
 import { useCreateNote, type Created } from './useCreateNote';
 
 /** The restricted picker for the parent (batch 12): its own chunk. */
-const MocPicker = lazy(() => import('../moc/MocPicker'));
+const MocPicker = lazyWithRetry<import('../moc/MocPicker').MocPickerProps>(
+  () => import('../moc/MocPicker'),
+  { message: 'Could not load the picker.' },
+);
 
 /** Stands for the ID the server generates, in the preview. */
 export const PREVIEW_ID = '(new ID on create)';

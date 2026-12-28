@@ -31,8 +31,8 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     const body = () => document.querySelector('[data-note-body]');
     expect(body()).not.toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'Edit' }));
-    expect(body()).toBeNull();
     await screen.findByRole('textbox', { name: 'Note text' });
+    expect(body()).toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'Read' }));
     expect(body()).not.toBeNull();
   });
@@ -178,8 +178,8 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
       back: screen.queryAllByRole('button', { name: 'Back to Find' }).length,
       status: document.querySelectorAll('[data-status="saved"]').length,
     });
-    // Loading.
-    expect(screen.getByText('Loading note…')).toBeTruthy();
+    // Loading: nothing visible yet (AC1 quiet phase), the shell bits untouched.
+    expect(rows()).toHaveLength(1);
     expect(shellBits()).toEqual({ back: 1, status: 1 });
     // A load error: the empty state keeps the h1, the row stays above it.
     await act(async () => fail(new ApiError(404, 'not found')));
@@ -193,6 +193,54 @@ describe('outline column and Read/Edit toggle (task 4.4)', () => {
     expect(shellBits()).toEqual({ back: 1, status: 1 });
     expect(rows()).toHaveLength(1);
     expect(rows()[0]!.hasAttribute('data-note-row')).toBe(true);
+  });
+
+  it('tasks.md 3.1: nothing for 200 ms, then a note placeholder, then the status, with Back kept focused', async () => {
+    vi.useFakeTimers();
+    let resolveNote: (n: NoteResponse) => void = () => undefined;
+    const api: NotesApi = {
+      getIndex: () => Promise.reject(new Error('unused')),
+      getNote: () => new Promise<NoteResponse>((r) => (resolveNote = r)),
+      search: () => Promise.reject(new Error('unused')),
+      createNote: () => Promise.reject(new Error('unused')),
+      saveNote: () => Promise.reject(new Error('unused')),
+    };
+    try {
+      render(
+        <ShellChromeContext.Provider
+          value={{ status: { kind: 'saved' }, back: { label: 'Find', onBack: () => undefined } }}
+        >
+          <NoteScreen id="note-1" api={api} lookup={lookup} onOpen={() => undefined} />
+        </ShellChromeContext.Provider>,
+      );
+      const back = screen.getByRole('button', { name: 'Back to Find' });
+      back.focus();
+      expect(document.querySelector('[data-placeholder]')).toBeNull();
+      expect(document.querySelector('[data-wait-status]')?.textContent).toBe('');
+      act(() => {
+        vi.advanceTimersByTime(199);
+      });
+      expect(document.querySelector('[data-placeholder]')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(document.querySelector('[data-placeholder="note"]')).toBeTruthy();
+      expect(document.querySelector('[data-wait-status]')?.textContent).toBe('');
+      expect(document.activeElement).toBe(back);
+      act(() => {
+        vi.advanceTimersByTime(1800);
+      });
+      expect(document.querySelector('[data-wait-status]')?.textContent).toBe('Loading note…');
+      expect(document.activeElement).toBe(back);
+      await act(async () => {
+        resolveNote(NOTE);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole('heading', { level: 1, name: 'Sample Pond' })).toBeTruthy();
+      expect(document.querySelector('[data-placeholder]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('in the shell, Back keeps keyboard focus when the note finishes loading (review r2-a11y-ux-1)', async () => {

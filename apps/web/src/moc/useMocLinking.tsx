@@ -12,17 +12,20 @@
  * text), else "This note is still saving…" and nothing is sent.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { IndexNode, IndexSnapshot, LinkResult, NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import type { MenuAction } from '../components/OverflowMenu';
 import { Toast } from '../components/Toast';
 import { currentDevice } from '../editor/device';
 import { beginWrite, queueSettled, isSaving, NOTE_STILL_SAVING } from '../editor/pending-saves';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
 import type { Viewed } from '../read/recent';
 import type { ClaimStatus } from '../sync/status-owner';
 
-const MocPicker = lazy(() => import('./MocPicker'));
+const MocPicker = lazyWithRetry<import('./MocPicker').MocPickerProps>(() => import('./MocPicker'), {
+  message: 'Could not load the picker.',
+});
 
 /** Spec "Cannot be its own parent". */
 export const LINK_SELF = "A note can't be its own MOC";

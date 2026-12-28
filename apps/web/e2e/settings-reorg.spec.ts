@@ -104,8 +104,10 @@ for (const engine of ['chromium', 'webkit'] as const) {
           if (!pull) served();
         });
         await page.goto(`${h.base}/#/settings`);
-        const line = page.locator('[data-status-card] p', { hasText: 'Last synced' });
-        await expect(line).toContainText('—');
+        // The grid cell is always present (sized by the invisible sample spans), whatever
+        // text it currently shows: nothing, then "Checking sync status…", then the answer.
+        const line = page.locator('[data-status-card] p:not([data-status-reason])');
+        await expect(line).not.toContainText('2030');
         const boxes = async () => [
           await line.boundingBox(),
           await row(page, 'sidebar').boundingBox(),

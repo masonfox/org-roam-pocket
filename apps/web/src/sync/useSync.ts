@@ -48,6 +48,15 @@ export const PUSH_FAILED = "Couldn't push to the repo.";
 export interface SyncState {
   status: SyncStatus;
   details: SyncDetails | null;
+  /**
+   * The details query's own state (tasks.md 4.1, design 11): Settings and
+   * the Not synced screen use these for their own text, independent of
+   * `deriveStatus` and the status chip (unchanged below).
+   */
+  checking: boolean;
+  failed: boolean;
+  /** The last successfully fetched details, kept through a later failed check. */
+  known: SyncDetails | null;
   /** Open server conflicts (ids, oldest first), minus those being discarded. */
   serverConflicts: string[];
   /** Drafts on this device kept as a conflict or with a save owed. */
@@ -221,6 +230,9 @@ export function useSync({
   return {
     status: deriveStatus(inputs),
     details: details.data ?? null,
+    checking: details.isFetching,
+    failed: details.isError,
+    known: details.data ?? null,
     serverConflicts,
     device,
     syncNow,

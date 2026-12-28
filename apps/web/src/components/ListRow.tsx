@@ -12,12 +12,22 @@ interface ListRowProps {
   trailing?: ReactNode;
   onSelect?: () => void;
   disabled?: boolean;
+  /** Identifies the row's button for a caller that needs to find and focus it again (Find restore, task 8.3). */
+  resultId?: string;
 }
 
 /** The note list row (conformance C22): type label column, title in the UI face, optional meta. */
-export function ListRow({ title, type, detail, trailing, onSelect, disabled }: ListRowProps) {
+export function ListRow({
+  title,
+  type,
+  detail,
+  trailing,
+  onSelect,
+  disabled,
+  resultId,
+}: ListRowProps) {
   return (
-    <RowShell onSelect={onSelect} disabled={disabled}>
+    <RowShell onSelect={onSelect} disabled={disabled} resultId={resultId}>
       <RowBody title={title} type={type}>
         {detail && <span className="truncate type-ui text-muted">{detail}</span>}
       </RowBody>

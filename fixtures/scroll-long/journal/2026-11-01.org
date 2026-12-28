@@ -1,0 +1,48 @@
+:PROPERTIES:
+:ID:       2026-11-01
+:END:
+#+title: November, 01 2026 (Sun)
+#+filetags: :journal:daily:
+
+A long journal day for the scroll-restore e2e (t_8717d38c).
+
+* Topic 01
+First entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 02
+Second entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 03
+Third entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 04
+Fourth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 05
+Fifth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 06
+Sixth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 07
+Seventh entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 08
+Eighth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 09
+Ninth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 10
+Tenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 11
+Eleventh entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 12
+Twelfth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 13
+Thirteenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 14
+Fourteenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 15
+Fifteenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 16
+Sixteenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 17
+Seventeenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 18
+Eighteenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 19
+Nineteenth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.
+* Topic 20
+Twentieth entry of the long day. Enough words here to take some vertical space, so each heading sits clearly apart from the one below it on the page.

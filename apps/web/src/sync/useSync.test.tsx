@@ -385,4 +385,81 @@ describe('round 1, JD: a confirmed push reconciles drafts that only waited for i
     expect(h.result.current.status.kind).toBe('not-synced');
     h.unmount();
   });
+
+  // tasks.md 4.1: `checking`, `failed` and `known`, independent of `deriveStatus`.
+  it('checking, failed and known report the details query, not deriveStatus', async () => {
+    const s = stub({ unpushed: 0 });
+    const { result } = mount(s.api);
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.known).toEqual({ ...DETAILS, unpushed: 0 });
+  });
+
+  it('a failed check keeps the last known details; known is unaffected by deriveStatus', async () => {
+    let fail = false;
+    const api = {
+      syncDetails: vi.fn(async () => {
+        if (fail) throw new Error('boom');
+        return DETAILS;
+      }),
+      listConflicts: vi.fn(async () => []),
+      sync: vi.fn(async () => ({ kind: 'synced', changed: false, details: DETAILS }) as const),
+    } as unknown as NotesApi;
+    const { result, client } = mount(api);
+    await waitFor(() => expect(result.current.known).toEqual(DETAILS));
+    expect(result.current.failed).toBe(false);
+    fail = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['sync', 'details'], exact: true });
+    });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    // The last successful answer is still there, not cleared by the failure.
+    expect(result.current.known).toEqual(DETAILS);
+    expect(result.current.checking).toBe(false);
+  });
+});
+
+// tasks.md 4.3: the periodic pull and a failed details check are separate
+// concerns; neither pushes a line, toast or announcement of its own, and
+// deriveStatus (Conflict, Not synced, N queued) is computed from other
+// inputs, unaffected by `checking`/`failed`.
+describe('the periodic pull and a failed check are independent (tasks.md 4.3)', () => {
+  it('the periodic pull never flips checking or failed (a different query)', async () => {
+    const s = stub();
+    const h = mount(s.api);
+    await waitFor(() => expect(h.result.current.checking).toBe(false));
+    expect(h.result.current.failed).toBe(false);
+    await minute();
+    await minute();
+    await minute();
+    // Three pulls happened (the detail above), none of them a details fetch.
+    await waitFor(() => expect(s.pushes).toHaveLength(4));
+    expect(h.result.current.checking).toBe(false);
+    expect(h.result.current.failed).toBe(false);
+    h.unmount();
+  });
+
+  it('a failed details check does not clear or recolour an existing conflict/not-synced/queued status', async () => {
+    let fail = false;
+    const api = {
+      syncDetails: vi.fn(async () => {
+        if (fail) throw new Error('boom');
+        return DETAILS;
+      }),
+      listConflicts: vi.fn(async () => [{ id: 'c1' }]),
+      sync: vi.fn(async () => ({ kind: 'synced', changed: false, details: DETAILS }) as const),
+    } as unknown as NotesApi;
+    const { result, client } = mount(api);
+    await waitFor(() => expect(result.current.status.kind).toBe('conflict'));
+    fail = true;
+    await act(async () => {
+      await client
+        .refetchQueries({ queryKey: ['sync', 'details'], exact: true })
+        .catch(() => undefined);
+    });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    // Status is still Conflict: deriveStatus does not look at checking/failed.
+    expect(result.current.status.kind).toBe('conflict');
+    expect(result.current.serverConflicts).toEqual(['c1']);
+  });
 });

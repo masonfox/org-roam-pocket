@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouteContext, useRouterState } from '@tanstack/react-router';
 import {
   createContext,
-  lazy,
   Suspense,
   useCallback,
   useContext,
@@ -33,6 +32,7 @@ import {
 import { readViewed, recentNotes, rememberViewed, type Viewed } from '../read/recent';
 import { FIND_START, FindScreen, type FindState } from '../search/FindScreen';
 import { focusFindField } from './find-field';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
 import { shortcutTarget, shortcutViewport } from './quick-search';
 import type { StatusUpdate, SyncStatus } from '../sync/status';
 import { statusOwner, type ClaimStatus } from '../sync/status-owner';
@@ -81,26 +81,22 @@ import { JournalQueue, type FlushOutcome, type QueueState } from '../offline/que
 import { useQueueFlush, useQueueState } from '../offline/useQueue';
 import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
+import type { PreviewMemory } from '../api/preview-memory';
 import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
 import { anyWriteOut } from '../editor/pending-saves';
 import { useOnline } from '../api/useOnline';
 import { refreshSidebarTitle, saveSidebarTitle, type SaveTitleResult } from './sidebar-title';
 import type { ToastRequest } from '../tasks/completion';
-
-/**
- * The Tasks screen (tasks.md 4.2, 5, 6): its own chunk, lazily loaded like
- * MergeEditor/MocPicker. `TasksWithCompletion` wires the real completion
- * hook (`tasks/completion.tsx`) onto it.
- */
-const TasksWithCompletion = lazy(() =>
-  import('../tasks/completion').then((m) => ({ default: m.TasksWithCompletion })),
-);
+import { TasksFrame } from '../tasks/TasksFrame';
 
 /**
  * The quick search box (search spec, "Quick search"): its own chunk, loaded the
  * first time it opens (the service worker precaches it, so it opens offline too).
  */
-const QuickSearch = lazy(() => import('./QuickSearch').then((m) => ({ default: m.QuickSearch })));
+const QuickSearch = lazyWithRetry<import('./QuickSearch').QuickSearchProps>(
+  () => import('./QuickSearch').then((m) => ({ default: m.QuickSearch })),
+  { message: 'Could not load search.' },
+);
 
 declare module '@tanstack/history' {
   interface HistoryState {
@@ -196,6 +192,8 @@ interface Screens {
   saveSidebarTitle: (raw: string) => Promise<SaveTitleResult>;
   /** The shell's one toast host (batch 10), reused by Tasks' completion (tasks.md 5.2). */
   showToast: (t: ToastRequest) => void;
+  /** The session's note and day previews (loading-continuity); undefined outside `createApp`. */
+  previewMemory?: PreviewMemory<NoteResponse> | undefined;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -296,6 +294,7 @@ export function AppFrame() {
     live = false,
     queue: givenQueue,
     cache = null,
+    previewMemory,
   } = useRouteContext({ from: '__root__' });
   // One queue per app (createApp makes it; a router made without one gets its own).
   const [queue] = useState(() => givenQueue ?? new JournalQueue(clock));
@@ -823,6 +822,7 @@ export function AppFrame() {
     settingsShown,
     openSettingsSection,
     showToast,
+    previewMemory,
   };
   const toastNode = toast ? (
     <Toast
@@ -1033,31 +1033,25 @@ export function AreaScreen({ route }: { route: Route }) {
       return <NewArea title="" />;
     case 'tasks':
       return (
-        <Suspense
-          fallback={
-            <p role="status" className="type-ui text-muted">
-              Loading tasks…
-            </p>
-          }
-        >
-          <TasksWithCompletion
-            api={s.api}
-            clock={s.clock}
-            onOpenTask={(noteId: string, ordinal: number) => s.openNote(noteId, ordinal)}
-            online={s.online}
-            readOnly={Boolean(s.sync.details?.blocked)}
-            readOnlyMessage={s.sync.details?.blocked?.message ?? null}
-            showToast={s.showToast}
-            openConflict={s.openConflict}
-            onStatus={s.onStatus}
-          />
-        </Suspense>
+        <TasksFrame
+          api={s.api}
+          clock={s.clock}
+          onOpenTask={(noteId: string, ordinal: number) => s.openNote(noteId, ordinal)}
+          online={s.online}
+          readOnly={Boolean(s.sync.details?.blocked)}
+          readOnlyMessage={s.sync.details?.blocked?.message ?? null}
+          showToast={s.showToast}
+          openConflict={s.openConflict}
+          onStatus={s.onStatus}
+        />
       );
     case 'settings':
       return (
         <SettingsScreen
           status={s.status}
           details={s.sync.details}
+          checking={s.sync.checking}
+          failed={s.sync.failed}
           onSyncNow={async () => {
             const res = await s.sync.syncNow();
             await s.flushQueue();
@@ -1103,6 +1097,7 @@ export function TodayArea({ date }: { date: string | null }) {
       showToast={s.showToast}
       queue={s.queue}
       queueState={s.queueState}
+      previewMemory={s.previewMemory}
       // A failed head waits for Retry or a lifecycle trigger (review round 1, PH).
       onQueued={() => {
         if (!s.queue.snapshot().entries[0]?.failure) void s.flushQueue('add');
@@ -1174,6 +1169,8 @@ export function NotSyncedRouteScreen() {
   return (
     <NotSyncedScreen
       details={s.sync.details}
+      checking={s.sync.checking}
+      failed={s.sync.failed}
       deviceDrafts={s.sync.device.notSynced}
       titleOf={titleOf}
       onRetry={async () => {
@@ -1232,6 +1229,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       pullHead={s.sync.details?.head ?? null}
       onAddToToday={(link) => s.addToToday(link)}
       onDeleted={s.noteDeleted}
+      previewMemory={s.previewMemory}
     />
   );
 }

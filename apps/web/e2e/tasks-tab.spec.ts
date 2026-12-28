@@ -7,7 +7,15 @@
  * Further tests land here as later groups of this change build them (4.3's
  * date-styling checks, 6.4's touch targets, 8.1's full Tasks flows).
  */
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import {
+  chromium,
+  expect,
+  test,
+  webkit,
+  type Browser,
+  type BrowserType,
+  type Page,
+} from '@playwright/test';
 import { join } from 'node:path';
 import { startAppHarness, WEB_ROOT, type AppHarness } from './app-harness.ts';
 import {
@@ -468,3 +476,91 @@ test.describe('Tasks screen', () => {
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// loading-continuity tasks.md 2.4: the header (TasksFrame) stays in place,
+// at the same position, through a fast, a slow and a failing first visit,
+// in WebKit and Chromium. `h.controls` (e2e/control-proxy.ts) holds or fails
+// /api/tasks below the browser, so it applies the same way once the service
+// worker is in control of the page.
+
+const ENGINES: [string, BrowserType][] = [
+  ['WebKit', webkit],
+  ['Chromium', chromium],
+];
+
+/** The eyebrow row's box (the real header `TasksFrame` draws, above any wait). */
+async function headerBox(page: Page): Promise<{ x: number; y: number; width: number }> {
+  const box = await page.getByRole('heading', { level: 1, name: 'Tasks' }).boundingBox();
+  if (!box) throw new Error('no box for the Tasks heading');
+  return { x: box.x, y: box.y, width: box.width };
+}
+
+for (const [label, engine] of ENGINES) {
+  test.describe(`Tasks first visit (${label})`, () => {
+    test.afterEach(() => {
+      h.controls.clear();
+    });
+
+    test('fast: no loading indication, and the header never moves', async () => {
+      const browser = await engine.launch();
+      try {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        const page = await context.newPage();
+        await page.goto(`${h.base}/#/tasks`);
+        const before = await headerBox(page);
+        await page.locator('[data-task]').first().waitFor();
+        const after = await headerBox(page);
+        expect(after).toEqual(before);
+        await context.close();
+      } finally {
+        await browser.close();
+      }
+    });
+
+    test('slow: a placeholder and a status show below the header, which never moves', async () => {
+      h.controls.delay('/api/tasks', 3500);
+      const browser = await engine.launch();
+      try {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        const page = await context.newPage();
+        await page.goto(`${h.base}/#/tasks`);
+        const before = await headerBox(page);
+        await expect(page.locator('[data-placeholder="tasks"]')).toBeVisible();
+        await expect(page.locator('[data-wait-status]')).toHaveText('Loading tasks…');
+        const during = await headerBox(page);
+        expect(during).toEqual(before);
+        await page.locator('[data-task]').first().waitFor({ timeout: 10_000 });
+        const after = await headerBox(page);
+        expect(after).toEqual(before);
+        await context.close();
+      } finally {
+        await browser.close();
+      }
+    });
+
+    test('failing: "Could not load tasks." with Retry, header stays', async () => {
+      h.controls.fail('/api/tasks', 503);
+      const browser = await engine.launch();
+      try {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        const page = await context.newPage();
+        await page.goto(`${h.base}/#/tasks`);
+        const before = await headerBox(page);
+        await expect(page.getByText('Could not load tasks.')).toBeVisible();
+        const retry = page.getByRole('button', { name: 'Retry' });
+        await expect(retry).toBeVisible();
+        const during = await headerBox(page);
+        expect(during).toEqual(before);
+        h.controls.clear();
+        await retry.click();
+        await page.locator('[data-task]').first().waitFor();
+        const after = await headerBox(page);
+        expect(after).toEqual(before);
+        await context.close();
+      } finally {
+        await browser.close();
+      }
+    });
+  });
+}

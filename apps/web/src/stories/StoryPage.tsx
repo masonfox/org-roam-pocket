@@ -8,6 +8,7 @@ import { ReadEditToggle, type NoteMode } from '../components/ReadEditToggle';
 import { SearchField } from '../components/SearchField';
 import { Sheet, SheetPanel } from '../components/Sheet';
 import { Toast, ToastView } from '../components/Toast';
+import { Placeholder, type PlaceholderVariant } from '../loading/Placeholder';
 import { SAMPLE_BACKLINKS, SAMPLE_RECENT } from '../sample/sample-notes';
 import { StatusIndicator } from '../sync/StatusIndicator';
 import { statusLabel, type SyncStatus } from '../sync/status';
@@ -53,6 +54,8 @@ const FILTER_COUNTS = [
   ['MOCs', 4],
   ['People', 5],
 ] as const;
+
+const PLACEHOLDER_VARIANTS: PlaceholderVariant[] = ['note', 'day', 'tasks', 'results', 'rows'];
 
 function Story({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -235,6 +238,20 @@ export function StoryPage() {
             message="This map has no notes yet."
             action={<Button variant="primary">Add a note to this map</Button>}
           />
+        </Story>
+
+        <Story
+          title="Loading placeholders"
+          note="Static, themed shapes (design D9); no animation, in every theme and in forced colors."
+        >
+          <div className="flex flex-col gap-6" data-placeholder-gallery>
+            {PLACEHOLDER_VARIANTS.map((variant) => (
+              <div key={variant}>
+                <p className="type-ui mb-1 text-muted">{variant}</p>
+                <Placeholder variant={variant} />
+              </div>
+            ))}
+          </div>
         </Story>
 
         <Story title="Toast" note="Dark in every theme, 4 seconds, never for plain saves.">

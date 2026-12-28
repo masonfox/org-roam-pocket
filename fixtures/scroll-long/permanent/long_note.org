@@ -1,0 +1,48 @@
+:PROPERTIES:
+:ID:       cccccccc-0000-4000-8000-000000000001
+:END:
+#+title: Long Garden Journal
+#+created: [2026-01-01 Thu]
+
+A note long enough to need scrolling, for the scroll-restore e2e (t_8717d38c).
+
+* Section 01
+Row one of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 02
+Row two of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 03
+Row three of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 04
+Row four of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 05
+Row five of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 06
+Row six of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 07
+Row seven of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 08
+Row eight of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 09
+Row nine of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 10
+Row ten of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 11
+Row eleven of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 12
+Row twelve of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 13
+Row thirteen of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 14
+Row fourteen of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 15
+Row fifteen of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 16
+Row sixteen of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 17
+Row seventeen of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 18
+Row eighteen of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 19
+Row nineteen of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.
+* Section 20
+Row twenty of the long note. Enough words here to take some vertical space on the page, so each heading is clearly separated from the next one below it.

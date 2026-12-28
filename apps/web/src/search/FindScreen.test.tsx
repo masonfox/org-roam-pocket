@@ -736,6 +736,7 @@ describe('full text (AC18)', () => {
       };
     });
     const { user } = renderFind({ ...fx.api, search });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'tulip');
     await screen.findByRole('heading', { name: '60 notes' });
@@ -744,6 +745,9 @@ describe('full text (AC18)', () => {
     const more = screen.getByRole('button', { name: 'Show more' });
     more.focus();
     await user.keyboard('{Enter}');
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
     const loading = screen.getByRole('button', { name: 'Loading…' });
     expect(loading.getAttribute('aria-disabled')).toBe('true');
     expect((loading as HTMLButtonElement).disabled).toBe(false);
@@ -759,6 +763,7 @@ describe('full text (AC18)', () => {
     act(() => release());
     await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'));
     expect(document.activeElement?.textContent).toBe('60 notes');
+    vi.useRealTimers();
   });
 
   it('snippet opens heading', async () => {
@@ -821,8 +826,13 @@ describe('full text (AC18)', () => {
     await user.click(screen.getByRole('radio', { name: 'Full text' }));
     await user.type(field(), 'compost');
     expect(await screen.findByText('Full-text search failed.', ON_SCREEN)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    retryButton.focus();
+    await user.click(retryButton);
     expect(await screen.findByRole('heading', { name: /^\d+ notes?$/u })).toBeTruthy();
+    // The Retry button unmounts on success; focus must not fall to <body>
+    // (loading-feedback spec).
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('typing in full text skips the title search', async () => {
@@ -915,6 +925,7 @@ describe('no results (AC19)', () => {
     expect(searchCalls()).toHaveLength(1);
   });
   it('an earlier empty answer shows Searching, not no matches, for the next query', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const search = vi
       .fn<NotesApi['search']>()
       .mockImplementationOnce((q, offset, signal) => fx.api.search(q, offset, signal))
@@ -925,10 +936,50 @@ describe('no results (AC19)', () => {
     expect(await screen.findByText('No notes mention “qqzx”', ON_SCREEN)).toBeTruthy();
     await user.type(field(), 'y');
     expect(screen.queryByText(/^No notes mention/u)).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Searching…');
     await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
     expect(screen.queryByText(/^No notes mention/u)).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Searching…');
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(document.querySelector('[data-wait-status]')?.textContent).toBe('Searching…');
+    vi.useRealTimers();
+  });
+
+  it('tasks.md 3.7: loaded rows stay on a slow page, then on a failed page', async () => {
+    const page1: SearchGroup[] = [
+      {
+        id: 'g0',
+        title: 'Tulip 0',
+        type: 'note',
+        file: 'notes/g0.org',
+        hits: [
+          { nodeId: 'g0', heading: null, headingIx: -1, snippet: [{ text: 'tulip', mark: true }] },
+        ],
+      },
+    ];
+    let pageTwo: 'pending' | 'fail' | 'ok' = 'pending';
+    let release: () => void = () => undefined;
+    const search = vi.fn<NotesApi['search']>(async (q, offset) => {
+      if (offset > 0) {
+        await new Promise<void>((r) => (release = r));
+        if (pageTwo === 'fail') throw new ApiError(500, 'boom');
+      }
+      return { rev: 'r', query: q, total: 2, offset, groups: offset === 0 ? page1 : [] };
+    });
+    const { user } = renderFind({ ...fx.api, search });
+    await user.click(screen.getByRole('radio', { name: 'Full text' }));
+    await user.type(field(), 'tulip');
+    await screen.findByRole('heading', { name: '2 notes' });
+    expect(groups().map((g) => g.textContent?.includes('Tulip 0'))).toEqual([true]);
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    // Still loading page 2: page 1's row is untouched.
+    expect(groups().map((g) => g.textContent?.includes('Tulip 0'))).toEqual([true]);
+    pageTwo = 'fail';
+    act(() => release());
+    await screen.findByText('Could not load more results.');
+    // The failed page did not remove what had already loaded.
+    expect(groups().map((g) => g.textContent?.includes('Tulip 0'))).toEqual([true]);
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
   });
 });
 

@@ -223,23 +223,37 @@ describe('navigation', () => {
     await waitFor(() => expect(currentTab()).toBe('Settings'));
   });
 
-  it('never scrolls the window', async () => {
+  it('narrowed to the router: it never scrolls (only a restored preview does, design 6)', async () => {
     const user = userEvent.setup();
     const scrollTo = vi.fn();
     const original = window.scrollTo;
     window.scrollTo = scrollTo as typeof window.scrollTo;
     try {
+      // Settings has no scroll-restore feature at all (tasks.md 7.1 covers
+      // only Note and Today), so any `scrollTo` seen navigating to and from
+      // it can only be the router's own, never a restored position's.
       await openAt('#/today');
+      await user.click(within(tabBar()).getByRole('link', { name: 'Settings' }));
+      await waitFor(() => expect(window.location.hash).toBe('#/settings'));
       await user.click(within(tabBar()).getByRole('link', { name: 'Find' }));
       act(() => {
-        window.location.hash = '#/note/abc';
+        window.location.hash = '#/settings';
       });
-      await screen.findByRole('heading', { level: 1, name: 'Sample Shed' });
+      await screen.findByRole('heading', { level: 1, name: 'Settings' });
       await flushQueued();
       expect(scrollTo).not.toHaveBeenCalled();
     } finally {
       window.scrollTo = original;
     }
+  });
+
+  it("the router's own scroll-restoration option stays off (what removes its listener)", () => {
+    const { router } = createApp(api().value);
+    expect(router.options.scrollRestoration).toBe(false);
+    // router.tsx deletes the router's own `onRendered` subscriber (the one
+    // that would scroll the window on every navigation even with
+    // `scrollRestoration: false`); this fails if that removal regresses.
+    expect([...router.subscribers].some((s) => s.eventType === 'onRendered')).toBe(false);
   });
 });
 

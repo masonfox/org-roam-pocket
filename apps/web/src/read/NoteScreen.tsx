@@ -16,8 +16,6 @@ import {
 } from '@org-roam-pocket/org';
 import {
   type HTMLAttributes,
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -48,6 +46,9 @@ import { Toast } from '../components/Toast';
 import type { Created } from '../create/useCreateNote';
 import { useCreateFromPicker } from '../create/useCreateFromPicker';
 import type { CreateNoteHandler } from '../editor/create-note';
+import type { EditorScreenProps } from '../editor/EditorScreen';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
+import { FocusSentinel, claimFocusSentinel } from '../loading/focusSentinel';
 import {
   classifyDraft,
   defaultStorage,
@@ -72,6 +73,8 @@ import type { StatusUpdate } from '../sync/status';
 import type { ClaimStatus } from '../sync/status-owner';
 import type { NoteLookup } from './lookup';
 import type { Viewed } from './recent';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import { MissingLinkSheet, type MissingRoamLink } from './MissingLinkSheet';
 import { NoteHeader, parentOf } from './NoteHeader';
 import { OrgBlock, OrgBlocks, OrgProvider, type SectionHooks } from './OrgView';
@@ -82,9 +85,27 @@ import { moveWaitReason, useMoveNote } from '../move/useMoveNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
+import { noteViewKey, type PreviewMemory, type PreviewScroll } from '../api/preview-memory';
+import { useLiveScroll, useRestoreScroll } from './scroll-restore';
+import {
+  CHECKING_FOR_CHANGES,
+  CHECK_FAILED,
+  noPreviewReason,
+  type ListableDraftStorage,
+  type NotePreview,
+} from './preview-rules';
 
+/** Updated by the open screen on every render (tasks.md 3.2): the one editor mount calls it. */
+const editorReadyRef: { current: () => void } = { current: () => undefined };
+/** Same, for a failed import (tasks.md 3.2 "failed code"): un-hides the mount's own Retry UI. */
+const editorFailedRef: { current: () => void } = { current: () => undefined };
 /** CodeMirror and the editor load only when Edit is first chosen (decision record, bundle). */
-const EditorScreen = lazy(() => import('../editor/EditorScreen'));
+const EditorScreenRetry = lazyWithRetry<EditorScreenProps>(() => import('../editor/EditorScreen'), {
+  message: 'Could not load the editor.',
+  fallback: null,
+  onReady: () => editorReadyRef.current(),
+  onError: () => editorFailedRef.current(),
+});
 
 export const NOTE_NOT_FOUND = 'This note could not be found. It may be deleted or not synced yet.';
 /**
@@ -105,6 +126,10 @@ export const ADD_INSTEAD = "Add to today's journal instead";
 /** Offline, a draft on this device waits, shown but not editable (review round 1, PE). */
 export const DRAFT_WAITS_OFFLINE =
   'This note has unsaved changes on this device. They open for editing when you are online.';
+
+// CHECKING_FOR_CHANGES, CHECK_FAILED: imported above from preview-rules.ts
+// (shared with TodayScreen) and re-exported here for this module's own tests.
+export { CHECKING_FOR_CHANGES, CHECK_FAILED };
 
 interface NoteScreenProps {
   id: string;
@@ -173,6 +198,12 @@ interface NoteScreenProps {
   onDeleted?: (deleted: DeletedNote) => void;
   /** The shell's one toast host, reused for the delete/undo toast (section-actions). */
   showToast?: (t: ToastRequest) => void;
+  /**
+   * The session's note previews (loading-continuity, design.md decision 1):
+   * offered the server's answer on arrival, left with on unmount. Undefined
+   * outside `createApp` (direct tests): no preview is ever shown then.
+   */
+  previewMemory?: PreviewMemory<NoteResponse> | undefined;
 }
 
 /**
@@ -220,8 +251,7 @@ function otherViewDraft(note: { id: string; file: string; text: string }): Other
 /** Said when a notice goes away with the focus in it and nothing of the note waits. */
 export const WAIT_OVER = 'The change kept on this device is no longer waiting.';
 
-/**
- * A part of a wait notice. Removed with the focus in it, it says so, so the
+/** A part of a wait notice. Removed with the focus in it, it says so, so the
  * screen can give the focus a new place.
  */
 function HoldsFocus({
@@ -245,6 +275,32 @@ function HoldsFocus({
 
 const NO_TAGS: readonly string[] = [];
 const NO_VIEWED: readonly Viewed[] = [];
+
+/**
+ * Guards the Read/Edit toggle across the tasks.md 3.2 swap (Read's copy of
+ * the control to the editor's own, once its code is ready, and back):
+ * focus in it at the moment it unmounts is handed to `pending`, so the
+ * incoming copy's mount (via `toggleRef`/`restoreToggleFocus`) can claim it.
+ */
+function ToggleFocusGuard({
+  pending,
+  children,
+}: {
+  pending: MutableRefObject<boolean>;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => () => {
+    if (ref.current && document.activeElement && ref.current.contains(document.activeElement)) {
+      pending.current = true;
+    }
+  });
+  return (
+    <div ref={ref} className="contents">
+      {children}
+    </div>
+  );
+}
 
 type PendingControl = 'back' | 'status';
 const PENDING_CONTROL: Record<PendingControl, string> = {
@@ -325,6 +381,7 @@ export function NoteScreen({
   onAddToToday,
   onDeleted,
   showToast,
+  previewMemory,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   // "Open as note" edits a fresh read, never the copy the day screen loaded.
@@ -333,6 +390,39 @@ export function NoteScreen({
     ...noteQuery(api, id),
     ...(readAgain ? { refetchOnMount: 'always' as const } : {}),
   });
+  // Session preview (design.md decisions 1, 2 and 4; session-preview spec):
+  // looked up once, before the first render, so a note with any reason to
+  // skip its preview never flashes one. `id` is this screen's React key
+  // (`NoteRouteScreen`), so a fresh mount is exactly a fresh note or a
+  // return to this one.
+  const previewKey = noteViewKey(id);
+  const [previewBlocked] = useState(
+    () =>
+      noPreviewReason({
+        noteId: id,
+        file: lookup.byId(id)?.file ?? null,
+        storage: defaultStorage() as ListableDraftStorage | null,
+        saving: isSaving(id),
+        openInEdit,
+        editOnOpen,
+      }) !== null,
+  );
+  const [sessionPreview, setSessionPreview] = useState<{
+    note: NotePreview;
+    scroll: PreviewScroll | null;
+  } | null>(() => (previewMemory && !previewBlocked ? previewMemory.take(previewKey) : null));
+  // The generation this screen's cold GET started under (design 3): the read is
+  // offered to the memory only if no write's window overlapped it.
+  const [previewStartGen] = useState(() => previewMemory?.currentGeneration() ?? 0);
+  // tasks.md 7.1: continuous tracking (design 6), not a fresh read at
+  // unmount; `leave` is the frozen last value, whatever runs after it.
+  const liveScroll = useLiveScroll();
+  useEffect(
+    () => () => previewMemory?.leave(previewKey, liveScroll.current),
+    // Left once, on unmount; `liveScroll` is a stable ref identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const [mode, setMode] = useState<NoteMode>('read');
   const [missing, setMissing] = useState<(MissingRoamLink & { text: string }) | null>(null);
   // Read once, when the screen mounts: a note just created opens in Edit.
@@ -350,6 +440,21 @@ export function NoteScreen({
   const [restored, setRestored] = useState<Draft | null>(null);
   /** The editor is mounted (set while rendering; see `editing` below). */
   const [editorOpen, setEditorOpen] = useState(false);
+  // tasks.md 3.2: the editor's code, separate from `editorOpen` (which only
+  // tracks "stay mounted through a connectivity drop"). Read (and a section's
+  // own field) stay in place until this becomes true; reset whenever Edit is
+  // left, so the next entry waits for its own "ready" again. Reset during
+  // render (not in an effect), mirroring `editorOpen` itself below.
+  const [codeReady, setCodeReady] = useState(false);
+  const [codeFailed, setCodeFailed] = useState(false);
+  const [codeForOpen, setCodeForOpen] = useState(false);
+  if (editorOpen !== codeForOpen) {
+    setCodeForOpen(editorOpen);
+    if (!editorOpen) {
+      if (codeReady) setCodeReady(false);
+      if (codeFailed) setCodeFailed(false);
+    }
+  }
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -357,6 +462,17 @@ export function NoteScreen({
       alive.current = false;
     };
   }, []);
+  // The one editor mount (kept across the loading wait) reports through this
+  // module ref rather than a prop EditorScreen does not take (tasks.md 3.2).
+  // Placed with the other unconditional hooks, above every early return.
+  useLayoutEffect(() => {
+    editorReadyRef.current = () => {
+      if (alive.current) setCodeReady(true);
+    };
+    editorFailedRef.current = () => {
+      if (alive.current) setCodeFailed(true);
+    };
+  });
   /**
    * The verified note: rev and text as a GET served them, kept apart from the
    * optimistic Read text (the editor's, shown after Done). Null while the
@@ -426,22 +542,28 @@ export function NoteScreen({
    * Edit toggle mounts with the lazy editor, after the fallback.
    */
   const focusToggle = useRef(false);
-  const toggleHost = useRef<HTMLDivElement | null>(null);
+  // Two hosts, not one shared ref: while the editor's code loads, both
+  // Read's copy of the control and the editor's own (mounted hidden, so its
+  // code can finish loading, tasks.md 3.2) exist at once, and a single ref
+  // would have the second overwrite the first's tracked node. `showEditorRef`
+  // mirrors `showEditor` (computed after the early returns below) so this
+  // effect, declared before them, always knows which host is the real one.
+  const readToggleHost = useRef<HTMLDivElement | null>(null);
+  const editorToggleHost = useRef<HTMLDivElement | null>(null);
+  const showEditorRef = useRef(false);
   const restoreToggleFocus = useCallback(() => {
-    const host = toggleHost.current;
+    const host = showEditorRef.current ? editorToggleHost.current : readToggleHost.current;
     if (!focusToggle.current || !host) return;
-    focusToggle.current = false;
     const active = document.activeElement;
+    // Already correct (this render did not actually swap the toggle's host,
+    // e.g. the mode flipped while Read's copy of the control is still the
+    // one mounted, tasks.md 3.2): leave the flag set for the real swap, once
+    // the editor's own copy replaces it.
+    if (active && host.contains(active)) return;
+    focusToggle.current = false;
     if (active && active !== document.body && active.isConnected) return;
     host.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
   }, []);
-  const toggleRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      toggleHost.current = el;
-      restoreToggleFocus();
-    },
-    [restoreToggleFocus],
-  );
   useLayoutEffect(restoreToggleFocus);
 
   // Each load of the note (the first, or after Retry): a draft of this note
@@ -461,6 +583,9 @@ export function NoteScreen({
     setArrived(fetched);
     // The device's copy is shown, never verified: no editing base (PC).
     setServerNote(fetched.fromCache ? null : fetched);
+    // Only a server GET's answer may become a preview (design 2); a device
+    // copy is never offered (`PreviewMemory.offer` also refuses it itself).
+    if (!fetched.fromCache) previewMemory?.offer(previewKey, fetched, previewStartGen);
     const storage = defaultStorage();
     // A save of this note still out (another screen's field or editor): its
     // draft is that save's until it settles, so it does not open here (GC).
@@ -485,6 +610,7 @@ export function NoteScreen({
     // Back online: the server's note replaces the device's copy as the verified one (PC).
     setArrived(fetched);
     setServerNote(fetched);
+    previewMemory?.offer(previewKey, fetched, previewStartGen);
     // A draft equal to the device's copy was kept unclassified (round 2, QA):
     // the server's text decides now, as on a first load.
     const storage = defaultStorage();
@@ -506,10 +632,28 @@ export function NoteScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived]);
 
+  // The server says the note does not exist (design 5 "404"): the preview is
+  // dropped, never shown as a stand-in for a note that is really gone.
+  useEffect(() => {
+    if (!sessionPreview) return;
+    const err = noteLoad.error;
+    if (err instanceof ApiError && err.status === 404) {
+      previewMemory?.drop(previewKey);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the memory is outside React; this is the one place the 404 is known
+      setSessionPreview(null);
+    }
+  }, [noteLoad.error, sessionPreview, previewMemory, previewKey]);
+
   // The cached note, or the editor's text after Done until the reload lands
   // (a failed reload leaves it, as a failed refetch never replaces the note).
   // While a section field is open, the text it opened on stays (`pinned`).
   const note = arrived ? (section.pinned(fetched) ?? null) : null;
+  // The note the screen shows: the verified copy once it has arrived, else
+  // the session preview while the server is asked again (design 4). Only
+  // `displayNote` reaches the renderers; every write path below (section
+  // edit, move, delete, link, draft classification, `onLoaded`) keeps using
+  // `note` (verified) alone, and `NotePreview` has no `rev` to build a save on.
+  const displayNote = note ?? sessionPreview?.note ?? null;
 
   // A pull moved the server's HEAD (batch 10): Read follows it, once per
   // head, without user action. Edit is left alone (its save flow folds
@@ -580,8 +724,21 @@ export function NoteScreen({
     if (hadField.current && !section.editing && !section.notice && mode === 'read') reload();
     hadField.current = section.editing !== null;
   }, [section.editing, section.notice, mode, reload]);
-  const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
-  const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
+  const doc = useMemo(
+    () => (displayNote ? parseOrgDocument(displayNote.text) : null),
+    [displayNote],
+  );
+  // tasks.md 7.1: restored once content (preview or verified) is in the DOM,
+  // in a layout effect; a heading link or Find's own focus (`heading`,
+  // `focusOnOpen`) always wins, so the stored position is simply withheld.
+  useRestoreScroll(
+    heading === undefined && !focusOnOpen ? (sessionPreview?.scroll ?? null) : null,
+    Boolean(doc),
+  );
+  const sections = useMemo<DayOutline | null>(
+    () => (displayNote ? dayOutline(displayNote.text) : null),
+    [displayNote],
+  );
   const noteSaving = useNoteSaving(note?.id ?? null);
   // Move mode shows the moved order: the same text Done will save.
   const preview = useMemo(
@@ -649,16 +806,35 @@ export function NoteScreen({
   // editor draft, another view's draft, a save out, the device's copy) or the
   // note is in conflict. A delete would orphan that draft; the server refuses
   // the rest.
-  const moveWait = moveWaitReason({
-    draft:
-      otherDraft?.kind === 'conflict'
-        ? 'conflict'
-        : (editorDraft?.kind ?? otherDraft?.kind ?? null),
-    sectionNotice: section.notice !== null,
-    fieldOpen: sectionFieldOpen,
-    saving: noteSaving,
-    fromCache: !!note?.fromCache,
-  });
+  //
+  // A session preview is shown but no verified copy has arrived yet (design
+  // 5, "Preview is read-only"): every note-writing control waits the same way,
+  // saying so, until the check settles. `previewActive` covers both the
+  // ordinary wait (`checking`) and a failed check that left the preview on
+  // screen (`checkFailed`, design 5 "Any other failure").
+  const previewActive = note === null && sessionPreview !== null;
+  const checkFailed = previewActive && noteLoad.status === 'error';
+  const checking = previewActive && !checkFailed;
+  // Defect fix (loading-feedback spec "Timing of a wait"): a fast answer
+  // must never show a dimmed control or "Checking for changes…" text.
+  // Controls keep their normal look for the first 200 ms of the check
+  // (design 4), even though they already refuse a tap the whole time
+  // (`canOpen`/the `onClick` guards below, unaffected by this).
+  const showChecking = useWait(previewActive, `${previewKey}:check`) !== 'quiet';
+  const moveWait = checking
+    ? CHECKING_FOR_CHANGES
+    : checkFailed
+      ? CHECK_FAILED
+      : moveWaitReason({
+          draft:
+            otherDraft?.kind === 'conflict'
+              ? 'conflict'
+              : (editorDraft?.kind ?? otherDraft?.kind ?? null),
+          sectionNotice: section.notice !== null,
+          fieldOpen: sectionFieldOpen,
+          saving: noteSaving,
+          fromCache: !!note?.fromCache,
+        });
   // The kept text's wait ended (its draft was pushed or discarded): read the
   // server's copy again, as the screen's own may be from before that save.
   // Another view's push changed the same file, so its draft counts too.
@@ -689,8 +865,14 @@ export function NoteScreen({
     if (region && moveWait === null) region.textContent = WAIT_OVER;
   });
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
-  // the file (a heading node's file); only from the server's copy (draft guard).
-  const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
+  // the file (a heading node's file); shown from `displayNote` (so the item
+  // appears, waiting, during a session preview too), sent only from the
+  // server's copy (`serverRev`, below, stays null until `note` is verified).
+  const linkFile = displayNote
+    ? displayNote.level === 0
+      ? displayNote
+      : (lookup.fileNode(displayNote.file) ?? null)
+    : null;
   const mocLinking = useMocLinking({
     api,
     note: linkFile
@@ -762,6 +944,12 @@ export function NoteScreen({
   // classified against the server's text, or, while that is unknown, restored
   // as stored (a conflict draft then reopens read-only, a refused one with Save).
   const changeMode = (next: NoteMode) => {
+    // A session preview is on screen but the check has not settled (design 5,
+    // "Edit tapped too early"): nothing opens, and the control says why.
+    if (next === 'edit' && (checking || checkFailed)) {
+      setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+      return;
+    }
     // A field holding text this device could not keep: shown, not closed (as Today holds a day).
     if (section.held) {
       section.showHeld();
@@ -831,22 +1019,34 @@ export function NoteScreen({
   // error) this row stands in for it. Outside the shell there is none.
   const inShell = useContext(ShellChromeContext) !== null;
   const phoneRow = inShell ? <PendingRow focusedRef={pendingFocus} /> : null;
-  if (!note && noteLoad.status !== 'error') {
+  // The reset drops any old copy, so what arrives next is a new read; shared
+  // by the cold error state below and the "Could not check for changes."
+  // status beside the toggle (design 5, "Any other failure").
+  // Claimed right before the check-failed Retry button unmounts (its
+  // success removes it): otherwise focus falls to <body> (loading-feedback).
+  const checkFailedSentinel = useRef<HTMLSpanElement>(null);
+  const retry = () => {
+    claimFocusSentinel(checkFailedSentinel);
+    void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+    setFresh(true);
+  };
+  // Cold load (tasks.md 3.1, design 9): one wait clock, under the real
+  // header (`phoneRow`, unchanged across this swap so focus on Back or the
+  // status survives it). Nothing before 200 ms, a note-shaped placeholder,
+  // then "Loading note…" once at 2 s. A session preview takes this place
+  // instead (design 4, "Preview on return"): the first frame shows the text.
+  const coldLoading = !note && sessionPreview === null && noteLoad.status !== 'error';
+  const wait = useWait(coldLoading, `note:${id}`);
+  if (coldLoading) {
     return (
       <>
         {phoneRow}
-        <p role="status" className="type-ui text-muted">
-          Loading note…
-        </p>
+        {wait !== 'quiet' && <Placeholder variant="note" />}
+        <WaitStatus show={wait === 'status'} text="Loading note…" />
       </>
     );
   }
-  if (!note || !doc) {
-    // The reset drops any old copy, so what arrives next is a new read.
-    const retry = () => {
-      void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-      setFresh(true);
-    };
+  if (!displayNote || !doc) {
     const err = noteLoad.error;
     const restarting = err instanceof ApiError && err.status === 503 && err.code === 'restarting';
     // Just created: anything but a 404 is the server restarting (or its
@@ -890,24 +1090,38 @@ export function NoteScreen({
     );
   }
 
-  const fileNode = note.level === 0 ? note : (lookup.fileNode(note.file) ?? note);
-  const title = (note.level === 0 && doc.title) || fileNode.title || doc.title;
+  const fileNode =
+    displayNote.level === 0 ? displayNote : (lookup.fileNode(displayNote.file) ?? displayNote);
+  const title = (displayNote.level === 0 && doc.title) || fileNode.title || doc.title;
   const outline = outlineOf(shownDoc ?? doc);
   // Every heading's pencil and plus (T2). Never on the device's copy, never
   // offline, never while another field is open, a save is out or a draft of the
   // note waits on this device; the preamble and the file's ID drawer have none.
+  // Never while only a session preview is shown either (`note` null): design
+  // 5 "Preview is read-only", held until the verified copy has arrived.
   const canOpen =
+    note !== null &&
     online &&
     !note.fromCache &&
     section.editing === null &&
     section.notice === null &&
     editorDraft === null &&
     !noteSaving;
+  // Defect fix: when the only reason the controls wait is the check itself,
+  // they keep their enabled look for 200 ms (`showChecking`); any other
+  // reason (offline, a kept draft, a save out) dims them at once, as before.
+  const visualDisabled = !canOpen && (!previewActive || showChecking);
   // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
   const waitingNotice = section.notice ?? editorDraft;
   const byLine = new Map((shownSections?.heads ?? []).map((h) => [h.lineNo, h]));
-  const moveReason = !online ? OFFLINE_REASON : undefined;
-  const move = actions.move?.noteId === note.id ? actions.move : null;
+  const moveReason = checking
+    ? CHECKING_FOR_CHANGES
+    : checkFailed
+      ? CHECK_FAILED
+      : !online
+        ? OFFLINE_REASON
+        : undefined;
+  const move = note && actions.move?.noteId === note.id ? actions.move : null;
   const heads = shownSections?.heads ?? [];
   const movingIx = move ? move.current.ordinal : -1;
   const movingHead = heads[movingIx];
@@ -925,7 +1139,7 @@ export function NoteScreen({
   /** The ghost actions on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
     const h = byLine.get(b.from);
-    if (!h || !shownSections || mode !== 'read') return null;
+    if (!h || !shownSections || mode !== 'read' || !displayNote) return null;
     const name = shownSections.names[h.ordinal] ?? h.line;
     if (move) {
       if (movingHead && h.ordinal === movingHead.ordinal) {
@@ -935,7 +1149,7 @@ export function NoteScreen({
             pos={move.busy ? null : movingPosition(move)}
             focusDir={move.focusDir}
             steps={move.steps}
-            onStep={(dir) => actions.step(note, move.current, name, dir)}
+            onStep={(dir) => note && actions.step(note, move.current, name, dir)}
             onDone={() => void actions.doneMove()}
             onCancel={actions.userCancelMove}
           />
@@ -948,7 +1162,7 @@ export function NoteScreen({
         </RowActions>
       );
     }
-    const pos = actions.siblingsOf(note.text, { ordinal: h.ordinal, line: h.line });
+    const pos = actions.siblingsOf(displayNote.text, { ordinal: h.ordinal, line: h.line });
     const parentName = pos?.parent
       ? (shownSections.names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
       : null;
@@ -966,12 +1180,16 @@ export function NoteScreen({
     }
     return (
       <RowActions
-        dimmed={!canOpen}
+        dimmed={visualDisabled}
         onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
-          if (!canOpen) return;
+          if (!canOpen) {
+            if (checking || checkFailed) setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+            return;
+          }
           sectionActionsKeyDown(e, {
             inMove: false,
-            onStep: (dir) => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir),
+            onStep: (dir) =>
+              note && actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir),
             onDone: () => undefined,
             onCancel: () => undefined,
           });
@@ -980,8 +1198,12 @@ export function NoteScreen({
         <RowAction
           icon="edit"
           aria-label={`Edit “${name}”`}
-          disabled={!canOpen}
+          disabled={visualDisabled}
           onClick={() => {
+            if (!note) {
+              setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+              return;
+            }
             opener.current = `Edit “${name}”`;
             section.open(note, shownSections.sections[h.ordinal] as Section, name);
           }}
@@ -989,32 +1211,38 @@ export function NoteScreen({
         <SectionActionsMenu
           name={name}
           subtopicCount={subtopicCount}
-          ownNote={headingHasOwnId(note.text, { ordinal: h.ordinal, line: h.line }) === true}
-          disabled={!canOpen}
+          ownNote={headingHasOwnId(displayNote.text, { ordinal: h.ordinal, line: h.line }) === true}
+          disabled={visualDisabled}
           actions={[
             {
               kind: 'add',
               label: 'Add under',
               onSelect: () => {
+                if (!note) {
+                  setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+                  return;
+                }
                 opener.current = `More actions for “${name}”`;
                 section.openUnder(note, h, name);
               },
-              disabled: !canOpen,
+              disabled: visualDisabled,
             },
             {
               kind: 'move',
               label: 'Move',
-              onSelect: () => actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
-              disabled: !canOpen || !!moveWhy,
+              onSelect: () =>
+                note && actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
+              disabled: visualDisabled || !!moveWhy,
               ...(moveWhy ? { why: moveWhy } : {}),
             },
             {
               kind: 'delete',
               label: `Delete${subtopicCount > 0 ? ` with ${subtopicCount} subtopic${subtopicCount === 1 ? '' : 's'}` : ''}`,
               onSelect: () => {
+                if (!note) return;
                 void actions.requestDelete(note, { ordinal: h.ordinal, line: h.line }, name);
               },
-              disabled: !canOpen,
+              disabled: visualDisabled,
               ...(moveReason ? { why: moveReason } : {}),
               destructive: true,
             },
@@ -1131,7 +1359,14 @@ export function NoteScreen({
   // The tapped missing roam link, by its place among the links the body renders.
   const openMissing = (title: string, link: Extract<Inline, { t: 'link' }>) => {
     const ordinal = roamLinkSites(doc).findIndex((site) => site.link === link);
-    if (ordinal >= 0) setMissing({ title, raw: link.raw, ordinal, text: note.text });
+    if (ordinal < 0) return;
+    // "Create from a missing link" rewrites the source note, so it waits too
+    // (design 4): nothing opens while the check is pending or has failed.
+    if (!note) {
+      setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+      return;
+    }
+    setMissing({ title, raw: link.raw, ordinal, text: note.text });
   };
   // In Edit only the row and a muted title stay (C32): `editing`.
   const header = (actions: ReactNode, menu?: ReactNode, editing = false) => (
@@ -1142,7 +1377,7 @@ export function NoteScreen({
       aliases={fileNode.aliases}
       created={doc.created}
       parent={parentOf(doc.parent, lookup)}
-      backlinkCount={note.backlinks.length}
+      backlinkCount={displayNote.backlinks.length}
       fileTags={doc.fileTags}
       actions={actions}
       menu={menu}
@@ -1153,8 +1388,22 @@ export function NoteScreen({
   // but not editable (review round 1, PE). Once the editor is open it stays
   // open through connectivity changes, so its text, focus, status and
   // retry-on-online survive a dropped connection (it starts no write offline).
-  const editing = mode === 'edit' && (editorOpen || (online && !note?.fromCache));
+  // Never from a session preview alone (`note` null): design 5, held until verified.
+  const editing = mode === 'edit' && note !== null && (editorOpen || (online && !note.fromCache));
   if (editing !== editorOpen) setEditorOpen(editing);
+  const showEditor = editing && codeReady;
+  // Read during render (not in an effect): this value is needed by
+  // restoreToggleFocus's layout effect, declared earlier in this component
+  // (so it always runs with the latest render's value, not one behind);
+  // wrapping this in its own effect was tried and breaks hook consistency
+  // across some of this component's conditional branches (regression-tested).
+  // eslint-disable-next-line react-hooks/refs -- see comment above
+  showEditorRef.current = showEditor;
+  // Failed code (tasks.md 3.2): un-hide the mount so its own Retry UI shows,
+  // instead of leaving it stuck behind `hidden` forever; Read steps aside
+  // for it, same as it does once the editor is actually ready.
+  const editorFailed = editing && codeFailed && !codeReady;
+  const revealEditorArea = showEditor || editorFailed;
 
   return (
     <OrgProvider
@@ -1166,15 +1415,9 @@ export function NoteScreen({
       }}
     >
       <div className="@container/note">
-        {editing ? (
-          <Suspense
-            fallback={
-              <p role="status" className="type-ui text-muted">
-                Loading editor…
-              </p>
-            }
-          >
-            <EditorScreen
+        {editing && note && (
+          <div hidden={!revealEditorArea}>
+            <EditorScreenRetry
               note={note}
               api={api}
               tags={tags}
@@ -1182,13 +1425,15 @@ export function NoteScreen({
               verified={serverNote}
               header={(exit, done) =>
                 header(
-                  <div ref={toggleRef} className="flex items-center gap-2">
-                    <ReadEditToggle
-                      mode="edit"
-                      onChange={(m) => (m === 'read' ? exit() : undefined)}
-                    />
-                    {done}
-                  </div>,
+                  <ToggleFocusGuard pending={focusToggle}>
+                    <div ref={editorToggleHost} className="flex items-center gap-2">
+                      <ReadEditToggle
+                        mode="edit"
+                        onChange={(m) => (m === 'read' ? exit() : undefined)}
+                      />
+                      {done}
+                    </div>
+                  </ToggleFocusGuard>,
                   undefined,
                   true,
                 )
@@ -1202,18 +1447,49 @@ export function NoteScreen({
               {...(viewed ? { viewed } : {})}
               createNote={createNote ?? fromPicker.createNote}
               cursorAtEnd={cursorAtEnd}
+              visible={showEditor}
             />
-          </Suspense>
-        ) : (
+          </div>
+        )}
+        {!revealEditorArea && (
           <div
-            data-note={note.type}
+            data-note={displayNote.type}
             className="rail:grid rail:grid-cols-[minmax(0,1fr)_19rem] rail:items-start rail:gap-12"
           >
             <article ref={article} className="min-w-0">
               {header(
-                <div ref={toggleRef}>
-                  <ReadEditToggle mode={mode} onChange={changeMode} />
-                </div>,
+                <ToggleFocusGuard pending={focusToggle}>
+                  <div ref={readToggleHost} className="flex flex-wrap items-center gap-2">
+                    <ReadEditToggle mode={mode} onChange={changeMode} />
+                    {/* tasks.md 3.2: Read stays mounted while the editor's code
+                        loads; this is the "local" wait next to the control. */}
+                    {editing && !codeReady && (
+                      <span role="status" className="type-ui text-muted">
+                        Opening editor…
+                      </span>
+                    )}
+                    {/* Session preview (design 4 and 5): shown instead while
+                        the server has not yet answered, or the check failed. */}
+                    {checking && showChecking && (
+                      <span role="status" className="type-ui text-muted" data-note-checking="true">
+                        {CHECKING_FOR_CHANGES}
+                      </span>
+                    )}
+                    <FocusSentinel ref={checkFailedSentinel} />
+                    {checkFailed && showChecking && (
+                      <span
+                        role="status"
+                        className="type-ui text-muted flex items-center gap-2"
+                        data-note-check-failed="true"
+                      >
+                        {CHECK_FAILED}
+                        <Button variant="quiet" onClick={retry}>
+                          Retry
+                        </Button>
+                      </span>
+                    )}
+                  </div>
+                </ToggleFocusGuard>,
                 // The note's actions (C28), in Read only, as before.
                 mode === 'read' ? (
                   <OverflowMenu
@@ -1225,13 +1501,13 @@ export function NoteScreen({
               )}
               {/* Outside the note body: its elements match Today’s. */}
               <p ref={waitOver} aria-live="polite" className="sr-only" />
-              {note.fromCache && (
+              {displayNote.fromCache && (
                 <p data-from-cache className="type-ui m-0 mb-4 text-muted">
                   From cache · saved on this device{' '}
-                  {relativeTime(new Date(note.fromCache), new Date())}
+                  {relativeTime(new Date(displayNote.fromCache), new Date())}
                 </p>
               )}
-              {mode === 'read' ? (
+              {mode === 'read' || editing ? (
                 <div data-note-body className="org-body type-body max-w-[75ch] text-ink">
                   {sections && (
                     <p
@@ -1298,7 +1574,9 @@ export function NoteScreen({
                         <Button
                           variant="primary"
                           onClick={() =>
-                            onAddToToday(orgIdLink({ id: linkIdOf(note), description: title }))
+                            onAddToToday(
+                              orgIdLink({ id: linkIdOf(displayNote), description: title }),
+                            )
                           }
                         >
                           {ADD_INSTEAD}
@@ -1323,7 +1601,7 @@ export function NoteScreen({
                   <Outline headings={outline} onJump={jump} />
                 </div>
               )}
-              <Backlinks rows={note.backlinks} onOpen={onOpen} />
+              <Backlinks rows={displayNote.backlinks} onOpen={onOpen} />
             </aside>
           </div>
         )}
@@ -1333,7 +1611,7 @@ export function NoteScreen({
         online={online}
         api={api}
         source={
-          missing && serverNote && serverNote.text === missing.text
+          missing && serverNote && note && serverNote.text === missing.text
             ? { id: note.id, rev: serverNote.rev }
             : null
         }
@@ -1362,7 +1640,7 @@ export function NoteScreen({
           onDone={() => void actions.doneMove()}
         />
       )}
-      {actions.confirm && actions.confirm.noteId === note.id && (
+      {actions.confirm && note && actions.confirm.noteId === note.id && (
         <DeleteSubtreeConfirm
           name={actions.confirm.name}
           ownNote={actions.confirm.ownNote}

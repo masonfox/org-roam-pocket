@@ -27,13 +27,25 @@
  */
 import { useOnline } from '../api/useOnline';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { ApiError, type ConflictRecord, type NotesApi } from '../api/client';
 import { queryKeys } from '../api/queries';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { currentDevice } from '../editor/device';
+import { lazyWithRetry } from '../loading/lazyWithRetry';
+import { FocusSentinel, claimFocusSentinel } from '../loading/focusSentinel';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import {
   defaultStorage,
   deleteDraftIf,
@@ -63,7 +75,17 @@ import { isNetworkError } from '../offline/cache';
 export const CONFLICT_NEEDS_CONNECTION =
   'Comparing needs a connection. This conflict opens again when you are online.';
 
-const MergeEditor = lazy(() => import('./MergeEditor'));
+const mergeReadyRef: { current: () => void } = { current: () => undefined };
+const mergeFailedRef: { current: () => void } = { current: () => undefined };
+const MergeEditor = lazyWithRetry<import('./MergeEditor').MergeEditorProps>(
+  () => import('./MergeEditor'),
+  {
+    message: 'Could not load the merge editor.',
+    fallback: null,
+    onReady: () => mergeReadyRef.current(),
+    onError: () => mergeFailedRef.current(),
+  },
+);
 
 /** What the view needs, from a server record or a device draft. */
 /** Offline (batch 11): resolving waits for a connection; both versions stay. */
@@ -376,32 +398,52 @@ export function ConflictScreen(props: ConflictScreenProps) {
     wasOnline.current = online;
     if (back && status === 'error') void refetch();
   }, [online, status, refetch]);
+  // tasks.md 3.6: no action is offered before both versions have loaded
+  // (unchanged: the pending branch below offers none); the wait clock only
+  // governs how that time itself is shown.
+  const wait = useWait(load.status === 'pending', `conflict:${id}`);
+  // Claimed right before a Retry button unmounts (its success swaps in
+  // DeletedView/ConflictView): otherwise focus falls to <body>
+  // (loading-feedback spec). A persistent sibling of every branch below.
+  const retrySentinel = useRef<HTMLSpanElement>(null);
+  const retryAgain = () => {
+    claimFocusSentinel(retrySentinel);
+    void load.refetch();
+  };
+  let content: ReactNode;
   if (load.status === 'pending') {
-    return (
-      <p role="status" className="type-ui text-muted">
-        Loading conflict…
-      </p>
+    content = (
+      <>
+        {wait !== 'quiet' && <Placeholder variant="rows" />}
+        <WaitStatus show={wait === 'status'} text="Loading conflict…" />
+      </>
     );
-  }
-  if (load.status === 'error' && isNetworkError(load.error)) {
-    return (
+  } else if (load.status === 'error' && isNetworkError(load.error)) {
+    content = (
       <EmptyState
         message={CONFLICT_NEEDS_CONNECTION}
-        action={<Button onClick={() => void load.refetch()}>Retry</Button>}
+        action={<Button onClick={retryAgain}>Retry</Button>}
       />
     );
-  }
-  if (load.status === 'error' || !load.data) {
-    return (
+  } else if (load.status === 'error' || !load.data) {
+    content = (
       <EmptyState
         message="This conflict is no longer open."
         detail="It was resolved, or the server no longer has it."
-        action={<Button onClick={() => void load.refetch()}>Retry</Button>}
+        action={<Button onClick={retryAgain}>Retry</Button>}
       />
     );
+  } else if ('deleted' in load.data) {
+    content = <DeletedView key={id} {...props} data={load.data} />;
+  } else {
+    content = <ConflictView key={id} {...props} data={load.data} />;
   }
-  if ('deleted' in load.data) return <DeletedView key={id} {...props} data={load.data} />;
-  return <ConflictView key={id} {...props} data={load.data} />;
+  return (
+    <>
+      <FocusSentinel ref={retrySentinel} />
+      {content}
+    </>
+  );
 }
 
 function ConflictView({
@@ -425,6 +467,33 @@ function ConflictView({
   const mineTime = saved ? { time: saved } : {};
   const [mode, setMode] = useState<Mode>('section');
   const [merging, setMerging] = useState<string | null>(null);
+  // tasks.md 3.6: both versions stay mounted while the merge editor's code
+  // loads (the hunks/whole-file view below); the editor is pre-mounted
+  // hidden so its chunk starts loading as soon as "Merge by hand" is chosen.
+  const [mergeCodeReady, setMergeCodeReady] = useState(false);
+  // A failed import never leaves the dock stuck on "Opening merge editor…":
+  // the failure (message + Retry, built into lazyWithRetry) is revealed in
+  // place of it, both versions stay, and Cancel returns to the choices.
+  const [mergeCodeFailed, setMergeCodeFailed] = useState(false);
+  // Reset during render (not in an effect) whenever merging starts afresh,
+  // the same pattern NoteScreen uses for "another note" resets.
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  if (merging !== readyFor) {
+    setReadyFor(merging);
+    if (mergeCodeReady) setMergeCodeReady(false);
+    if (mergeCodeFailed) setMergeCodeFailed(false);
+  }
+  useLayoutEffect(() => {
+    mergeReadyRef.current = () => setMergeCodeReady(true);
+    mergeFailedRef.current = () => setMergeCodeFailed(true);
+  });
+  const showMerge = merging !== null && mergeCodeReady;
+  const mergeFailed = merging !== null && mergeCodeFailed;
+  const cancelMerge = () => {
+    setError(null);
+    setMergeCodeFailed(false);
+    setMerging(null);
+  };
   const [busyState, setBusy] = useState(false);
   // Offline (batch 11): every action waits, nothing is half-sent.
   const online = useOnline();
@@ -507,108 +576,122 @@ function ConflictView({
     });
   };
 
-  if (merging !== null) {
-    return (
-      <Suspense
-        fallback={
-          <p role="status" className="type-ui text-muted">
-            Loading editor…
-          </p>
-        }
-      >
-        <MergeEditor
-          title={data.title}
-          initial={merging}
-          busy={busyState}
-          offline={!online}
-          error={error}
-          onDone={(text) => void resolve(text, 'merged')}
-          onCancel={() => {
-            setError(null);
-            setMerging(null);
-          }}
-        />
-      </Suspense>
-    );
-  }
-
   return (
     <article aria-labelledby={headingId} className="flex flex-col gap-4">
-      {/* The headline names what happened; the note is named in the line
-          under it (and by the back link, "‹ <note>", when opened from it). */}
-      <header>
-        <h1 id={headingId} className="type-display m-0 text-ink">
-          This note changed in {other} while you were editing
-        </h1>
-        <p data-explanation className="type-body m-0 mt-2 text-muted">
-          Both versions of “{data.title}” are kept. Nothing is committed until you choose.
-        </p>
-      </header>
-      <SegmentedControl
-        label="Show"
-        options={[
-          { value: 'section', label: 'Changed section' },
-          { value: 'file', label: 'Whole file' },
-        ]}
-        value={mode}
-        onChange={setMode}
-      />
-      {mode === 'section' ? (
-        <div className="flex flex-col gap-6">
-          {hunks.length === 0 && (
-            <p className="type-ui m-0 text-muted">Both versions hold the same text.</p>
-          )}
-          {hunks.map((h, k) => (
-            <div key={k} className="flex flex-col gap-2" data-hunk={k}>
-              {h.before.length > 0 && <Lines lines={h.before} className="text-muted" />}
-              <div className="flex flex-col gap-2 lg:flex-row">
-                <Side label={mineLabel} {...mineTime} lines={changed(h.mine)} />
-                <Side label={other} {...theirTime} lines={changed(h.theirs)} />
-              </div>
-              {h.after.length > 0 && <Lines lines={h.after} className="text-muted" />}
+      {/* One mount throughout (tasks.md 3.6): pre-loaded hidden as soon as
+          "Merge by hand" is chosen, shown once its code is ready, so both
+          versions below stay until then and nothing remounts when they do. */}
+      {merging !== null && (
+        <div hidden={!(showMerge || mergeFailed)}>
+          <MergeEditor
+            title={data.title}
+            initial={merging}
+            busy={busyState}
+            offline={!online}
+            error={error}
+            onDone={(text) => void resolve(text, 'merged')}
+            onCancel={cancelMerge}
+          />
+        </div>
+      )}
+      {!showMerge && (
+        <>
+          {/* The headline names what happened; the note is named in the line
+              under it (and by the back link, "‹ <note>", when opened from it). */}
+          <header>
+            <h1 id={headingId} className="type-display m-0 text-ink">
+              This note changed in {other} while you were editing
+            </h1>
+            <p data-explanation className="type-body m-0 mt-2 text-muted">
+              Both versions of “{data.title}” are kept. Nothing is committed until you choose.
+            </p>
+          </header>
+          <SegmentedControl
+            label="Show"
+            options={[
+              { value: 'section', label: 'Changed section' },
+              { value: 'file', label: 'Whole file' },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+          {mode === 'section' ? (
+            <div className="flex flex-col gap-6">
+              {hunks.length === 0 && (
+                <p className="type-ui m-0 text-muted">Both versions hold the same text.</p>
+              )}
+              {hunks.map((h, k) => (
+                <div key={k} className="flex flex-col gap-2" data-hunk={k}>
+                  {h.before.length > 0 && <Lines lines={h.before} className="text-muted" />}
+                  <div className="flex flex-col gap-2 lg:flex-row">
+                    <Side label={mineLabel} {...mineTime} lines={changed(h.mine)} />
+                    <Side label={other} {...theirTime} lines={changed(h.theirs)} />
+                  </div>
+                  {h.after.length > 0 && <Lines lines={h.after} className="text-muted" />}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2 lg:flex-row">
-          <Side label={mineLabel} {...mineTime} lines={whole.mine} />
-          <Side label={other} {...theirTime} lines={whole.theirs} />
-        </div>
+          ) : (
+            <div className="flex flex-col gap-2 lg:flex-row">
+              <Side label={mineLabel} {...mineTime} lines={whole.mine} />
+              <Side label={other} {...theirTime} lines={whole.theirs} />
+            </div>
+          )}
+          {!online && (
+            <p data-why className="type-ui m-0 text-muted">
+              {CONFLICT_OFFLINE}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="type-ui m-0 text-status-error">
+              {error}
+            </p>
+          )}
+          {/* Keep mine stays primary (C36, Mason's decision: a recorded exception
+              to the design, which makes Merge by hand primary). */}
+          <ActionDock>
+            {merging !== null ? (
+              mergeFailed ? (
+                <Button variant="secondary" disabled={busy} onClick={cancelMerge}>
+                  Cancel
+                </Button>
+              ) : (
+                <>
+                  <p role="status" className="type-ui m-0 text-muted">
+                    Opening merge editor…
+                  </p>
+                  <Button variant="secondary" disabled={busy} onClick={cancelMerge}>
+                    Cancel
+                  </Button>
+                </>
+              )
+            ) : (
+              <>
+                <Button
+                  variant="primary"
+                  size="large"
+                  block
+                  disabled={busy}
+                  onClick={() => void resolve(data.mine, 'mine')}
+                >
+                  {busyState ? 'Saving…' : 'Keep mine'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  className={HALF}
+                  onClick={() => setMerging(markerText(data.mine, data.theirs, mineLabel, other))}
+                >
+                  Merge by hand
+                </Button>
+                <Button variant="secondary" disabled={busy} className={HALF} onClick={keepTheirs}>
+                  Keep {other}
+                </Button>
+              </>
+            )}
+          </ActionDock>
+        </>
       )}
-      {!online && (
-        <p data-why className="type-ui m-0 text-muted">
-          {CONFLICT_OFFLINE}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="type-ui m-0 text-status-error">
-          {error}
-        </p>
-      )}
-      {/* Keep mine stays primary (C36, Mason's decision: a recorded exception
-          to the design, which makes Merge by hand primary). */}
-      <ActionDock>
-        <Button
-          variant="primary"
-          size="large"
-          block
-          disabled={busy}
-          onClick={() => void resolve(data.mine, 'mine')}
-        >
-          {busyState ? 'Saving…' : 'Keep mine'}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy}
-          className={HALF}
-          onClick={() => setMerging(markerText(data.mine, data.theirs, mineLabel, other))}
-        >
-          Merge by hand
-        </Button>
-        <Button variant="secondary" disabled={busy} className={HALF} onClick={keepTheirs}>
-          Keep {other}
-        </Button>
-      </ActionDock>
     </article>
   );
 }

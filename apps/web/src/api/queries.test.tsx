@@ -173,32 +173,58 @@ describe('the index query', () => {
 });
 
 describe('the note query', () => {
-  it('a note opened again is loaded again (no cached copy shown first)', async () => {
-    const user = userEvent.setup();
-    let release!: () => void;
-    const getNote = vi
-      .fn<NotesApi['getNote']>()
-      .mockResolvedValueOnce(NOTE)
-      .mockReturnValueOnce(new Promise((resolve) => (release = () => resolve(NOTE))));
-    await openApp('#/note/note-1', {
-      getIndex: () => Promise.resolve(INDEX),
-      getNote,
-      search: unused,
-      createNote: unused,
-      saveNote: unused,
-    });
-    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    const tabBar = screen
-      .getAllByRole('navigation', { name: 'Primary' })
-      .find((n) => n.closest('aside') === null)!;
-    await user.click(within(tabBar).getByRole('link', { name: 'Find' }));
-    await user.click(
-      await within(document.getElementById('main')!).findByRole('button', { name: /Sample Pond/u }),
-    );
-    expect(await screen.findByText('Loading note…')).toBeTruthy();
-    act(() => release());
-    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
-    expect(getNote).toHaveBeenCalledTimes(2);
+  it('a note opened again shows a read-only preview at once, and sends a second GET', async () => {
+    // "Checking for changes…" only shows once the wait's 200 ms placeholder
+    // boundary passes (loading/useWait PLACEHOLDER_MS, a real Date.now()
+    // clock). Fake timers + an explicit advance make that boundary
+    // deterministic instead of racing a real 200 ms sleep against
+    // findByText's poll (see NoteScreen/TodayScreen sessionPreview tests
+    // and QuickSearch.indexWait.test.tsx for the same pattern).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      let release!: () => void;
+      const getNote = vi
+        .fn<NotesApi['getNote']>()
+        .mockResolvedValueOnce(NOTE)
+        .mockReturnValueOnce(new Promise((resolve) => (release = () => resolve(NOTE))));
+      await openApp('#/note/note-1', {
+        getIndex: () => Promise.resolve(INDEX),
+        getNote,
+        search: unused,
+        createNote: unused,
+        saveNote: unused,
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      const tabBar = screen
+        .getAllByRole('navigation', { name: 'Primary' })
+        .find((n) => n.closest('aside') === null)!;
+      await user.click(within(tabBar).getByRole('link', { name: 'Find' }));
+      await user.click(
+        await within(document.getElementById('main')!).findByRole('button', {
+          name: /Sample Pond/u,
+        }),
+      );
+      // The session preview (loading-continuity): the last server copy shows at
+      // once, read-only, while the second GET is still sent and awaited.
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      await waitFor(() => expect(getNote).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getByText('Checking for changes…')).toBeTruthy();
+      await act(async () => {
+        release();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await flushQueued();
+      await waitFor(() => expect(screen.queryByText('Checking for changes…')).toBeNull());
+      await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+      expect(screen.getByRole('radio', { name: 'Edit' }).hasAttribute('disabled')).toBe(false);
+      expect(getNote).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('after Done, the save flow reload puts the server note in the cache', async () => {

@@ -28,6 +28,8 @@ import {
 import { EDIT_LINK_TITLE, FIELD, LinkEditBody, RemoveLinkButton } from './LinkEdit';
 import type { LinkEdit, LinkEditChange, LinkTarget } from './link-insert';
 import { detectUrl, urlLabel } from './link-url';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import { chipType, PICKER_PAGE, pickerNodes, pickerResults, type PickerRow } from './picker-model';
 
 export const RECENT_AND_RELATED = 'Recent and related';
@@ -254,6 +256,10 @@ function PickerBody({
   const [untouched, setUntouched] = useState(true);
   const online = useOnline();
   const id = useId();
+  // tasks.md 3.3: the list's own local wait (the field above stays usable
+  // throughout); failures are immediate (AC "failures are plain"), so this
+  // clock only runs while the notes are genuinely still loading.
+  const notesWait = useWait(nodes === null && !indexError, 'picker-notes');
   /** The active row moved by keyboard: scroll it into view. */
   const revealActive = useRef(false);
   /** This picker session is still open (the body unmounts when the picker closes). */
@@ -412,7 +418,7 @@ function PickerBody({
   const announceNotes = !nodes
     ? indexError
       ? INDEX_FAILED
-      : LOADING_NOTES
+      : '' // tasks.md 3.3: the timed WaitStatus below announces this instead.
     : noMatch
       ? web
         ? NO_NOTES_MATCH
@@ -587,7 +593,10 @@ function PickerBody({
             : {})}
         />
       ) : !nodes ? (
-        <p className="type-ui m-0 py-2 text-muted">{LOADING_NOTES}</p>
+        <>
+          {notesWait !== 'quiet' && <Placeholder variant="rows" />}
+          <WaitStatus show={notesWait === 'status'} text={LOADING_NOTES} />
+        </>
       ) : (
         <section aria-labelledby={`${id}-label`} className="flex min-h-0 flex-col">
           <h3 id={`${id}-label`} className="type-label m-0 mb-1 shrink-0 text-muted uppercase">

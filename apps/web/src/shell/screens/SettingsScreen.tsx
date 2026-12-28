@@ -4,6 +4,7 @@ import type { JournalQueue, Persistence, QueueState } from '../../offline/queue'
 import type { SyncDetails, SyncOutcome } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/icons';
+import { useWait } from '../../loading/useWait';
 import { StatusIndicator } from '../../sync/StatusIndicator';
 import { statusLabel, type SyncStatus } from '../../sync/status';
 import { FAMILIES } from '../../styles/themes.generated';
@@ -236,6 +237,41 @@ function lastSynced(details: SyncDetails | null): string | null {
   return times.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
 }
 
+/**
+ * tasks.md 4.2: "Last synced ..." before the first details answer, with no
+ * minimum display time. Once any details arrive (even once, kept through a
+ * later failed check, 4.1 `known`), the normal line always wins: a later
+ * failure never removes what is already known.
+ */
+function SyncCheckLine({
+  details,
+  checking,
+  failed,
+  onRetry,
+}: {
+  details: SyncDetails | null;
+  checking: boolean;
+  failed: boolean;
+  onRetry?: (() => Promise<SyncOutcome | null>) | undefined;
+}) {
+  const wait = useWait(checking && !details, 'sync-check');
+  if (details) return <>Last synced {when(lastSynced(details))}</>;
+  if (failed) {
+    return (
+      <>
+        Could not check sync status.
+        {onRetry && (
+          <Button variant="quiet" className="ml-2 -my-2" onClick={() => void onRetry()}>
+            Retry
+          </Button>
+        )}
+      </>
+    );
+  }
+  if (!checking) return <>Last synced {when(null)}</>;
+  return <>{wait !== 'quiet' ? 'Checking sync status…' : ''}</>;
+}
+
 /** Why the status card is not simply Saved (app-shell "Status card reasons"). */
 function statusReasons(
   status: SyncStatus,
@@ -345,6 +381,9 @@ export interface SettingsScreenProps {
   status: SyncStatus;
   /** `GET /api/sync` (batch 10); null until loaded or when the server is not reached. */
   details?: SyncDetails | null;
+  /** The details query's own state (tasks.md 4.1): "Checking..."/"Could not check..." text. */
+  checking?: boolean;
+  failed?: boolean;
   onSyncNow?: () => Promise<SyncOutcome | null>;
   syncing?: boolean;
   /** Opens the conflict view or the Not synced detail from the status. */
@@ -395,6 +434,8 @@ export function SettingsScreen({
   onOpenSection,
   status,
   details = null,
+  checking = false,
+  failed = false,
   onSyncNow,
   syncing = false,
   onOpenStatus,
@@ -553,7 +594,12 @@ export function SettingsScreen({
                       {...(onOpenStatus ? { onOpen: onOpenStatus } : {})}
                     />
                     <p className="type-ui m-0 text-muted">
-                      Last synced {when(lastSynced(details))}
+                      <SyncCheckLine
+                        details={details}
+                        checking={checking}
+                        failed={failed}
+                        onRetry={onSyncNow}
+                      />
                     </p>
                   </div>
                   <SyncNow onSyncNow={onSyncNow} syncing={syncing} offline={!online} />
@@ -649,7 +695,12 @@ export function SettingsScreen({
                 arrived, "Sync now" would wrap and move the rows under a tap. */}
             <p className="type-ui m-0 grid text-muted tabular-nums">
               <span className="col-start-1 row-start-1">
-                Last synced {when(lastSynced(details))}
+                <SyncCheckLine
+                  details={details}
+                  checking={checking}
+                  failed={failed}
+                  onRetry={onSyncNow}
+                />
               </span>
               {SAMPLE_TIMES.map((time) => (
                 <span

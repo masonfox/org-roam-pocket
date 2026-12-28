@@ -11,6 +11,8 @@ import { journalTitle } from '@org-roam-pocket/org';
 import { useState } from 'react';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { Placeholder, WaitStatus } from '../loading/Placeholder';
+import { useWait } from '../loading/useWait';
 import {
   QUEUE_DELETE_FAILED,
   QUEUE_SENDING,
@@ -50,6 +52,10 @@ export function QueueScreen({
   const [asking, setAsking] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  // tasks.md 3.5: one wait clock for the read (this screen's own load) and
+  // one for whichever entry is sending (never more than one at a time).
+  const loadWait = useWait(!state.loadError && !state.loaded, 'queue-read');
+  const sendWait = useWait(state.sending !== null, state.sending ?? 'queue-none');
   const title = (
     <h1 id="queue-title" className="type-display m-0 text-ink">
       Queued on this device
@@ -62,9 +68,10 @@ export function QueueScreen({
         {state.loadError ? (
           <EmptyState message={state.loadError} />
         ) : (
-          <p role="status" className="type-ui m-0 text-muted">
-            Loading…
-          </p>
+          <>
+            {loadWait !== 'quiet' && <Placeholder variant="rows" />}
+            <WaitStatus show={loadWait === 'status'} text="Loading…" />
+          </>
         )}
       </article>
     );
@@ -118,7 +125,7 @@ export function QueueScreen({
                     {journalTitle(e.date)}
                   </button>
                   <span className="type-ui fs-13 text-status-queued">
-                    {sending ? 'Sending…' : queuedMarker(e)}
+                    {sending && sendWait !== 'quiet' ? 'Sending…' : queuedMarker(e)}
                   </span>
                 </div>
                 <p className="type-body m-0 font-semibold text-ink">{heading}</p>
