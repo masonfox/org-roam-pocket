@@ -10,35 +10,41 @@ import {
   withPreviewEviction,
 } from './preview-eviction';
 
-/** Every method `NotesApi` declares (kept in sync by hand; see task 5.4). */
-const ALL_NOTES_API_METHODS = [
-  'getIndex',
-  'getTasks',
-  'getNote',
-  'readNote',
-  'offlineCopy',
-  'search',
-  'saveNote',
-  'createNote',
-  'addToJournal',
-  'syncDetails',
-  'sync',
-  'listConflicts',
-  'getConflict',
-  'discardConflict',
-  'resolveNote',
-  'restoreConflict',
-  'deletion',
-  'restorePath',
-  'lastChange',
-  'linkToMoc',
-  'undoLink',
-  'deleteNote',
-  'getSettings',
-  'saveSidebarTitle',
-  'listFolders',
-  'moveNote',
-] as const;
+/**
+ * Every method `NotesApi` declares, tied to the type itself (not hand-kept
+ * in sync): a new method on `NotesApi` that is missing here fails to
+ * compile (task 5.4's completeness check would otherwise never see it, since
+ * nothing forces this list to grow with the interface).
+ */
+const ALL_NOTES_API_METHODS_MAP = {
+  getIndex: true,
+  getTasks: true,
+  getNote: true,
+  readNote: true,
+  offlineCopy: true,
+  search: true,
+  saveNote: true,
+  createNote: true,
+  addToJournal: true,
+  syncDetails: true,
+  sync: true,
+  listConflicts: true,
+  getConflict: true,
+  discardConflict: true,
+  resolveNote: true,
+  restoreConflict: true,
+  deletion: true,
+  restorePath: true,
+  lastChange: true,
+  linkToMoc: true,
+  undoLink: true,
+  deleteNote: true,
+  getSettings: true,
+  saveSidebarTitle: true,
+  listFolders: true,
+  moveNote: true,
+} satisfies Record<keyof NotesApi, true>;
+const ALL_NOTES_API_METHODS = Object.keys(ALL_NOTES_API_METHODS_MAP) as (keyof NotesApi)[];
 
 function note(over: Partial<{ id: string; file: string; text: string }> = {}) {
   return { id: 'n1', file: 'n1.org', text: 'hello', ...over };
@@ -84,6 +90,32 @@ describe('withPreviewEviction: races between a read and a write', () => {
     memory.offer('note:n1', note(), startGen);
     memory.leave('note:n1', null);
     expect(memory.take('note:n1')).toBeNull();
+  });
+
+  it('F3: a read offered while the write is still pending (before it settles) is not recorded, from the write-start bump alone', async () => {
+    const memory = new PreviewMemory(() => 0);
+    const startGen = memory.currentGeneration();
+    let resolveWrite!: (r: { kind: 'saved'; rev: string; changed: boolean }) => void;
+    const api = withPreviewEviction(
+      {
+        ...baseApi(),
+        saveNote: () =>
+          new Promise((resolve) => {
+            resolveWrite = resolve;
+          }),
+      },
+      memory,
+    );
+    const writePromise = api.saveNote('n1', { text: 'x', baseRev: 'r1', device: 'Browser' });
+    // The write has not settled yet (its promise is still out): a read
+    // captured before it started offers its answer right now, inside the
+    // pending window. Caught only by the write's own start-time bump (the
+    // settle bump has not run yet to catch it another way).
+    memory.offer('note:n1', note(), startGen);
+    memory.leave('note:n1', null);
+    expect(memory.take('note:n1')).toBeNull();
+    resolveWrite({ kind: 'saved', rev: 'r2', changed: true });
+    await writePromise;
   });
 
   it('a read that started during the write and answers after it settled is not recorded', async () => {
