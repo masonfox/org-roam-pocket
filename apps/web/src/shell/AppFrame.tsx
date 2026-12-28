@@ -81,6 +81,7 @@ import { JournalQueue, type FlushOutcome, type QueueState } from '../offline/que
 import { useQueueFlush, useQueueState } from '../offline/useQueue';
 import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
+import type { PreviewMemory } from '../api/preview-memory';
 import { applyUpdate, holdReload, useUpdateReady } from '../sw/register';
 import { anyWriteOut } from '../editor/pending-saves';
 import { useOnline } from '../api/useOnline';
@@ -188,6 +189,8 @@ interface Screens {
   saveSidebarTitle: (raw: string) => Promise<SaveTitleResult>;
   /** The shell's one toast host (batch 10), reused by Tasks' completion (tasks.md 5.2). */
   showToast: (t: ToastRequest) => void;
+  /** The session's note and day previews (loading-continuity); undefined outside `createApp`. */
+  previewMemory?: PreviewMemory<NoteResponse> | undefined;
 }
 
 const ScreensContext = createContext<Screens | null>(null);
@@ -288,6 +291,7 @@ export function AppFrame() {
     live = false,
     queue: givenQueue,
     cache = null,
+    previewMemory,
   } = useRouteContext({ from: '__root__' });
   // One queue per app (createApp makes it; a router made without one gets its own).
   const [queue] = useState(() => givenQueue ?? new JournalQueue(clock));
@@ -815,6 +819,7 @@ export function AppFrame() {
     settingsShown,
     openSettingsSection,
     showToast,
+    previewMemory,
   };
   const toastNode = toast ? (
     <Toast
@@ -1220,6 +1225,7 @@ export function NoteRouteScreen({ id, heading }: { id: string; heading?: number 
       pullHead={s.sync.details?.head ?? null}
       onAddToToday={(link) => s.addToToday(link)}
       onDeleted={s.noteDeleted}
+      previewMemory={s.previewMemory}
     />
   );
 }

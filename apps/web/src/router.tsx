@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter } from '@tanstack/react-router';
-import type { NotesApi } from './api/client';
+import type { NoteResponse, NotesApi } from './api/client';
 import { isDayId, isTemplateKind } from '@org-roam-pocket/org';
 import type { Clock } from './journal/clock';
 import type { OfflineCache } from './offline/cache';
@@ -58,7 +58,7 @@ export interface RouterContext {
   /** The device's read caches (batch 11); `api` already reads through them. */
   cache?: OfflineCache;
   /** The session's note and day previews (loading-continuity); `api` already evicts through it. */
-  previewMemory?: PreviewMemory;
+  previewMemory?: PreviewMemory<NoteResponse>;
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({

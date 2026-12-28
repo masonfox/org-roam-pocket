@@ -84,6 +84,8 @@ import { moveWaitReason, useMoveNote } from '../move/useMoveNote';
 import { NotCachedError } from '../offline/cache';
 import { ScreenRow, ShellBackLink, ShellChromeContext, ShellStatus } from '../shell/chrome';
 import { relativeTime } from '../search/relative-time';
+import { noteViewKey, type PreviewMemory, type PreviewScroll } from '../api/preview-memory';
+import { noPreviewReason, type ListableDraftStorage, type NotePreview } from './preview-rules';
 
 /** Updated by the open screen on every render (tasks.md 3.2): the one editor mount calls it. */
 const editorReadyRef: { current: () => void } = { current: () => undefined };
@@ -116,6 +118,15 @@ export const ADD_INSTEAD = "Add to today's journal instead";
 /** Offline, a draft on this device waits, shown but not editable (review round 1, PE). */
 export const DRAFT_WAITS_OFFLINE =
   'This note has unsaved changes on this device. They open for editing when you are online.';
+
+/**
+ * Session preview (design.md decision 4; session-preview spec "Preview is
+ * read-only"): shown by a note-writing control used while a preview is
+ * being checked against the server, or while that check has failed.
+ */
+export const CHECKING_FOR_CHANGES = 'Checking for changes…';
+/** Shown beside the Read/Edit toggle when the check fails for any reason but a 404 (design 5). */
+export const CHECK_FAILED = 'Could not check for changes.';
 
 interface NoteScreenProps {
   id: string;
@@ -184,6 +195,12 @@ interface NoteScreenProps {
   onDeleted?: (deleted: DeletedNote) => void;
   /** The shell's one toast host, reused for the delete/undo toast (section-actions). */
   showToast?: (t: ToastRequest) => void;
+  /**
+   * The session's note previews (loading-continuity, design.md decision 1):
+   * offered the server's answer on arrival, left with on unmount. Undefined
+   * outside `createApp` (direct tests): no preview is ever shown then.
+   */
+  previewMemory?: PreviewMemory<NoteResponse> | undefined;
 }
 
 /**
@@ -361,6 +378,7 @@ export function NoteScreen({
   onAddToToday,
   onDeleted,
   showToast,
+  previewMemory,
 }: NoteScreenProps) {
   const queryClient = useQueryClient();
   // "Open as note" edits a fresh read, never the copy the day screen loaded.
@@ -369,6 +387,36 @@ export function NoteScreen({
     ...noteQuery(api, id),
     ...(readAgain ? { refetchOnMount: 'always' as const } : {}),
   });
+  // Session preview (design.md decisions 1, 2 and 4; session-preview spec):
+  // looked up once, before the first render, so a note with any reason to
+  // skip its preview never flashes one. `id` is this screen's React key
+  // (`NoteRouteScreen`), so a fresh mount is exactly a fresh note or a
+  // return to this one.
+  const previewKey = noteViewKey(id);
+  const [previewBlocked] = useState(
+    () =>
+      noPreviewReason({
+        noteId: id,
+        file: lookup.byId(id)?.file ?? null,
+        storage: defaultStorage() as ListableDraftStorage | null,
+        saving: isSaving(id),
+        openInEdit,
+        editOnOpen,
+      }) !== null,
+  );
+  const [sessionPreview, setSessionPreview] = useState<{
+    note: NotePreview;
+    scroll: PreviewScroll | null;
+  } | null>(() => (previewMemory && !previewBlocked ? previewMemory.take(previewKey) : null));
+  // The generation this screen's cold GET started under (design 3): the read is
+  // offered to the memory only if no write's window overlapped it.
+  const [previewStartGen] = useState(() => previewMemory?.currentGeneration() ?? 0);
+  useEffect(
+    () => () => previewMemory?.leave(previewKey, null),
+    // Left once, on unmount; scroll is recorded by a later pass.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const [mode, setMode] = useState<NoteMode>('read');
   const [missing, setMissing] = useState<(MissingRoamLink & { text: string }) | null>(null);
   // Read once, when the screen mounts: a note just created opens in Edit.
@@ -529,6 +577,9 @@ export function NoteScreen({
     setArrived(fetched);
     // The device's copy is shown, never verified: no editing base (PC).
     setServerNote(fetched.fromCache ? null : fetched);
+    // Only a server GET's answer may become a preview (design 2); a device
+    // copy is never offered (`PreviewMemory.offer` also refuses it itself).
+    if (!fetched.fromCache) previewMemory?.offer(previewKey, fetched, previewStartGen);
     const storage = defaultStorage();
     // A save of this note still out (another screen's field or editor): its
     // draft is that save's until it settles, so it does not open here (GC).
@@ -553,6 +604,7 @@ export function NoteScreen({
     // Back online: the server's note replaces the device's copy as the verified one (PC).
     setArrived(fetched);
     setServerNote(fetched);
+    previewMemory?.offer(previewKey, fetched, previewStartGen);
     // A draft equal to the device's copy was kept unclassified (round 2, QA):
     // the server's text decides now, as on a first load.
     const storage = defaultStorage();
@@ -574,10 +626,27 @@ export function NoteScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived]);
 
+  // The server says the note does not exist (design 5 "404"): the preview is
+  // dropped, never shown as a stand-in for a note that is really gone.
+  useEffect(() => {
+    if (!sessionPreview) return;
+    const err = noteLoad.error;
+    if (err instanceof ApiError && err.status === 404) {
+      previewMemory?.drop(previewKey);
+      setSessionPreview(null);
+    }
+  }, [noteLoad.error, sessionPreview, previewMemory, previewKey]);
+
   // The cached note, or the editor's text after Done until the reload lands
   // (a failed reload leaves it, as a failed refetch never replaces the note).
   // While a section field is open, the text it opened on stays (`pinned`).
   const note = arrived ? (section.pinned(fetched) ?? null) : null;
+  // The note the screen shows: the verified copy once it has arrived, else
+  // the session preview while the server is asked again (design 4). Only
+  // `displayNote` reaches the renderers; every write path below (section
+  // edit, move, delete, link, draft classification, `onLoaded`) keeps using
+  // `note` (verified) alone, and `NotePreview` has no `rev` to build a save on.
+  const displayNote = note ?? sessionPreview?.note ?? null;
 
   // A pull moved the server's HEAD (batch 10): Read follows it, once per
   // head, without user action. Edit is left alone (its save flow folds
@@ -648,8 +717,11 @@ export function NoteScreen({
     if (hadField.current && !section.editing && !section.notice && mode === 'read') reload();
     hadField.current = section.editing !== null;
   }, [section.editing, section.notice, mode, reload]);
-  const doc = useMemo(() => (note ? parseOrgDocument(note.text) : null), [note]);
-  const sections = useMemo<DayOutline | null>(() => (note ? dayOutline(note.text) : null), [note]);
+  const doc = useMemo(() => (displayNote ? parseOrgDocument(displayNote.text) : null), [displayNote]);
+  const sections = useMemo<DayOutline | null>(
+    () => (displayNote ? dayOutline(displayNote.text) : null),
+    [displayNote],
+  );
   const noteSaving = useNoteSaving(note?.id ?? null);
   // Move mode shows the moved order: the same text Done will save.
   const preview = useMemo(
@@ -717,16 +789,29 @@ export function NoteScreen({
   // editor draft, another view's draft, a save out, the device's copy) or the
   // note is in conflict. A delete would orphan that draft; the server refuses
   // the rest.
-  const moveWait = moveWaitReason({
-    draft:
-      otherDraft?.kind === 'conflict'
-        ? 'conflict'
-        : (editorDraft?.kind ?? otherDraft?.kind ?? null),
-    sectionNotice: section.notice !== null,
-    fieldOpen: sectionFieldOpen,
-    saving: noteSaving,
-    fromCache: !!note?.fromCache,
-  });
+  //
+  // A session preview is shown but no verified copy has arrived yet (design
+  // 5, "Preview is read-only"): every note-writing control waits the same way,
+  // saying so, until the check settles. `previewActive` covers both the
+  // ordinary wait (`checking`) and a failed check that left the preview on
+  // screen (`checkFailed`, design 5 "Any other failure").
+  const previewActive = note === null && sessionPreview !== null;
+  const checkFailed = previewActive && noteLoad.status === 'error';
+  const checking = previewActive && !checkFailed;
+  const moveWait = checking
+    ? CHECKING_FOR_CHANGES
+    : checkFailed
+      ? CHECK_FAILED
+      : moveWaitReason({
+          draft:
+            otherDraft?.kind === 'conflict'
+              ? 'conflict'
+              : (editorDraft?.kind ?? otherDraft?.kind ?? null),
+          sectionNotice: section.notice !== null,
+          fieldOpen: sectionFieldOpen,
+          saving: noteSaving,
+          fromCache: !!note?.fromCache,
+        });
   // The kept text's wait ended (its draft was pushed or discarded): read the
   // server's copy again, as the screen's own may be from before that save.
   // Another view's push changed the same file, so its draft counts too.
@@ -757,8 +842,14 @@ export function NoteScreen({
     if (region && moveWait === null) region.textContent = WAIT_OVER;
   });
   // Batch 12: link this note to a MOC, or a note to this map. Linking acts on
-  // the file (a heading node's file); only from the server's copy (draft guard).
-  const linkFile = note ? (note.level === 0 ? note : (lookup.fileNode(note.file) ?? null)) : null;
+  // the file (a heading node's file); shown from `displayNote` (so the item
+  // appears, waiting, during a session preview too), sent only from the
+  // server's copy (`serverRev`, below, stays null until `note` is verified).
+  const linkFile = displayNote
+    ? displayNote.level === 0
+      ? displayNote
+      : (lookup.fileNode(displayNote.file) ?? null)
+    : null;
   const mocLinking = useMocLinking({
     api,
     note: linkFile
@@ -830,6 +921,12 @@ export function NoteScreen({
   // classified against the server's text, or, while that is unknown, restored
   // as stored (a conflict draft then reopens read-only, a refused one with Save).
   const changeMode = (next: NoteMode) => {
+    // A session preview is on screen but the check has not settled (design 5,
+    // "Edit tapped too early"): nothing opens, and the control says why.
+    if (next === 'edit' && (checking || checkFailed)) {
+      setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+      return;
+    }
     // A field holding text this device could not keep: shown, not closed (as Today holds a day).
     if (section.held) {
       section.showHeld();
@@ -899,11 +996,19 @@ export function NoteScreen({
   // error) this row stands in for it. Outside the shell there is none.
   const inShell = useContext(ShellChromeContext) !== null;
   const phoneRow = inShell ? <PendingRow focusedRef={pendingFocus} /> : null;
+  // The reset drops any old copy, so what arrives next is a new read; shared
+  // by the cold error state below and the "Could not check for changes."
+  // status beside the toggle (design 5, "Any other failure").
+  const retry = () => {
+    void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
+    setFresh(true);
+  };
   // Cold load (tasks.md 3.1, design 9): one wait clock, under the real
   // header (`phoneRow`, unchanged across this swap so focus on Back or the
   // status survives it). Nothing before 200 ms, a note-shaped placeholder,
-  // then "Loading note…" once at 2 s.
-  const coldLoading = !note && noteLoad.status !== 'error';
+  // then "Loading note…" once at 2 s. A session preview takes this place
+  // instead (design 4, "Preview on return"): the first frame shows the text.
+  const coldLoading = !note && sessionPreview === null && noteLoad.status !== 'error';
   const wait = useWait(coldLoading, `note:${id}`);
   if (coldLoading) {
     return (
@@ -914,12 +1019,7 @@ export function NoteScreen({
       </>
     );
   }
-  if (!note || !doc) {
-    // The reset drops any old copy, so what arrives next is a new read.
-    const retry = () => {
-      void queryClient.resetQueries({ queryKey: queryKeys.note(id), exact: true });
-      setFresh(true);
-    };
+  if (!displayNote || !doc) {
     const err = noteLoad.error;
     const restarting = err instanceof ApiError && err.status === 503 && err.code === 'restarting';
     // Just created: anything but a 404 is the server restarting (or its
@@ -963,13 +1063,16 @@ export function NoteScreen({
     );
   }
 
-  const fileNode = note.level === 0 ? note : (lookup.fileNode(note.file) ?? note);
-  const title = (note.level === 0 && doc.title) || fileNode.title || doc.title;
+  const fileNode = displayNote.level === 0 ? displayNote : (lookup.fileNode(displayNote.file) ?? displayNote);
+  const title = (displayNote.level === 0 && doc.title) || fileNode.title || doc.title;
   const outline = outlineOf(shownDoc ?? doc);
   // Every heading's pencil and plus (T2). Never on the device's copy, never
   // offline, never while another field is open, a save is out or a draft of the
   // note waits on this device; the preamble and the file's ID drawer have none.
+  // Never while only a session preview is shown either (`note` null): design
+  // 5 "Preview is read-only", held until the verified copy has arrived.
   const canOpen =
+    note !== null &&
     online &&
     !note.fromCache &&
     section.editing === null &&
@@ -979,8 +1082,14 @@ export function NoteScreen({
   // Why the controls wait: the hook's notice (a section's kept text), else the editor's draft.
   const waitingNotice = section.notice ?? editorDraft;
   const byLine = new Map((shownSections?.heads ?? []).map((h) => [h.lineNo, h]));
-  const moveReason = !online ? OFFLINE_REASON : undefined;
-  const move = actions.move?.noteId === note.id ? actions.move : null;
+  const moveReason = checking
+    ? CHECKING_FOR_CHANGES
+    : checkFailed
+      ? CHECK_FAILED
+      : !online
+        ? OFFLINE_REASON
+        : undefined;
+  const move = note && actions.move?.noteId === note.id ? actions.move : null;
   const heads = shownSections?.heads ?? [];
   const movingIx = move ? move.current.ordinal : -1;
   const movingHead = heads[movingIx];
@@ -998,7 +1107,7 @@ export function NoteScreen({
   /** The ghost actions on heading block `b` (null: not a heading of this text). */
   const controls = (b: { from: number }): ReactNode => {
     const h = byLine.get(b.from);
-    if (!h || !shownSections || mode !== 'read') return null;
+    if (!h || !shownSections || mode !== 'read' || !displayNote) return null;
     const name = shownSections.names[h.ordinal] ?? h.line;
     if (move) {
       if (movingHead && h.ordinal === movingHead.ordinal) {
@@ -1008,7 +1117,7 @@ export function NoteScreen({
             pos={move.busy ? null : movingPosition(move)}
             focusDir={move.focusDir}
             steps={move.steps}
-            onStep={(dir) => actions.step(note, move.current, name, dir)}
+            onStep={(dir) => note && actions.step(note, move.current, name, dir)}
             onDone={() => void actions.doneMove()}
             onCancel={actions.userCancelMove}
           />
@@ -1021,7 +1130,7 @@ export function NoteScreen({
         </RowActions>
       );
     }
-    const pos = actions.siblingsOf(note.text, { ordinal: h.ordinal, line: h.line });
+    const pos = actions.siblingsOf(displayNote.text, { ordinal: h.ordinal, line: h.line });
     const parentName = pos?.parent
       ? (shownSections.names[pos.parent.ordinal] ?? pos.parent.line.replace(/^\*+\s*/u, ''))
       : null;
@@ -1041,10 +1150,14 @@ export function NoteScreen({
       <RowActions
         dimmed={!canOpen}
         onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
-          if (!canOpen) return;
+          if (!canOpen) {
+            if (checking || checkFailed) setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+            return;
+          }
           sectionActionsKeyDown(e, {
             inMove: false,
-            onStep: (dir) => actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir),
+            onStep: (dir) =>
+              note && actions.step(note, { ordinal: h.ordinal, line: h.line }, name, dir),
             onDone: () => undefined,
             onCancel: () => undefined,
           });
@@ -1055,6 +1168,10 @@ export function NoteScreen({
           aria-label={`Edit “${name}”`}
           disabled={!canOpen}
           onClick={() => {
+            if (!note) {
+              setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+              return;
+            }
             opener.current = `Edit “${name}”`;
             section.open(note, shownSections.sections[h.ordinal] as Section, name);
           }}
@@ -1062,13 +1179,17 @@ export function NoteScreen({
         <SectionActionsMenu
           name={name}
           subtopicCount={subtopicCount}
-          ownNote={headingHasOwnId(note.text, { ordinal: h.ordinal, line: h.line }) === true}
+          ownNote={headingHasOwnId(displayNote.text, { ordinal: h.ordinal, line: h.line }) === true}
           disabled={!canOpen}
           actions={[
             {
               kind: 'add',
               label: 'Add under',
               onSelect: () => {
+                if (!note) {
+                  setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+                  return;
+                }
                 opener.current = `More actions for “${name}”`;
                 section.openUnder(note, h, name);
               },
@@ -1077,7 +1198,7 @@ export function NoteScreen({
             {
               kind: 'move',
               label: 'Move',
-              onSelect: () => actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
+              onSelect: () => note && actions.start(note, { ordinal: h.ordinal, line: h.line }, name),
               disabled: !canOpen || !!moveWhy,
               ...(moveWhy ? { why: moveWhy } : {}),
             },
@@ -1085,6 +1206,7 @@ export function NoteScreen({
               kind: 'delete',
               label: `Delete${subtopicCount > 0 ? ` with ${subtopicCount} subtopic${subtopicCount === 1 ? '' : 's'}` : ''}`,
               onSelect: () => {
+                if (!note) return;
                 void actions.requestDelete(note, { ordinal: h.ordinal, line: h.line }, name);
               },
               disabled: !canOpen,
@@ -1204,7 +1326,14 @@ export function NoteScreen({
   // The tapped missing roam link, by its place among the links the body renders.
   const openMissing = (title: string, link: Extract<Inline, { t: 'link' }>) => {
     const ordinal = roamLinkSites(doc).findIndex((site) => site.link === link);
-    if (ordinal >= 0) setMissing({ title, raw: link.raw, ordinal, text: note.text });
+    if (ordinal < 0) return;
+    // "Create from a missing link" rewrites the source note, so it waits too
+    // (design 4): nothing opens while the check is pending or has failed.
+    if (!note) {
+      setToast(checking ? CHECKING_FOR_CHANGES : CHECK_FAILED);
+      return;
+    }
+    setMissing({ title, raw: link.raw, ordinal, text: note.text });
   };
   // In Edit only the row and a muted title stay (C32): `editing`.
   const header = (actions: ReactNode, menu?: ReactNode, editing = false) => (
@@ -1215,7 +1344,7 @@ export function NoteScreen({
       aliases={fileNode.aliases}
       created={doc.created}
       parent={parentOf(doc.parent, lookup)}
-      backlinkCount={note.backlinks.length}
+      backlinkCount={displayNote.backlinks.length}
       fileTags={doc.fileTags}
       actions={actions}
       menu={menu}
@@ -1226,7 +1355,8 @@ export function NoteScreen({
   // but not editable (review round 1, PE). Once the editor is open it stays
   // open through connectivity changes, so its text, focus, status and
   // retry-on-online survive a dropped connection (it starts no write offline).
-  const editing = mode === 'edit' && (editorOpen || (online && !note?.fromCache));
+  // Never from a session preview alone (`note` null): design 5, held until verified.
+  const editing = mode === 'edit' && note !== null && (editorOpen || (online && !note.fromCache));
   if (editing !== editorOpen) setEditorOpen(editing);
   const showEditor = editing && codeReady;
   // Read during render (not in an effect): this value is needed by
@@ -1252,7 +1382,7 @@ export function NoteScreen({
       }}
     >
       <div className="@container/note">
-        {editing && (
+        {editing && note && (
           <div hidden={!revealEditorArea}>
             <EditorScreenRetry
               note={note}
@@ -1290,7 +1420,7 @@ export function NoteScreen({
         )}
         {!revealEditorArea && (
           <div
-            data-note={note.type}
+            data-note={displayNote.type}
             className="rail:grid rail:grid-cols-[minmax(0,1fr)_19rem] rail:items-start rail:gap-12"
           >
             <article ref={article} className="min-w-0">
@@ -1303,6 +1433,21 @@ export function NoteScreen({
                     {editing && !codeReady && (
                       <span role="status" className="type-ui text-muted">
                         Opening editor…
+                      </span>
+                    )}
+                    {/* Session preview (design 4 and 5): shown instead while
+                        the server has not yet answered, or the check failed. */}
+                    {checking && (
+                      <span role="status" className="type-ui text-muted">
+                        {CHECKING_FOR_CHANGES}
+                      </span>
+                    )}
+                    {checkFailed && (
+                      <span role="status" className="type-ui text-muted flex items-center gap-2">
+                        {CHECK_FAILED}
+                        <Button variant="quiet" onClick={retry}>
+                          Retry
+                        </Button>
                       </span>
                     )}
                   </div>
@@ -1318,10 +1463,10 @@ export function NoteScreen({
               )}
               {/* Outside the note body: its elements match Today’s. */}
               <p ref={waitOver} aria-live="polite" className="sr-only" />
-              {note.fromCache && (
+              {displayNote.fromCache && (
                 <p data-from-cache className="type-ui m-0 mb-4 text-muted">
                   From cache · saved on this device{' '}
-                  {relativeTime(new Date(note.fromCache), new Date())}
+                  {relativeTime(new Date(displayNote.fromCache), new Date())}
                 </p>
               )}
               {mode === 'read' || editing ? (
@@ -1391,7 +1536,7 @@ export function NoteScreen({
                         <Button
                           variant="primary"
                           onClick={() =>
-                            onAddToToday(orgIdLink({ id: linkIdOf(note), description: title }))
+                            onAddToToday(orgIdLink({ id: linkIdOf(displayNote), description: title }))
                           }
                         >
                           {ADD_INSTEAD}
@@ -1416,7 +1561,7 @@ export function NoteScreen({
                   <Outline headings={outline} onJump={jump} />
                 </div>
               )}
-              <Backlinks rows={note.backlinks} onOpen={onOpen} />
+              <Backlinks rows={displayNote.backlinks} onOpen={onOpen} />
             </aside>
           </div>
         )}
@@ -1426,7 +1571,7 @@ export function NoteScreen({
         online={online}
         api={api}
         source={
-          missing && serverNote && serverNote.text === missing.text
+          missing && serverNote && note && serverNote.text === missing.text
             ? { id: note.id, rev: serverNote.rev }
             : null
         }
@@ -1455,7 +1600,7 @@ export function NoteScreen({
           onDone={() => void actions.doneMove()}
         />
       )}
-      {actions.confirm && actions.confirm.noteId === note.id && (
+      {actions.confirm && note && actions.confirm.noteId === note.id && (
         <DeleteSubtreeConfirm
           name={actions.confirm.name}
           ownNote={actions.confirm.ownNote}

@@ -1,7 +1,7 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { useState } from 'react';
-import { httpApi, type NotesApi } from './api/client';
+import { httpApi, type NoteResponse, type NotesApi } from './api/client';
 import { createQueryClient } from './api/queries';
 import { PreviewMemory } from './api/preview-memory';
 import { withPreviewEviction } from './api/preview-eviction';
@@ -32,7 +32,7 @@ export function createApp(
   // The session's note and day previews (loading-continuity decision 3): the
   // outermost API, so screens, Tasks and the queue's replay all pass
   // through it and drop previews on every write.
-  const previewMemory = new PreviewMemory();
+  const previewMemory = new PreviewMemory<NoteResponse>();
   return {
     queryClient,
     queue,

@@ -173,7 +173,7 @@ describe('the index query', () => {
 });
 
 describe('the note query', () => {
-  it('a note opened again is loaded again (no cached copy shown first)', async () => {
+  it('a note opened again shows a read-only preview at once, and sends a second GET', async () => {
     const user = userEvent.setup();
     let release!: () => void;
     const getNote = vi
@@ -195,11 +195,18 @@ describe('the note query', () => {
     await user.click(
       await within(document.getElementById('main')!).findByRole('button', { name: /Sample Pond/u }),
     );
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { level: 1, name: 'Sample Pond' })).toBeNull(),
-    );
-    act(() => release());
+    // The session preview (loading-continuity): the last server copy shows at
+    // once, read-only, while the second GET is still sent and awaited.
     await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    expect(screen.getByText('Checking for changes…')).toBeTruthy();
+    await waitFor(() => expect(getNote).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      release();
+    });
+    await flushQueued();
+    await waitFor(() => expect(screen.queryByText('Checking for changes…')).toBeNull());
+    await screen.findByRole('heading', { level: 1, name: 'Sample Pond' });
+    expect(screen.getByRole('radio', { name: 'Edit' }).hasAttribute('disabled')).toBe(false);
     expect(getNote).toHaveBeenCalledTimes(2);
   });
 
