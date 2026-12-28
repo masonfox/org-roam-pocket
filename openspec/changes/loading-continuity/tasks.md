@@ -36,8 +36,8 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 
 ## 5. Preview memory
 
-- [ ] 5.1 Add `PreviewMemory` (design 1 and 2); verify the five-minute limit from leaving (4:59, 5:01, clock moved back), the 20-entry and 2,000,000-character limits, least-recently-used order, and one oversized note
-- [ ] 5.2 Record only server GET answers; verify that `fromCache` copies and optimistic `setQueryData` text are never recorded, and that nothing is written to localStorage, sessionStorage or IndexedDB
+- [x] 5.1 Add `PreviewMemory` (design 1 and 2); verify the five-minute limit from leaving (4:59, 5:01, clock moved back), the 20-entry and 2,000,000-character limits, least-recently-used order, and one oversized note
+- [x] 5.2 Record only server GET answers; verify that `fromCache` copies and optimistic `setQueryData` text are never recorded, and that nothing is written to localStorage, sessionStorage or IndexedDB
 - [ ] 5.3 Add `withPreviewEviction` in `createApp`, dropping entries both when a write starts and when it settles; verify a read that starts before, during or after a write, a save under another view of the same file, a task completion and a queue replay
 - [ ] 5.4 Add a test that lists the write methods of `NotesApi` and fails when one is not classified for eviction
 
