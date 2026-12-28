@@ -16,6 +16,7 @@ import { useWait } from '../loading/useWait';
 import {
   QUEUE_DELETE_FAILED,
   QUEUE_SENDING,
+  QUEUE_SENT_LOCKED,
   splitEntry,
   type JournalQueue,
   type QueueEntry,
@@ -76,8 +77,9 @@ export function QueueScreen({
       </article>
     );
   }
-  const n = state.entries.length;
-  const failed = state.entries.some((e) => e.failure);
+  // Not yet shown (task 3.1): never counted, never a row with Delete.
+  const n = state.entries.filter((e) => !e.sent).length;
+  const failed = state.entries.some((e) => e.failure || e.refused);
   const remove = async (id: string) => {
     const res = await queue.remove(id);
     setAsking(null);
@@ -86,9 +88,11 @@ export function QueueScreen({
         ? 'Deleted. It will not be added to the journal.'
         : res === 'sending'
           ? QUEUE_SENDING
-          : res === 'failed'
-            ? QUEUE_DELETE_FAILED
-            : null,
+          : res === 'sent'
+            ? QUEUE_SENT_LOCKED
+            : res === 'failed'
+              ? QUEUE_DELETE_FAILED
+              : null,
     );
   };
   return (
@@ -140,8 +144,13 @@ export function QueueScreen({
                     Not added: {e.failure.message}
                   </p>
                 )}
+                {e.refused && (
+                  <p data-queue-refused className="type-ui m-0 text-status-error">
+                    Not added: {e.refused.message}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
-                  {asking === e.id ? (
+                  {e.sent ? null : asking === e.id ? (
                     <>
                       <span className="type-ui text-ink">
                         Delete this text? It cannot be undone.

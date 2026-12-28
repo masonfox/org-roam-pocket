@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 /**
- * Batch 11 (11.2 to 11.4): the device's journal queue against a fake
- * IndexedDB and a scripted journal route. Every wait is on a promise the
- * test holds (a send it releases), never on time.
+ * Batch 11 (11.2 to 11.4) and tasks 3.1 to 3.3 of `queue-first-journal-adds`:
+ * the device's journal queue against a fake IndexedDB and a scripted
+ * journal route. Every wait is on a promise the test holds (a send it
+ * releases), never on time.
  */
 import { IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,9 +12,14 @@ import { beginWrite } from '../editor/pending-saves';
 import { installFakeIdb } from '../test-utils';
 import { idbAllStrict } from './idb';
 import {
+  classifyJournalFailure,
+  dayHasPendingAdd,
+  entryState,
   JournalQueue,
-  QUEUE_CLEANUP_FAILED,
+  pendingSentEntries,
+  queueReport,
   QUEUE_NO_ANSWER,
+  QUEUE_RECORD_FAILED,
   QueueWriteError,
   localStamp,
   requestOf,
@@ -89,10 +95,10 @@ function scripted() {
   };
 }
 
-const written = (rev = 'r1'): JournalResult => ({
+const written = (rev = 'r1', id: string | null = '2026-12-14'): JournalResult => ({
   kind: 'written',
   created: false,
-  id: '2026-12-14',
+  id,
   path: 'journal/2026-12-14.org',
   rev,
 });
@@ -196,8 +202,8 @@ describe('persistent storage (11.4)', () => {
   });
 });
 
-describe('flush (11.3)', () => {
-  it('in captured order, one at a time, each with its id; written entries leave the device', async () => {
+describe('AC4: failures that may clear retry, in order, never adding twice (task 3.1)', () => {
+  it('written and already-applied entries are marked sent, not deleted, and never block the next one', async () => {
     const q = new JournalQueue(clock, storage(true).manager);
     const a = await q.add({ date: '2026-12-14', text: 'One' });
     const b = await q.add({ date: '2026-12-14', text: 'Two' });
@@ -208,17 +214,31 @@ describe('flush (11.3)', () => {
     const first = await s.next();
     expect(first.body.queueId).toBe(a.id);
     expect(q.snapshot().sending).toBe(a.id);
-    first.answer(written());
+    first.answer(written('r1', 'day-id'));
     const second = await s.next();
     expect(second.body.queueId).toBe(b.id);
     second.answer({ kind: 'already-applied', rev: 'r2' });
-    expect(await run).toEqual({ sent: 2, failed: null, offline: false, otherConflictIds: [] });
+    const out = await run;
+    expect(out.sent).toBe(2);
+    expect(out.failed).toBeNull();
+    expect(out.refused).toEqual([]);
+    expect(out.sentEntries).toEqual([
+      { entryId: a.id, date: '2026-12-14', noteId: 'day-id', path: 'journal/2026-12-14.org' },
+      { entryId: b.id, date: '2026-12-14', noteId: null, path: null },
+    ]);
     expect(s.maxOut()).toBe(1);
-    expect(q.snapshot()).toMatchObject({ entries: [], sending: null });
-    expect(await idbAllStrict('queue')).toEqual([]);
+    // Kept on the device (design decision 3) until finalizeSent, never a
+    // Delete control and never resent.
+    expect(q.snapshot().entries.map((e) => [e.id, Boolean(e.sent)])).toEqual([
+      [a.id, true],
+      [b.id, true],
+    ]);
+    expect(await idbAllStrict('queue')).toHaveLength(2);
+    expect(entryState(q.snapshot().entries[0] as QueueEntry, null)).toBe('sent');
+    expect(await q.remove(a.id)).toBe('sent');
   });
 
-  it('spec: Push fails on flush (it stops there, the entries stay queued with the reason; no retry by itself)', async () => {
+  it('a may-clear failure (502) stops the flush there, in order, and the timer retries it (AC4)', async () => {
     const q = new JournalQueue(clock, storage(true).manager);
     await q.add({ date: '2026-12-14', text: 'One' });
     await q.add({ date: '2026-12-14', text: 'Two' });
@@ -228,6 +248,8 @@ describe('flush (11.3)', () => {
     const out = await run;
     expect(out.failed?.text).toBe('One');
     expect(out.failed?.failure?.message).toMatch(/push|remote|reach/iu);
+    expect(out.failed?.failure?.serverWide).toBeUndefined();
+    expect(entryState(out.failed as QueueEntry, null)).toBe('may-clear');
     expect(s.sent).toHaveLength(1);
     const kept = await idbAllStrict<QueueEntry>('queue');
     expect(kept.sort((x, y) => x.order - y.order).map((e) => [e.text, Boolean(e.failure)])).toEqual(
@@ -244,7 +266,7 @@ describe('flush (11.3)', () => {
     expect((await again).sent).toBe(2);
   });
 
-  it('no answer (review round 1, PJ): it stops, the entry stays with its id and an uncertain-delivery reason', async () => {
+  it('no answer (review round 1, PJ): it stops, the entry stays with its id and an uncertain-delivery reason (AC4)', async () => {
     const q = new JournalQueue(clock, storage(true).manager);
     const e = await q.add({ date: '2026-12-14', text: 'One' });
     const s = scripted();
@@ -263,6 +285,152 @@ describe('flush (11.3)', () => {
     expect((await again).sent).toBe(1);
   });
 
+  it('403 is server-wide: it stops the flush the same way, but is classified apart from a may-clear failure (AC4)', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    await q.add({ date: '2026-12-14', text: 'One' });
+    const s = scripted();
+    const run = q.flush(s.api);
+    (await s.next()).answer({ kind: 'refused', status: 403, message: 'Writes are disabled.' });
+    const out = await run;
+    expect(out.failed?.failure?.serverWide).toBe(true);
+    expect(out.failed?.failure?.message).toBeTruthy();
+    expect(entryState(out.failed as QueueEntry, null)).toBe('server-wide');
+  });
+
+  it('classifyJournalFailure: the full table (design decision 4)', () => {
+    expect(classifyJournalFailure({ kind: 'offline' })).toMatchObject({ cls: 'may-clear' });
+    expect(classifyJournalFailure({ kind: 'refused', status: 400, message: 'bad' })).toMatchObject({
+      cls: 'refused',
+      message: 'bad',
+    });
+    expect(
+      classifyJournalFailure({ kind: 'refused', status: 409, message: 'conflict' }),
+    ).toMatchObject({ cls: 'refused', message: 'conflict' });
+    expect(classifyJournalFailure({ kind: 'topic-changed', message: 'changed' })).toMatchObject({
+      cls: 'refused',
+      message: 'changed',
+    });
+    expect(classifyJournalFailure({ kind: 'refused', status: 403, message: 'off' })).toMatchObject({
+      cls: 'server-wide',
+    });
+    for (const status of [500, 502, 503, 504, 418]) {
+      expect(classifyJournalFailure({ kind: 'refused', status, message: 'x' })).toMatchObject({
+        cls: 'may-clear',
+      });
+    }
+    expect(classifyJournalFailure({ kind: 'unreachable', message: 'x' })).toMatchObject({
+      cls: 'may-clear',
+    });
+    expect(classifyJournalFailure({ kind: 'busy', message: 'x' })).toMatchObject({
+      cls: 'may-clear',
+    });
+    expect(classifyJournalFailure({ kind: 'uncertain', message: 'x' })).toMatchObject({
+      cls: 'may-clear',
+    });
+    // A 500 not-created: the cause is the server, so it still retries (design decision 4).
+    expect(
+      classifyJournalFailure({ kind: 'refused', status: 500, message: 'Nothing was added.' }),
+    ).toMatchObject({ cls: 'may-clear' });
+  });
+});
+
+describe('AC3: a refused entry is recovered and does not block later entries (task 3.1)', () => {
+  it('400: marked refused, the flush goes on to the next entry (spec: Refusal then a good entry)', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const a = await q.add({ date: '2026-12-14', text: 'One' });
+    await q.add({ date: '2026-12-14', text: 'Two' });
+    const s = scripted();
+    const run = q.flush(s.api);
+    (await s.next()).answer({ kind: 'refused', status: 400, message: 'Too long.' });
+    (await s.next()).answer(written());
+    const out = await run;
+    expect(out.sent).toBe(1);
+    expect(out.refused.map((e) => e.id)).toEqual([a.id]);
+    expect(q.snapshot().entries[0]).toMatchObject({ id: a.id, refused: { message: 'Too long.' } });
+    expect(entryState(q.snapshot().entries[0] as QueueEntry, null)).toBe('refused');
+    expect(q.snapshot().entries[1]?.sent).toBeTruthy();
+    // Never retried by the flush on its own.
+    const again = q.flush(s.api);
+    expect((await again).sent).toBe(0);
+    expect(s.sent).toHaveLength(2);
+  });
+
+  it('409 (topic-changed): the same refused class, flush goes on (design decision 4)', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    await q.add({ date: '2026-12-14', text: 'One' });
+    await q.add({ date: '2026-12-14', text: 'Two' });
+    const s = scripted();
+    const run = q.flush(s.api);
+    (await s.next()).answer({ kind: 'topic-changed', message: 'Changed elsewhere.' });
+    (await s.next()).answer(written());
+    const out = await run;
+    expect(out.sent).toBe(1);
+    expect(out.refused[0]?.refused?.message).toBe('Changed elsewhere.');
+  });
+
+  it('editRefused stores the new text, clears the refusal, and the next flush sends it (spec: Edit and resend)', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const a = await q.add({ date: '2026-12-14', text: 'One' });
+    await q.add({ date: '2026-12-14', text: 'Two' });
+    const s = scripted();
+    const first = q.flush(s.api);
+    (await s.next()).answer({ kind: 'refused', status: 409, message: 'Conflict.' });
+    (await s.next()).answer(written());
+    await first;
+    expect(await q.editRefused(a.id, 'One, fixed')).toBe('updated');
+    const edited = q.snapshot().entries[0];
+    expect(edited?.text).toBe('One, fixed');
+    expect(edited?.refused).toBeUndefined();
+    expect(edited?.failure).toBeUndefined();
+    const second = q.flush(s.api);
+    const retry = await s.next();
+    expect(retry.body.queueId).toBe(a.id);
+    expect(retry.body.topic?.heading).toBe('One, fixed');
+    retry.answer(written());
+    expect((await second).sent).toBe(1);
+  });
+
+  it('editRefused refuses an entry that is not refused (an unknown outcome stays unchanged)', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const a = await q.add({ date: '2026-12-14', text: 'One' });
+    expect(await q.editRefused(a.id, 'Changed')).toBe('not-refused');
+    expect(q.snapshot().entries[0]?.text).toBe('One');
+    expect(await q.editRefused('missing-id', 'x')).toBe('missing');
+  });
+});
+
+describe('a written entry this device cannot record as sent (task 3.1)', () => {
+  it('kept as a may-clear failure (QUEUE_RECORD_FAILED); the next try records it without resending', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const a = await q.add({ date: '2026-12-14', text: 'One' });
+    await q.add({ date: '2026-12-14', text: 'Two' });
+    const s = scripted();
+    const refuse = vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementationOnce(() => {
+      throw new DOMException('refused', 'UnknownError');
+    });
+    try {
+      const run = q.flush(s.api);
+      (await s.next()).answer(written());
+      const out = await run;
+      expect(out.sent).toBe(0);
+      expect(out.failed?.id).toBe(a.id);
+      expect(out.failed?.failure?.message).toBe(QUEUE_RECORD_FAILED);
+      expect(s.sent).toHaveLength(1);
+    } finally {
+      refuse.mockRestore();
+    }
+    // The next trigger: the same id, already applied (the server already
+    // wrote it), then the next entry goes.
+    const next = q.flush(s.api);
+    const retry = await s.next();
+    expect(retry.body.queueId).toBe(a.id);
+    retry.answer({ kind: 'already-applied', rev: 'r1' });
+    (await s.next()).answer(written());
+    expect((await next).sent).toBe(2);
+  });
+});
+
+describe('flush order and concurrency (11.3)', () => {
   it('never starts while another write is out (never in parallel with another write)', async () => {
     const q = new JournalQueue(clock, storage(true).manager);
     await q.add({ date: '2026-12-14', text: 'One' });
@@ -277,43 +445,7 @@ describe('flush (11.3)', () => {
   });
 });
 
-describe('a written entry the device cannot delete (review round 2, QD)', () => {
-  it('the flush stops there with a storage error (never the same request again); the next trigger clears it', async () => {
-    const q = new JournalQueue(clock, storage(true).manager);
-    const e = await q.add({ date: '2026-12-14', text: 'One' });
-    await q.add({ date: '2026-12-14', text: 'Two' });
-    const s = scripted();
-    const refuse = vi.spyOn(FakeObjectStore.prototype, 'delete').mockImplementation(() => {
-      throw new DOMException('refused', 'UnknownError');
-    });
-    try {
-      const run = q.flush(s.api);
-      (await s.next()).answer(written());
-      // The run settles; no second request (the same head again, or the next one).
-      const again = await Promise.race([run.then(() => null), s.next()]);
-      expect(again).toBeNull();
-      const out = await run;
-      expect(out.sent).toBe(0);
-      expect(out.failed?.id).toBe(e.id);
-      expect(s.sent).toHaveLength(1);
-      // The row stays visible with the storage error.
-      expect(q.snapshot().entries.map((x) => x.text)).toEqual(['One', 'Two']);
-      expect(q.snapshot().entries[0]?.failure?.message).toBe(QUEUE_CLEANUP_FAILED);
-    } finally {
-      refuse.mockRestore();
-    }
-    // The next trigger: the same id, already applied, then the next entry.
-    const next = q.flush(s.api);
-    const retry = await s.next();
-    expect(retry.body.queueId).toBe(e.id);
-    retry.answer({ kind: 'already-applied', rev: 'r1' });
-    (await s.next()).answer(written());
-    expect((await next).sent).toBe(2);
-    expect(q.snapshot().entries).toEqual([]);
-  });
-});
-
-describe('delete before sync (11.4)', () => {
+describe('delete before sync (11.4) and remove refusing sent/sending entries (task 3.1)', () => {
   it('spec: Delete a queued item (removed from the queue, the count decreases)', async () => {
     const q = new JournalQueue(clock, storage(true).manager);
     const a = await q.add({ date: '2026-12-14', text: 'One' });
@@ -340,6 +472,96 @@ describe('delete before sync (11.4)', () => {
     (await s.next()).answer(written());
     expect((await run).sent).toBe(2);
     expect(s.sent.map((r) => r.queueId)).toEqual([a.id, c.id]);
+  });
+
+  it('a sent entry refuses remove from any tab (design decision 3)', async () => {
+    const a = new JournalQueue(clock, storage(true).manager);
+    const e = await a.add({ date: '2026-12-14', text: 'One' });
+    const s = writesAll();
+    await a.flush(s.api);
+    expect(a.snapshot().entries[0]?.sent).toBeTruthy();
+    const b = new JournalQueue(clock, storage(true).manager);
+    await b.load();
+    expect(await b.remove(e.id)).toBe('sent');
+    expect(await a.remove(e.id)).toBe('sent');
+    expect((await idbAllStrict<QueueEntry>('queue')).map((x) => x.id)).toEqual([e.id]);
+  });
+});
+
+describe('finalizeSent (task 3.3)', () => {
+  it('removes a sent entry from the mirror synchronously, and the device in the background', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const s = writesAll();
+    const e = await q.add({ date: '2026-12-14', text: 'One' });
+    await q.flush(s.api);
+    expect(q.snapshot().entries).toHaveLength(1);
+    q.finalizeSent(e.id);
+    // Synchronous: gone from the mirror at once, no await needed.
+    expect(q.snapshot().entries).toEqual([]);
+    await new Promise<void>((r) => setTimeout(r, 0));
+    expect(await idbAllStrict('queue')).toEqual([]);
+  });
+
+  it('does nothing for an entry that is not (or no longer) sent', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const e = await q.add({ date: '2026-12-14', text: 'One' });
+    q.finalizeSent(e.id);
+    expect(q.snapshot().entries).toHaveLength(1);
+    q.finalizeSent('not-real');
+    expect(q.snapshot().entries).toHaveLength(1);
+  });
+});
+
+describe('selectors: entryState, dayHasPendingAdd, queueReport, pendingSentEntries (task 3.1/3.3)', () => {
+  const base: QueueEntry = {
+    v: 1,
+    id: 'x',
+    capturedAt: '2026-12-14T09:30:05',
+    date: '2026-12-14',
+    target: 'journal-new-topic',
+    text: 'One',
+    device: 'd',
+    order: 1,
+  };
+
+  it('entryState covers all six states, including an old entry with only `failure`', () => {
+    expect(entryState(base, null)).toBe('waiting');
+    expect(entryState(base, 'x')).toBe('sending');
+    expect(entryState({ ...base, sent: { at: 'a', id: null, path: '' } }, null)).toBe('sent');
+    expect(entryState({ ...base, refused: { message: 'm', at: 'a' } }, null)).toBe('refused');
+    expect(entryState({ ...base, failure: { message: 'm', at: 'a' } }, null)).toBe('may-clear');
+    expect(
+      entryState({ ...base, failure: { message: 'm', at: 'a', serverWide: true } }, null),
+    ).toBe('server-wide');
+  });
+
+  it('dayHasPendingAdd: an unfailed entry online, or a sent one unread, regardless of online', () => {
+    const waiting = base;
+    const refused = { ...base, id: 'y', refused: { message: 'm', at: 'a' } };
+    const sent = { ...base, id: 'z', sent: { at: 'a', id: null, path: '' } };
+    expect(dayHasPendingAdd([waiting], '2026-12-14', true)).toBe(true);
+    expect(dayHasPendingAdd([waiting], '2026-12-14', false)).toBe(false);
+    expect(dayHasPendingAdd([refused], '2026-12-14', true)).toBe(false);
+    expect(dayHasPendingAdd([sent], '2026-12-14', false)).toBe(true);
+    expect(dayHasPendingAdd([waiting], '2026-12-15', true)).toBe(false);
+  });
+
+  it('queueReport: Saving (queueSending) while online for waiting or sent entries, never for refused/failed', () => {
+    const refused = { ...base, id: 'y', refused: { message: 'm', at: 'a' } };
+    const sent = { ...base, id: 'z', sent: { at: 'a', id: null, path: '' } };
+    expect(queueReport([base], true)).toEqual({ queued: 0, queueFailed: 0, queueSending: true });
+    expect(queueReport([base], false)).toEqual({ queued: 1, queueFailed: 0, queueSending: false });
+    expect(queueReport([refused], true)).toEqual({
+      queued: 0,
+      queueFailed: 1,
+      queueSending: false,
+    });
+    expect(queueReport([sent], false)).toEqual({ queued: 0, queueFailed: 0, queueSending: true });
+  });
+
+  it('pendingSentEntries', () => {
+    const sent = { ...base, id: 'z', sent: { at: 'a', id: null, path: '' } };
+    expect(pendingSentEntries([base, sent])).toEqual([sent]);
   });
 });
 
