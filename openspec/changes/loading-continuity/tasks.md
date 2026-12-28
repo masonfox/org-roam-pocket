@@ -44,10 +44,10 @@ Start from fresh `origin/main`. Unit tests are Vitest; browser tests are Playwri
 ## 6. Previews on Note and Today
 
 - [x] 6.1 Add the preview type without `rev` and the lookup rules for "no preview" (design 4); verify by test each of: draft, other view's draft, shell-held draft, conflict, save out, open subtopic text, just created, "Open as note"
-- [ ] 6.2 Render previews in `NoteScreen` with `verified` and `preview` kept apart; verify the first frame shows the text, the GET is always sent, `onLoaded` waits for the answer, and an identical answer remounts nothing
-- [ ] 6.3 Render previews in `TodayScreen` by date and node ID; verify midnight, day stepping with a slow answer, a day whose note changed or is gone, no index yet, live queued cards, and Quick Add during the check
-- [ ] 6.4 Hold every note-writing control during the check, including Alt+arrows and create from a missing link; verify early use writes nothing, says "Checking for changes…", and that the next save uses the new `baseRev`
-- [ ] 6.5 Handle each outcome of design 5; verify changed text, `fromCache`, 404, 503, a network failure with Retry, and a late answer after moving to another note
+- [x] 6.2 Render previews in `NoteScreen` with `verified` and `preview` kept apart; verify the first frame shows the text, the GET is always sent, `onLoaded` waits for the answer, and an identical answer remounts nothing
+- [x] 6.3 Render previews in `TodayScreen` by date and node ID; verify midnight, day stepping with a slow answer, a day whose note changed or is gone, no index yet, live queued cards, and Quick Add during the check
+- [x] 6.4 Hold every note-writing control during the check, including Alt+arrows and create from a missing link; verify early use writes nothing, says "Checking for changes…", and that the next save uses the new `baseRev`
+- [x] 6.5 Handle each outcome of design 5; verify changed text, `fromCache`, 404, 503, a network failure with Retry, and a late answer after moving to another note
 - [x] 6.6 Update the `queries.test.tsx` case "no cached copy shown first" to expect a read-only preview and a second GET; verify the other save and reload race tests there pass unchanged
 - [x] 6.7 Record in the comment on `noteQuery` that `gcTime: 0` stays and that this change supersedes the archived decision for previews only; verify the comment names the design file
 
