@@ -455,17 +455,29 @@ function ConflictView({
   // loads (the hunks/whole-file view below); the editor is pre-mounted
   // hidden so its chunk starts loading as soon as "Merge by hand" is chosen.
   const [mergeCodeReady, setMergeCodeReady] = useState(false);
+  // A failed import never leaves the dock stuck on "Opening merge editor…":
+  // the failure (message + Retry, built into lazyWithRetry) is revealed in
+  // place of it, both versions stay, and Cancel returns to the choices.
+  const [mergeCodeFailed, setMergeCodeFailed] = useState(false);
   // Reset during render (not in an effect) whenever merging starts afresh,
   // the same pattern NoteScreen uses for "another note" resets.
   const [readyFor, setReadyFor] = useState<string | null>(null);
   if (merging !== readyFor) {
     setReadyFor(merging);
     if (mergeCodeReady) setMergeCodeReady(false);
+    if (mergeCodeFailed) setMergeCodeFailed(false);
   }
   useLayoutEffect(() => {
     mergeReadyRef.current = () => setMergeCodeReady(true);
+    mergeFailedRef.current = () => setMergeCodeFailed(true);
   });
   const showMerge = merging !== null && mergeCodeReady;
+  const mergeFailed = merging !== null && mergeCodeFailed;
+  const cancelMerge = () => {
+    setError(null);
+    setMergeCodeFailed(false);
+    setMerging(null);
+  };
   const [busyState, setBusy] = useState(false);
   // Offline (batch 11): every action waits, nothing is half-sent.
   const online = useOnline();
@@ -554,7 +566,7 @@ function ConflictView({
           "Merge by hand" is chosen, shown once its code is ready, so both
           versions below stay until then and nothing remounts when they do. */}
       {merging !== null && (
-        <div hidden={!showMerge}>
+        <div hidden={!(showMerge || mergeFailed)}>
           <MergeEditor
             title={data.title}
             initial={merging}
@@ -562,10 +574,7 @@ function ConflictView({
             offline={!online}
             error={error}
             onDone={(text) => void resolve(text, 'merged')}
-            onCancel={() => {
-              setError(null);
-              setMerging(null);
-            }}
+            onCancel={cancelMerge}
           />
         </div>
       )}
@@ -626,9 +635,20 @@ function ConflictView({
               to the design, which makes Merge by hand primary). */}
           <ActionDock>
             {merging !== null ? (
-              <p role="status" className="type-ui m-0 text-muted">
-                Opening merge editor…
-              </p>
+              mergeFailed ? (
+                <Button variant="secondary" disabled={busy} onClick={cancelMerge}>
+                  Cancel
+                </Button>
+              ) : (
+                <>
+                  <p role="status" className="type-ui m-0 text-muted">
+                    Opening merge editor…
+                  </p>
+                  <Button variant="secondary" disabled={busy} onClick={cancelMerge}>
+                    Cancel
+                  </Button>
+                </>
+              )
             ) : (
               <>
                 <Button
