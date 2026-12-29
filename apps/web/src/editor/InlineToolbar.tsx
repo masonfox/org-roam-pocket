@@ -21,7 +21,7 @@ export function InlineToolbar({ onAction, actions, shortcuts }: InlineToolbarPro
       role="toolbar"
       aria-label="Formatting"
       data-inline-toolbar
-      className="flex min-w-0 items-center gap-1 border-0 border-b border-solid border-border py-1"
+      className="flex min-w-0 items-center gap-1 py-1"
     >
       {actionsFor(actions).map(({ key, ...a }) => (
         <ActionButton
