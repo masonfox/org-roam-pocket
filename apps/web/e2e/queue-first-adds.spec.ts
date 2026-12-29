@@ -22,7 +22,9 @@ import {
   type Page,
 } from '@playwright/test';
 import { join } from 'node:path';
+import { APPEARANCE_KEY, FAMILY_KEY } from '../src/theme/prepaint.ts';
 import { startAppHarness, WEB_ROOT, type AppHarness } from './app-harness.ts';
+import { axeProblems, layoutProblems, settle, smallTargets } from './audit.ts';
 import { openAddUnder, moreActionsFor } from './section-actions-helpers.ts';
 
 const QUEUE_FIRST_DAYS = join(WEB_ROOT, '..', '..', 'fixtures', 'queue-first-days');
@@ -141,6 +143,80 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await page.context().close();
     });
 
+    test('AC1: a second add from Quick Add frees the composer under 500 ms while the first POST is still held (queue-first-adds gap 1)', async () => {
+      const page = await openDay(engine, nextDay());
+      h.controls.hold('/api/journal*');
+      await openQuick(page);
+      await quickField(page).fill('First held add');
+      await quickSend(page).click();
+      await expect(
+        page.locator('[data-queued]').filter({ hasText: 'First held add' }),
+      ).toBeVisible();
+      // The first POST is still out: a second Quick Add must still free the
+      // composer well under 500 ms, never waiting on the network.
+      await openQuick(page);
+      await quickField(page).fill('Second add while first holds');
+      const start = Date.now();
+      await quickSend(page).click();
+      await expect(plus(page)).toBeVisible();
+      const ms = Date.now() - start;
+      console.log(`AC1 second Quick Add while first holds (${engine}): ${ms} ms`);
+      expect(ms).toBeLessThan(500);
+      await expect(
+        page.locator('[data-queued]').filter({ hasText: 'Second add while first holds' }),
+      ).toBeVisible();
+      h.controls.release('/api/journal*');
+      await expect(page.getByRole('heading', { name: /First held add/u })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(
+        page.getByRole('heading', { name: /Second add while first holds/u }),
+      ).toBeVisible({
+        timeout: 15_000,
+      });
+      // Captured order preserved, both added exactly once.
+      await expect(page.getByRole('heading', { name: /First held add/u })).toHaveCount(1);
+      await expect(
+        page.getByRole('heading', { name: /Second add while first holds/u }),
+      ).toHaveCount(1);
+      await page.context().close();
+    });
+
+    test('AC1: a second add from Add under frees the composer under 500 ms while the first POST is still held (queue-first-adds gap 1)', async () => {
+      const page = await openDay(engine, nextDay());
+      h.controls.hold('/api/journal*');
+      await openQuick(page);
+      await quickField(page).fill('First held topic');
+      await quickSend(page).click();
+      await expect(
+        page.locator('[data-queued]').filter({ hasText: 'First held topic' }),
+      ).toBeVisible();
+      await openAddUnder(page, 'Garden');
+      const field = page.getByRole('textbox', { name: 'New subtopic under Garden' });
+      await field.fill('Second under while first holds');
+      const start = Date.now();
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(field).toHaveCount(0);
+      const ms = Date.now() - start;
+      console.log(`AC1 Add under while first holds (${engine}): ${ms} ms`);
+      expect(ms).toBeLessThan(500);
+      await expect(
+        page.locator('[data-queued]').filter({ hasText: 'Second under while first holds' }),
+      ).toBeVisible();
+      h.controls.release('/api/journal*');
+      await expect(page.getByRole('heading', { name: /First held topic/u })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(
+        page.getByRole('heading', { name: /Second under while first holds/u }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('heading', { name: /First held topic/u })).toHaveCount(1);
+      await expect(
+        page.getByRole('heading', { name: /Second under while first holds/u }),
+      ).toHaveCount(1);
+      await page.context().close();
+    });
+
     test('AC2: an existing day never shows card and heading together, or neither, across every frame', async () => {
       const page = await openDay(engine, nextDay());
       const frames: { card: boolean; heading: boolean; html: string }[] = [];
@@ -182,7 +258,11 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(page.getByRole('heading', { name: /Fed the goldfish/u })).toBeVisible();
       // Give the observer one more tick to catch the settled frame.
       await page.waitForTimeout(50);
-      const bad = frames.filter((f) => f.card && f.heading);
+      // Exactly one of card/heading from the moment the entry first shows
+      // (never both at once, and never neither once it has started).
+      const started = frames.findIndex((f) => f.card || f.heading);
+      const after = frames.slice(started);
+      const bad = after.filter((f) => f.card === f.heading);
       if (bad.length > 0) console.log(`AC2 bad frame (${engine}):`, JSON.stringify(bad));
       expect(bad.map((f) => ({ card: f.card, heading: f.heading }))).toHaveLength(0);
       await page.context().close();
@@ -224,7 +304,11 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(page.locator('[data-queued]')).toHaveCount(0, { timeout: 15_000 });
       await expect(page.getByRole('heading', { name: /Seed order/u })).toBeVisible();
       await page.waitForTimeout(50);
-      const bad = frames.filter((f) => f.card && f.heading);
+      // Exactly one of card/heading from the moment the entry first shows
+      // (never both at once, and never neither once it has started).
+      const started = frames.findIndex((f) => f.card || f.heading);
+      const after = frames.slice(started);
+      const bad = after.filter((f) => f.card === f.heading);
       expect(bad, JSON.stringify(bad)).toHaveLength(0);
       await page.context().close();
     });
@@ -313,13 +397,10 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(card1.locator('[data-queued-marker]')).toContainText('sending');
       await expect(statusRegion(page)).toHaveText('Saving');
 
-      // Let the first entry actually settle before adding the second: the
-      // queue serializes sends behind one exclusive lock held for the
-      // whole network round trip (`JournalQueue.sendHead`), so starting a
-      // second add while the first is still held would itself block on
-      // that lock rather than exercise this test's own concern (the
-      // marker's wording online vs offline) — noted separately as a
-      // liveness gap worth a follow-up, not this AC's subject.
+      // Let the first entry actually settle before adding the second:
+      // this test's own concern is the marker's wording online vs offline,
+      // not liveness (queue-first-adds gap 1, now covered directly by the
+      // "RED first" queue unit test and the AC1 e2e tests above).
       h.controls.release('/api/journal*');
       await expect(page.locator('[data-queued]')).toHaveCount(0, { timeout: 15_000 });
 
@@ -479,3 +560,236 @@ for (const engine of ['chromium', 'webkit'] as const) {
     });
   });
 }
+
+// --- queue-first-adds card states: accessibility (task: queue-first-adds gap 2) ---
+//
+// axe, no-sideways-scroll (a long unbroken URL), >=44x44 hit areas, Tab
+// order to Edit/Copy/Delete, and focus landing sensibly (never on <body>)
+// after Edit, Save and send, Cancel and Delete — on the refused, editing,
+// not-sent (may-clear) and waiting-task (AC10) card states, in Pocket
+// Light and Gruvbox Dark (follows loading-states-a11y.spec.ts's shape).
+test.describe('queue-first-adds card states: accessibility', () => {
+  let ha: AppHarness;
+  test.beforeAll(async () => {
+    ha = await startAppHarness({ seeds: [QUEUE_FIRST_DAYS] });
+  });
+  test.afterAll(async () => {
+    await ha?.close();
+  });
+  test.afterEach(() => {
+    ha.controls.clear();
+  });
+
+  const A11Y_THEMES: { name: string; pairs: [string, string][] }[] = [
+    {
+      name: 'Pocket Light',
+      pairs: [
+        [APPEARANCE_KEY, 'light'],
+        [FAMILY_KEY, 'pocket'],
+      ],
+    },
+    {
+      name: 'Gruvbox Dark',
+      pairs: [
+        [APPEARANCE_KEY, 'dark'],
+        [FAMILY_KEY, 'gruvbox'],
+      ],
+    },
+  ];
+  // One day per theme, out of the shared pool used by the AC suite above
+  // and the task-row day used by AC10 (kept out of `DAYS`, see its header).
+  const A11Y_DAYS = ['2026-10-01', '2026-10-02'];
+
+  async function openThemedDay(theme: (typeof A11Y_THEMES)[number], date: string): Promise<Page> {
+    // Chromium: WebKit's default Tab order skips buttons without the OS's
+    // "Full Keyboard Access" preference, which Playwright's WebKit build
+    // does not enable, so `page.keyboard.press('Tab')` below could never
+    // reach a button there (axe/layout checks are engine-agnostic either
+    // way; the per-engine suite above already covers WebKit).
+    const browser = await chromium.launch();
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: 'reduce',
+    });
+    await context.addInitScript((pairs) => {
+      for (const [key, value] of pairs) window.localStorage.setItem(key, value);
+    }, theme.pairs);
+    await context.clock.setFixedTime(new Date(`${date}T09:30:00`));
+    const page = await context.newPage();
+    await page.goto(`${ha.base}/#/today/${date}`);
+    await page.locator('[data-day-title]').waitFor();
+    return page;
+  }
+
+  /** axe + no-sideways-scroll + >=44px targets, soft (collected, asserted together). */
+  async function checkA11y(
+    page: Page,
+  ): Promise<{ axe: string[]; wide: string[]; small: string[] }> {
+    await settle(page);
+    const { problems } = await axeProblems(page, { colorContrast: false });
+    const wide = await layoutProblems(page);
+    const small = await smallTargets(page);
+    return { axe: problems, wide, small };
+  }
+
+  for (const theme of A11Y_THEMES) {
+    test.describe(`${theme.name}`, () => {
+      test('refused and editing states: axe, hit areas, long URL, Tab order, focus after Edit/Cancel/Save', async () => {
+        const date = A11Y_DAYS[A11Y_THEMES.indexOf(theme)] as string;
+        const page = await openThemedDay(theme, date);
+        try {
+          ha.controls.fail('/api/journal*', 409, { error: 'conflict' });
+          await page.locator('[data-quick-add-open]').click();
+          const field = page.getByRole('textbox', { name: /^New topic for /u });
+          const longUrl = `Refused entry with a long URL https://example.org/${'a'.repeat(80)}`;
+          await field.fill(longUrl);
+          await page.getByRole('button', { name: 'Add', exact: true }).click();
+          const refused = page.locator('[data-queued]').filter({ hasText: 'Refused entry' });
+          await expect(refused).toBeVisible();
+          await expect(refused.getByText('not added')).toBeVisible();
+
+          // The long URL never widens the document past the viewport.
+          await page.waitForTimeout(50);
+          const widthAfterLong = await page.evaluate(() => ({
+            scroll: document.documentElement.scrollWidth,
+            client: document.documentElement.clientWidth,
+          }));
+          expect(
+            widthAfterLong.scroll,
+            `scrollWidth ${widthAfterLong.scroll} vs clientWidth ${widthAfterLong.client}`,
+          ).toBeLessThanOrEqual(widthAfterLong.client);
+
+          const editBtn = refused.getByRole('button', { name: 'Edit' });
+          const copyBtn = refused.getByRole('button', { name: 'Copy' });
+          const deleteBtn = refused.getByRole('button', { name: 'Delete' });
+          await expect(editBtn).toBeVisible();
+          await expect(copyBtn).toBeVisible();
+          await expect(deleteBtn).toBeVisible();
+
+          // Tab reaches Edit, Copy and Delete, in order, each >= 44x44.
+          await editBtn.focus();
+          await expect(editBtn).toBeFocused();
+          const sizeOf = async (loc: typeof editBtn) =>
+            loc.evaluate((el) => el.getBoundingClientRect());
+          for (const btn of [editBtn, copyBtn, deleteBtn]) {
+            const box = await sizeOf(btn);
+            expect(box.width, 'button width >= 44px').toBeGreaterThanOrEqual(43.5);
+            expect(box.height, 'button height >= 44px').toBeGreaterThanOrEqual(43.5);
+          }
+          await page.keyboard.press('Tab');
+          await expect(copyBtn).toBeFocused();
+          await page.keyboard.press('Tab');
+          await expect(deleteBtn).toBeFocused();
+
+          const { axe, wide, small } = await checkA11y(page);
+          expect(axe, 'axe violations (refused)').toEqual([]);
+          expect(wide, 'sideways scroll / cut off (refused)').toEqual([]);
+          expect(small, 'hit areas under 44px (refused)').toEqual([]);
+
+          // Edit: focus lands on the edit field, never <body>.
+          await editBtn.click();
+          const editField = page.getByRole('textbox', { name: /^Edit "Refused entry/u });
+          await expect(editField).toBeVisible();
+          await expect(editField).toBeFocused();
+          const { axe: axeEditing, wide: wideEditing, small: smallEditing } = await checkA11y(page);
+          expect(axeEditing, 'axe violations (editing)').toEqual([]);
+          expect(wideEditing, 'sideways scroll / cut off (editing)').toEqual([]);
+          expect(smallEditing, 'hit areas under 44px (editing)').toEqual([]);
+
+          // Cancel: focus lands sensibly, not on <body>.
+          const cancelBtn = page.getByRole('button', { name: 'Cancel' });
+          await cancelBtn.click();
+          let activeTag = await page.evaluate(() => document.activeElement?.tagName ?? null);
+          expect(activeTag, 'focus after Cancel must not fall to <body>').not.toBe('BODY');
+
+          // Save and send: focus lands sensibly the moment the field
+          // closes (the card itself may later unmount once sent and
+          // shown, which is a separate, unrelated background removal).
+          await refused.getByRole('button', { name: 'Edit' }).click();
+          await page.getByRole('textbox', { name: /^Edit "Refused entry/u }).fill('Fixed entry');
+          ha.controls.clear('/api/journal*');
+          await page.getByRole('button', { name: 'Save and send' }).click();
+          await expect(page.getByRole('textbox', { name: /^Edit "Refused entry/u })).toHaveCount(0);
+          activeTag = await page.evaluate(() => document.activeElement?.tagName ?? null);
+          expect(activeTag, 'focus after Save and send must not fall to <body>').not.toBe('BODY');
+          await expect(page.getByRole('heading', { name: /Fixed entry/u })).toBeVisible({
+            timeout: 15_000,
+          });
+        } finally {
+          await page.context().browser()?.close();
+        }
+      });
+
+      test('not-sent (may-clear) and waiting-task states: axe, hit areas, focus after Delete', async () => {
+        const date = A11Y_DAYS[A11Y_THEMES.indexOf(theme)] as string;
+        const page = await openThemedDay(theme, `${date}`);
+        try {
+          ha.controls.fail('/api/journal*', 502);
+          await page.locator('[data-quick-add-open]').click();
+          await page
+            .getByRole('textbox', { name: /^New topic for /u })
+            .fill('Pending topic for the may-clear state');
+          await page.getByRole('button', { name: 'Add', exact: true }).click();
+          const card = page
+            .locator('[data-queued]')
+            .filter({ hasText: 'Pending topic for the may-clear state' });
+          await expect(card.locator('[data-queued-marker]')).toHaveText('not sent yet');
+          const copyBtn = card.getByRole('button', { name: 'Copy' });
+          const deleteBtn = card.getByRole('button', { name: 'Delete' });
+          await expect(copyBtn).toBeVisible();
+          await expect(deleteBtn).toBeVisible();
+          // No Edit on a may-clear failure: the outcome is not certain yet.
+          await expect(card.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+
+          const { axe, wide, small } = await checkA11y(page);
+          expect(axe, 'axe violations (not-sent)').toEqual([]);
+          expect(wide, 'sideways scroll / cut off (not-sent)').toEqual([]);
+          expect(small, 'hit areas under 44px (not-sent)').toEqual([]);
+
+          await deleteBtn.focus();
+          await expect(deleteBtn).toBeFocused();
+          await deleteBtn.click();
+          const confirm = page.getByRole('button', { name: 'Delete this text' });
+          if ((await confirm.count()) > 0) await confirm.click();
+          await expect(card).toHaveCount(0);
+          const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? null);
+          expect(activeTag, 'focus after Delete must not fall to <body>').not.toBe('BODY');
+        } finally {
+          await page.context().browser()?.close();
+        }
+      });
+    });
+  }
+
+  // Waiting-task (AC10) state: once, in Pocket Light, since it is the same
+  // disabled-row markup regardless of theme family.
+  test('waiting-task state (AC10): axe, hit areas on the disabled row', async () => {
+    const page = await openThemedDay(A11Y_THEMES[0] as (typeof A11Y_THEMES)[number], '2026-09-01');
+    try {
+      ha.controls.hold('/api/journal*');
+      await page.locator('[data-quick-add-open]').click();
+      await page
+        .getByRole('textbox', { name: /^New topic for /u })
+        .fill('Holding the day\nSomething new.');
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(page.locator('[data-queued]')).toBeVisible();
+      await page.goto(`${ha.base}/#/tasks`);
+      await page.getByRole('heading', { level: 1, name: 'Tasks' }).waitFor();
+      await page.getByRole('radio', { name: 'Backlog' }).click();
+      const group = page.getByRole('button', { name: /September, 01 2026/u });
+      if ((await group.count()) > 0) await group.click();
+      const row = page.getByRole('button', { name: 'Not available: check the garlic' });
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await expect(row).toHaveAttribute('aria-disabled', 'true');
+      const { axe, small } = await checkA11y(page);
+      expect(axe, 'axe violations (waiting-task)').toEqual([]);
+      expect(small, 'hit areas under 44px (waiting-task)').toEqual([]);
+      ha.controls.release('/api/journal*');
+      await expect(page.locator('[data-queued]')).toHaveCount(0, { timeout: 15_000 });
+    } finally {
+      await page.context().browser()?.close();
+    }
+  });
+});

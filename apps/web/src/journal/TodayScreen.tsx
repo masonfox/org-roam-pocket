@@ -42,6 +42,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type ComponentType,
+  type RefObject,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
@@ -542,6 +543,13 @@ export function TodayScreen(props: TodayScreenProps) {
   // Claimed right before the check-failed Retry button unmounts (success
   // removes it): otherwise focus falls to <body> (loading-feedback).
   const checkFailedSentinel = useRef<HTMLSpanElement>(null);
+  // Shared by every queued card on this day: claimed right before a card's
+  // own Cancel, Delete or a successful Save and send removes it (or, once
+  // sent, the whole card) from the DOM. One sentinel for the list, not one
+  // per card, because a card that is deleted or finishes sending is itself
+  // the thing that unmounts — a sentinel nested inside it would vanish with
+  // it and drop focus to <body> all the same.
+  const queueSentinel = useRef<HTMLSpanElement>(null);
   // Defect fix (loading-feedback spec "Timing of a wait"): the controls and
   // the ambient status below keep their normal look for 200 ms, even though
   // they already refuse a tap the whole time (the `canEdit`/`canAdd` guards
@@ -1285,6 +1293,7 @@ export function TodayScreen(props: TodayScreenProps) {
                   sendingId={props.queueState?.sending ?? null}
                   queue={props.queue}
                   onQueued={props.onQueued}
+                  sentinelRef={queueSentinel}
                 />
               ))}
               {underComposer(site)}
@@ -1569,6 +1578,7 @@ export function TodayScreen(props: TodayScreenProps) {
           )}
           {strandedComposer}
           {content}
+          <FocusSentinel ref={queueSentinel} />
           {queuedAfter.length > 0 && (
             <section aria-label="Queued for this day" data-queued-list className="org-body mt-6">
               {queuedAfter.map((e) => (
@@ -1580,6 +1590,7 @@ export function TodayScreen(props: TodayScreenProps) {
                   sendingId={props.queueState?.sending ?? null}
                   queue={props.queue}
                   onQueued={props.onQueued}
+                  sentinelRef={queueSentinel}
                 />
               ))}
             </section>
@@ -1632,6 +1643,7 @@ function QueuedItem({
   sendingId,
   queue,
   onQueued,
+  sentinelRef,
 }: {
   entry: QueueEntry;
   level: number;
@@ -1639,9 +1651,20 @@ function QueuedItem({
   sendingId?: string | null | undefined;
   queue?: Pick<JournalQueue, 'remove' | 'editRefused'> | undefined;
   onQueued?: (() => void) | undefined;
+  /** The day's shared sentinel (claimed, never rendered, here): this card
+   * itself is what unmounts on Cancel/Delete/a successful send, so its own
+   * nested sentinel would vanish with it. */
+  sentinelRef: RefObject<HTMLSpanElement | null>;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const editFieldRef = useRef<HTMLTextAreaElement | null>(null);
+  // Focus moves with the field: the Edit button that opened it is gone
+  // (the whole card re-renders into the editing variant), so without this
+  // the browser would otherwise drop focus to <body>.
+  useEffect(() => {
+    if (editing) editFieldRef.current?.focus();
+  }, [editing]);
   const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1663,6 +1686,7 @@ function QueuedItem({
     const res = await queue.editRefused(entry.id, draft);
     setBusy(false);
     if (res === 'updated') {
+      claimFocusSentinel(sentinelRef);
       setEditing(false);
       if (navigator.onLine) onQueued?.();
     } else {
@@ -1708,6 +1732,7 @@ function QueuedItem({
           </p>
         )}
         <textarea
+          ref={editFieldRef}
           aria-label={`Edit "${draftHeading || heading}"`}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -1715,7 +1740,14 @@ function QueuedItem({
           className="touch-field auto-grow w-full resize-none rounded-md border border-solid border-accent bg-raised px-3 py-2 font-reading fs-17 leading-[1.4] text-ink"
         />
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="quiet" onClick={() => setEditing(false)} disabled={busy}>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              claimFocusSentinel(sentinelRef);
+              setEditing(false);
+            }}
+            disabled={busy}
+          >
             Cancel
           </Button>
           <Button
@@ -1775,7 +1807,14 @@ function QueuedItem({
         (asking ? (
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <span className="type-ui text-ink">Delete this text? It cannot be undone.</span>
-            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+            <Button
+              variant="danger"
+              disabled={busy}
+              onClick={() => {
+                claimFocusSentinel(sentinelRef);
+                void remove();
+              }}
+            >
               Delete this text
             </Button>
             <Button variant="quiet" onClick={() => setAsking(false)}>

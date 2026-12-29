@@ -11,6 +11,7 @@ import type { JournalRequest, JournalResult, NotesApi } from '../api/client';
 import { beginWrite } from '../editor/pending-saves';
 import { installFakeIdb } from '../test-utils';
 import { idbAllStrict } from './idb';
+import { resetLocksForTests } from './lock';
 import {
   classifyJournalFailure,
   cardCanClear,
@@ -41,6 +42,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await idb.restore();
+  resetLocksForTests();
 });
 
 /** A storage manager that answers `persist()` as told and counts the asks. */
@@ -409,8 +411,20 @@ describe('a written entry this device cannot record as sent (task 3.1)', () => {
     const a = await q.add({ date: '2026-12-14', text: 'One' });
     await q.add({ date: '2026-12-14', text: 'Two' });
     const s = scripted();
-    const refuse = vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementationOnce(() => {
-      throw new DOMException('refused', 'UnknownError');
+    // Throws once, only for the `queue` store's put (the settle write):
+    // the new send-in-flight marker also calls `put`, on `kv`, and must
+    // not be the call this mock intercepts (queue-first-adds gap 1).
+    const original = FakeObjectStore.prototype.put;
+    let thrown = false;
+    const refuse = vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<typeof original>
+    ) {
+      if (!thrown && this.name === 'queue') {
+        thrown = true;
+        throw new DOMException('refused', 'UnknownError');
+      }
+      return original.apply(this, args);
     });
     try {
       const run = q.flush(s.api);
@@ -460,7 +474,7 @@ describe('delete before sync (11.4) and remove refusing sent/sending entries (ta
     expect(await q.remove(a.id)).toBe('missing');
   });
 
-  it('the entry being sent cannot be deleted; one deleted while another sends is never sent', async () => {
+  it('the entry being sent cannot be deleted; a different entry deletes at once, never sent (queue-first-adds gap 1)', async () => {
     const q = new JournalQueue(clock, storage(true).manager);
     const a = await q.add({ date: '2026-12-14', text: 'One' });
     const b = await q.add({ date: '2026-12-14', text: 'Two' });
@@ -469,10 +483,11 @@ describe('delete before sync (11.4) and remove refusing sent/sending entries (ta
     const run = q.flush(s.api);
     const first = await s.next();
     expect(await q.remove(a.id)).toBe('sending');
-    // A delete waits for the send out to settle (PA), then goes before the next pick.
-    const removing = q.remove(b.id);
+    // A different entry deletes at once: it never waits for the send out
+    // to settle (the fix for the liveness gap: delete only ever blocks on
+    // the one entry actually on the wire).
+    expect(await q.remove(b.id)).toBe('removed');
     first.answer(written());
-    expect(await removing).toBe('removed');
     (await s.next()).answer(written());
     expect((await run).sent).toBe(2);
     expect(s.sent.map((r) => r.queueId)).toEqual([a.id, c.id]);
@@ -656,7 +671,7 @@ describe('two tabs on one device (review round 1, PA)', () => {
     expect(await idbAllStrict('queue')).toEqual([]);
   });
 
-  it('a delete in another tab waits for the send out to settle', async () => {
+  it('a delete in another tab, while this entry sends, is refused at once (never blocks, task: queue-first-adds gap 1)', async () => {
     const a = new JournalQueue(clock, storage(true).manager);
     const b = new JournalQueue(clock, storage(true).manager);
     const e = await a.add({ date: '2026-12-14', text: 'Out' });
@@ -664,15 +679,12 @@ describe('two tabs on one device (review round 1, PA)', () => {
     const s = scripted();
     const run = b.flush(s.api);
     const held = await s.next();
-    let removed: string | null = null;
-    const removing = a.remove(e.id).then((r) => (removed = r));
-    await new Promise<void>((r) => setTimeout(r, 0));
-    expect(removed).toBeNull();
+    // Refused at once: remove() never waits for the send out to settle.
+    expect(await a.remove(e.id)).toBe('sending');
     held.answer({ kind: 'unreachable', message: 'x' });
     await run;
-    await removing;
-    // It was still there when the send settled: kept with its reason, then deleted.
-    expect(removed).toBe('removed');
+    // Once settled (here, kept as a may-clear failure), the delete can go.
+    expect(await a.remove(e.id)).toBe('removed');
     expect(await idbAllStrict('queue')).toEqual([]);
   });
 
@@ -686,5 +698,58 @@ describe('two tabs on one device (review round 1, PA)', () => {
     const s = writesAll();
     expect((await b.flush(s.api)).sent).toBe(2);
     expect(s.sent.map((r) => r.topic?.heading)).toEqual(['First', 'Second']);
+  });
+
+  it('RED first (queue-first-adds gap 1): add() resolves even while another tab\u2019s send never answers', async () => {
+    const a = new JournalQueue(clock, storage(true).manager);
+    const b = new JournalQueue(clock, storage(true).manager);
+    await a.add({ date: '2026-12-14', text: 'Stuck' });
+    await b.load();
+    // A send that answers only once this test lets it: with the old single
+    // lock held across the network request, add() on another tab starves
+    // for as long as this one is out, however long that is.
+    let resolveSend: (r: JournalResult) => void = () => undefined;
+    const sendPromise = new Promise<JournalResult>((resolve) => {
+      resolveSend = resolve;
+    });
+    const stuck = { addToJournal: () => sendPromise } as unknown as NotesApi;
+    const stillRunning = b.flush(stuck);
+    // Give the flush a tick to pick the head and start "sending" it.
+    await new Promise<void>((r) => setTimeout(r, 0));
+    // A generous margin (old bug hangs forever regardless of its size; this
+    // only protects against a busy CI box, not the thing under test).
+    const race = await Promise.race([
+      a.add({ date: '2026-12-14', text: 'Fast' }).then(() => 'added' as const),
+      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 8000)),
+    ]);
+    expect(race).toBe('added');
+    expect(a.snapshot().entries.map((e) => e.text)).toEqual(['Stuck', 'Fast']);
+    // Let the held send settle as a may-clear failure (stops the flush
+    // there rather than moving on to send "Fast" too), so this test leaves
+    // nothing in flight for later tests (pending-saves' admission flag is
+    // a module singleton).
+    resolveSend({ kind: 'offline' });
+    await stillRunning;
+  });
+
+  it('two tabs never send the same entry concurrently: the second joins instead of repeating it', async () => {
+    const a = new JournalQueue(clock, storage(true).manager);
+    const b = new JournalQueue(clock, storage(true).manager);
+    const e = await a.add({ date: '2026-12-14', text: 'One' });
+    await b.load();
+    const s = scripted();
+    const runA = a.flush(s.api);
+    const first = await s.next();
+    expect(first.body.queueId).toBe(e.id);
+    // b's flush starts while a's send for the same entry is still out: it
+    // must not fire a second request for it.
+    const runB = b.flush(s.api);
+    await new Promise<void>((r) => setTimeout(r, 0));
+    expect(s.sent).toHaveLength(1);
+    first.answer(written());
+    expect((await runA).sent).toBe(1);
+    // Once a settled it, b's flush finds nothing left to send.
+    expect((await runB).sent).toBe(0);
+    expect(s.sent).toHaveLength(1);
   });
 });

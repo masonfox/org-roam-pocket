@@ -47,11 +47,13 @@ function useFakeRetryTimers(): void {
  * so the real `setImmediate` callbacks IndexedDB schedules (never faked,
  * see `useFakeRetryTimers`) get to run before the next assertion: the fake
  * clock's own async advance only drains microtasks, not another engine's
- * real macrotask queue.
+ * real macrotask queue. 12 ticks (queue-first-adds gap 1: `sendHead` now
+ * marks and clears a `kv` send-in-flight marker around the network
+ * request too, two more real IDB round trips per cycle than before).
  */
 async function advanceAndSettle(ms: number): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
-  for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+  for (let i = 0; i < 12; i++) await new Promise<void>((r) => setImmediate(r));
 }
 
 const note = (id: string): NoteResponse => ({

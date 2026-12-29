@@ -171,6 +171,7 @@ export function QueueScreen({
                   </div>
                   {reason && <p className="type-ui m-0 text-status-error">{reason}</p>}
                   <textarea
+                    autoFocus
                     aria-label={`Edit “${heading}”`}
                     value={draft}
                     onChange={(ev) => setDraft(ev.target.value)}

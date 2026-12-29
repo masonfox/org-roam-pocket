@@ -41,7 +41,7 @@ import { currentDevice } from '../editor/device';
 import { anyWriteOut, beginWrite } from '../editor/pending-saves';
 import { journalMessage } from '../journal/useJournalWrite';
 import { idbAllStrict, idbDelete, idbGet, idbPut, idbReplaceIfPresent } from './idb';
-import { withLock } from './lock';
+import { tryLock, withLock } from './lock';
 
 export type QueueTarget = 'journal-new-topic' | 'journal-under-topic';
 
@@ -351,8 +351,16 @@ function pickHead(entries: readonly QueueEntry[]): QueueEntry | null {
   return null;
 }
 
-/** The lock every tab's queue takes to add, delete, or pick and send an entry (PA). */
+/** The lock every tab's queue takes to add, delete, or edit a refused entry (PA). */
 const QUEUE_LOCK = 'orp-queue';
+/**
+ * The lock held from picking an entry to send until it settles (queue-first-
+ * adds gap 1): serializes sends across tabs without ever being requested by
+ * `add`, `remove` or `editRefused`, so none of those ever wait on the network.
+ */
+const SEND_LOCK = 'orp-queue-send';
+/** `kv`'s record of which entry, if any, is out on the wire right now (any tab). */
+const SENDING_KEY = 'sendingId';
 /** Where a tab tells the others that the queue changed (they read it again). */
 const QUEUE_CHANNEL = 'orp-queue';
 
@@ -365,10 +373,28 @@ async function readEntries(): Promise<QueueEntry[]> {
 /**
  * The device's journal queue: entries in IndexedDB, mirrored here for the
  * screens. Every tab has its own; IndexedDB decides (review round 1, PA):
- * adding, deleting, and picking and sending an entry each take one lock
- * shared by the tabs and read the entries from the device under it, so no
+ * adding, deleting, and editing a refused entry take `QUEUE_LOCK`, a lock
+ * shared by the tabs, and read the entries from the device under it, so no
  * mirror decides what is sent, and a tab's change makes the others read the
  * device again.
+ *
+ * Picking an entry to send and sending it never hold `QUEUE_LOCK` across the
+ * network request (queue-first-adds gap 1): `add`, `remove` and
+ * `editRefused` must free the composer in well under 0.5 s, whatever the
+ * server takes, so they only ever hold `QUEUE_LOCK` for a local read or
+ * write. Sending instead holds `SEND_LOCK` from the moment it picks an
+ * entry until that entry settles, which still guarantees the one invariant
+ * that matters across tabs: no entry is ever sent by two tabs at once (a
+ * second tab's `sendHead` blocks on `SEND_LOCK`, which by the time it is
+ * granted finds the entry already settled, and simply picks the next head
+ * — "joining" the send rather than repeating it). While an entry sends,
+ * its id is also written to `kv`'s `sendingId` so that `remove`, which must
+ * not block on `SEND_LOCK` either, can refuse deleting that one entry from
+ * any tab (`QUEUE_SENDING`) by reading a plain field instead of waiting;
+ * `tryLock(SEND_LOCK, ...)` is used only to tell a genuine in-flight send
+ * apart from a stale marker left by a tab that closed mid-send (the browser
+ * releases `SEND_LOCK` then, but the device's `sendingId` field does not
+ * clear itself).
  */
 export class JournalQueue {
   private state: QueueState = {
@@ -490,13 +516,23 @@ export class JournalQueue {
   /**
    * Deletes a pending entry before it syncs. Refused while this tab sends it
    * (`sending`), while it is `sent` on the device (any tab: never deleted,
-   * task 3.1), or while any tab sends an entry (the delete waits for that
-   * send to settle under the shared lock; the entry may then be gone, or
-   * marked `sent`, either of which this still reports correctly once the
-   * lock is granted).
+   * task 3.1), or while any tab sends it — read off `kv`'s `sendingId`
+   * marker, never by waiting for that send to settle: `remove` must free
+   * in well under 0.5 s like `add` (queue-first-adds gap 1), so it never
+   * requests `SEND_LOCK` itself. `tryLock` only disambiguates a stale
+   * marker (the sending tab closed mid-send: the browser already released
+   * `SEND_LOCK`, so the marker is cleared here before going on) from a
+   * genuine one (the lock is still held, so the id is trusted).
    */
   async remove(id: string): Promise<'removed' | 'sending' | 'sent' | 'missing' | 'failed'> {
     if (this.state.sending === id) return 'sending';
+    const marked = await idbGet<string>('kv', SENDING_KEY).catch(() => undefined);
+    if (marked === id) {
+      const probe = await tryLock(SEND_LOCK, () => Promise.resolve('free' as const));
+      if (probe === 'busy') return 'sending';
+      // SEND_LOCK was free: the marker is stale (its tab closed mid-send).
+      await idbDelete('kv', SENDING_KEY).catch(() => undefined);
+    }
     const out = await withLock(QUEUE_LOCK, async () => {
       let entries: QueueEntry[];
       try {
@@ -638,49 +674,69 @@ export class JournalQueue {
     const send = api.addToJournal?.bind(api);
     if (!send || !this.state.loaded) return out;
     for (;;) {
-      // Under the tabs' lock: the oldest entry on the device, sent and
-      // settled before any tab adds, deletes or sends another.
-      const step = await withLock(QUEUE_LOCK, () => this.sendHead(send, out));
+      const step = await this.sendHead(send, out);
       if (step === 'stop') return out;
     }
   }
 
-  /** Sends the oldest eligible entry on the device and settles it (under the lock). */
+  /**
+   * Sends the oldest eligible entry on the device and settles it. Holds
+   * `SEND_LOCK` for the whole round trip, so two tabs never send the same
+   * entry at once (a second tab's call blocks here, then — once granted —
+   * finds the entry already settled and simply moves to the next head,
+   * "joining" the send rather than repeating it); `QUEUE_LOCK` is taken
+   * only for the brief local reads and writes around the network request,
+   * never across it, so `add`, `remove` and `editRefused` are never blocked
+   * by a send in flight (queue-first-adds gap 1).
+   */
   private async sendHead(
     send: (body: JournalRequest) => Promise<JournalResult>,
     out: FlushOutcome,
   ): Promise<'next' | 'stop'> {
-    let entries: QueueEntry[];
-    try {
-      entries = await readEntries();
-    } catch {
-      return 'stop';
-    }
-    this.set({ entries });
-    const entry = pickHead(entries);
-    if (!entry) return 'stop';
-    if (anyWriteOut()) {
-      out.deferred = true;
-      return 'stop';
-    }
-    const end = beginWrite('queue');
-    this.set({ sending: entry.id });
-    let res: JournalResult;
-    try {
-      res = await send(requestOf(entry));
-    } catch {
-      res = { kind: 'offline' };
-    } finally {
-      end();
-    }
-    if (res.kind !== 'offline' && res.otherConflictIds) {
-      out.otherConflictIds.push(...res.otherConflictIds);
-    }
-    if (res.kind === 'written' || res.kind === 'already-applied') {
-      return this.settleSent(entry, res, out);
-    }
-    if (res.kind === 'offline') out.offline = true;
-    return this.settleFailure(entry, res, out);
+    return withLock(SEND_LOCK, async () => {
+      const picked = await withLock(QUEUE_LOCK, async () => {
+        let entries: QueueEntry[];
+        try {
+          entries = await readEntries();
+        } catch {
+          return null;
+        }
+        this.set({ entries });
+        const entry = pickHead(entries);
+        if (!entry) return null;
+        if (anyWriteOut()) {
+          out.deferred = true;
+          return null;
+        }
+        this.set({ sending: entry.id });
+        await idbPut('kv', entry.id, SENDING_KEY).catch(() => undefined);
+        return entry;
+      });
+      if (!picked) return 'stop';
+      const end = beginWrite('queue');
+      let res: JournalResult;
+      try {
+        res = await send(requestOf(picked));
+      } catch {
+        res = { kind: 'offline' };
+      } finally {
+        end();
+      }
+      if (res.kind !== 'offline' && res.otherConflictIds) {
+        out.otherConflictIds.push(...res.otherConflictIds);
+      }
+      return withLock(QUEUE_LOCK, async () => {
+        let result: 'next' | 'stop';
+        if (res.kind === 'written' || res.kind === 'already-applied') {
+          result = await this.settleSent(picked, res, out);
+        } else {
+          if (res.kind === 'offline') out.offline = true;
+          result = await this.settleFailure(picked, res, out);
+        }
+        await idbDelete('kv', SENDING_KEY).catch(() => undefined);
+        return result;
+      });
+    });
   }
 
   /**
