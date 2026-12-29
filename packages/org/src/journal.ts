@@ -480,8 +480,14 @@ export function findTopic(text: string, target: TopicTarget): TopicSite | null {
   return site && site.line === target.line ? site : null;
 }
 
-/** The lines of the headings `heads[i]` sits under, outermost first. */
-function ancestry(heads: readonly TopicSite[], i: number): string[] {
+/**
+ * The lines of the headings `heads[i]` sits under, outermost first (design
+ * decision 8, review round 1 finding 5): two headings that share a line
+ * (e.g. two `** Notes` under different topics) are told apart by this, not
+ * by the order they appear in or their position in the file, which an
+ * earlier add can shift.
+ */
+export function ancestry(heads: readonly TopicSite[], i: number): string[] {
   const out: string[] = [];
   let level = (heads[i] as TopicSite).level;
   for (let j = i - 1; j >= 0 && level > 1; j--) {

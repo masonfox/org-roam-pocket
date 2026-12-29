@@ -8,6 +8,7 @@
  */
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexNode, IndexSnapshot, NoteResponse, NotesApi } from '../api/client';
 import { buildLookup } from '../read/lookup';
@@ -148,5 +149,115 @@ describe('AC3: a refused card on Today offers Edit, Copy and Delete (task 4.2)',
     expect(remove).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Delete this text' }));
     expect(remove).toHaveBeenCalledWith('e1');
+  });
+
+  it('review round 1, finding 3: Keep on the delete confirmation keeps focus off <body>', async () => {
+    // A may-clear entry (never Edit): Copy+Delete (2 buttons) swap out for
+    // text+Delete-this-text+Keep (3), so Keep's own slot is truly removed
+    // when it is clicked, not reused for a same-typed sibling.
+    const mayClear: QueueState = {
+      loaded: true,
+      loadError: null,
+      entries: [
+        {
+          v: 1,
+          id: 'e1',
+          capturedAt: '2026-12-20T09:00:00',
+          date: DAY,
+          target: 'journal-new-topic',
+          text: 'Garden\nPlanted onions',
+          device: 'd1',
+          order: 1,
+          failure: { message: 'No answer from the server.', at: '2026-12-20T09:01:00' },
+        },
+      ],
+      sending: null,
+      persistence: 'unknown',
+    };
+    renderToday(mayClear, { queue: { add: vi.fn(), remove: vi.fn(), editRefused: vi.fn() } });
+    await waitFor(() => expect(screen.getByText('not sent yet')).toBeTruthy(), WAIT);
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const keep = screen.getByRole('button', { name: 'Keep' });
+    keep.focus();
+    expect(document.activeElement).toBe(keep);
+    await user.click(keep);
+    expect(screen.queryByRole('button', { name: 'Keep' })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('review round 1, finding 3: Cancel (editing) keeps focus off <body>', async () => {
+    renderToday(refusedQueueState(), {
+      queue: { add: vi.fn(), remove: vi.fn(), editRefused: vi.fn() },
+    });
+    await waitFor(() => expect(screen.getByText('not added')).toBeTruthy(), WAIT);
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    expect(document.activeElement).toBe(cancel);
+    await user.click(cancel);
+    expect(screen.queryByRole('textbox', { name: /Edit/ })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('review round 1, finding 3: a successful Save and send keeps focus off <body>', async () => {
+    const editRefused = vi.fn().mockResolvedValue('updated');
+    renderToday(refusedQueueState(), {
+      queue: { add: vi.fn(), remove: vi.fn(), editRefused },
+    });
+    await waitFor(() => expect(screen.getByText('not added')).toBeTruthy(), WAIT);
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const field = screen.getByRole('textbox', { name: /Edit/ }) as HTMLTextAreaElement;
+    await user.clear(field);
+    await user.type(field, 'Garden\nPlanted carrots instead');
+    const save = screen.getByRole('button', { name: 'Save and send' });
+    save.focus();
+    await user.click(save);
+    await waitFor(() => expect(editRefused).toHaveBeenCalled());
+    expect(screen.queryByRole('textbox', { name: /Edit/ })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('review round 1, finding 3: Delete this text keeps focus off <body> once the card unmounts', async () => {
+    function Harness() {
+      const [queueState, setQueueState] = useState<QueueState>(refusedQueueState());
+      const node = nodeOf();
+      const index: IndexSnapshot = { rev: 'r1', builtAt: '', nodes: [node], links: [], root: null };
+      const lookup = buildLookup(index);
+      return (
+        <TodayScreen
+          api={memoryApi()}
+          date={DAY}
+          clock={clock}
+          index={index}
+          indexError={false}
+          onRetryIndex={() => undefined}
+          lookup={lookup}
+          onOpen={() => undefined}
+          onDay={() => undefined}
+          queueState={queueState}
+          queue={{
+            add: vi.fn(),
+            remove: async (id: string) => {
+              setQueueState((s) => ({ ...s, entries: s.entries.filter((e) => e.id !== id) }));
+              return 'removed' as const;
+            },
+            editRefused: vi.fn(),
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByText('not added')).toBeTruthy(), WAIT);
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('button', { name: 'Delete this text' });
+    confirm.focus();
+    expect(document.activeElement).toBe(confirm);
+    await user.click(confirm);
+    await waitFor(() => expect(document.querySelector('[data-queued="e1"]')).toBeNull());
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

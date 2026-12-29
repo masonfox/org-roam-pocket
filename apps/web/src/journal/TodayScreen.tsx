@@ -15,6 +15,7 @@
  */
 import {
   addDays,
+  ancestry,
   dayNodeOf,
   dayOutline,
   headingHasOwnId,
@@ -282,6 +283,8 @@ export interface TopicDraft {
 export interface Under {
   day: string;
   site: TopicSite;
+  /** `site`'s ancestry when the composer opened (design decision 8, review round 1 finding 5). */
+  path: readonly string[];
   rev: string;
   name: string;
   text: string;
@@ -335,25 +338,37 @@ export function fallbackAfterStoreFailure(
 
 /**
  * design decision 8 (task 4.5, offline-queue "Earlier add moves the
- * headings"): where `target`'s heading now is, found by its path
- * (`relocateTopic`'s rule) rather than its stale ordinal — a card or an
- * open composer only keeps `{ordinal, line}` as captured, and an earlier
- * add can shift every later ordinal without changing a line's own text.
- * `relocateTopic` itself needs the exact text the entry was captured
- * against, which a queued entry does not keep; matched instead by the
- * heading's line alone, when that is unique in the current outline (the
- * practical form of "a path that is not unique" here, since two headings
- * sharing a line and the same ancestry are indistinguishable without the
- * base text either way). Not unique, or no longer present: falls back to
- * today's literal ordinal-and-line match, same as before this task.
+ * headings"; review round 1, finding 5: real path-based location, not line
+ * with an ordinal fallback): where `target`'s heading now is. When
+ * `target.path` is given (the lines of the headings it sat under when
+ * captured) and exactly one current heading shares both its line and that
+ * ancestry, that one is used — the only way two same-named headings under
+ * different parents (e.g. two `** Notes`) are told apart after an earlier
+ * add shifts ordinals. Otherwise (no path, or not unique — "a path that is
+ * not unique falls back to today's behaviour", design decision 8) falls
+ * back to the line-unique match, else the stale ordinal-and-line match,
+ * same as before this task.
  */
 export function locateTopicSite(
   heads: readonly TopicSite[],
-  target: { ordinal: number; line: string },
+  target: { ordinal: number; line: string; path?: readonly string[] },
 ): TopicSite | null {
+  if (target.path) {
+    const withPath = heads.filter(
+      (h) =>
+        h.line === target.line &&
+        pathsEqual(ancestry(heads, h.ordinal), target.path as readonly string[]),
+    );
+    if (withPath.length === 1) return withPath[0] as TopicSite;
+  }
   const byLine = heads.filter((h) => h.line === target.line);
   if (byLine.length === 1) return byLine[0] as TopicSite;
   return heads.find((h) => h.ordinal === target.ordinal && h.line === target.line) ?? null;
+}
+
+/** Array equality by value, in order (design decision 8's path comparison). */
+function pathsEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 export function settleSend<D extends { gen: number; sending: Sending | null }>(
@@ -860,9 +875,13 @@ export function TodayScreen(props: TodayScreenProps) {
   };
   const openUnder = (site: TopicSite, rev: string, name: string) => {
     if (underHeld || draftNotice !== null) return;
+    // The ancestry right now (design decision 8, review round 1 finding
+    // 5): captured once, at open, so later relocation never disagrees with
+    // where the composer itself thinks it is.
+    const path = outline ? ancestry(outline.heads, site.ordinal) : [];
     flushSync(() => {
       if (sentFrom === 'under') write.reset();
-      setUnder({ day, site, rev, name, text: '', gen: newDraftGen(), sending: null });
+      setUnder({ day, site, path, rev, name, text: '', gen: newDraftGen(), sending: null });
     });
     const field = underRef.current;
     field?.focus();
@@ -893,6 +912,7 @@ export function TodayScreen(props: TodayScreenProps) {
         line: from.site.line,
         baseRev: from.rev,
         name: fallbackName(from.name, from.site.line),
+        path: from.path,
       },
     };
     const tooLong = journalRequestProblem(requestOf(queueEntryOf(input)));
@@ -1128,7 +1148,7 @@ export function TodayScreen(props: TodayScreenProps) {
    */
   const relocatedUnder =
     under && under.day === day && outline !== null
-      ? locateTopicSite(outline.heads, under.site)
+      ? locateTopicSite(outline.heads, { ...under.site, path: under.path })
       : null;
   useEffect(() => {
     if (
@@ -1149,7 +1169,9 @@ export function TodayScreen(props: TodayScreenProps) {
    * by heading path (design decision 8, task 4.5), same as the cards above.
    */
   const placedUnder =
-    under !== null && outline !== null && locateTopicSite(outline.heads, under.site) !== null;
+    under !== null &&
+    outline !== null &&
+    locateTopicSite(outline.heads, { ...under.site, path: under.path }) !== null;
   const stranded =
     under !== null &&
     underText.trim() !== '' &&
@@ -1733,7 +1755,7 @@ function QueuedItem({
         )}
         <textarea
           ref={editFieldRef}
-          aria-label={`Edit "${draftHeading || heading}"`}
+          aria-label={`Edit “${draftHeading || heading}”`}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           rows={Math.min(Math.max(draft.split('\n').length, 2), 8)}
@@ -1817,7 +1839,13 @@ function QueuedItem({
             >
               Delete this text
             </Button>
-            <Button variant="quiet" onClick={() => setAsking(false)}>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                claimFocusSentinel(sentinelRef);
+                setAsking(false);
+              }}
+            >
               Keep
             </Button>
           </div>

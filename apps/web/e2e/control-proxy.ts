@@ -39,6 +39,13 @@ export interface ControlProxy {
   fail(pattern: string, status: number, body?: unknown): void;
   /** Drops one rule, or (with no argument) every rule and every pending hold. */
   clear(pattern?: string): void;
+  /**
+   * How many requests matching `pattern` are currently blocked on `hold`
+   * (review round 1, finding 4): an order-based guarantee that a UI update
+   * happened strictly before the held request was ever released, never a
+   * wall-clock inference.
+   */
+  pendingCount(pattern: string): number;
   close(): Promise<void>;
 }
 
@@ -81,6 +88,11 @@ export function startControlProxy(target: string): Promise<ControlProxy> {
   const waiters = new Map<string, (() => void)[]>();
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // The client (a tab that closed mid-request, review round 1, finding
+    // 6) may vanish before this finishes: writing to its dead connection
+    // must never crash the whole proxy, only fail silently (the upstream
+    // fetch below still runs to completion either way).
+    res.on('error', () => undefined);
     const path = req.url ?? '/';
     const body = await readBody(req);
     const matched = matchRule(rules, path);
@@ -153,6 +165,9 @@ export function startControlProxy(target: string): Promise<ControlProxy> {
           rules.clear();
           for (const list of waiters.values()) for (const resolve2 of list) resolve2();
           waiters.clear();
+        },
+        pendingCount(pattern) {
+          return waiters.get(pattern)?.length ?? 0;
         },
         close() {
           return new Promise<void>((resolveClose) => server.close(() => resolveClose()));

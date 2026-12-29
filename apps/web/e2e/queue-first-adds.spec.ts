@@ -114,7 +114,17 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(plus(page)).toBeVisible();
       const ms = Date.now() - start;
       console.log(`AC1 Quick Add tap-to-free (${engine}): ${ms} ms`);
-      expect(ms).toBeLessThan(500);
+      // Order-based, not timing-based (review round 1, finding 4): the POST
+      // is still held right now, never released — the composer could not
+      // possibly have waited on it. `expect.poll` only waits for the
+      // request to physically reach the control proxy (a few ms of real
+      // network/service-worker transit after the UI already freed), never
+      // for the server to answer — the hold means it never will until
+      // `release` below runs. The wall-clock bound is a generous backstop
+      // (catches an actual network wait, which given the hold above would
+      // otherwise hang this test forever), not the primary guarantee.
+      await expect.poll(() => h.controls.pendingCount('/api/journal*')).toBeGreaterThan(0);
+      expect(ms).toBeLessThan(2000);
       await expect(
         page.locator('[data-queued]').filter({ hasText: 'Compost check' }),
       ).toBeVisible();
@@ -134,7 +144,8 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(field).toHaveCount(0);
       const ms = Date.now() - start;
       console.log(`AC1 Add under tap-to-free (${engine}): ${ms} ms`);
-      expect(ms).toBeLessThan(500);
+      await expect.poll(() => h.controls.pendingCount('/api/journal*')).toBeGreaterThan(0);
+      expect(ms).toBeLessThan(2000);
       await expect(
         page.locator('[data-queued]').filter({ hasText: 'Fed the worms.' }),
       ).toBeVisible();
@@ -161,7 +172,10 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(plus(page)).toBeVisible();
       const ms = Date.now() - start;
       console.log(`AC1 second Quick Add while first holds (${engine}): ${ms} ms`);
-      expect(ms).toBeLessThan(500);
+      // Both the first and (if it ever reached the wire) this one are still
+      // held, unreleased, right now: order-based proof neither add waited.
+      await expect.poll(() => h.controls.pendingCount('/api/journal*')).toBeGreaterThan(0);
+      expect(ms).toBeLessThan(2000);
       await expect(
         page.locator('[data-queued]').filter({ hasText: 'Second add while first holds' }),
       ).toBeVisible();
@@ -199,7 +213,8 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(field).toHaveCount(0);
       const ms = Date.now() - start;
       console.log(`AC1 Add under while first holds (${engine}): ${ms} ms`);
-      expect(ms).toBeLessThan(500);
+      await expect.poll(() => h.controls.pendingCount('/api/journal*')).toBeGreaterThan(0);
+      expect(ms).toBeLessThan(2000);
       await expect(
         page.locator('[data-queued]').filter({ hasText: 'Second under while first holds' }),
       ).toBeVisible();
@@ -256,8 +271,10 @@ for (const engine of ['chromium', 'webkit'] as const) {
       h.controls.release('/api/journal*');
       await expect(page.locator('[data-queued]')).toHaveCount(0, { timeout: 15_000 });
       await expect(page.getByRole('heading', { name: /Fed the goldfish/u })).toBeVisible();
-      // Give the observer one more tick to catch the settled frame.
-      await page.waitForTimeout(50);
+      // Wait for the observer to catch the settled frame (condition-based,
+      // review round 1, finding 4, not a fixed sleep): the last frame it
+      // recorded already shows the heading once DOM mutations have flushed.
+      await expect.poll(() => frames.at(-1)?.heading ?? false).toBe(true);
       // Exactly one of card/heading from the moment the entry first shows
       // (never both at once, and never neither once it has started).
       const started = frames.findIndex((f) => f.card || f.heading);
@@ -303,7 +320,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
       h.controls.release('/api/journal*');
       await expect(page.locator('[data-queued]')).toHaveCount(0, { timeout: 15_000 });
       await expect(page.getByRole('heading', { name: /Seed order/u })).toBeVisible();
-      await page.waitForTimeout(50);
+      await expect.poll(() => frames.at(-1)?.heading ?? false).toBe(true);
       // Exactly one of card/heading from the moment the entry first shows
       // (never both at once, and never neither once it has started).
       const started = frames.findIndex((f) => f.card || f.heading);
@@ -340,7 +357,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
       // The refused entry's text can be recovered and did not block it.
       await expect(refused).toBeVisible();
       await refused.getByRole('button', { name: 'Edit' }).click();
-      const editField = page.getByRole('textbox', { name: /^Edit "Bad topic one"/u });
+      const editField = page.getByRole('textbox', { name: /^Edit “Bad topic one”/u });
       await expect(editField).toBeVisible();
       await editField.fill('Bad topic one, fixed');
       await page.getByRole('button', { name: 'Save and send' }).click();
@@ -469,21 +486,23 @@ for (const engine of ['chromium', 'webkit'] as const) {
 
     test('AC9: a waiting card under a later topic stays under it when an earlier add lands (duplicate "Notes" headings)', async () => {
       const page = await openDay(engine, nextDay());
-      // Hold the queued entry under the SECOND "Notes" (under Shed): the
-      // day has two identically named "** Notes" headings, the case design
-      // decision 8 calls out as falling back to ordinal+line matching.
-      h.controls.hold('/api/journal*');
+      // Captured BEFORE Garden's add ever lands: the day's two "** Notes"
+      // headings are still at their original ordinals. Garden's earlier
+      // add then inserts a new heading before Shed, shifting every later
+      // ordinal — design decision 8's path-based location (review round
+      // 1, finding 5) must still land this under Shed's "Notes", not
+      // Garden's (the old line-with-ordinal-fallback match could not
+      // tell them apart once "** Notes" repeats and the stale ordinal
+      // moves to a different heading).
       await openAddUnderNth(page, 'Notes', 1);
       await page
         .getByRole('textbox', { name: 'New subtopic under Notes' })
         .fill('Shed notes addition');
       await page.getByRole('button', { name: 'Add', exact: true }).click();
-      const waitingCard = page.locator('[data-queued]').filter({ hasText: 'Shed notes addition' });
-      await expect(waitingCard).toBeVisible();
+      await expect(
+        page.locator('[data-queued]').filter({ hasText: 'Shed notes addition' }),
+      ).toBeVisible();
 
-      // An earlier add under "Garden" (before both "Notes" headings in
-      // document order) lands and shifts every later heading's ordinal.
-      h.controls.clear('/api/journal*');
       await openAddUnder(page, 'Garden');
       await page
         .getByRole('textbox', { name: 'New subtopic under Garden' })
@@ -492,15 +511,99 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect(page.getByRole('heading', { name: /Earlier landed add/u })).toBeVisible({
         timeout: 15_000,
       });
+      await expect(page.getByRole('heading', { name: /Shed notes addition/u })).toBeVisible({
+        timeout: 15_000,
+      });
 
-      // The waiting card's text is never lost; whether its composer stays
-      // placed or safely goes "stranded" (decision 8's documented
-      // fallback when the duplicate name is not unique), it must never be
-      // silently misattributed to the other "Notes" or duplicated.
+      // Never stranded, never duplicated, landed after Shed's own
+      // "Notes" (never Garden's).
+      await expect(page.locator('[data-journal-form="stranded"]')).toHaveCount(0);
       await expect(page.getByText('Shed notes addition')).toHaveCount(1);
-      const strandedCount = await page.locator('[data-journal-form="stranded"]').count();
-      console.log(`AC9 duplicate-heading fallback (${engine}): stranded=${strandedCount}`);
+      const titles = await page.getByRole('heading').allTextContents();
+      const shedIx = titles.findIndex((t) => t.endsWith('Shed'));
+      const gardenIx = titles.findIndex((t) => t.endsWith('Garden'));
+      const addedIx = titles.findIndex((t) => t.includes('Shed notes addition'));
+      expect(shedIx).toBeGreaterThan(-1);
+      expect(addedIx).toBeGreaterThan(shedIx);
+      expect(addedIx).toBeGreaterThan(gardenIx);
+      expect(titles.filter((t) => t.endsWith('Notes'))).toHaveLength(2);
       await page.context().close();
+    });
+
+    test('review round 1, finding 6: two tabs, real navigator.locks — B adds free, cannot delete A\u2019s sending entry, recovers a stale marker once A closes', async () => {
+      const date = nextDay();
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      // One context: navigator.locks and IndexedDB are shared across its
+      // tabs, same as two real tabs of one browser profile.
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+        reducedMotion: 'reduce',
+      });
+      await context.clock.setFixedTime(new Date(`${date}T09:30:00`));
+      const pageA = await context.newPage();
+      await pageA.goto(`${h.base}/#/today/${date}`);
+      await pageA.locator('[data-day-title]').waitFor();
+      const pageB = await context.newPage();
+      await pageB.goto(`${h.base}/#/today/${date}`);
+      await pageB.locator('[data-day-title]').waitFor();
+
+      h.controls.hold('/api/journal*');
+      await openQuick(pageA);
+      await quickField(pageA).fill('From tab A');
+      await quickSend(pageA).click();
+      await expect(plus(pageA)).toBeVisible();
+      // A's send really is out and held, not merely queued-but-untried.
+      await expect.poll(() => h.controls.pendingCount('/api/journal*')).toBeGreaterThan(0);
+
+      // B shares the device's queue (IndexedDB): it sees A's entry too.
+      await expect(pageB.locator('[data-queued]').filter({ hasText: 'From tab A' })).toBeVisible();
+
+      // B adds its own entry without ever waiting on A's held send
+      // (queue-first-adds gap 1, across real tabs this time).
+      await openQuick(pageB);
+      await quickField(pageB).fill('From tab B');
+      const start = Date.now();
+      await quickSend(pageB).click();
+      await expect(plus(pageB)).toBeVisible();
+      expect(Date.now() - start).toBeLessThan(2000);
+      await expect(pageB.locator('[data-queued]').filter({ hasText: 'From tab B' })).toBeVisible();
+
+      // B cannot delete A's sending entry (QUEUE_SENDING, read off the
+      // device's `sendingId` marker, never by waiting for A's send).
+      await pageB.goto(`${h.base}/#/queue`);
+      await pageB.getByRole('heading', { name: 'Queued on this device' }).waitFor();
+      const rowA = pageB.locator('[data-queue-item]').filter({ hasText: 'From tab A' });
+      await rowA.getByRole('button', { name: /^Delete/ }).click();
+      await rowA.getByRole('button', { name: 'Delete this text' }).click();
+      await expect(pageB.getByText(/being sent|already been added/u)).toBeVisible();
+      await expect(rowA).toHaveCount(1);
+
+      // A closes before the held POST ever answers (a crash mid-send):
+      // the browser releases its SEND_LOCK, but the device's `sendingId`
+      // marker does not clear itself.
+      await pageA.close();
+
+      // B, returning to Today, flushes again: it must tell the lock being
+      // genuinely free (A is gone) apart from a real send still out, and
+      // recover rather than wait on a marker nothing will ever clear.
+      await pageB.goto(`${h.base}/#/today/${date}`);
+      await pageB.locator('[data-day-title]').waitFor();
+
+      h.controls.release('/api/journal*');
+      await expect(pageB.getByRole('heading', { name: /From tab A/u })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(pageB.getByRole('heading', { name: /From tab B/u })).toBeVisible({
+        timeout: 15_000,
+      });
+      // Sent exactly once each: B's retry of A's entry hits the server's
+      // idempotent `already-applied`, never a duplicate heading.
+      await expect(pageB.getByRole('heading', { name: /From tab A/u })).toHaveCount(1);
+      await expect(pageB.getByRole('heading', { name: /From tab B/u })).toHaveCount(1);
+      await context.close();
     });
 
     test('AC10: a task of the day with a pending add waits, then completes without conflict', async () => {
@@ -690,7 +793,7 @@ test.describe('queue-first-adds card states: accessibility', () => {
 
           // Edit: focus lands on the edit field, never <body>.
           await editBtn.click();
-          const editField = page.getByRole('textbox', { name: /^Edit "Refused entry/u });
+          const editField = page.getByRole('textbox', { name: /^Edit “Refused entry/u });
           await expect(editField).toBeVisible();
           await expect(editField).toBeFocused();
           const { axe: axeEditing, wide: wideEditing, small: smallEditing } = await checkA11y(page);
@@ -708,10 +811,10 @@ test.describe('queue-first-adds card states: accessibility', () => {
           // closes (the card itself may later unmount once sent and
           // shown, which is a separate, unrelated background removal).
           await refused.getByRole('button', { name: 'Edit' }).click();
-          await page.getByRole('textbox', { name: /^Edit "Refused entry/u }).fill('Fixed entry');
+          await page.getByRole('textbox', { name: /^Edit “Refused entry/u }).fill('Fixed entry');
           ha.controls.clear('/api/journal*');
           await page.getByRole('button', { name: 'Save and send' }).click();
-          await expect(page.getByRole('textbox', { name: /^Edit "Refused entry/u })).toHaveCount(0);
+          await expect(page.getByRole('textbox', { name: /^Edit “Refused entry/u })).toHaveCount(0);
           activeTag = await page.evaluate(() => document.activeElement?.tagName ?? null);
           expect(activeTag, 'focus after Save and send must not fall to <body>').not.toBe('BODY');
           await expect(page.getByRole('heading', { name: /Fixed entry/u })).toBeVisible({

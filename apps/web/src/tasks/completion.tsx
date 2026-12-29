@@ -33,7 +33,7 @@ import {
 import type { NotesApi, SaveResult } from '../api/client';
 import { queryKeys, tasksQuery } from '../api/queries';
 import { currentDevice } from '../editor/device';
-import { beginSave } from '../editor/pending-saves';
+import { beginSave, NOTE_STILL_SAVING } from '../editor/pending-saves';
 import type { Clock } from '../journal/clock';
 import { dayHasPendingAdd, type QueueEntry } from '../offline/queue';
 import type { StatusUpdate } from '../sync/status';
@@ -55,7 +55,7 @@ export const READ_ONLY_REASON = "Saving is paused, so tasks can't be completed."
  * same sentence Today's pencils use, `NOTE_STILL_SAVING`, never the queue's
  * own wording (consistent with every other hold of a note's edits).
  */
-export const TASK_STILL_SAVING = 'This note is still saving. Try again in a moment.';
+export const TASK_STILL_SAVING = NOTE_STILL_SAVING;
 /** Undo's toast when the section no longer holds the bytes the completion wrote. */
 export const UNDO_REFUSED = "Couldn't undo: this task changed.";
 /** How long a completed row lingers before it leaves (spec "Complete a task"). */

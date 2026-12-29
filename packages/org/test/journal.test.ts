@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendFallbackTopic,
   topicSubtree,
+  isPureAppend,
   addDays,
   appendTopic,
   appendUnderTopic,
@@ -715,6 +716,40 @@ describe("topicSubtree (batch 11: a queued subtopic's place)", () => {
     expect(topicSubtree('* Two\nOther.', two)).toBe('* Two\nOther.');
     // A line added beneath it does not.
     expect(topicSubtree('* Two\nOther.\nMore.\r\n', two)).toBe('* Two\nOther.\nMore.');
+  });
+});
+
+describe('isPureAppend (batch 11.1, design decision 7, AC8: a fresh-line boundary)', () => {
+  it('true when current only gained whole lines at the end', () => {
+    expect(isPureAppend('* Two\nOther.', '* Two\nOther.\n* Three\nMore.')).toBe(true);
+    // Identical is trivially a pure append (nothing added at all).
+    expect(isPureAppend('* Two\nOther.', '* Two\nOther.')).toBe(true);
+  });
+
+  it("false when the base's last line is only extended, not followed by a fresh line (the boundary check)", () => {
+    // "Other." grew to "Other. More text" in place: current starts with
+    // base byte for byte, but what follows base's end is not a line break,
+    // so it is a continuation of base's last line, never a pure append.
+    // Removing the boundary check (just testing startsWith + length) would
+    // wrongly call this true.
+    expect(isPureAppend('* Two\nOther.', '* Two\nOther. More text')).toBe(false);
+    expect(isPureAppend('* Two\nOther.', '* Two\nOther.2026-12-15')).toBe(false);
+  });
+
+  it('false when current does not start with base at all (a rewrite or reorder)', () => {
+    expect(isPureAppend('* Two\nOther.', '* Two\nChanged.')).toBe(false);
+    expect(isPureAppend('* Two\nOther.', 'Shorter')).toBe(false);
+  });
+
+  it('a CRLF boundary right after base still counts as a fresh line', () => {
+    expect(isPureAppend('* Two\nOther.', '* Two\nOther.\r\n* Three\n')).toBe(true);
+  });
+
+  it('base itself without a trailing newline, current with one added: still a pure append', () => {
+    // base's own text has no trailing \n (topicSubtree never keeps one);
+    // current adding exactly a single \n with nothing after it is the
+    // boundary itself landing right at current's end.
+    expect(isPureAppend('* Two\nOther.', '* Two\nOther.\n')).toBe(true);
   });
 });
 

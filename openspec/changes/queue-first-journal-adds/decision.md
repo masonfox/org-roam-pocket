@@ -58,3 +58,16 @@ closes: closing the app at that moment delays the add until the next open.
 | AC10 | component test: held add, task of that day waits with the still-saving sentence and writes nothing, a task elsewhere completes; the hold ends after the day is read |
 
 Change class: user-facing. UI work starts with the mockup gate (task 1.1).
+
+## Review notes (Multi Review round 1, fix round)
+
+- The refusal toast fires on every refusal, same as before this change: the
+  composer that produced it has always already closed under queue-first (the
+  text moves to its card with the server's reason), so there is no "still
+  open composer" case where the toast would be redundant with an inline
+  message.
+- Two queued subtopics whose original topic is gone (design decision 7's
+  "second subtopic on a fallback topic" case) each get their own fallback
+  topic rather than joining the first: unchanged by this fix round, and
+  still the documented, intentional trade-off (never the wrong placement,
+  review rounds 1-2, PF/QB), not a regression introduced here.

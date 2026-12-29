@@ -336,6 +336,64 @@ describe('AC2/decision 3: a sent entry swaps for its note in the same render (ta
     expect(queue.snapshot().entries).toEqual([]);
   });
 
+  it('review round 1, finding 7: no microtask gap is possible between the cache write and finalizeSent', async () => {
+    // A stricter proof than counting rendered frames (automatic batching
+    // can still coalesce two React commits separated by a microtask,
+    // masking a regression there): this schedules a microtask the instant
+    // `setQueryData` runs, and fails if that microtask executes before
+    // `finalizeSent` does — which it always would if anything, even a
+    // bare `await Promise.resolve()`, were inserted between the two calls
+    // in `settleSent`.
+    const queue = new JournalQueue(() => new Date(2026, 11, 14, 9, 30));
+    await queue.add({ date: '2026-12-14', text: 'One', id: 'the-entry' });
+    const api = {
+      addToJournal: (): Promise<JournalResult> =>
+        Promise.resolve({
+          kind: 'written',
+          created: true,
+          id: '2026-12-14',
+          path: 'journal/2026-12-14.org',
+          rev: 'r1',
+        }),
+      getNote: () => Promise.resolve(note('2026-12-14')),
+    } as unknown as NotesApi;
+
+    const client = createQueryClient();
+    let finalizeCalled = false;
+    let microtaskSawFinalizeStillPending = false;
+    const realSetQueryData = client.setQueryData.bind(client);
+    vi.spyOn(client, 'setQueryData').mockImplementation(
+      (...args: Parameters<typeof client.setQueryData>) => {
+        void Promise.resolve().then(() => {
+          if (!finalizeCalled) microtaskSawFinalizeStillPending = true;
+        });
+        return realSetQueryData(...args);
+      },
+    );
+    const realFinalize = queue.finalizeSent.bind(queue);
+    vi.spyOn(queue, 'finalizeSent').mockImplementation((id: string) => {
+      finalizeCalled = true;
+      return realFinalize(id);
+    });
+
+    function Harness() {
+      useQueueFlush(queue, api, () => undefined);
+      return null;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await queue.flush(api);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(finalizeCalled).toBe(true);
+    expect(microtaskSawFinalizeStillPending).toBe(false);
+  });
+
   it('a failed read leaves the entry sent; the next trigger (or this flush) tries again', async () => {
     const queue = new JournalQueue(() => new Date(2026, 11, 14, 9, 30));
     await queue.add({ date: '2026-12-14', text: 'One', id: 'the-entry' });

@@ -42,6 +42,53 @@ describe('AC9: locateTopicSite (task 4.5)', () => {
   it('null when the heading is gone entirely', () => {
     expect(locateTopicSite(heads, { ordinal: 0, line: '* Gone' })).toBeNull();
   });
+
+  it('review round 1, finding 5: a path tells two same-line headings under different parents apart', () => {
+    // Two "** Notes" headings, one under "Garden" and one under "Shed".
+    const twoNotes = [
+      { ordinal: 0, line: '* Garden', level: 1, lineNo: 0, endLine: 4 },
+      { ordinal: 1, line: '** Notes', level: 2, lineNo: 1, endLine: 4 },
+      { ordinal: 2, line: '* Shed', level: 1, lineNo: 4, endLine: 8 },
+      { ordinal: 3, line: '** Notes', level: 2, lineNo: 5, endLine: 8 },
+    ];
+    // Opened/queued under Shed's Notes (ordinal 3, path ['* Shed']); line
+    // alone is not unique, so the old line-with-ordinal-fallback match
+    // would go by the stale ordinal — wrong once an earlier add shifts it.
+    expect(locateTopicSite(twoNotes, { ordinal: 3, line: '** Notes', path: ['* Shed'] })).toEqual(
+      twoNotes[3],
+    );
+    expect(locateTopicSite(twoNotes, { ordinal: 1, line: '** Notes', path: ['* Garden'] })).toEqual(
+      twoNotes[1],
+    );
+    // An earlier add inserted a new topic before Shed, shifting every
+    // ordinal from "* Shed" on; the path still finds the right one.
+    const shifted = [
+      { ordinal: 0, line: '* Garden', level: 1, lineNo: 0, endLine: 4 },
+      { ordinal: 1, line: '** Notes', level: 2, lineNo: 1, endLine: 4 },
+      { ordinal: 2, line: '* New topic', level: 1, lineNo: 4, endLine: 5 },
+      { ordinal: 3, line: '* Shed', level: 1, lineNo: 5, endLine: 9 },
+      { ordinal: 4, line: '** Notes', level: 2, lineNo: 6, endLine: 9 },
+    ];
+    // The stale target still says ordinal 3 (Shed's Notes was there before
+    // the shift) and path ['* Shed']: path wins, lands on the new ordinal 4.
+    expect(locateTopicSite(shifted, { ordinal: 3, line: '** Notes', path: ['* Shed'] })).toEqual(
+      shifted[4],
+    );
+  });
+
+  it('a non-unique path falls back to today\u2019s behaviour (design decision 8)', () => {
+    // Both "** Notes" sit under a same-named, same-level ancestor: the path
+    // itself repeats too, so it cannot disambiguate either.
+    const ambiguous = [
+      { ordinal: 0, line: '* Garden', level: 1, lineNo: 0, endLine: 4 },
+      { ordinal: 1, line: '** Notes', level: 2, lineNo: 1, endLine: 4 },
+      { ordinal: 2, line: '* Garden', level: 1, lineNo: 4, endLine: 8 },
+      { ordinal: 3, line: '** Notes', level: 2, lineNo: 5, endLine: 8 },
+    ];
+    expect(
+      locateTopicSite(ambiguous, { ordinal: 3, line: '** Notes', path: ['* Garden'] }),
+    ).toEqual(ambiguous[3]);
+  });
 });
 
 let restoreDialog: () => void;
@@ -142,6 +189,69 @@ describe('AC9: a waiting card stays under its heading when an earlier add lands 
       const beds = screen.getByText('Beds').closest('[data-section]');
       expect(beds?.querySelector('[data-queued]')).toBeTruthy();
     }, WAIT);
+    expect(document.querySelector('[data-queued-list]')).toBeNull();
+  });
+
+  it("review round 1, finding 5: a queued card under one of two same-named '** Notes' stays under the right topic after an earlier add", async () => {
+    // "Garden" and "Shed" each have their own "** Notes" child (design 8's
+    // documented fall-back case). The card was queued under Shed's Notes
+    // (path ['* Shed']); an earlier add then lands a brand new topic
+    // between Garden and Shed, shifting every ordinal from Shed on.
+    const text = '* Garden\n** Notes\n* New topic\n* Shed\n** Notes\n';
+    const node = nodeOf();
+    const index: IndexSnapshot = { rev: 'r1', builtAt: '', nodes: [node], links: [], root: null };
+    const lookup = buildLookup(index);
+    render(
+      <TodayScreen
+        api={memoryApi(text)}
+        date={DAY}
+        clock={clock}
+        index={index}
+        indexError={false}
+        onRetryIndex={() => undefined}
+        lookup={lookup}
+        onOpen={() => undefined}
+        onDay={() => undefined}
+        queueState={{
+          loaded: true,
+          loadError: null,
+          sending: null,
+          persistence: 'unknown',
+          entries: [
+            {
+              v: 1,
+              id: 'e1',
+              capturedAt: '2026-12-20T09:00:00',
+              date: DAY,
+              target: 'journal-under-topic',
+              text: 'Fixed the latch',
+              // Captured before "New topic" landed: Shed's Notes was then
+              // ordinal 2 (Garden=0, Garden's Notes=1, Shed's Notes=2).
+              under: {
+                ordinal: 2,
+                line: '** Notes',
+                baseRev: 'r0',
+                name: 'Notes',
+                path: ['* Shed'],
+              },
+              device: 'd1',
+              order: 1,
+            },
+          ],
+        }}
+      />,
+    );
+    // Lands under Shed's Notes, never Garden's: the stale ordinal 2 is now
+    // "New topic", and the line "** Notes" alone repeats, so only the path
+    // tells them apart.
+    await waitFor(() => {
+      const sheds = screen.getAllByText('Shed');
+      const section = sheds[0]?.closest('[data-section]');
+      const notes = section?.querySelector('[data-section]');
+      expect(notes?.querySelector('[data-queued]')).toBeTruthy();
+    }, WAIT);
+    const gardenSection = screen.getByText('Garden').closest('[data-section]');
+    expect(gardenSection?.querySelector('[data-queued]')).toBeNull();
     expect(document.querySelector('[data-queued-list]')).toBeNull();
   });
 });

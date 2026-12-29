@@ -52,6 +52,17 @@ export interface UnderTarget {
   baseRev: string;
   /** The heading as the read view shows it: the fallback topic's name and the marker's. */
   name: string;
+  /**
+   * The lines of the headings this one sits under, outermost first,
+   * captured when the entry was queued (design decision 8, review round 1
+   * finding 5): client-only, never sent to the server (`requestOf` never
+   * reads it) — placing a card or the open composer tells two same-named
+   * headings under different parents apart by this, not by the ordinal
+   * alone, which an earlier add can shift. Absent on entries queued before
+   * this field existed; they still read, falling back to today's
+   * line-then-ordinal match.
+   */
+  path?: readonly string[];
 }
 
 /** A failure kept with an entry: its reason and when it was recorded. */
@@ -137,6 +148,15 @@ export const QUEUE_RECORD_FAILED =
   'Added, but this device could not record it. The next try checks it again; it is never added twice.';
 export const QUEUE_SENT_LOCKED =
   'This entry has already been added. It leaves the list once the day shows it.';
+/**
+ * This device could not record that a send is starting (review round 1,
+ * finding 1): the attempt is aborted *before* any network call, so another
+ * tab's `remove()` — which only ever reads the marker, never `SEND_LOCK`
+ * directly — is never told "not sending" while a real request is in
+ * flight. Kept as a may-clear failure so the flush and the timer retry it.
+ */
+export const QUEUE_MARKER_FAILED =
+  'This device could not record that a send is starting. The next try sends it.';
 
 export type Persistence = 'unknown' | 'granted' | 'denied' | 'unsupported';
 
@@ -708,8 +728,32 @@ export class JournalQueue {
           out.deferred = true;
           return null;
         }
+        // The marker must land *before* any network call: another tab's
+        // `remove()` trusts it alone (never `SEND_LOCK` directly) to tell
+        // a real in-flight send apart from one that never started (review
+        // round 1, finding 1). A failed write means no tab can safely be
+        // told this entry is sending, so the attempt is aborted here,
+        // never reaching `send()`, and kept as may-clear for a later
+        // trigger or the timer.
+        try {
+          await idbPut('kv', entry.id, SENDING_KEY);
+        } catch {
+          const at = this.clock().toISOString();
+          const retry: QueueEntry = {
+            ...clearedEntry(entry),
+            failure: { message: QUEUE_MARKER_FAILED, at },
+          };
+          const kept = await idbReplaceIfPresent('queue', entry.id, retry).catch(() => true);
+          this.set({
+            entries: kept
+              ? entries.map((e) => (e.id === entry.id ? retry : e))
+              : entries.filter((e) => e.id !== entry.id),
+          });
+          this.announce();
+          if (kept) out.failed = retry;
+          return null;
+        }
         this.set({ sending: entry.id });
-        await idbPut('kv', entry.id, SENDING_KEY).catch(() => undefined);
         return entry;
       });
       if (!picked) return 'stop';
@@ -754,8 +798,13 @@ export class JournalQueue {
     const sentInfo: NonNullable<QueueEntry['sent']> =
       res.kind === 'written' ? { at, id: res.id, path: res.path } : { at, id: null, path: '' };
     const settled: QueueEntry = { ...clearedEntry(entry), sent: sentInfo };
+    // Never writes the entry back once it is no longer on the device (a
+    // concurrent delete, however it happened): resurrecting it here would
+    // make an undeletable `sent` ghost (review round 1, finding 1).
+    // `idbReplaceIfPresent`, not `idbPut` — matching `settleFailure`.
+    let kept: boolean;
     try {
-      await idbPut('queue', settled);
+      kept = await idbReplaceIfPresent('queue', entry.id, settled);
     } catch {
       // The server wrote it, but this device could not record that: kept as
       // a may-clear failure (QUEUE_RECORD_FAILED) so the flush and the timer
@@ -765,19 +814,28 @@ export class JournalQueue {
         ...clearedEntry(entry),
         failure: { message: QUEUE_RECORD_FAILED, at },
       };
+      const stillThere = await idbReplaceIfPresent('queue', entry.id, retry).catch(() => true);
       this.set({
-        entries: this.state.entries.map((e) => (e.id === entry.id ? retry : e)),
+        entries: stillThere
+          ? this.state.entries.map((e) => (e.id === entry.id ? retry : e))
+          : this.state.entries.filter((e) => e.id !== entry.id),
         sending: null,
       });
       this.announce();
-      out.failed = retry;
+      if (stillThere) out.failed = retry;
       return 'stop';
     }
     this.set({
-      entries: this.state.entries.map((e) => (e.id === entry.id ? settled : e)),
+      entries: kept
+        ? this.state.entries.map((e) => (e.id === entry.id ? settled : e))
+        : this.state.entries.filter((e) => e.id !== entry.id),
       sending: null,
     });
     this.announce();
+    // The server wrote it either way: never lost, even though the entry is
+    // no longer on this device to carry that knowledge — a caller that
+    // resends it later (nothing left locally to stop that) simply gets
+    // "already applied" back, the queue's write being idempotent by design.
     out.sent += 1;
     out.sentEntries.push({
       entryId: entry.id,

@@ -8,9 +8,10 @@
  * goes down.
  */
 import { journalTitle } from '@org-roam-pocket/org';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { FocusSentinel, claimFocusSentinel } from '../loading/focusSentinel';
 import { Placeholder, WaitStatus } from '../loading/Placeholder';
 import { useWait } from '../loading/useWait';
 import {
@@ -72,6 +73,12 @@ export function QueueScreen({
   const [draft, setDraft] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  // One shared sentinel for the whole list (review round 1, finding 3): a
+  // row's own focused control can be the very thing that unmounts — Cancel,
+  // Keep, the delete confirm's own button, or the Edit field after a
+  // successful Save and send — so it is claimed from a sibling that always
+  // survives, never from inside the row being swapped out.
+  const listSentinel = useRef<HTMLSpanElement>(null);
   // tasks.md 3.5: one wait clock for the read (this screen's own load) and
   // one for whichever entry is sending (never more than one at a time).
   const loadWait = useWait(!state.loadError && !state.loaded, 'queue-read');
@@ -100,6 +107,7 @@ export function QueueScreen({
   const n = state.entries.filter((e) => !e.sent).length;
   const failed = state.entries.some((e) => e.failure || e.refused);
   const remove = async (id: string) => {
+    claimFocusSentinel(listSentinel);
     const res = await queue.remove(id);
     setAsking(null);
     setMessage(
@@ -123,6 +131,7 @@ export function QueueScreen({
     if (draft.trim() === '' || !queue.editRefused) return;
     const res = await queue.editRefused(id, draft);
     if (res === 'updated') {
+      claimFocusSentinel(listSentinel);
       setEditing(null);
       if (navigator.onLine) onQueued?.();
     } else {
@@ -143,6 +152,7 @@ export function QueueScreen({
           {message}
         </p>
       )}
+      <FocusSentinel ref={listSentinel} />
       {n > 0 && (
         <ol
           aria-label="Queued journal text"
@@ -179,7 +189,13 @@ export function QueueScreen({
                     className="touch-field w-full resize-none rounded-md border border-solid border-accent bg-raised px-3 py-2 font-reading fs-17 leading-[1.4] text-ink"
                   />
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    <Button variant="quiet" onClick={() => setEditing(null)}>
+                    <Button
+                      variant="quiet"
+                      onClick={() => {
+                        claimFocusSentinel(listSentinel);
+                        setEditing(null);
+                      }}
+                    >
                       Cancel
                     </Button>
                     <Button
@@ -240,7 +256,13 @@ export function QueueScreen({
                       <Button variant="danger" onClick={() => void remove(e.id)}>
                         Delete this text
                       </Button>
-                      <Button variant="quiet" onClick={() => setAsking(null)}>
+                      <Button
+                        variant="quiet"
+                        onClick={() => {
+                          claimFocusSentinel(listSentinel);
+                          setAsking(null);
+                        }}
+                      >
                         Keep
                       </Button>
                     </>

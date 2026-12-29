@@ -1245,6 +1245,51 @@ describe('POST /api/journal: consecutive queued subtopics stay under their topic
     expect(before).not.toBe(await remoteHead(r));
   });
 
+  it("AC8: the topic's last line extended in place (no fresh line added) still takes the fallback", async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const sample = { ordinal: 0, line: '* Sample topic' };
+    // The subtree's last line ("the notes", right before "* Reading") is
+    // extended in place by another writer, with nothing added after it as
+    // a fresh line: current still starts with base byte for byte, but what
+    // follows is a continuation of base's last line, not a fresh one, so
+    // this is not a pure append (the `isPureAppend` boundary check) — never
+    // joined, even though it is the only change in the file.
+    const theirs = old.replace('the notes\n', 'the notes and more detail\n');
+    await r.emacs.commit(DAY, theirs);
+    const before = await remoteHead(r);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ...sample, baseRev: base, text: 'Queued', fallback: 'Sample topic' },
+      queueId: 'ac8-last-line-extended',
+    });
+    expect(res.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    expect(journalHeadings(text).filter((h) => h.line === '* Sample topic')).toHaveLength(2);
+    expect(text).toBe(`${theirs}\n* Sample topic\n\n** Queued\n\n`);
+    expect(before).not.toBe(await remoteHead(r));
+  });
+
+  it('AC8: a CRLF line break right after the topic still counts as a pure append (joined)', async () => {
+    await start();
+    const base = await remoteHead(r);
+    const old = (await blobAt(base, DAY)) as string;
+    const sample = { ordinal: 0, line: '* Sample topic' };
+    // Another writer's line uses CRLF: a fresh line all the same.
+    const theirs = old.replace('the notes\n', 'the notes\r\nFrom Emacs (CRLF).\r\n');
+    await r.emacs.commit(DAY, theirs);
+    const res = await post({
+      date: '2026-12-13',
+      under: { ...sample, baseRev: base, text: 'Queued', fallback: 'Sample topic' },
+      queueId: 'ac8-crlf',
+    });
+    expect(res.statusCode).toBe(200);
+    const text = (await blobAt(await remoteHead(r), DAY)) as string;
+    expect(journalHeadings(text).filter((h) => h.line === '* Sample topic')).toHaveLength(1);
+    expect(text).toBe(appendUnderTopic(theirs, sample, 'Queued'));
+  });
+
   it('AC8: the children of the topic reordered still take the fallback', async () => {
     await start();
     const old = (await blobAt(await remoteHead(r), DAY)) as string;

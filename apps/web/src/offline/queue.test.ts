@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JournalRequest, JournalResult, NotesApi } from '../api/client';
 import { beginWrite } from '../editor/pending-saves';
 import { installFakeIdb } from '../test-utils';
-import { idbAllStrict } from './idb';
+import { idbAllStrict, idbDelete } from './idb';
 import { resetLocksForTests } from './lock';
 import {
   classifyJournalFailure,
@@ -32,6 +32,16 @@ import {
   type QueueEntry,
 } from './queue';
 
+// Wraps idbPut so the review-round-1 finding-1 tests below can fail one
+// specific write (the sendingId marker) without touching any other.
+vi.mock('./idb', async () => {
+  const actual = await vi.importActual<typeof import('./idb')>('./idb');
+  return {
+    ...actual,
+    idbPut: vi.fn(actual.idbPut),
+  };
+});
+
 let idb: Awaited<ReturnType<typeof installFakeIdb>>;
 let now = new Date(2026, 11, 14, 9, 30, 5);
 const clock = () => now;
@@ -43,6 +53,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await idb.restore();
   resetLocksForTests();
+  vi.restoreAllMocks();
 });
 
 /** A storage manager that answers `persist()` as told and counts the asks. */
@@ -154,6 +165,35 @@ describe('queue entries (11.2)', () => {
       queueId: topic.id,
       device: topic.device,
     });
+  });
+
+  it('review round 1, finding 5: `under.path` is a client-only field, never sent to the server', async () => {
+    const q = new JournalQueue(clock, storage(true).manager);
+    const e = await q.add({
+      date: '2026-12-14',
+      text: 'Fleece\nChecked.',
+      under: {
+        ordinal: 0,
+        line: '* Frost',
+        baseRev: 'abc',
+        name: 'Frost',
+        path: ['* Winter prep'],
+      },
+    });
+    // The request shape is exactly what it was before `path` existed.
+    expect(requestOf(e)).toEqual({
+      date: '2026-12-14',
+      under: {
+        ordinal: 0,
+        line: '* Frost',
+        baseRev: 'abc',
+        text: 'Fleece\nChecked.',
+        fallback: 'Frost',
+      },
+      queueId: e.id,
+      device: e.device,
+    });
+    expect(requestOf(e).under).not.toHaveProperty('path');
   });
 
   it('captured order, also when the clock steps back; an online send that got no answer keeps its id', async () => {
@@ -751,5 +791,94 @@ describe('two tabs on one device (review round 1, PA)', () => {
     // Once a settled it, b's flush finds nothing left to send.
     expect((await runB).sent).toBe(0);
     expect(s.sent).toHaveLength(1);
+  });
+});
+
+describe('a failed sendingId marker write (review round 1, finding 1)', () => {
+  it('aborts the send before any network call, as may-clear, never racing remove()', async () => {
+    const { idbPut } = await import('./idb');
+    const mockedPut = idbPut as unknown as ReturnType<typeof vi.fn>;
+    // Fail only the write of the SENDING_KEY marker (3rd arg === 'sendingId').
+    mockedPut.mockImplementation(async (store: string, value: unknown, key?: string) => {
+      const actual = await vi.importActual<typeof import('./idb')>('./idb');
+      if (store === 'kv' && key === 'sendingId') {
+        throw new Error('simulated storage hiccup');
+      }
+      return actual.idbPut(store as never, value, key);
+    });
+
+    const a = new JournalQueue(clock); // the tab that would send
+    const b = new JournalQueue(clock); // another tab, calling remove()
+    const e = await a.add({ date: '2026-12-14', text: 'Racing' });
+    await b.load();
+
+    let called = 0;
+    const api = {
+      addToJournal: () => {
+        called += 1;
+        return new Promise<JournalResult>(() => undefined); // never answers
+      },
+    } as unknown as NotesApi;
+
+    const out = await a.flush(api);
+    // The marker write failed, so the attempt was aborted before any
+    // request went out: no network call, the entry kept but marked
+    // may-clear so a later trigger or the timer retries it.
+    expect(called).toBe(0);
+    expect(out.failed?.id).toBe(e.id);
+    expect(entryState(out.failed as QueueEntry, null)).toBe('may-clear');
+    expect(a.snapshot().sending).toBeNull();
+
+    // Tab B, reading the device fresh, sees the same: not sending, so it
+    // may delete it outright (never races a send that never started).
+    expect(await b.remove(e.id)).toBe('removed');
+    expect(await idbAllStrict('queue')).toEqual([]);
+  });
+
+  it('settleSent never resurrects an entry another tab deleted meanwhile', async () => {
+    // Mock restore between tests only clears call history, not the custom
+    // implementation set above (it is the mock's "original"): put it back
+    // to delegating to the real idbPut for this test.
+    const { idbPut } = await import('./idb');
+    const mockedPut = idbPut as unknown as ReturnType<typeof vi.fn>;
+    const actual = await vi.importActual<typeof import('./idb')>('./idb');
+    mockedPut.mockImplementation(actual.idbPut);
+
+    const a = new JournalQueue(clock);
+    const e = await a.add({ date: '2026-12-14', text: 'Racing' });
+
+    let resolveSend: (r: JournalResult) => void = () => undefined;
+    const sendPromise = new Promise<JournalResult>((resolve) => {
+      resolveSend = resolve;
+    });
+    const api = { addToJournal: () => sendPromise } as unknown as NotesApi;
+
+    const run = a.flush(api);
+    // Give sendHead time to pick the head, write the marker and call send
+    // (several IndexedDB round trips, each its own task queue cycle).
+    for (let i = 0; i < 50 && a.snapshot().sending !== e.id; i++) {
+      await new Promise<void>((r) => setTimeout(r, 1));
+    }
+    expect(a.snapshot().sending).toBe(e.id);
+
+    // The entry is deleted directly from the device store, standing in for
+    // any path that gets the entry gone from under an in-flight send
+    // despite the marker (a device wipe, or a future caller of `idbDelete`
+    // that does not go through `remove()`'s own checks).
+    await idbDelete('queue', e.id);
+
+    // The server answers after the entry is already gone from the device.
+    resolveSend({
+      kind: 'written',
+      created: false,
+      id: 'day-id',
+      path: 'journal/2026-12-14.org',
+      rev: 'r1',
+    });
+    await run;
+
+    // Never written back: the device stays empty, not an undeletable ghost.
+    expect(await idbAllStrict('queue')).toEqual([]);
+    expect(a.snapshot().entries).toEqual([]);
   });
 });
