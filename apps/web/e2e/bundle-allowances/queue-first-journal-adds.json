@@ -1,0 +1,13 @@
+{
+  "bytes": 3100,
+  "why": [
+    "Queue-first journal adds (t_a6fdb886): the device queue (`JournalQueue`, failure classes, retry",
+    "timer with backoff), `useQueueState`/`useQueueFlush` wiring, the queued-card UI on Today (Edit,",
+    "Copy, Delete, refusal toast, markers and status wording) and the task-checkbox hold for a",
+    "pending add (design decisions 3-9). The queue screen and offline storage pieces were already",
+    "in the entry chunk before this change; this covers only what grew with it.",
+    "Measured locally: origin/main (229227916ce9) main-DorRvabG.js is 207,901 B gz; with this change",
+    "main-D404eZ7u.js is 210,486 B gz (+2,585 B). 3,100 B leaves headroom for CI's own measurement",
+    "(bundle-size.spec.ts: CI's entry chunk runs ~400 B larger than a local Mac build)."
+  ]
+}

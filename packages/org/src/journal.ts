@@ -126,6 +126,19 @@ export function journalPath(dayId: string): string {
 }
 
 /**
+ * The day `file` is (the inverse of `journalPath`), or null when `file` is
+ * not a journal day's file (offline-queue "Task checkboxes wait for
+ * pending adds", task 4.6): a tasks row carries only its note's `file`, not
+ * the date id, so this is how a task is matched against the queue's
+ * `dayHasPendingAdd` by date.
+ */
+export function journalFileDay(file: string): string | null {
+  if (!file.startsWith(JOURNAL_FOLDER) || !file.endsWith('.org')) return null;
+  const dayId = file.slice(JOURNAL_FOLDER.length, -'.org'.length);
+  return isDayId(dayId) ? dayId : null;
+}
+
+/**
  * The ID a link to `node` uses (Mason's decision on Q108): a journal day,
  * the file at `journal/<date>.org`, is always linked by its date, also while
  * its file still has a UUID ID (the link shows as missing until Emacs's hook
@@ -467,8 +480,14 @@ export function findTopic(text: string, target: TopicTarget): TopicSite | null {
   return site && site.line === target.line ? site : null;
 }
 
-/** The lines of the headings `heads[i]` sits under, outermost first. */
-function ancestry(heads: readonly TopicSite[], i: number): string[] {
+/**
+ * The lines of the headings `heads[i]` sits under, outermost first (design
+ * decision 8, review round 1 finding 5): two headings that share a line
+ * (e.g. two `** Notes` under different topics) are told apart by this, not
+ * by the order they appear in or their position in the file, which an
+ * earlier add can shift.
+ */
+export function ancestry(heads: readonly TopicSite[], i: number): string[] {
   const out: string[] = [];
   let level = (heads[i] as TopicSite).level;
   for (let j = i - 1; j >= 0 && level > 1; j--) {
@@ -554,6 +573,23 @@ export function topicSubtree(text: string, target: TopicTarget): string | null {
   }
   const end = lines[last] as SourceLine;
   return text.slice((lines[site.lineNo] as SourceLine).start, end.start + end.text.length);
+}
+
+/**
+ * Whether `current` only gained whole lines at its end since `base` (batch
+ * 11.1, offline-queue design decision 7, AC8): `base` is an exact, whole-line
+ * prefix of `current`, so nothing already in `base` changed and whatever
+ * follows starts on a fresh line, never a continuation of `base`'s last
+ * line. Used to decide whether a queued subtopic's topic, as a whole subtree
+ * (`topicSubtree`), only grew since the subtopic was typed: if so, it is
+ * placed directly at the end of the subtree now, even though other text in
+ * the file changed meanwhile (a new topic, including this device's own
+ * queued one, or another writer's append).
+ */
+export function isPureAppend(base: string, current: string): boolean {
+  if (!current.startsWith(base)) return false;
+  if (current.length === base.length) return true;
+  return /[\r\n]/u.test(current[base.length] as string);
 }
 
 /** The file-level `:ID:` of an org file, or null. */

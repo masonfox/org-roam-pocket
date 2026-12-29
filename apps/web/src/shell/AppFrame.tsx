@@ -77,7 +77,7 @@ import {
   TodayScreen,
   type TodayDraftsState,
 } from '../journal/TodayScreen';
-import { JournalQueue, type FlushOutcome, type QueueState } from '../offline/queue';
+import { JournalQueue, queueReport, type FlushOutcome, type QueueState } from '../offline/queue';
 import { useQueueFlush, useQueueState } from '../offline/useQueue';
 import { QueueScreen } from '../offline/QueueScreen';
 import type { OfflineCache } from '../offline/cache';
@@ -386,13 +386,28 @@ export function AppFrame() {
   // The offline queue (batch 11): replayed on open, online and foreground.
   const queueState = useQueueState(queue);
   const flushQueue = useQueueFlush(queue, baseApi);
-  const queueReport = useMemo(
-    () => ({
-      queued: queueState.entries.length,
-      queueFailed: queueState.entries.filter((e) => e.failure).length,
-      queueSending: queueState.sending !== null,
-    }),
-    [queueState],
+  // design decision 9 (task 4.2, offline-queue "Recover a refused entry"):
+  // a toast once a refusal first appears. Simplified from "when the
+  // composer has closed" (design 5): this frame has no reliable signal of
+  // whether Today's composer instance that captured the entry is still
+  // open, so the toast always fires once per newly refused id; the card's
+  // own inline reason is unaffected either way.
+  const seenRefused = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const e of queueState.entries) {
+      if (!e.refused || seenRefused.current.has(e.id)) continue;
+      seenRefused.current.add(e.id);
+      showToast({ message: `Not added: ${e.refused.message}` });
+    }
+  }, [queueState.entries, showToast]);
+  // design decision 9 (task 4.3, offline-queue "Waiting entries read as
+  // sending when online"): the real per-state helper, not a hand count of
+  // `.failure` alone — a refused entry is Not synced too, and the online
+  // "Saving" reading must never flash "N queued" in the gap between two
+  // sends (see `queueReport`'s own doc).
+  const queueReportValue = useMemo(
+    () => queueReport(queueState.entries, online),
+    [queueState, online],
   );
   const sync = useSync({
     api: baseApi,
@@ -400,7 +415,7 @@ export function AppFrame() {
     activity,
     onPushFailed,
     onPushConfirmed,
-    queue: queueReport,
+    queue: queueReportValue,
   });
   const { syncNow } = sync;
   const retryAll = useCallback(async () => {
@@ -1040,6 +1055,7 @@ export function AreaScreen({ route }: { route: Route }) {
           online={s.online}
           readOnly={Boolean(s.sync.details?.blocked)}
           readOnlyMessage={s.sync.details?.blocked?.message ?? null}
+          queueEntries={s.queueState.entries}
           showToast={s.showToast}
           openConflict={s.openConflict}
           onStatus={s.onStatus}
@@ -1193,8 +1209,10 @@ export function QueueRouteScreen() {
     <QueueScreen
       state={s.queueState}
       queue={s.queue}
+      online={s.online}
       onRetry={s.retryAll}
       onOpenDay={(date) => s.openDay(date)}
+      onQueued={() => void s.flushQueue('add')}
     />
   );
 }

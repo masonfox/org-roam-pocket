@@ -15,6 +15,7 @@
  */
 import {
   addDays,
+  ancestry,
   dayNodeOf,
   dayOutline,
   headingHasOwnId,
@@ -42,6 +43,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type ComponentType,
+  type RefObject,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, type IndexSnapshot, type NotesApi } from '../api/client';
@@ -111,6 +113,11 @@ import {
 } from './requests';
 import { useJournalWrite } from './useJournalWrite';
 import {
+  cardCanClear,
+  cardCanEdit,
+  cardMarker,
+  cardReason,
+  dayHasPendingAdd,
   newEntryId,
   queueEntryOf,
   QueueWriteError,
@@ -121,7 +128,6 @@ import {
   type QueueInput,
   type QueueState,
 } from '../offline/queue';
-import { queuedMarker } from '../offline/QueueScreen';
 import type { ComposerToolbarProps } from './ComposerToolbar';
 
 /**
@@ -218,7 +224,7 @@ export interface TodayScreenProps {
   /** The shell's one toast host, reused for the delete/undo toast (section-actions). */
   showToast?: (t: ToastRequest) => void;
   /** The device's journal queue (batch 11): offline text goes there. */
-  queue?: Pick<JournalQueue, 'add'>;
+  queue?: Pick<JournalQueue, 'add' | 'remove' | 'editRefused'>;
   queueState?: QueueState;
   /** An entry was queued while online (the shell flushes). */
   onQueued?: () => void;
@@ -277,6 +283,8 @@ export interface TopicDraft {
 export interface Under {
   day: string;
   site: TopicSite;
+  /** `site`'s ancestry when the composer opened (design decision 8, review round 1 finding 5). */
+  path: readonly string[];
   rev: string;
   name: string;
   text: string;
@@ -313,6 +321,56 @@ export const newDraftGen = () => ++draftCount;
  * was written, back to editable when not, and left alone when it is no longer
  * the instance that was sent (round 2, GE).
  */
+/**
+ * design decision 2 (task 4.1, offline-queue "Wait for the server when the
+ * device cannot store"): when the device refuses to store an entry, the
+ * only safe moment to send it directly is while online and nothing else
+ * waits — a direct send would otherwise overtake the entries ahead of it
+ * (AC7, "Storage refused with entries waiting"). Otherwise the text stays
+ * in the composer with the reason.
+ */
+export function fallbackAfterStoreFailure(
+  online: boolean,
+  waitingCount: number,
+): 'direct' | 'keep' {
+  return online && waitingCount === 0 ? 'direct' : 'keep';
+}
+
+/**
+ * design decision 8 (task 4.5, offline-queue "Earlier add moves the
+ * headings"; review round 1, finding 5: real path-based location, not line
+ * with an ordinal fallback): where `target`'s heading now is. When
+ * `target.path` is given (the lines of the headings it sat under when
+ * captured) and exactly one current heading shares both its line and that
+ * ancestry, that one is used — the only way two same-named headings under
+ * different parents (e.g. two `** Notes`) are told apart after an earlier
+ * add shifts ordinals. Otherwise (no path, or not unique — "a path that is
+ * not unique falls back to today's behaviour", design decision 8) falls
+ * back to the line-unique match, else the stale ordinal-and-line match,
+ * same as before this task.
+ */
+export function locateTopicSite(
+  heads: readonly TopicSite[],
+  target: { ordinal: number; line: string; path?: readonly string[] },
+): TopicSite | null {
+  if (target.path) {
+    const withPath = heads.filter(
+      (h) =>
+        h.line === target.line &&
+        pathsEqual(ancestry(heads, h.ordinal), target.path as readonly string[]),
+    );
+    if (withPath.length === 1) return withPath[0] as TopicSite;
+  }
+  const byLine = heads.filter((h) => h.line === target.line);
+  if (byLine.length === 1) return byLine[0] as TopicSite;
+  return heads.find((h) => h.ordinal === target.ordinal && h.line === target.line) ?? null;
+}
+
+/** Array equality by value, in order (design decision 8's path comparison). */
+function pathsEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 export function settleSend<D extends { gen: number; sending: Sending | null }>(
   draft: D | null,
   sent: Sending,
@@ -500,6 +558,13 @@ export function TodayScreen(props: TodayScreenProps) {
   // Claimed right before the check-failed Retry button unmounts (success
   // removes it): otherwise focus falls to <body> (loading-feedback).
   const checkFailedSentinel = useRef<HTMLSpanElement>(null);
+  // Shared by every queued card on this day: claimed right before a card's
+  // own Cancel, Delete or a successful Save and send removes it (or, once
+  // sent, the whole card) from the DOM. One sentinel for the list, not one
+  // per card, because a card that is deleted or finishes sending is itself
+  // the thing that unmounts — a sentinel nested inside it would vanish with
+  // it and drop focus to <body> all the same.
+  const queueSentinel = useRef<HTMLSpanElement>(null);
   // Defect fix (loading-feedback spec "Timing of a wait"): the controls and
   // the ambient status below keep their normal look for 200 ms, even though
   // they already refuse a tap the whole time (the `canEdit`/`canAdd` guards
@@ -544,6 +609,15 @@ export function TodayScreen(props: TodayScreenProps) {
   // or the editor's): no field opens on it until it settles (round 2, GC).
   const daySaving = useNoteSaving(node?.id ?? null);
   const write = useJournalWrite(api, props.claimStatus);
+  // Batch 11: offline, or while entries wait (captured order: nothing
+  // overtakes them), new text goes to the queue.
+  const queuedAll = props.queueState?.entries ?? [];
+  // design decision 6 (task 4.4, offline-queue "Day edits wait for pending
+  // adds"): the day's pencil, Move, Delete and editor wait while one of its
+  // entries is being added (not yet failed or refused, online) or sent and
+  // not yet shown — the same window a direct send always held them for.
+  // Computed from the queue's mirror alone: never registers a write.
+  const dayPendingAdd = dayHasPendingAdd(queuedAll, day, online);
   const whyId = useId();
   // A send out from either composer, this screen's or one before a remount
   // (the shell keeps it): every send waits for it (round 2, GE).
@@ -553,20 +627,22 @@ export function TodayScreen(props: TodayScreenProps) {
     write.state.kind === 'pending' ||
     topicSending ||
     Object.values(drafts.unders).some((u) => u.sending !== null);
-  // Batch 11: offline, or while entries wait (captured order: nothing
-  // overtakes them), new text goes to the queue.
-  const queuedAll = props.queueState?.entries ?? [];
-  const queueing = !online || queuedAll.length > 0;
   const [queueError, setQueueError] = useState<{ from: 'topic' | 'under'; message: string } | null>(
     null,
   );
+  /**
+   * design decision 2 (task 4.1): when the device cannot store an entry,
+   * send it directly only while online and nothing else waits (a direct
+   * send would otherwise overtake the entries ahead of it); otherwise the
+   * text stays in the composer with the reason.
+   */
+  const noQueueMessage = 'This device cannot queue text. Nothing was added; your text is kept.';
   /** Stores `input` on the device; null once queued, else why not (the text stays). */
   const enqueue = async (input: QueueInput, from: 'topic' | 'under'): Promise<string | null> => {
     setQueueError(null);
     if (!props.queue) {
-      const message = 'This device cannot queue text. Nothing was added; your text is kept.';
-      setQueueError({ from, message });
-      return message;
+      setQueueError({ from, message: noQueueMessage });
+      return noQueueMessage;
     }
     try {
       await props.queue.add(input);
@@ -578,6 +654,33 @@ export function TodayScreen(props: TodayScreenProps) {
     }
     if (navigator.onLine) props.onQueued?.();
     return null;
+  };
+  /**
+   * design decision 1 (task 4.1): the one path every composer takes.
+   * Stores `input` first, whatever the connection, so the composer frees
+   * the moment the device has it (AC1) and the text is never only in
+   * memory (AC7). Storage failing falls back to `request`'s direct send
+   * only when online and nothing else waits (`fallbackAfterStoreFailure`);
+   * otherwise the text stays, with the reason, same as a plain queue
+   * refusal.
+   */
+  const storeOrSend = async (
+    input: QueueInput,
+    request: Parameters<typeof write.send>[0],
+    from: 'topic' | 'under',
+  ): Promise<boolean> => {
+    const why = await enqueue(input, from);
+    if (why === null) return true;
+    if (fallbackAfterStoreFailure(online, queuedAll.length) === 'keep') return false;
+    // The queue refused or is unavailable, nothing else waits, and the
+    // device is online: send directly rather than lose the composer's work.
+    setQueueError(null);
+    return write.send(request, {
+      offline: async () => {
+        setQueueError({ from, message: why });
+        return why;
+      },
+    });
   };
   const topicRef = useRef<HTMLTextAreaElement | null>(null);
   const underRef = useRef<HTMLTextAreaElement | null>(null);
@@ -679,9 +782,7 @@ export function TodayScreen(props: TodayScreenProps) {
     setQueueError(null);
     let written = false;
     try {
-      written = queueing
-        ? (await enqueue(input, 'topic')) === null
-        : await write.send(request, { offline: () => enqueue(input, 'topic') });
+      written = await storeOrSend(input, request, 'topic');
     } finally {
       setTopic((t) => settleSend(t, sent, written, NO_TOPIC) ?? NO_TOPIC);
     }
@@ -774,9 +875,13 @@ export function TodayScreen(props: TodayScreenProps) {
   };
   const openUnder = (site: TopicSite, rev: string, name: string) => {
     if (underHeld || draftNotice !== null) return;
+    // The ancestry right now (design decision 8, review round 1 finding
+    // 5): captured once, at open, so later relocation never disagrees with
+    // where the composer itself thinks it is.
+    const path = outline ? ancestry(outline.heads, site.ordinal) : [];
     flushSync(() => {
       if (sentFrom === 'under') write.reset();
-      setUnder({ day, site, rev, name, text: '', gen: newDraftGen(), sending: null });
+      setUnder({ day, site, path, rev, name, text: '', gen: newDraftGen(), sending: null });
     });
     const field = underRef.current;
     field?.focus();
@@ -807,6 +912,7 @@ export function TodayScreen(props: TodayScreenProps) {
         line: from.site.line,
         baseRev: from.rev,
         name: fallbackName(from.name, from.site.line),
+        path: from.path,
       },
     };
     const tooLong = journalRequestProblem(requestOf(queueEntryOf(input)));
@@ -822,9 +928,7 @@ export function TodayScreen(props: TodayScreenProps) {
     setQueueError(null);
     let written = false;
     try {
-      written = queueing
-        ? (await enqueue(input, 'under')) === null
-        : await write.send(request, { offline: () => enqueue(input, 'under') });
+      written = await storeOrSend(input, request, 'under');
     } finally {
       setUnderOn(sent.day, (u) => settleSend(u, sent, written, null));
     }
@@ -844,17 +948,21 @@ export function TodayScreen(props: TodayScreenProps) {
     ) : null;
 
   // The shown day's queued entries (batch 11): subtopics under their heading
-  // when this text has it where the entry saw it, everything else after the day.
+  // when this text has it where the entry saw it, everything else after the
+  // day. Located by heading path (design decision 8, task 4.5): an earlier
+  // add can shift a later entry's ordinal without changing its line.
   const queuedHere = queuedAll.filter((e) => e.date === day);
   const placedQueued = (site: TopicSite) =>
-    queuedHere.filter(
-      (e) => e.under && e.under.ordinal === site.ordinal && e.under.line === site.line,
-    );
+    queuedHere.filter((e) => {
+      if (!e.under || outline === null) return false;
+      const at = locateTopicSite(outline.heads, e.under);
+      return at !== null && at.ordinal === site.ordinal && at.line === site.line;
+    });
   const headingHere = (e: QueueEntry) =>
     e.under !== undefined &&
     outline !== null &&
     note.data?.id === node?.id &&
-    outline.heads.some((h) => h.ordinal === e.under?.ordinal && h.line === e.under.line);
+    locateTopicSite(outline.heads, e.under) !== null;
   const queuedAfter = queuedHere.filter((e) => !headingHere(e));
 
   /** What both composers' toolbars take besides their own field. */
@@ -1029,14 +1137,41 @@ export function TodayScreen(props: TodayScreenProps) {
   };
 
   /**
+   * design decision 8 (task 4.5): the open composer follows its heading when
+   * an earlier add shifts its ordinal (`locateTopicSite`), rather than only
+   * deciding whether it is stranded off the located ordinal below — a
+   * composer rendered by `DayBody.composer(site)` for a literal site match
+   * must actually hold the relocated one, or it would render under no
+   * heading at all once the ordinal moves. In an effect, like every other
+   * change to the shell's drafts in this file (not during render: `drafts`
+   * is owned by the shell, a different component).
+   */
+  const relocatedUnder =
+    under && under.day === day && outline !== null
+      ? locateTopicSite(outline.heads, { ...under.site, path: under.path })
+      : null;
+  useEffect(() => {
+    if (
+      !relocatedUnder ||
+      !under ||
+      (relocatedUnder.ordinal === under.site.ordinal && relocatedUnder.line === under.site.line)
+    ) {
+      return;
+    }
+    setUnderOn(day, (u) => (u ? { ...u, site: relocatedUnder } : u));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setUnderOn is stable per render; only the located site matters
+  }, [day, relocatedUnder]);
+
+  /**
    * A subtopic whose heading this day's text no longer has where it was
    * (renamed, moved or deleted elsewhere): kept at the top of the day with its
-   * text and Discard, never sent elsewhere on its own (round 2, GD).
+   * text and Discard, never sent elsewhere on its own (round 2, GD). Located
+   * by heading path (design decision 8, task 4.5), same as the cards above.
    */
   const placedUnder =
     under !== null &&
     outline !== null &&
-    outline.heads.some((h) => h.ordinal === under.site.ordinal && h.line === under.site.line);
+    locateTopicSite(outline.heads, { ...under.site, path: under.path }) !== null;
   const stranded =
     under !== null &&
     underText.trim() !== '' &&
@@ -1154,7 +1289,8 @@ export function TodayScreen(props: TodayScreenProps) {
     // Never on a session preview alone (design 5, "Preview is read-only").
     const free = !pending && editing === null && !underHeld;
     const canAdd = free && draftNotice === null && !previewActive;
-    const canEdit = online && free && draftNotice === null && !daySaving && !previewActive;
+    const canEdit =
+      online && free && draftNotice === null && !daySaving && !dayPendingAdd && !previewActive;
     // Defect fix: dimmed/disabled only once the 200 ms grace period has
     // passed, when the only reason the controls wait is the check itself.
     const addVisualDisabled = !canAdd && (!previewActive || showChecking);
@@ -1171,7 +1307,16 @@ export function TodayScreen(props: TodayScreenProps) {
           composer={(site) => (
             <>
               {placedQueued(site).map((e) => (
-                <QueuedItem key={e.id} entry={e} level={site.level + 1} />
+                <QueuedItem
+                  key={e.id}
+                  entry={e}
+                  level={site.level + 1}
+                  online={online}
+                  sendingId={props.queueState?.sending ?? null}
+                  queue={props.queue}
+                  onQueued={props.onQueued}
+                  sentinelRef={queueSentinel}
+                />
               ))}
               {underComposer(site)}
             </>
@@ -1412,7 +1557,7 @@ export function TodayScreen(props: TodayScreenProps) {
               {blockedBy}
             </p>
           )}
-          {daySaving && !editing && !actions.move && node && (
+          {(daySaving || dayPendingAdd) && !editing && !actions.move && node && (
             <p role="status" className="type-ui -mt-2 mb-6 text-muted">
               {NOTE_STILL_SAVING}
             </p>
@@ -1455,10 +1600,20 @@ export function TodayScreen(props: TodayScreenProps) {
           )}
           {strandedComposer}
           {content}
+          <FocusSentinel ref={queueSentinel} />
           {queuedAfter.length > 0 && (
             <section aria-label="Queued for this day" data-queued-list className="org-body mt-6">
               {queuedAfter.map((e) => (
-                <QueuedItem key={e.id} entry={e} level={1} />
+                <QueuedItem
+                  key={e.id}
+                  entry={e}
+                  level={1}
+                  online={online}
+                  sendingId={props.queueState?.sending ?? null}
+                  queue={props.queue}
+                  onQueued={props.onQueued}
+                  sentinelRef={queueSentinel}
+                />
               ))}
             </section>
           )}
@@ -1484,29 +1639,157 @@ export function TodayScreen(props: TodayScreenProps) {
 /**
  * A queued entry shown in the day (batch 11, offline-queue "Queue a topic",
  * "Queue under an existing topic"): its heading at the level it will have,
- * its text, and the marker `queued` or `queued · under <topic>`. Not part
- * of the day's text until it is added; never a control.
+ * its text, and the marker (`cardMarker`, design decision 9). Not part of
+ * the day's text until it is added.
  *
- * C16 (offline-queue "Queued entry card"): each entry is a card with a dashed
- * 1px `--status-queued` border and the card radius closest to 12px
- * (`--radius-md`). The top row holds the title in the reading face at its
- * heading's size, and the marker at the right (above the title when both do not
- * fit on one line: the row wraps in reverse), so the card never relies on
- * colour alone. The stars sit in the row before the title (the card's border
- * leaves no margin for them).
+ * C16 (offline-queue "Queued entry card"): each entry is a card with the
+ * card radius closest to 12px (`--radius-md`). The top row holds the title
+ * in the reading face at its heading's size, and the marker at the right
+ * (above the title when both do not fit on one line: the row wraps in
+ * reverse), so the card never relies on colour alone. The stars sit in the
+ * row before the title (the card's border leaves no margin for them).
+ * Dashed `--status-queued` while sending, queued, or not sent yet; dashed
+ * `--status-error` once refused (task 4.2, design decision 9).
+ *
+ * Text buttons sit under the body, left-aligned, at least 44px (task 4.2,
+ * design "buttons on the card"): a refused entry offers Edit, Copy and
+ * Delete (Delete in `--status-error`); a may-clear or server-wide one
+ * offers Copy and Delete only (its outcome is uncertain, so it is never
+ * editable, design decision 4). A waiting, sending or sent entry offers
+ * neither (nothing to recover yet).
  */
-function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
+function QueuedItem({
+  entry,
+  level,
+  online,
+  sendingId,
+  queue,
+  onQueued,
+  sentinelRef,
+}: {
+  entry: QueueEntry;
+  level: number;
+  online?: boolean | undefined;
+  sendingId?: string | null | undefined;
+  queue?: Pick<JournalQueue, 'remove' | 'editRefused'> | undefined;
+  onQueued?: (() => void) | undefined;
+  /** The day's shared sentinel (claimed, never rendered, here): this card
+   * itself is what unmounts on Cancel/Delete/a successful send, so its own
+   * nested sentinel would vanish with it. */
+  sentinelRef: RefObject<HTMLSpanElement | null>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const editFieldRef = useRef<HTMLTextAreaElement | null>(null);
+  // Focus moves with the field: the Edit button that opened it is gone
+  // (the whole card re-renders into the editing variant), so without this
+  // the browser would otherwise drop focus to <body>.
+  useEffect(() => {
+    if (editing) editFieldRef.current?.focus();
+  }, [editing]);
+  const [asking, setAsking] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const { heading, body } = splitEntry(entry.text);
   const size = level === 1 ? 'text-org-h1' : level === 2 ? 'text-org-h2' : 'text-org-h3';
   // Like the day's own headings: levels 1 and 2 are 600, level 3 and below 400 italic.
   const weight = level <= 2 ? 'font-semibold' : 'font-normal italic';
+  const reason = cardReason(entry);
+  const canEdit = cardCanEdit(entry);
+  const canClear = cardCanClear(entry);
+  const errorBorder = entry.refused !== undefined;
+  const startEdit = () => {
+    setDraft(entry.text);
+    setEditing(true);
+  };
+  const saveEdit = async () => {
+    if (!queue?.editRefused || draft.trim() === '') return;
+    setBusy(true);
+    const res = await queue.editRefused(entry.id, draft);
+    setBusy(false);
+    if (res === 'updated') {
+      claimFocusSentinel(sentinelRef);
+      setEditing(false);
+      if (navigator.onLine) onQueued?.();
+    } else {
+      setMessage('This device could not keep the edit. It is still here; nothing was sent.');
+    }
+  };
+  const copy = () => {
+    void navigator.clipboard?.writeText(entry.text).catch(() => undefined);
+  };
+  const remove = async () => {
+    if (!queue?.remove) return;
+    setBusy(true);
+    const res = await queue.remove(entry.id);
+    setBusy(false);
+    setAsking(false);
+    if (res !== 'removed') {
+      setMessage(
+        res === 'sending' || res === 'sent'
+          ? QUEUE_SENT_LOCKED_SHORT
+          : 'This device could not delete the entry. It is still queued.',
+      );
+    }
+  };
+  if (editing) {
+    const { heading: draftHeading } = splitEntry(draft);
+    return (
+      <div
+        data-queued={entry.id}
+        data-level={level}
+        data-editing
+        className={`mt-3 flex flex-col gap-2 rounded-md border border-dashed border-accent px-4 py-3 type-body ${
+          level > 1 ? 'ml-(--org-indent)' : ''
+        }`}
+      >
+        <div className="flex flex-wrap-reverse items-baseline justify-end gap-x-3 gap-y-1">
+          <span className="type-ui ml-auto min-w-0 fs-13 wrap-anywhere text-status-queued">
+            {cardMarker(entry, sendingId ?? null, online ?? true)}
+          </span>
+        </div>
+        {reason && (
+          <p data-queued-reason className="type-ui m-0 text-status-error">
+            {reason}
+          </p>
+        )}
+        <textarea
+          ref={editFieldRef}
+          aria-label={`Edit “${draftHeading || heading}”`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={Math.min(Math.max(draft.split('\n').length, 2), 8)}
+          className="touch-field auto-grow w-full resize-none rounded-md border border-solid border-accent bg-raised px-3 py-2 font-reading fs-17 leading-[1.4] text-ink"
+        />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="quiet"
+            onClick={() => {
+              claimFocusSentinel(sentinelRef);
+              setEditing(false);
+            }}
+            disabled={busy}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={busy || draft.trim() === ''}
+            onClick={() => void saveEdit()}
+          >
+            Save and send
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       data-queued={entry.id}
       data-level={level}
-      className={`mt-3 flex flex-col gap-1 rounded-md border border-dashed border-status-queued px-4 py-3 type-body ${
-        level > 1 ? 'ml-(--org-indent)' : ''
-      }`}
+      className={`mt-3 flex flex-col gap-1 rounded-md border border-dashed px-4 py-3 type-body ${
+        errorBorder ? 'border-status-error' : 'border-status-queued'
+      } ${level > 1 ? 'ml-(--org-indent)' : ''}`}
     >
       <div data-queued-top className="flex flex-wrap-reverse items-baseline gap-x-3 gap-y-1">
         <p
@@ -1524,15 +1807,75 @@ function QueuedItem({ entry, level }: { entry: QueueEntry; level: number }) {
         </p>
         <span
           data-queued-marker
-          className="type-ui ml-auto min-w-0 fs-13 wrap-anywhere text-status-queued"
+          className={`type-ui ml-auto min-w-0 fs-13 wrap-anywhere ${
+            errorBorder ? 'text-status-error' : 'text-status-queued'
+          }`}
         >
-          {queuedMarker(entry)}
+          {cardMarker(entry, sendingId ?? null, online ?? true)}
         </span>
       </div>
       {body.trim() !== '' && <p className="m-0 whitespace-pre-wrap break-words text-ink">{body}</p>}
+      {reason && (
+        <p data-queued-reason className="type-ui m-0 text-status-error">
+          {reason}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="type-ui m-0 text-ink">
+          {message}
+        </p>
+      )}
+      {canClear &&
+        (asking ? (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="type-ui text-ink">Delete this text? It cannot be undone.</span>
+            <Button
+              variant="danger"
+              disabled={busy}
+              onClick={() => {
+                claimFocusSentinel(sentinelRef);
+                void remove();
+              }}
+            >
+              Delete this text
+            </Button>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                claimFocusSentinel(sentinelRef);
+                setAsking(false);
+              }}
+            >
+              Keep
+            </Button>
+          </div>
+        ) : (
+          <div className="-ml-4 mt-1 flex flex-wrap items-center gap-1">
+            {canEdit && (
+              <Button variant="quiet" onClick={startEdit}>
+                Edit
+              </Button>
+            )}
+            <Button variant="quiet" onClick={copy}>
+              Copy
+            </Button>
+            <Button
+              variant="quiet"
+              className="text-status-error"
+              onClick={() => {
+                setMessage(null);
+                setAsking(true);
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+        ))}
     </div>
   );
 }
+/** `remove`'s locked-entry messages, shortened for the card (the queue screen keeps the long form). */
+const QUEUE_SENT_LOCKED_SHORT = 'This entry has already been added or is being sent.';
 
 /**
  * Quiet controls on the day (Mason, 2026-12-16; redesign 2026-12-20): ghost

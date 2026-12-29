@@ -18,11 +18,13 @@ import { createQueryClient } from '../api/queries';
 import { anyWriteOut } from '../editor/pending-saves';
 import type { Clock } from '../journal/clock';
 import { installDialogPolyfill } from '../test-utils';
+import { newEntryId, type QueueEntry } from '../offline/queue';
 import { taskKey } from './TasksScreen';
 import {
   OFFLINE_REASON,
   READ_ONLY_REASON,
   REFRESH_REASON,
+  TASK_STILL_SAVING,
   TasksWithCompletion,
   UNDO_REFUSED,
   useCompleteTask,
@@ -689,5 +691,94 @@ describe('defence in depth, called directly through the hook', () => {
     await flush();
     expect(getNote).toHaveBeenCalledWith(task.noteId);
     expect(saveNote).not.toHaveBeenCalled();
+  });
+});
+
+/** A journal task of `date`'s file; a queue entry for that date, waiting online. */
+function journalTask(date: string, overrides: Partial<Task> = {}): Task {
+  return mkTask({ journal: true, file: `journal/${date}.org`, ...overrides });
+}
+function waitingEntry(date: string): QueueEntry {
+  return {
+    v: 1,
+    id: newEntryId(),
+    capturedAt: '2026-12-20T09:00:00',
+    date,
+    target: 'journal-new-topic',
+    text: 'Garden\nPlanted onions',
+    device: 'd1',
+    order: 1,
+  };
+}
+
+describe('AC10: task checkboxes wait for that day\u2019s pending add (task 4.6)', () => {
+  it('a direct complete() call for a task of the pending day writes nothing', async () => {
+    const task = journalTask('2026-12-20', { title: 'Water the beds' });
+    const getNote = vi.fn().mockResolvedValue(noteOf(task, NOTE_TEXT));
+    const saveNote = vi.fn();
+    const h = setup(mkApi(getNote, saveNote), { queueEntries: [waitingEntry('2026-12-20')] });
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(getNote).not.toHaveBeenCalled();
+    expect(saveNote).not.toHaveBeenCalled();
+  });
+
+  it('a task of another day, or a non-journal note, completes as usual', async () => {
+    const other = journalTask('2026-12-21', { title: 'Order seed potatoes' });
+    const getNote = vi.fn().mockResolvedValue(noteOf(other, NOTE_TEXT));
+    const saveNote = vi
+      .fn()
+      .mockResolvedValue({ kind: 'saved', rev: 'r2', changed: true } satisfies SaveResult);
+    const h = setup(mkApi(getNote, saveNote), { queueEntries: [waitingEntry('2026-12-20')] });
+    act(() => h.result.current.complete(other));
+    await flush();
+    expect(saveNote).toHaveBeenCalledTimes(1);
+  });
+
+  it('the row shows the still-saving sentence and the checkbox is disabled, in the UI', async () => {
+    const task = journalTask('2026-12-20', { title: 'Water the beds' });
+    const getNote = vi.fn().mockResolvedValue(noteOf(task, NOTE_TEXT));
+    const saveNote = vi.fn();
+    const snapshot: TasksSnapshot = { rev: 'r1', builtAt: 't', tasks: [task] };
+    const api: NotesApi = mkApi(getNote, saveNote);
+    api.getTasks = () => Promise.resolve(snapshot);
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TasksWithCompletion
+          api={api}
+          clock={CLOCK}
+          onOpenTask={vi.fn()}
+          online
+          readOnly={false}
+          queueEntries={[waitingEntry('2026-12-20')]}
+          showToast={vi.fn()}
+          openConflict={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const button = (await screen.findByRole('button', {
+      name: 'Not available: Water the beds',
+    })) as HTMLButtonElement;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.setup({ delay: null }).click(button);
+    expect(saveNote).not.toHaveBeenCalled();
+    await waitFor(() => screen.getByText(TASK_STILL_SAVING));
+  });
+
+  it('the hold ends once the entry fails: the checkbox works again', async () => {
+    const task = journalTask('2026-12-20', { title: 'Water the beds' });
+    const getNote = vi.fn().mockResolvedValue(noteOf(task, NOTE_TEXT));
+    const saveNote = vi
+      .fn()
+      .mockResolvedValue({ kind: 'saved', rev: 'r2', changed: true } satisfies SaveResult);
+    const failed: QueueEntry = {
+      ...waitingEntry('2026-12-20'),
+      failure: { message: 'Could not reach the server.', at: '2026-12-20T09:01:00' },
+    };
+    const h = setup(mkApi(getNote, saveNote), { queueEntries: [failed] });
+    act(() => h.result.current.complete(task));
+    await flush();
+    expect(saveNote).toHaveBeenCalledTimes(1);
   });
 });

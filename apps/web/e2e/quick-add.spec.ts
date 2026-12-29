@@ -354,17 +354,22 @@ test('on a day with no file, + adds its first topic', async ({ browser }) => {
   await page.context().close();
 });
 
-test('an Add the server cannot confirm keeps Quick Add open with the text and says why', async ({
+test('an Add the server cannot confirm queues the text and the composer frees at once (queue-first)', async ({
   browser,
 }) => {
+  // Superseded by queue-first-journal-adds (design decision 1): storage
+  // always wins first, so the composer closes right away and a failure
+  // the device could not clear surfaces later as a card, never as an
+  // inline alert that keeps the composer open and the text in it.
   const page = await open(browser);
   await page.route('**/api/journal', (route) => route.fulfill({ status: 500, body: '{}' }));
   await openQuick(page);
   await field(page).fill('Lime the brassica bed');
   await send(page).click();
-  await expect(column(page).getByRole('alert')).toBeVisible();
-  await expect(field(page)).toHaveValue('Lime the brassica bed');
-  await expect(send(page)).toBeEnabled();
+  await expect(plus(page)).toBeVisible();
+  const card = page.locator('[data-queued]').filter({ hasText: 'Lime the brassica bed' });
+  await expect(card).toBeVisible();
+  await expect(card.locator('[data-queued-marker]')).toContainText('not sent yet');
   await page.context().close();
 });
 
